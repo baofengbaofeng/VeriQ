@@ -179,7 +179,7 @@ test("data table shows the current range and downloads only the visible page", a
     await search.fill("unmatched");
     await expect(page.getByText("Showing 0 to 0 of 0 entries", { exact: true })).toBeVisible();
     await expect(table.getByRole("columnheader", { name: "Name" })).toBeVisible();
-    await expect(table.getByRole("cell", { name: "No matching records" })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "No data" })).toBeVisible();
     expect(await tbody.evaluate((body) => body.getBoundingClientRect().height)).toBeCloseTo(singleRowHeight);
     await expect(download).toBeDisabled();
     await expect(pager.getByRole("button", { name: "Next" })).toBeDisabled();
@@ -1422,7 +1422,7 @@ test("dataset tree parent combobox loads choices on demand and keeps row search 
     await parent.press("Escape");
     expect(created).toHaveLength(1);
     await drawer.getByRole("searchbox", { name: "Search row keys", exact: true }).fill("missing");
-    await expect(drawer.getByRole("cell", { name: "No matching rows", exact: true })).toBeVisible();
+    await expect(drawer.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     expect(created).toHaveLength(1);
     await drawer.getByRole("button", { name: "Close", exact: true }).click();
     await expect.poll(() => deleted.length).toBe(1);
@@ -1608,7 +1608,7 @@ test("dataset row removal requires confirmation and cancellation preserves the r
     await confirmation.getByRole("button", { name: "Remove row", exact: true }).click();
     await expect(confirmation).toHaveCount(0);
     await expect(value).toHaveCount(0);
-    await expect(rows.getByRole("cell", { name: "No dataset rows", exact: true })).toBeVisible();
+    await expect(rows.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
 });
 
 test("dataset row editors follow declared field types and preserve mismatches", async ({ page }) => {
@@ -2823,7 +2823,7 @@ test("dataset editor keeps column headers above empty results", async ({ page })
         .getByRole("button", { name: "Remove row", exact: true })
         .click();
     await expect(rows.getByRole("columnheader", { name: "Row key" })).toBeVisible();
-    const empty = rows.getByRole("cell", { name: "No dataset rows", exact: true });
+    const empty = rows.getByRole("cell", { name: "No data", exact: true });
     await expect(empty).toHaveAttribute("colspan", "4");
     await expect(empty).toHaveCSS("text-align", "center");
     await drawer.getByRole("button", { name: "Add row", exact: true }).click();
@@ -2831,7 +2831,7 @@ test("dataset editor keeps column headers above empty results", async ({ page })
     await addRow.getByRole("textbox", { name: "name", exact: true }).fill("Synthetic row");
     await addRow.getByRole("button", { name: "Add row", exact: true }).click();
     await drawer.getByRole("searchbox", { name: "Search row keys", exact: true }).fill("unmatched-row-key");
-    const filtered = rows.getByRole("cell", { name: "No matching rows" });
+    const filtered = rows.getByRole("cell", { name: "No data" });
     await expect(filtered).toHaveAttribute("colspan", "4");
     await expect(filtered).toHaveCSS("text-align", "center");
     await fields.getByRole("button", { name: "Remove field", exact: true }).click();
@@ -5203,7 +5203,7 @@ test.describe("element catalog upgrade", () => {
         await expect(row.getByRole("cell", { name: "#updated-26", exact: true })).toBeVisible();
         await row.getByRole("button", { name: "Remove element", exact: true }).click();
         await confirmation.getByRole("button", { name: "Remove element", exact: true }).click();
-        await expect(table.getByRole("cell", { name: "No matching elements", exact: true })).toBeVisible();
+        await expect(table.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "Add element", exact: true }).click();
         await page.getByRole("textbox", { name: "Element key", exact: true }).fill("new_element");
         await page.getByRole("textbox", { name: "VeriQ-ID", exact: true }).fill("search");
@@ -5239,7 +5239,7 @@ test.describe("element catalog upgrade", () => {
         await query;
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
-        await expect(page.getByRole("cell", { name: "No matching elements", exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "All", exact: true }).click();
         await expect(page.getByRole("searchbox", { name: "Search elements" })).toHaveValue("");
         await expect(page.getByRole("cell", { name: "element_1", exact: true })).toBeVisible();
@@ -5934,9 +5934,7 @@ test.describe("element catalog upgrade", () => {
             await expect
                 .poll(() => referenceQueries.some((query) => query.get("q") === "missing" && query.get("page") === "1"))
                 .toBe(true);
-            await expect(impactTable).toContainText(
-                language === "en" ? "No matching references" : "没有符合条件的引用资源",
-            );
+            await expect(impactTable).toContainText(language === "en" ? "No data" : "暂无数据");
             await expect(impactTable.locator("tbody td[colspan]")).toHaveCSS("text-align", "center");
             await page
                 .getByRole("tabpanel")

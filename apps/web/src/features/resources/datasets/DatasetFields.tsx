@@ -331,7 +331,7 @@ export function DatasetFields({
                 </div>
                 <fieldset className="vq-dataset-field-grid" aria-label={tx("Dataset fields")}>
                     {entries.length === 0 && (
-                        <div className="vq-table-empty vq-dataset-field-empty">{tx("No dataset fields.")}</div>
+                        <div className="vq-table-empty vq-dataset-field-empty">{tx("No data")}</div>
                     )}
                     {entries.map(([key, field]) => (
                         <div key={key} className="vq-dataset-field-card">
@@ -656,7 +656,9 @@ function DatasetRows({
                                 {tree && (
                                     <>
                                         <th scope="col">{tx("Parent node")}</th>
-                                        <th scope="col">{tx("Sibling order")}</th>
+                                        <th scope="col" className="vq-table-center">
+                                            {tx("Sibling order")}
+                                        </th>
                                     </>
                                 )}
                                 {visibleFields.map(([key]) => (
@@ -693,7 +695,7 @@ function DatasetRows({
                                             className="vq-dataset-table-placeholder"
                                             style={{ width: viewportWidth || undefined }}
                                         >
-                                            {tx(rows.length ? "No matching rows." : "No dataset rows.")}
+                                            {tx("No data")}
                                         </span>
                                     </TableStateCell>
                                 </tr>

@@ -822,7 +822,7 @@ test("identity manager retains scope across rerenders and late credential respon
     await expect(adapterTab).toHaveAttribute("aria-selected", "true");
     await credentialTab.click();
     const credentialTable = manager.getByRole("table", { name: "Credential version list", exact: true });
-    await expect(credentialTable.getByRole("cell", { name: "No credentials", exact: true })).toBeVisible();
+    await expect(credentialTable.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     await expect(manager).not.toContainText(versionId);
     await expect(result).toHaveCount(0);
     await expect(manager).not.toContainText(secret);

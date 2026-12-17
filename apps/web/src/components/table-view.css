@@ -56,7 +56,7 @@ table[data-vq-table] > :is(thead, tbody) > tr > .vq-table-sequence {
     > tr
     > :is(td, th)
     :is(button:where(:not([role]), [role="button"]), a.vq-btn, .vq-icon-link):hover:where(
-        :not(:disabled, [aria-disabled="true"], [data-disabled])
+        :not(:disabled, [aria-disabled="true"], [data-disabled], .vq-message-trigger)
     ) {
     background-color: color-mix(in srgb, currentColor 12%, transparent);
 }
@@ -74,12 +74,22 @@ table[data-vq-table] > tbody > tr > :is(td, th) button:where(:not([class], [role
     color: var(--vq-icon-danger);
 }
 
+:root table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(td, th)[data-vq-center] {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+table[data-vq-table] [data-vq-center] > .vq-sort-header {
+    justify-content: center;
+}
+:root table[data-vq-table] td.vq-table-empty,
 table td.vq-table-empty {
     text-align: center;
     vertical-align: middle;
 }
 
 .vq-table-spinner-cell > .vq-spinner {
+    width: 100%;
+    place-items: center;
     --vq-spinner-height: 0px;
 }
 
@@ -487,4 +497,14 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
 th[aria-sort="ascending"] .vq-sort-header svg,
 th[aria-sort="descending"] .vq-sort-header svg {
     color: var(--color-brand-500, #465fff);
+}
+
+.vq-table-search-field {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+.vq-data-table-toolbar:has(.vq-table-search-field),
+.vq-data-table-controls:has(.vq-table-search-field) {
+    align-items: start;
 }

@@ -1,8 +1,28 @@
 import { useState, useId } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Button, Field, Input } from "../../components";
+import { useDropzone } from "react-dropzone";
+import {
+    CircleMinus,
+    CirclePlus,
+    Eye,
+    FileCheck2,
+    FileUp,
+    PauseCircle,
+    PlayCircle,
+    Send,
+    Share2,
+    Trash2,
+    Unlink,
+    Upload,
+    type LucideIcon,
+} from "lucide-react";
+import { DialogActions } from "@veriq/ui";
+import { TableFilters } from "../../components/TableFilters";
+import { TableActionCell, TableActionHeader, RowActions, RowActionSlot } from "../../components/TableActions";
+import { useCollectionPage } from "../../components/collection-page";
+import { pageQueryString, type Page } from "../../lib/page-query";
+import { Button, Field, IconButton, Input } from "../../components";
 import { FormDialog } from "../../components/FormDialog";
-import { Table, TableViewport, TableBody, TableStateCell } from "../../components/table-view";
+import { DataTable, Table, TableViewport, TableBody, TableStateCell } from "../../components/table-view";
 import { useAction, Notice } from "../../components/ui";
 import { useAppLocale } from "../../i18n/locale";
 import { request } from "../../transport/api";
@@ -28,7 +48,7 @@ type Skill = {
     hasGrant?: boolean;
 };
 type Preview = { files: Record<string, string>; manifest: { files: { path: string; script: boolean }[] } };
-type Page = { items: Skill[]; page: number; totalPages: number; total: number };
+
 export function useWords() {
     const zh = useAppLocale().language === "zh";
     return (cn: string, en: string) => (zh ? cn : en);
@@ -63,21 +83,39 @@ export function PersonalSkills({ children }: { children: React.ReactNode }) {
                 {children}
             </SettingsPanel>
             <SettingsPanel prefix={id} tab="skills" selected={tab}>
-                {tab === "skills" && (
-                    <SkillLibrary
-                        key={workspace?.id}
-                        workspace={workspace?.id ?? ""}
-                        personal
-                        workspaceName={workspace?.name}
-                    />
-                )}
+                {tab === "skills" && <SkillLibrary key={workspace?.id} workspace={workspace?.id ?? ""} personal />}
             </SettingsPanel>
         </>
     );
 }
+function SkillAction({
+    label,
+    icon: Icon,
+    disabled,
+    danger,
+    onClick,
+}: {
+    label: string;
+    icon: LucideIcon;
+    disabled?: boolean;
+    danger?: boolean;
+    onClick: () => void;
+}) {
+    return (
+        <IconButton
+            aria-label={label}
+            tooltip={label}
+            tone={danger ? "danger" : "secondary"}
+            disabled={disabled}
+            onClick={onClick}
+        >
+            <Icon size={16} aria-hidden="true" />
+        </IconButton>
+    );
+}
+
 export function SkillLibrary({
     workspace,
-    workspaceName,
     personal,
     manage,
     selected,
@@ -86,7 +124,6 @@ export function SkillLibrary({
     onOutput,
 }: {
     workspace: string;
-    workspaceName?: string;
     personal?: boolean;
     manage?: boolean;
     selected?: string[];
@@ -96,26 +133,30 @@ export function SkillLibrary({
 }) {
     const t = useWords(),
         a = useAction();
-    const [query, setQuery] = useState(initial),
-        [page, setPage] = useState(1),
+    const [selectedFile, setSelectedFile] = useState<File>();
+    const [kinds, setKinds] = useState<string[]>([]),
         [upload, setUpload] = useState<Skill | null | undefined>(),
         [preview, show] = useState<{ skill: Skill; preview: Preview }>(),
         [removal, remove] = useState<Skill>(),
         [output, setOutput] = useState("");
     const base = personal ? "/account/skills" : path(workspace);
-    const listing = useQuery({
-        queryKey: ["skills", workspace, base, manage, page, query],
+    const label = personal ? t("我的 Skill", "My skills") : t("工作区 Skill", "Workspace skills");
+    const listing = useCollectionPage({
+        queryKey: ["skills", workspace, base, manage, kinds],
+        initial: { page: 1, pageSize: 10, search: initial },
+        sorting: {
+            table: personal ? "personalSkills" : "workspaceSkills",
+            fields: { createdAt: t("创建时间", "Created"), revision: t("版本", "Version"), kind: t("类型", "Type") },
+        },
         gcTime: 0,
-        queryFn: ({ signal }) =>
-            request<Page>(
+        queryFn: ({ signal, pageParam }) =>
+            request<Page<Skill>>(
                 base +
-                    "?" +
-                    new URLSearchParams({
-                        page: String(page),
-                        size: "10",
-                        q: query,
-                        ...(manage ? { manage: "true" } : {}),
-                        ...(personal && workspace ? { workspace } : {}),
+                    pageQueryString({
+                        ...pageParam,
+                        kinds: kinds.join(","),
+                        manage: manage || undefined,
+                        workspace: personal && workspace ? workspace : undefined,
                     }),
                 "GET",
                 undefined,
@@ -135,226 +176,227 @@ export function SkillLibrary({
     }
     return (
         <div className="vq-skills">
-            {personal && (
-                <p>
-                    {t("共享目标工作区", "Share with workspace")} ·{" "}
-                    {workspaceName || t("请先选择工作区", "Select a workspace")}
-                </p>
-            )}
-            <div className="vq-skills-line">
-                <Input
-                    aria-label={t("搜索 Skill", "Search skills")}
-                    placeholder={t("搜索名称或编码", "Search by name or code")}
-                    value={query}
-                    onChange={(e) => {
-                        setQuery(e.target.value);
-                        setPage(1);
-                    }}
-                />
-                {personal && (
-                    <Button type="button" onClick={() => setUpload(null)}>
-                        {t("上传 Skill", "Upload skill")}
-                    </Button>
-                )}
-            </div>
             <Notice error={a.error} />
             {listing.data?.items.some((item) =>
                 personal ? typeof item.isLatest !== "boolean" : manage && typeof item.hasGrant !== "boolean",
             ) && <p role="alert">{t("请刷新以获取管理权限信息", "Refresh to load management permissions")}</p>}
-            <TableViewport>
-                <Table>
-                    <thead>
-                        <tr>
-                            {[
-                                t("名称", "Name"),
-                                t("编码", "Code"),
-                                t("版本", "Version"),
-                                t("类型", "Type"),
-                                t("使用次数", "Uses"),
-                                t("操作", "Actions"),
-                            ].map((h) => (
-                                <th key={h}>{h}</th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <TableBody columns={6}>
-                        {listing.data?.items.map((item) => {
-                            const active = selected?.includes(item.versionId);
-                            return (
-                                <tr key={item.versionId}>
-                                    <td>{item.name}</td>
-                                    <td>
-                                        <code>{item.code}</code>
-                                    </td>
-                                    <td>V{item.revision}</td>
-                                    <td>
-                                        {item.scripted ? t("脚本", "Script") : t("文档", "Document")}
-                                        {!item.enabled || !item.permitted
-                                            ? t(" · 停用", " · Disabled")
-                                            : item.approved
-                                              ? t(" · 已批准", " · Approved")
-                                              : item.shared
-                                                ? t(" · 共享", " · Shared")
-                                                : ""}
-                                    </td>
-                                    <td>{item.uses}</td>
-                                    <td>
-                                        <div className="vq-skills-line">
-                                            <Button
-                                                tone="secondary"
-                                                type="button"
-                                                disabled={!workspace || a.busy}
-                                                onClick={() =>
-                                                    void a.submit(async () => {
-                                                        setOutput("");
-                                                        show({
-                                                            skill: item,
-                                                            preview: await request<Preview>(
-                                                                path(workspace) + "/" + item.versionId,
-                                                            ),
-                                                        });
-                                                    })
-                                                }
-                                            >
-                                                {t("查看", "View")}
-                                            </Button>
-                                            {personal && (
-                                                <>
-                                                    {item.isLatest === true && (
-                                                        <Button
-                                                            type="button"
-                                                            tone="secondary"
-                                                            onClick={() => setUpload(item)}
-                                                        >
-                                                            {t("新版本", "New version")}
-                                                        </Button>
-                                                    )}
-                                                    {["SHARE", "UNSHARE", ...(item.scripted ? ["REQUEST"] : [])].map(
-                                                        (s, i) => (
-                                                            <Button
-                                                                type="button"
-                                                                key={s}
-                                                                tone="secondary"
-                                                                disabled={a.busy || !workspace || !item.enabled}
-                                                                onClick={() => mutate(item, s)}
-                                                            >
-                                                                {
-                                                                    [
-                                                                        t("共享", "Share"),
-                                                                        t("取消共享", "Unshare"),
-                                                                        t("申请审批", "Request approval"),
-                                                                    ][i]
+            <DataTable
+                label={label}
+                view={{ ...listing.view, rows: listing.data?.items ?? [] }}
+                busy={listing.isPending}
+                searchLabel={t("搜索名称或编码", "Search by name or code")}
+                searchMaxLength={200}
+                beforeDownload={
+                    <TableFilters
+                        filters={[
+                            {
+                                multiple: true,
+                                label: t("类型", "Type"),
+                                value: kinds,
+                                choices: [
+                                    ["document", t("文档", "Document")],
+                                    ["script", t("脚本", "Script")],
+                                ],
+                                onChange: setKinds,
+                            },
+                        ]}
+                        onReset={() => {
+                            setKinds([]);
+                            listing.view.setSearch("");
+                        }}
+                    />
+                }
+                actions={
+                    personal && (
+                        <Button
+                            type="button"
+                            onClick={() => {
+                                setSelectedFile(undefined);
+                                setUpload(null);
+                            }}
+                        >
+                            <Upload size={16} aria-hidden="true" />
+                            {t("上传 Skill", "Upload skill")}
+                        </Button>
+                    )
+                }
+            >
+                <TableViewport>
+                    <Table appearance="standard" aria-label={label}>
+                        <thead>
+                            <tr>
+                                <th>{t("名称", "Name")}</th>
+                                <th>{t("编码", "Code")}</th>
+                                <th className="vq-table-compact vq-table-center">{t("版本", "Version")}</th>
+                                <th className="vq-table-compact vq-table-center">{t("类型", "Type")}</th>
+                                <th className="vq-table-compact vq-table-center">{t("使用次数", "Uses")}</th>
+                                <TableActionHeader />
+                            </tr>
+                        </thead>
+                        <TableBody columns={6} loading={listing.isPending}>
+                            {listing.data?.items.map((item) => {
+                                const active = selected?.includes(item.versionId);
+                                const enabled = personal ? item.enabled : item.permitted;
+                                return (
+                                    <tr key={item.versionId}>
+                                        <td>{item.name}</td>
+                                        <td>
+                                            <code>{item.code}</code>
+                                        </td>
+                                        <td>V{item.revision}</td>
+                                        <td>
+                                            {item.scripted ? t("脚本", "Script") : t("文档", "Document")}
+                                            {!item.enabled || !item.permitted
+                                                ? t(" · 停用", " · Disabled")
+                                                : item.approved
+                                                  ? t(" · 已批准", " · Approved")
+                                                  : item.shared
+                                                    ? t(" · 共享", " · Shared")
+                                                    : ""}
+                                        </td>
+                                        <td>{item.uses}</td>
+                                        <TableActionCell>
+                                            <RowActions>
+                                                <SkillAction
+                                                    label={t("查看", "View")}
+                                                    icon={Eye}
+                                                    disabled={!workspace || a.busy}
+                                                    onClick={() =>
+                                                        void a.submit(async () => {
+                                                            setOutput("");
+                                                            show({
+                                                                skill: item,
+                                                                preview: await request<Preview>(
+                                                                    path(workspace) + "/" + item.versionId,
+                                                                ),
+                                                            });
+                                                        })
+                                                    }
+                                                />
+                                                {personal && (
+                                                    <>
+                                                        <RowActionSlot>
+                                                            {item.isLatest && (
+                                                                <SkillAction
+                                                                    label={t("新版本", "New version")}
+                                                                    icon={FileUp}
+                                                                    onClick={() => {
+                                                                        setSelectedFile(undefined);
+                                                                        setUpload(item);
+                                                                    }}
+                                                                />
+                                                            )}
+                                                        </RowActionSlot>
+                                                        <SkillAction
+                                                            label={
+                                                                item.shared
+                                                                    ? t("取消共享", "Unshare")
+                                                                    : t("共享", "Share")
+                                                            }
+                                                            icon={item.shared ? Unlink : Share2}
+                                                            disabled={a.busy || !workspace || !item.enabled}
+                                                            onClick={() =>
+                                                                mutate(item, item.shared ? "UNSHARE" : "SHARE")
+                                                            }
+                                                        />
+                                                        <RowActionSlot>
+                                                            {item.scripted && (
+                                                                <SkillAction
+                                                                    label={t("申请审批", "Request approval")}
+                                                                    icon={Send}
+                                                                    disabled={a.busy || !workspace || !item.enabled}
+                                                                    onClick={() => mutate(item, "REQUEST")}
+                                                                />
+                                                            )}
+                                                        </RowActionSlot>
+                                                    </>
+                                                )}
+                                                {manage && (
+                                                    <RowActionSlot>
+                                                        {item.hasGrant &&
+                                                            item.enabled &&
+                                                            item.scripted &&
+                                                            !item.approved && (
+                                                                <SkillAction
+                                                                    label={t("批准版本", "Approve version")}
+                                                                    icon={FileCheck2}
+                                                                    disabled={a.busy}
+                                                                    onClick={() => mutate(item, "APPROVE")}
+                                                                />
+                                                            )}
+                                                    </RowActionSlot>
+                                                )}
+                                                {(personal || manage) && (
+                                                    <RowActionSlot>
+                                                        {(personal ? item.isLatest : item.hasGrant && item.enabled) && (
+                                                            <SkillAction
+                                                                label={
+                                                                    enabled ? t("停用", "Disable") : t("启用", "Enable")
                                                                 }
-                                                            </Button>
-                                                        ),
-                                                    )}
-                                                    {item.isLatest === true && (
-                                                        <>
-                                                            <Button
-                                                                type="button"
-                                                                tone="secondary"
+                                                                icon={enabled ? PauseCircle : PlayCircle}
                                                                 disabled={a.busy}
                                                                 onClick={() =>
                                                                     mutate(
                                                                         item,
-                                                                        item.enabled ? "DISABLE" : "ENABLE",
-                                                                        true,
+                                                                        enabled ? "DISABLE" : "ENABLE",
+                                                                        personal,
                                                                     )
                                                                 }
-                                                            >
-                                                                {item.enabled
-                                                                    ? t("停用", "Disable")
-                                                                    : t("启用", "Enable")}
-                                                            </Button>
-                                                            <Button
-                                                                type="button"
-                                                                tone="secondary"
+                                                            />
+                                                        )}
+                                                    </RowActionSlot>
+                                                )}
+                                                {personal && (
+                                                    <RowActionSlot>
+                                                        {item.isLatest && (
+                                                            <SkillAction
+                                                                label={t("删除", "Delete")}
+                                                                danger
+                                                                icon={Trash2}
                                                                 onClick={() => remove(item)}
-                                                            >
-                                                                {t("删除", "Delete")}
-                                                            </Button>
-                                                        </>
-                                                    )}
-                                                </>
-                                            )}
-                                            {manage && item.hasGrant === true && item.enabled && (
-                                                <>
-                                                    {item.scripted && !item.approved && (
-                                                        <Button
-                                                            type="button"
-                                                            disabled={a.busy}
-                                                            onClick={() => mutate(item, "APPROVE")}
-                                                        >
-                                                            {t("批准版本", "Approve version")}
-                                                        </Button>
-                                                    )}
-                                                    <Button
-                                                        type="button"
-                                                        tone="secondary"
-                                                        disabled={a.busy}
-                                                        onClick={() =>
-                                                            mutate(item, item.permitted ? "DISABLE" : "ENABLE")
+                                                            />
+                                                        )}
+                                                    </RowActionSlot>
+                                                )}
+                                                {onSelect && selected && (
+                                                    <SkillAction
+                                                        label={active ? t("移除", "Remove") : t("选择", "Select")}
+                                                        icon={active ? CircleMinus : CirclePlus}
+                                                        disabled={
+                                                            !active &&
+                                                            (!item.permitted ||
+                                                                !item.enabled ||
+                                                                selected.length >= 8 ||
+                                                                !!(item.scripted && !item.approved) ||
+                                                                !!(manage && !item.shared))
                                                         }
-                                                    >
-                                                        {item.permitted ? t("停用", "Disable") : t("启用", "Enable")}
-                                                    </Button>
-                                                </>
-                                            )}
-                                            {onSelect && selected && (
-                                                <Button
-                                                    type="button"
-                                                    disabled={
-                                                        !active &&
-                                                        (!item.permitted ||
-                                                            !item.enabled ||
-                                                            selected.length >= 8 ||
-                                                            !!(item.scripted && !item.approved) ||
-                                                            !!(manage && !item.shared))
-                                                    }
-                                                    onClick={() =>
-                                                        onSelect(
-                                                            active
-                                                                ? selected.filter((v) => v !== item.versionId)
-                                                                : [...selected, item.versionId],
-                                                        )
-                                                    }
-                                                >
-                                                    {active ? t("移除", "Remove") : t("选择", "Select")}
-                                                </Button>
-                                            )}
-                                        </div>
-                                    </td>
+                                                        onClick={() =>
+                                                            onSelect(
+                                                                active
+                                                                    ? selected.filter((v) => v !== item.versionId)
+                                                                    : [...selected, item.versionId],
+                                                            )
+                                                        }
+                                                    />
+                                                )}
+                                            </RowActions>
+                                        </TableActionCell>
+                                    </tr>
+                                );
+                            })}
+                            {!listing.data?.items.length && (
+                                <tr>
+                                    <TableStateCell colSpan={6}>
+                                        {listing.isError && (
+                                            <span role="alert">{t("无法读取 Skill", "Could not load skills")}</span>
+                                        )}
+                                    </TableStateCell>
                                 </tr>
-                            );
-                        })}
-                        {!listing.data?.items.length && (
-                            <tr>
-                                <TableStateCell colSpan={6}>
-                                    {listing.isError
-                                        ? t("无法读取 Skill", "Could not load skills")
-                                        : listing.isPending
-                                          ? t("加载中", "Loading")
-                                          : t("暂无 Skill", "No skills")}
-                                </TableStateCell>
-                            </tr>
-                        )}
-                    </TableBody>
-                </Table>
-            </TableViewport>
-            <div className="vq-skills-line">
-                <Button type="button" tone="secondary" onClick={() => setPage(page - 1)} disabled={page === 1}>
-                    {t("上一页", "Previous")}
-                </Button>
-                {page} / {Math.max(1, listing.data?.totalPages ?? 1)}
-                <Button
-                    type="button"
-                    tone="secondary"
-                    onClick={() => setPage(page + 1)}
-                    disabled={page >= (listing.data?.totalPages ?? 1)}
-                >
-                    {t("下一页", "Next")}
-                </Button>
-            </div>
+                            )}
+                        </TableBody>
+                    </Table>
+                </TableViewport>
+            </DataTable>
             <FormDialog
                 description={t("选择 Markdown 或 ZIP 文件", "Choose a Markdown or ZIP file")}
                 open={upload !== undefined}
@@ -370,9 +412,9 @@ export function SkillLibrary({
                         onSubmit={(event) => {
                             event.preventDefault();
                             const data = new FormData(event.currentTarget);
-                            const file = data.get("file") as File;
+                            const file = selectedFile;
                             void a.submit(async () => {
-                                if (!file.size || file.size > 10485760 || !/[.](zip|md)$/i.test(file.name))
+                                if (!file || !file.size || file.size > 10485760 || !/[.](zip|md)$/i.test(file.name))
                                     throw new Error(
                                         t(
                                             "请上传不超过 10 MiB 的 ZIP 或 Markdown 文件",
@@ -392,42 +434,66 @@ export function SkillLibrary({
                             });
                         }}
                     >
-                        <Field label={t("名称", "Name")} required>
-                            <Input name="name" maxLength={160} required defaultValue={upload?.name} />
-                        </Field>
-                        <Field label={t("编码", "Code")} required>
-                            <Input
-                                name="code"
-                                readOnly={!!upload}
-                                defaultValue={upload?.code}
-                                onInput={(e) => {
-                                    e.currentTarget.value = e.currentTarget.value.toUpperCase();
-                                }}
+                        <div className="vq-skill-fields">
+                            <Field
+                                label={t("名称", "Name")}
                                 required
-                                pattern="[A-Z][A-Z0-9_]{0,63}"
-                            />
-                        </Field>
-                        <Field label={t("说明", "Description")}>
-                            <textarea name="description" rows={3} defaultValue={upload?.description} maxLength={1000} />
-                        </Field>
+                                hint={t(
+                                    "用简短的名称概括用途，最多 160 个字符。",
+                                    "Describe the purpose in up to 160 characters.",
+                                )}
+                            >
+                                <Input name="name" maxLength={160} required defaultValue={upload?.name} />
+                            </Field>
+                            <Field
+                                label={t("编码", "Code")}
+                                required
+                                hint={t(
+                                    "以大写字母开头，仅限大写字母、数字和下划线，最多 64 个字符。",
+                                    "Start with A–Z. Use A–Z, 0–9 and underscores, up to 64 characters.",
+                                )}
+                            >
+                                <Input
+                                    name="code"
+                                    readOnly={!!upload}
+                                    defaultValue={upload?.code}
+                                    onInput={(e) => {
+                                        e.currentTarget.value = e.currentTarget.value.toUpperCase();
+                                    }}
+                                    required
+                                    pattern="[A-Z][A-Z0-9_]{0,63}"
+                                />
+                            </Field>
+                        </div>
                         <Field
-                            label={t("文件", "File")}
-                            required
+                            label={t("说明", "Description")}
                             hint={t(
-                                "Markdown 或包含 SKILL.md 的 ZIP，最大 10 MiB。脚本需经过工作区审批。",
-                                "Markdown or ZIP containing SKILL.md, up to 10 MiB. Scripts require workspace approval.",
+                                "说明适用场景、所需输入和预期结果，最多 1000 个字符。",
+                                "Describe when to use this skill, its inputs and expected results in up to 1,000 characters.",
                             )}
                         >
-                            <input type="file" name="file" accept=".md,.zip" required />
+                            <textarea name="description" rows={3} defaultValue={upload?.description} maxLength={1000} />
                         </Field>
-                        <Button type="submit" disabled={a.busy}>
-                            {t("上传", "Upload")}
-                        </Button>
+                        <SkillFile onChange={setSelectedFile} />
+                        <DialogActions>
+                            <Button
+                                type="button"
+                                tone="secondary"
+                                disabled={a.busy}
+                                onClick={() => setUpload(undefined)}
+                            >
+                                {t("取消", "Cancel")}
+                            </Button>
+                            <Button type="submit" disabled={a.busy}>
+                                {t("上传", "Upload")}
+                            </Button>
+                        </DialogActions>
                     </form>
                 )}
             </FormDialog>
             <FormDialog
                 description={t("删除后工作区将无法继续使用。", "Workspaces will lose access.")}
+                confirmation
                 open={!!removal}
                 title={t("删除 Skill 的全部版本？", "Delete all versions of this skill?")}
                 onOpenChange={() => remove(undefined)}
@@ -494,6 +560,42 @@ export function SkillLibrary({
                     </>
                 )}
             </FormDialog>
+        </div>
+    );
+}
+
+function SkillFile({ onChange }: { onChange: (file?: File) => void }) {
+    const t = useWords();
+    const { getRootProps, getInputProps, isDragActive, acceptedFiles, fileRejections } = useDropzone({
+        onDrop: (files) => onChange(files[0]),
+        multiple: false,
+        maxSize: 10485760,
+        accept: { "text/markdown": [".md"], "application/zip": [".zip"] },
+    });
+    return (
+        <div
+            {...getRootProps({
+                className: "vq-skill-drop",
+                role: "button",
+                "aria-label": t("选择文件", "Browse file"),
+            })}
+            data-active={isDragActive || undefined}
+        >
+            <input {...getInputProps({ name: "file" })} />
+            <span className="vq-skill-upload-icon">
+                <Upload size={28} aria-hidden="true" />
+            </span>
+            <strong>{acceptedFiles[0]?.name ?? t("将文件拖放到此处", "Drop file here")}</strong>
+            <span>
+                {t(
+                    "支持 Markdown 或包含 SKILL.md 的 ZIP，最大 10 MiB。脚本需经工作区审批。",
+                    "Use Markdown or a ZIP containing SKILL.md, up to 10 MiB. Scripts require workspace approval.",
+                )}
+            </span>
+            <u>{t("浏览文件", "Browse file")}</u>
+            {fileRejections.length > 0 && (
+                <span role="alert">{t("请选择一个符合要求的文件", "Choose one supported file")}</span>
+            )}
         </div>
     );
 }

@@ -142,11 +142,11 @@
 }
 
 /*
- * Cap each dimension independently, including when the viewport is smaller than the usual minimum.
+ * Keep the 5:3 frame within both viewport limits. Long descriptions scroll inside the dialog.
  */
 .vq-workspace-dialog[data-vq-confirmation] {
-    --vq-confirmation-max-width: calc(100dvw / 3);
-    --vq-confirmation-max-height: calc(100dvh / 3);
+    --vq-confirmation-max-width: min(calc(100dvw / 3), calc(500dvh / 9));
+    aspect-ratio: 5 / 3;
     box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -155,8 +155,7 @@
     width: max-content;
     min-width: min(400px, var(--vq-confirmation-max-width));
     max-width: var(--vq-confirmation-max-width);
-    min-height: min(185px, var(--vq-confirmation-max-height));
-    max-height: var(--vq-confirmation-max-height);
+    min-height: 0;
     padding: calc(var(--vq-dialog-padding) * 4 / 9);
 }
 .vq-workspace-dialog[data-vq-confirmation] > .vq-dialog-description {

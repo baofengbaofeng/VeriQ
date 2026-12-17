@@ -497,9 +497,9 @@ test("execution environments link to Workspace authentication and credentials", 
     const panel = page.getByRole("tabpanel", { name: "Authentication and credentials" });
     const credentialTab = panel.getByRole("tab", { name: "Credential versions" });
     const adapterTable = panel.getByRole("table", { name: "Authentication adapter versions" });
-    const emptyAdapters = adapterTable.getByRole("cell", { name: "No adapters", exact: true });
+    const emptyAdapters = adapterTable.getByRole("cell", { name: "No data", exact: true });
     const credentialTable = panel.getByRole("table", { name: "Credential version list", exact: true });
-    const emptyCredentials = credentialTable.getByRole("cell", { name: "No credentials", exact: true });
+    const emptyCredentials = credentialTable.getByRole("cell", { name: "No data", exact: true });
     await expect(emptyAdapters).toHaveCSS("text-align", "center");
     await credentialTab.click();
     await expect(emptyCredentials).toHaveCSS("text-align", "center");
@@ -621,7 +621,7 @@ test("Workspace viewers can open the credential tab without loading identity sum
         await search.fill("absent provider");
         await expect(
             providers.getByRole("cell", {
-                name: "No matching providers",
+                name: "No data",
                 exact: true,
             }),
         ).toBeVisible();

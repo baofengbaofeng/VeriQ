@@ -11,6 +11,7 @@ import {
     Fragment,
     isValidElement,
     useContext,
+    useId,
     useLayoutEffect,
     useRef,
     type HTMLAttributes,
@@ -24,7 +25,7 @@ import { SortMenu, type TableSort } from "./table-sort";
 import { Button } from "./Button";
 import { Select, SelectItem } from "./Select";
 import { Spinner } from "./Spinner";
-import { tx, useAppLocale, withoutFinalPeriod } from "../i18n/locale";
+import { tx, useAppLocale } from "../i18n/locale";
 
 type PaginationView = { page: number; pageCount: number; setPage: (page: number) => void };
 
@@ -82,9 +83,13 @@ function tableRows(children: ReactNode, numbered: boolean) {
             return numbered ? cloneElement(row, {}, cloneElement(cell, { colSpan: cell.props.colSpan + 1 })) : row;
         }
         const content = Children.map(row.props.children, (cell) => {
-            if (!isValidElement<{ children?: ReactNode }>(cell) || (cell.type !== "td" && cell.type !== "th"))
+            if (
+                !isValidElement<{ children?: ReactNode; "data-vq-number"?: boolean }>(cell) ||
+                (cell.type !== "td" && cell.type !== "th")
+            )
                 return cell;
             const value = cell.props.children;
+            if (typeof value === "number") return cloneElement(cell, { "data-vq-number": true });
             // Free-form text such as a system log can mention a UUID verbatim.
             if (typeof value !== "string" || value.length !== 36 || compactUuidText(value) === value) return cell;
             return cloneElement(cell, {}, <UuidText>{value}</UuidText>);
@@ -123,6 +128,41 @@ export function Table({
         return () => observer.disconnect();
     }, [numberRows]);
 
+    useLayoutEffect(() => {
+        const element = table.current;
+        if (!element) return;
+        const align = () => {
+            const header = element.tHead?.rows;
+            if (!header || header.length !== 1) return;
+            const columns = new Set<number>();
+            const rows = Array.from(element.rows);
+            for (const row of rows) {
+                for (const cell of row.cells) {
+                    if (cell.colSpan !== 1 || cell.classList.contains("vq-table-action-column")) continue;
+                    if (
+                        cell.matches(".vq-table-center,[data-vq-number],[data-column-id=status]") ||
+                        cell.querySelector(".vq-state, [data-slot=badge]")
+                    )
+                        columns.add(cell.cellIndex);
+                }
+            }
+            for (const row of rows) {
+                for (const cell of row.cells) {
+                    cell.toggleAttribute("data-vq-center", cell.colSpan === 1 && columns.has(cell.cellIndex));
+                }
+            }
+        };
+        align();
+        // Nested row components can change independently of the table shell.
+        const observer = new MutationObserver(align);
+        observer.observe(element, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["data-vq-number", "data-column-id"],
+        });
+        return () => observer.disconnect();
+    }, []);
     const classes = appearance === "standard" ? ["vq-user-table", className].filter(Boolean).join(" ") : className;
     const sections = Children.map(children, (section) => {
         if (!isValidElement<{ children?: ReactNode }>(section)) return section;
@@ -191,26 +231,12 @@ export const TableViewport = forwardRef<
 );
 TableViewport.displayName = "TableViewport";
 
-function tableStateContent(children: ReactNode): ReactNode {
-    return Children.map(children, (child) => {
-        if (typeof child === "string") return withoutFinalPeriod(child);
-        if (
-            isValidElement<{ children?: ReactNode }>(child) &&
-            (child.type === "span" || child.type === "p" || child.type === Fragment)
-        ) {
-            return cloneElement(child, {}, tableStateContent(child.props.children));
-        }
-        return child;
-    });
-}
-
-/**
- * Empty, loading and no-match states occupy a normal row without affecting the table headings.
- */
+/** Ordinary empty rows share one label. Keep explicit errors, retry controls and spinner nodes intact. */
 export function TableStateCell({ className, children, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
+    useAppLocale();
     return (
         <td {...props} className={className ? `vq-table-empty ${className}` : "vq-table-empty"}>
-            {tableStateContent(children)}
+            {isValidElement(children) ? children : tx("No data")}
         </td>
     );
 }
@@ -263,6 +289,7 @@ export function DataTable<Row>({
     label,
     view,
     searchLabel,
+    searchHint,
     searchMaxLength = 254,
     exportColumns,
     exportAllowed = true,
@@ -279,6 +306,7 @@ export function DataTable<Row>({
     label: string;
     view?: TableDataView<Row>;
     searchLabel?: string;
+    searchHint?: string;
     searchMaxLength?: number;
     exportColumns?: readonly TableExportColumn<Row>[];
     exportAllowed?: boolean;
@@ -319,7 +347,13 @@ export function DataTable<Row>({
         count: count === undefined ? undefined : format.format(count),
     };
     const search = searchLabel && (
-        <TableSearch label={searchLabel} value={view.search} onChange={view.setSearch} maxLength={searchMaxLength} />
+        <TableSearch
+            hint={searchHint}
+            label={searchLabel}
+            value={view.search}
+            onChange={view.setSearch}
+            maxLength={searchMaxLength}
+        />
     );
     const size = (
         <div className="vq-data-table-size">
@@ -432,6 +466,7 @@ export function TableBody({
  * icon and input styling, so multi-table pages can distinguish their search fields.
  */
 export function TableSearch({
+    hint,
     label,
     value,
     onChange,
@@ -441,8 +476,10 @@ export function TableSearch({
     value: string;
     onChange: (value: string) => void;
     maxLength?: number;
+    hint?: string;
 }) {
-    return (
+    const hintId = useId();
+    const control = (
         <div className="vq-user-search">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
                 <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
@@ -450,6 +487,7 @@ export function TableSearch({
             </svg>
             <input
                 type="search"
+                aria-describedby={hint ? hintId : undefined}
                 aria-label={label}
                 placeholder={label}
                 value={value}
@@ -457,6 +495,16 @@ export function TableSearch({
                 onChange={(event) => onChange(event.currentTarget.value)}
             />
         </div>
+    );
+    return hint ? (
+        <div className="vq-table-search-field">
+            {control}
+            <span className="vq-field-hint" id={hintId}>
+                {hint}
+            </span>
+        </div>
+    ) : (
+        control
     );
 }
 

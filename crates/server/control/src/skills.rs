@@ -32,6 +32,8 @@ struct Page {
     size: Option<i64>,
     q: String,
     manage: bool,
+    kinds: String,
+    sort: String,
     workspace: Option<Uuid>,
 }
 
@@ -41,6 +43,21 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
     let p: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     checked(p.q.chars().count() <= 200 && r.body.is_empty(), INVALID)?;
     let (page, size) = collection::pagination(p.page, p.size.or(Some(25)), &p.q)?;
+    collection::selection(&p.kinds, &["script", "document"])?;
+    let kind = match p.kinds.as_str() {
+        "script" => " AND v.scripted=1",
+        "document" => " AND v.scripted=0",
+        _ => "",
+    };
+    let order = collection::order(
+        &p.sort,
+        &[
+            ("createdAt", "v.created_at"),
+            ("revision", "v.revision"),
+            ("kind", "v.scripted"),
+        ],
+        "v.created_at DESC,v.id DESC",
+    )?;
     let w = match (access, p.workspace) {
         (None, Some(wid)) => auth::access(db, uid, &wid.to_string()).await?.w,
         (Some(a), None) => a.w,
@@ -56,7 +73,7 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
         VISIBLE
     };
     let scope = format!(
-        "{JOIN} WHERE {allowed} AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',s.code,v.name,v.description)))>0"
+        "{JOIN} WHERE {allowed}{kind} AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',s.code,v.name,v.description)))>0"
     );
     let total: i64 = query_scalar(&format!("SELECT COUNT(*) {scope}"))
         .bind(w)
@@ -80,7 +97,7 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
         g.enabled as permitted,g.shared,g.approved,
         (SELECT COUNT(*) FROM skill_executions x WHERE x.version_id=v.id
             AND (x.created_by=? OR x.workspace_id=?)) AS uses_count {eligibility}
-        {scope} ORDER BY v.created_at DESC,v.id DESC LIMIT ? OFFSET ?"
+        {scope} ORDER BY {order} LIMIT ? OFFSET ?"
     ))
     .bind(uid)
     .bind(w)

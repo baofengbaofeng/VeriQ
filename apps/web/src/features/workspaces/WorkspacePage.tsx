@@ -832,8 +832,10 @@ function WorkspaceMembers({
                                             <th>{tx("ID")}</th>
                                             <th className="vq-directory-email">{tx("Email")}</th>
                                             <th className="vq-directory-name">{tx("Display name")}</th>
-                                            <th className="vq-table-compact">{tx("Account status")}</th>
-                                            <th className="vq-table-compact">{tx("System administrator")}</th>
+                                            <th className="vq-table-center vq-table-compact">{tx("Account status")}</th>
+                                            <th className="vq-table-center vq-table-compact">
+                                                {tx("System administrator")}
+                                            </th>
                                             <th className="vq-table-compact">{tx("Created")}</th>
                                             <th className="vq-table-compact">{tx("Membership")}</th>
                                             {canManage && <TableActionHeader className="vq-workspace-actions-column" />}
@@ -1132,7 +1134,7 @@ function WorkspaceMembers({
                                             <th>{tx("ID")}</th>
                                             <th>{tx("Email")}</th>
                                             <th className="vq-table-compact">{tx("Role")}</th>
-                                            <th className="vq-table-compact">{tx("Status")}</th>
+                                            <th className="vq-table-center vq-table-compact">{tx("Status")}</th>
                                             <th className="vq-table-compact">{tx("Created")}</th>
                                             <th className="vq-table-compact">{tx("Expires")}</th>
                                             <TableActionHeader

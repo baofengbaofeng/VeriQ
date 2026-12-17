@@ -405,7 +405,7 @@ test("workspace identity tables search across pages without displaying credentia
     expect(csv).not.toContain('"sample_0"');
     expect(csv).not.toContain("private-fixture");
     await credentialSearch.fill("private-fixture");
-    await expect(credentials).toContainText("No matching credential versions");
+    await expect(credentials).toContainText("No data");
 });
 
 /**

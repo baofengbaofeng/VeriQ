@@ -362,9 +362,9 @@
                     "maxLength": 160
                 },
                 "preview": {
+                    "description": "Up to 160 characters in lists. The authorized detail includes the complete reply.",
                     "type": "string",
-                    "minLength": 0,
-                    "maxLength": 120
+                    "minLength": 0
                 }
             },
             "required": [

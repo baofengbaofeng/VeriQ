@@ -1991,7 +1991,13 @@ for (const op of [
         }),
     );
     const skillVersion = "skills/{id}";
-    read("skills", { ...paging, q: { type: "string", maxLength: 200 }, manage: flag });
+    const skillQuery = {
+        ...table("createdAt|revision|kind"),
+        size: { ...paging.size, default: 25 },
+        q: { type: "string", maxLength: 200 },
+        kinds: { type: "string", pattern: "^(script|document|script,document|document,script)$" },
+    };
+    read("skills", { ...skillQuery, manage: flag });
     read(skillVersion);
     path(
         "post",
@@ -2011,9 +2017,7 @@ for (const op of [
     const personal = api + "account/skills";
     path("get", personal);
     for (const [name, schema] of Object.entries({
-        page: paging.page,
-        size: paging.size,
-        q: { type: "string", maxLength: 200 },
+        ...skillQuery,
         workspace: { type: "string", format: "uuid" },
     }))
         paths[personal].get.parameters.push({ name, in: "query", schema });

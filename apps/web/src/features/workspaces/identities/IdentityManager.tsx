@@ -863,6 +863,7 @@ function IdentityForms({
                             label={tx("Authentication adapter versions")}
                             view={adapterTable}
                             searchLabel={tx("Search adapter versions")}
+                            searchHint={tx("Adapter search guidance")}
                             paginationLabel={tx("Adapter table pagination")}
                             busy={busy || adapters.isFetching || adapters.isError}
                             exportColumns={[
@@ -887,7 +888,7 @@ function IdentityForms({
                                             <th scope="col">{tx("身份路径 / Identity path")}</th>
                                             <th scope="col">{tx("Identity field path")}</th>
                                             <th scope="col">{tx("Version ID")}</th>
-                                            <th scope="col" className="vq-table-compact">
+                                            <th scope="col" className="vq-table-center vq-table-compact">
                                                 {tx("Status")}
                                             </th>
                                             <TableActionHeader />
@@ -1159,6 +1160,7 @@ function IdentityForms({
                             label={tx("Credential version list")}
                             view={credentialTable}
                             searchLabel={tx("Search credential versions")}
+                            searchHint={tx("Credential search guidance")}
                             paginationLabel={tx("Credential table pagination")}
                             busy={busy || credentials.isFetching || credentials.isError}
                             exportColumns={[
@@ -1178,7 +1180,7 @@ function IdentityForms({
                                             <th scope="col">{tx("引用 Key / Secret ref")}</th>
                                             <th scope="col">{tx("Version ID")}</th>
                                             <th scope="col">{tx("Allowed identities")}</th>
-                                            <th scope="col" className="vq-table-compact">
+                                            <th scope="col" className="vq-table-center vq-table-compact">
                                                 {tx("Status")}
                                             </th>
                                             <TableActionHeader />

@@ -3,7 +3,7 @@ import { useAgentWorkspaceReadAccess } from "./sessions/workspace-read-access";
 import { useMemo, useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Checkbox } from "@veriq/ui";
-import { Button, Field, Input } from "../../components";
+import { Button, Field } from "../../components";
 import { FormDialog } from "../../components/FormDialog";
 import { Notice, useAction } from "../../components/ui";
 import { request } from "../../transport/api";
@@ -33,22 +33,6 @@ function useProfile(w: string, owner: string) {
         queryFn: ({ signal }) => request<Profile>(path(w), "GET", undefined, signal),
         gcTime: 0,
     });
-}
-export function AgentSummary({ workspace, owner }: { workspace: string; owner: string }) {
-    const profile = useProfile(workspace, owner);
-    const model = useQuery({
-        queryKey: ["workspace", workspace, "agent", owner, "settings"],
-        queryFn: ({ signal }) => new CloudAgentAdapter(workspace).settings(signal),
-    });
-    const t = useWords();
-    return (
-        <span>
-            {profile.data?.name ?? "VeriQ"} ·{" "}
-            {model.data?.providerStatus === "READY"
-                ? t("模型就绪", "Model ready")
-                : t("模型未就绪", "Model unavailable")}
-        </span>
-    );
 }
 export function AgentPreferences({
     workspace,
@@ -114,87 +98,106 @@ function AuthorizedPreferences({
         t = useWords(),
         cache = useQueryClient();
     return (
-        <div className="vq-skills">
-            <h3>{t("模型设置", "Model settings")}</h3>
-            <ModelSettingsForm
-                workspace={workspace}
-                owner={owner}
-                signal={signal}
-                adapter={adapter}
-                providers={providers}
-                settings={settings}
-                settingsKey={key}
-            />
+        <div className="vq-agent-preferences vq-ai-generation-workbench vq-skills">
+            <section className="vq-ai-request-group">
+                <h3>{t("模型设置", "Model settings")}</h3>
+                <p className="vq-ai-request-note">
+                    {t(
+                        "选择工作区默认模型和 Agent 对话使用的模型。",
+                        "Choose the workspace default and the model used for Agent conversations.",
+                    )}
+                </p>
+                <ModelSettingsForm
+                    workspace={workspace}
+                    owner={owner}
+                    signal={signal}
+                    adapter={adapter}
+                    providers={providers}
+                    settings={settings}
+                    settingsKey={key}
+                />
+            </section>
             {profile.isError && <p role="alert">{t("无法读取 Agent 设置", "Could not load Agent settings")}</p>}
             {p && (
                 <>
-                    <h3>{t("Agent 定义与分析权限", "Agent definition and analysis permissions")}</h3>
-                    <Field label={t("Agent 名称", "Agent name")} required>
-                        <Input
-                            value={p.name}
-                            disabled={!can}
-                            maxLength={80}
-                            onChange={(e) => setDraft({ ...p, name: e.target.value })}
-                        />
-                    </Field>
-                    <Field label={t("角色和职责", "Role and responsibilities")}>
-                        <textarea
-                            rows={3}
-                            disabled={!can}
-                            value={p.definition}
-                            maxLength={4000}
-                            onChange={(e) => setDraft({ ...p, definition: e.target.value })}
-                        />
-                    </Field>
-                    <Field
-                        label={t("默认提示词", "Default prompt")}
-                        hint={t(
-                            "新对话使用保存时的配置，历史对话保留原定义。请勿输入凭证。",
-                            "New sessions use this configuration. Existing sessions keep their original instructions. Do not include secrets.",
-                        )}
-                    >
-                        <textarea
-                            rows={5}
-                            disabled={!can}
-                            value={p.prompt}
-                            maxLength={8000}
-                            onChange={(e) => setDraft({ ...p, prompt: e.target.value })}
-                        />
-                    </Field>
-                    {(
-                        [
-                            ["autoReport", "自动生成报告", "Generate reports automatically"],
+                    <section className="vq-ai-request-group">
+                        <h3>{t("Agent 定义与分析权限", "Agent definition and analysis permissions")}</h3>
+                        <p className="vq-ai-request-note">
+                            {t(
+                                "设置新对话的指令，并限制自动分析可使用的数据。",
+                                "Set instructions for new conversations and control which data automated analysis may use.",
+                            )}
+                        </p>
+                        <Field
+                            label={t("角色和职责", "Role and responsibilities")}
+                            hint={t(
+                                "描述 Agent 负责的任务和工作范围，最多 4000 个字符。",
+                                "Describe the Agent’s tasks and scope in up to 4,000 characters.",
+                            )}
+                        >
+                            <textarea
+                                rows={3}
+                                disabled={!can}
+                                value={p.definition}
+                                maxLength={4000}
+                                onChange={(e) => setDraft({ ...p, definition: e.target.value })}
+                            />
+                        </Field>
+                        <Field
+                            label={t("默认提示词", "Default prompt")}
+                            hint={t(
+                                "新对话使用保存时的配置，历史对话保留原定义。请勿输入凭证。",
+                                "New sessions use this configuration. Existing sessions keep their original instructions. Do not include secrets.",
+                            )}
+                        >
+                            <textarea
+                                rows={5}
+                                disabled={!can}
+                                value={p.prompt}
+                                maxLength={8000}
+                                onChange={(e) => setDraft({ ...p, prompt: e.target.value })}
+                            />
+                        </Field>
+                        {(
                             [
-                                "autoAnalyze",
-                                "失败时自动分析（需要可用模型，可能产生费用）",
-                                "Analyze failures automatically (model charges may apply)",
-                            ],
-                            ["logs", "允许向模型提供关联日志", "Allow correlated logs in model context"],
-                            [
-                                "repositories",
-                                "允许向模型提供源码与知识库片段",
-                                "Allow repository excerpts in model context",
-                            ],
-                            [
-                                "database",
-                                "允许向模型提供非敏感任务的数据库验证结论",
-                                "Allow database verdicts for non-sensitive runs",
-                            ],
-                        ] as const
-                    ).map(([k, zh, en]) => (
-                        <label key={k} className="vq-skills-line">
-                            <Checkbox checked={p[k]} disabled={!can} onChange={() => setDraft({ ...p, [k]: !p[k] })} />
-                            {t(zh, en)}
-                        </label>
-                    ))}
+                                ["autoReport", "自动生成报告", "Generate reports automatically"],
+                                [
+                                    "autoAnalyze",
+                                    "失败时自动分析（需要可用模型，可能产生费用）",
+                                    "Analyze failures automatically (model charges may apply)",
+                                ],
+                                ["logs", "允许向模型提供关联日志", "Allow correlated logs in model context"],
+                                [
+                                    "repositories",
+                                    "允许向模型提供源码与知识库片段",
+                                    "Allow repository excerpts in model context",
+                                ],
+                                [
+                                    "database",
+                                    "允许向模型提供非敏感任务的数据库验证结论",
+                                    "Allow database verdicts for non-sensitive runs",
+                                ],
+                            ] as const
+                        ).map(([k, zh, en]) => (
+                            <label key={k} className="vq-skills-line">
+                                <Checkbox
+                                    checked={p[k]}
+                                    disabled={!can}
+                                    onChange={() => setDraft({ ...p, [k]: !p[k] })}
+                                />
+                                {t(zh, en)}
+                            </label>
+                        ))}
+                    </section>
                     {can && (
-                        <>
-                            <h3>
+                        <section className="vq-ai-request-group">
+                            <h3>{t("工作区 Skill", "Workspace skills")}</h3>
+                            <p className="vq-ai-request-note">
                                 {t(
-                                    "工作区 Skill · 为新对话选择默认版本",
-                                    "Workspace skills · Select defaults for new conversations",
+                                    "为新对话选择默认版本，最多可选 8 个。",
+                                    "Select up to eight default versions for new conversations.",
                                 )}
-                            </h3>
+                            </p>
                             {p.defaultSkills.length > 0 && (
                                 <div className="vq-skills">
                                     {p.defaultSkills.map((id) => (
@@ -250,7 +253,7 @@ function AuthorizedPreferences({
                                     {t("保存 Agent 设置", "Save Agent settings")}
                                 </Button>
                             </div>
-                        </>
+                        </section>
                     )}
                 </>
             )}

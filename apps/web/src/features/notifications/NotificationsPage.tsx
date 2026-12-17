@@ -5,6 +5,10 @@ import { PageLoading } from "../../components/PageLoading";
  * switching filters preserves the account menu's unified unread count and read watermark.
  */
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { TopPopover } from "../../components/TopPopover";
+import { Spinner } from "../../components/Spinner";
+import { Markdown } from "../agent/conversation/Markdown";
+import type { InboxNotification } from "./model";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
@@ -28,6 +32,34 @@ import {
 } from "./NoticeContent";
 import { notificationApi } from "./transport";
 import "./notifications.css";
+
+/** Fetch only while mounted in the open popover. Never mark an item read on hover. */
+function ReplyContent({ row }: { row: Extract<InboxNotification, { kind: "AGENT_REPLY" }> }) {
+    const { owner, signal, accessGeneration } = useInbox();
+    const detail = useQuery({
+        queryKey: [...inboxKey(owner), "reply", row.id, accessGeneration],
+        enabled: !!signal && !signal.aborted,
+        queryFn: ({ signal: request }) =>
+            notificationApi.detail(row.id, signal ? AbortSignal.any([signal, request]) : request),
+        gcTime: 0,
+        retry: false,
+        refetchOnMount: "always",
+    });
+    if (!signal || signal.aborted || detail.isError)
+        return <span role="alert">{tx("This notification or its target is no longer available.")}</span>;
+    if (!detail.isFetchedAfterMount || !detail.data) return <Spinner size="compact" label={tx("Loading VeriQ…")} />;
+    const reply = detail.data;
+    if (reply.kind !== "AGENT_REPLY" || reply.turnId !== row.turnId || reply.workspaceId !== row.workspaceId)
+        return <span role="alert">{tx("This notification or its target is no longer available.")}</span>;
+    return (
+        <>
+            <div>
+                {reply.workspaceName} · {reply.sessionTitle}
+            </div>
+            <Markdown staticTables>{reply.preview}</Markdown>
+        </>
+    );
+}
 
 const identifier = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -217,7 +249,7 @@ export function NotificationsPage() {
                                 <th scope="col" className="vq-table-compact">
                                     {tx("Time")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Status")}
                                 </th>
                                 <TableActionHeader scope="col" />
@@ -227,7 +259,19 @@ export function NotificationsPage() {
                             {rows.map((row) => (
                                 <tr key={row.id}>
                                     <td className="vq-notice-kind">{noticeTitle(row)}</td>
-                                    <td className="vq-table-summary">{noticeMessage(row, language)}</td>
+                                    <td className="vq-table-summary">
+                                        <TopPopover
+                                            className="vq-message-trigger"
+                                            trigger={noticeMessage(row, language)}
+                                            title={noticeTitle(row)}
+                                        >
+                                            {row.kind === "AGENT_REPLY" ? (
+                                                <ReplyContent row={row} />
+                                            ) : (
+                                                noticeMessage(row, language)
+                                            )}
+                                        </TopPopover>
+                                    </td>
                                     <td>
                                         <NoticeTime stamp={row.occurredAt} />
                                     </td>

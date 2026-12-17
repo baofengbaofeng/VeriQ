@@ -144,13 +144,13 @@ export function ServiceAccounts({
     const addedColumns = [
         {
             label: tx("Active token count"),
-            className: "vq-plan-numeric",
+            className: "vq-table-center vq-plan-numeric",
             value: (row: S["ServiceAccountDTO"]) =>
                 row.activeTokenCount === undefined ? undefined : formatCount.format(row.activeTokenCount),
         },
         {
             label: tx("Owned registered device count"),
-            className: "vq-plan-numeric",
+            className: "vq-table-center vq-plan-numeric",
             value: (row: S["ServiceAccountDTO"]) =>
                 row.registeredDeviceCount === undefined ? undefined : formatCount.format(row.registeredDeviceCount),
         },
@@ -608,7 +608,7 @@ export function ServiceAccounts({
                                                 </th>
                                                 <th scope="col">{tx("操作 / Operations")}</th>
                                                 <th scope="col">{tx("授权计划 / Allowed plans")}</th>
-                                                <th scope="col" className="vq-table-compact">
+                                                <th scope="col" className="vq-table-center vq-table-compact">
                                                     {tx("Status")}
                                                 </th>
                                                 <TableActionHeader scope="col" />

@@ -488,10 +488,13 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                             <th scope="col" className="vq-table-compact">
                                                 {tx("Overlap policy")}
                                             </th>
-                                            <th scope="col" className="vq-plan-numeric vq-table-compact">
+                                            <th
+                                                scope="col"
+                                                className="vq-table-center vq-plan-numeric vq-table-compact"
+                                            >
                                                 {tx("Revision")}
                                             </th>
-                                            <th scope="col" className="vq-table-compact">
+                                            <th scope="col" className="vq-table-center vq-table-compact">
                                                 {tx("Status")}
                                             </th>
                                             <TableActionHeader scope="col" />

@@ -115,10 +115,15 @@ fn outcome() -> String {
 pub(super) const STATUS:&str="CASE WHEN l.consumed_at IS NOT NULL THEN 'ACCEPTED'
  WHEN l.deleted=1 OR issuer.id IS NULL OR issuer.deleted=1 OR NOT JSON_CONTAINS(issuer.permissions,JSON_QUOTE('manage_members')) OR issuer.revision<>l.issuer_revision THEN 'REVOKED'
  WHEN l.expires_at<=UTC_TIMESTAMP(6) THEN 'EXPIRED' ELSE 'PENDING' END";
-fn projection() -> String {
+fn projection(full: bool) -> String {
+    let answer = if full {
+        "COALESCE(t.answer,ast.answer)"
+    } else {
+        "LEFT(COALESCE(t.answer,ast.answer),160)"
+    };
     format!("SELECT n.public_id,n.kind,n.sequence_no,n.occurred_at,n.read_at,w.public_id AS wid,w.name,n.link_id,
     l.public_id AS invitation,l.role,COALESCE(profile.display_name,'') AS issuer_name,{STATUS} AS invitation_status,
-    c.public_id AS session_id,c.title,COALESCE(t.public_id,ast.public_id) AS turn,LEFT(COALESCE(t.answer,ast.answer),160) AS preview,
+    c.public_id AS session_id,c.title,COALESCE(t.public_id,ast.public_id) AS turn,{answer} AS preview,
     p.name AS plan,r.public_id AS run,
     {} AS outcome FROM account_notifications n {JOINS} {}",outcome(),scope())
 }
@@ -238,7 +243,7 @@ async fn list(db: &mut Db, uid: i64, args: &str, position: i64) -> Result<Respon
     .await?;
     let rows = query(&format!(
         "{}{filter} ORDER BY {order} LIMIT ? OFFSET ?",
-        projection()
+        projection(false)
     ))
     .bind(uid)
     .bind(f.unread)
@@ -258,8 +263,9 @@ async fn list(db: &mut Db, uid: i64, args: &str, position: i64) -> Result<Respon
     .await?;
     let items: Vec<_> = rows.iter().map(|row| item(row, f.delivery_order)).collect();
     let mut data = json!({"items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size,"unreadCount":unread,"readThrough":through.unwrap_or_else(||Uuid::nil().to_string())});
+    // Responses to the list and overview may arrive out of order.
+    data["deliveryThrough"] = json!(position.to_string());
     if f.delivery_order {
-        data["deliveryThrough"] = json!(position.to_string());
         data["deliveryRevision"] = json!(revision);
     }
     Ok(response(data))
@@ -279,7 +285,7 @@ struct Seen {
 }
 async fn detail(db: &mut Db, uid: i64, key: &str) -> Result<MySqlRow> {
     let id = Uuid::parse_str(key).map_err(|_| INVALID)?;
-    Ok(query(&format!("{} AND n.public_id=?", projection()))
+    Ok(query(&format!("{} AND n.public_id=?", projection(true)))
         .bind(uid)
         .bind(id.to_string())
         .fetch_one(db)

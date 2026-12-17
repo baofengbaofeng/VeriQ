@@ -3049,6 +3049,9 @@ export interface NotificationAgentReplyDTO {
   sessionId: Id;
   turnId: Id;
   sessionTitle: string;
+  /**
+   * Up to 160 characters in lists. The authorized detail includes the complete reply.
+   */
   preview: string;
 }
 /**

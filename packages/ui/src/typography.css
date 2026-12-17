@@ -43,6 +43,42 @@ body {
     font-size: inherit;
 }
 
+/* Control values and options stay regular even inside a bold field label or table header. */
+:root
+    body
+    :is(
+        input,
+        textarea,
+        select,
+        option,
+        .vq-filter-button,
+        .vq-select-trigger,
+        .vq-dropdown-item,
+        .vq-select-item,
+        .vq-combobox-tags,
+        [role="combobox"],
+        [role="option"],
+        [role="menuitem"],
+        [role="menuitemradio"],
+        [role="menuitemcheckbox"]
+    ),
+:root
+    body
+    :is(
+        .vq-dropdown-item,
+        .vq-select-trigger,
+        .vq-select-item,
+        .vq-combobox-tags,
+        [role="combobox"],
+        [role="option"],
+        [role="menuitem"],
+        [role="menuitemradio"],
+        [role="menuitemcheckbox"]
+    )
+    :is(span, strong, b, code) {
+    font-weight: 400;
+}
+
 /*
  * The embedded viewer includes upstream text styles. Apply the interface typography to its chrome
  *    while retaining icon fonts and the source and terminal fonts. The recording stays in its own frame.

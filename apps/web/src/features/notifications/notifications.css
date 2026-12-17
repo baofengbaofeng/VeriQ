@@ -6,14 +6,10 @@
     box-shadow: 0 0 0 2px var(--vq-surface);
     pointer-events: none;
 }
-.vq-user-trigger > .vq-notification-dot {
+.vq-account-avatar > .vq-notification-dot {
     position: absolute;
-    inset-block-start: 3px;
-    inset-inline-end: 3px;
-}
-.vq-user-trigger[aria-expanded="true"] > .vq-notification-dot,
-.vq-sidebar-account-row:hover .vq-user-trigger > .vq-notification-dot {
-    visibility: hidden;
+    inset-block-start: -2px;
+    inset-inline-end: -2px;
 }
 .vq-menu-unread {
     inline-size: 16px;
@@ -145,4 +141,20 @@
 }
 .vq-notification-detail h2 {
     margin: 0;
+}
+
+:root table[data-vq-table] .vq-table-summary > .vq-message-trigger {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
 }

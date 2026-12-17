@@ -289,7 +289,7 @@ for (const scenario of [
                 await expect(panel.getByRole("button", { name: "Inspect device" })).toHaveCount(0);
                 await expect(panel.getByRole("tab", { name: "Registered devices", selected: true })).toBeVisible();
             } else {
-                await expect(panel.getByText("No service accounts yet", { exact: true })).toBeVisible();
+                await expect(panel.getByText("No data", { exact: true })).toBeVisible();
                 await expect(panel.getByRole("tab", { name: "Plan tokens", exact: true })).toBeVisible();
                 await expect(panel.getByRole("heading", { name: "Plan list", exact: true })).toHaveCount(0);
                 expect(paths.has(`/api/v1/workspaces/${workspaceId}/execution-plans`)).toBe(false);

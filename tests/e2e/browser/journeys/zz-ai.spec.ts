@@ -67,7 +67,7 @@ test("AI configuration keeps generation unavailable in a workspace without a pro
     await openAiSection(page, "history");
     const history = page.getByRole("region", { name: "Call history" });
     await expect(history.getByRole("columnheader")).toHaveCount(10);
-    await expect(history.getByRole("cell", { name: "No model calls in this Workspace" })).toBeVisible();
+    await expect(history.getByRole("cell", { name: "No data" })).toBeVisible();
 });
 
 import { createServer, type Server } from "node:http";
@@ -919,7 +919,7 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
         await openAiSection(page, "history");
         const emptyTable = page.getByRole("region", { name: "Call history" }).getByRole("table");
         await expect(emptyTable.getByRole("columnheader")).toHaveCount(10);
-        await expect(emptyTable.getByRole("cell", { name: "No model calls in this Workspace" })).toBeVisible();
+        await expect(emptyTable.getByRole("cell", { name: "No data" })).toBeVisible();
         await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
         await expect(page.getByRole("dialog", { name: "Proposed output · Completed" })).toBeHidden();
         expect(calls).toBe(priorCalls + 1);

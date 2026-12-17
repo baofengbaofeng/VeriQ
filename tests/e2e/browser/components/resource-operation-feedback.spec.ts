@@ -762,7 +762,7 @@ test("provider save and Agent model settings show completed write results", asyn
     await expect(filter).toBeFocused();
     await expect(
         panel.getByRole("cell", {
-            name: "No matching providers",
+            name: "No data",
             exact: true,
         }),
     ).toBeVisible();

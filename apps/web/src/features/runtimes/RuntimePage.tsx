@@ -404,10 +404,10 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                                         <th scope="col" className="vq-table-compact">
                                             {tx("Device owner type")}
                                         </th>
-                                        <th scope="col" className="vq-table-compact">
+                                        <th scope="col" className="vq-table-center vq-table-compact">
                                             {tx("Status")}
                                         </th>
-                                        <th scope="col" className="vq-table-compact">
+                                        <th scope="col" className="vq-table-center vq-table-compact">
                                             {tx("Current trust")}
                                         </th>
                                         <th scope="col" className="vq-table-compact">
@@ -1009,13 +1009,13 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                 <th scope="col" className="vq-table-compact">
                                     {tx("Last token issued at")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Status")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Active token count")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Owned registered device count")}
                                 </th>
                                 {!workspace.archived && (

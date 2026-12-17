@@ -251,7 +251,7 @@ export function MemberRoster({ ws, refresh }: Management) {
                                 <th className="vq-directory-email">{tx("Email")}</th>
                                 <th className="vq-directory-name">{tx("Display name")}</th>
                                 <th className="vq-table-compact">{tx("Role")}</th>
-                                <th className="vq-table-compact">{tx("Membership status")}</th>
+                                <th className="vq-table-center vq-table-compact">{tx("Membership status")}</th>
                                 {manage && <TableActionHeader className="vq-workspace-actions-column" />}
                             </tr>
                         </thead>

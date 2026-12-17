@@ -1,3 +1,5 @@
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
 /**
  * The list and detail view reuse the same notification summaries and actions; wording comes from the constrained
@@ -54,7 +56,12 @@ export function noticeMessage(row: InboxNotification, language: AppLanguage) {
     let message = heading;
     if (row.kind === "WORKSPACE_INVITED") message = description;
     if (row.kind === "AGENT_REPLY" && description) {
-        message = `${heading}${chinese ? "：" : ": "}${description}`;
+        const text = DOMPurify.sanitize(marked.parse(description, { async: false }), {
+            ALLOWED_TAGS: [],
+            ALLOWED_ATTR: [],
+            RETURN_DOM_FRAGMENT: true,
+        }).textContent?.trim();
+        message = text ? `${heading}${chinese ? "：" : ": "}${text}` : heading;
     }
     const workspace = chinese ? `【${row.workspaceName}】` : `[${row.workspaceName}]`;
     const suffix = status ? (chinese ? `（${status}）` : ` (${status})`) : "";
@@ -118,7 +125,14 @@ export function NoticeActions({ row, details = false }: { row: InboxNotification
  */
 export function MarkInboxRead({ list, receivedAt = 0 }: { list?: InboxPage; receivedAt?: number }) {
     const { snapshot, snapshotTime, busy, markAll } = useInbox();
-    const current = list && (!snapshot || receivedAt >= snapshotTime) ? list : snapshot;
+    const current =
+        list && snapshot?.deliveryThrough && list.deliveryThrough && list.deliveryThrough !== snapshot.deliveryThrough
+            ? BigInt(list.deliveryThrough) > BigInt(snapshot.deliveryThrough)
+                ? list
+                : snapshot
+            : list && (!snapshot || receivedAt >= snapshotTime)
+              ? list
+              : snapshot;
     return (
         <Button
             tone="primary"

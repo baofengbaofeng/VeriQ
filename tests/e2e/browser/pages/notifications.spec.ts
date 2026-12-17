@@ -80,6 +80,11 @@ test("notification actions appear in Chinese and align to the right", async ({ p
             preview: "A synthetic reply",
         },
     ];
+    await page.route("**/api/v1/notifications/" + items[1].id, (route) =>
+        route.fulfill({
+            json: { ...items[1], preview: "**Formatted**\n\n" + "- More details\n".repeat(50) + "\nLast paragraph" },
+        }),
+    );
     const releaseSearch = Promise.withResolvers<void>();
     await page.route("**/api/v1/notifications?*", async (route) => {
         const searching = new URL(route.request().url()).searchParams.get("q") === "not in inbox";
@@ -122,6 +127,17 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     await expect(invitation.getByRole("cell").nth(2)).toHaveText(/^【Invitation workspace】Inviter.*（待接受）$/u);
     await expect(table.getByRole("button", { name: "跳转", exact: true })).toHaveCount(2);
     const tableReply = table.getByRole("row").filter({ hasText: sessionTitle });
+    await tableReply.locator(".vq-message-trigger").hover();
+    const popup = page.locator(".vq-popover-scroll");
+    await expect(popup.locator("strong")).toHaveText("Formatted");
+    await expect(popup).toContainText("Last paragraph");
+    expect(await popup.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    await popup.hover();
+    await page.mouse.wheel(0, 200);
+    await expect.poll(() => popup.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    await expect(tableReply.getByText("未读", { exact: true })).toBeVisible();
     const tableActions = [
         table.getByRole("button", { name: "接受邀请", exact: true }),
         tableReply.getByRole("button", { name: "跳转", exact: true }),
@@ -143,7 +159,7 @@ test("notification actions appear in Chinese and align to the right", async ({ p
         releaseSearch.resolve();
     }
     await expect(loading).toHaveCount(0);
-    await expect(table.getByRole("status")).toHaveText("没有匹配的通知");
+    await expect(table.getByRole("status")).toHaveText("暂无数据");
 });
 
 /**
@@ -209,8 +225,10 @@ test("the account item opens the notification list directly and restores focus o
     const englishSummary = "[Notification workspace] Earlier run (Passed)";
     await expect(summary).toHaveText(englishSummary);
     await expect(summary.locator("[title]")).toHaveCount(0);
-    await expect(summary.locator("a,button,[tabindex]")).toHaveCount(0);
+    await expect(summary.getByRole("button")).toHaveAccessibleName(englishSummary);
     await summary.hover();
+    await expect(page.locator(".vq-top-popover")).toContainText(englishSummary);
+    await page.keyboard.press("Escape");
     await expect(summary).toHaveText(englishSummary);
     await expect(summary).toHaveCSS("text-overflow", "ellipsis");
     await expect(page.getByRole("tooltip")).toHaveCount(0);
@@ -311,8 +329,17 @@ test("marking all as read keeps notices arriving behind the inbox watermark unre
         outcome: null,
     };
     let arrived = false;
-    await page.route("**/api/v1/notifications?*", (route) =>
-        route.fulfill({
+    let refreshing = false;
+    let resume!: () => void;
+    const refresh = new Promise<void>((resolve) => {
+        resume = resolve;
+    });
+    await page.route("**/api/v1/notifications?*", async (route) => {
+        if (arrived && !new URL(route.request().url()).searchParams.has("deliveryOrder")) {
+            refreshing = true;
+            await refresh;
+        }
+        return route.fulfill({
             json: {
                 items: arrived ? [{ ...row, id: nextId, planName: "New plan", readAt: null }, row] : [row],
                 page: 1,
@@ -322,8 +349,8 @@ test("marking all as read keeps notices arriving behind the inbox watermark unre
                 readThrough: arrived ? "watermark-2" : "watermark-1",
                 unreadCount: 1,
             },
-        }),
-    );
+        });
+    });
     await page.route("**/api/v1/notifications/read-all", (route) => {
         expect(route.request().postDataJSON()).toEqual({ through: "watermark-1" });
         row.readAt = stamp;
@@ -338,7 +365,16 @@ test("marking all as read keeps notices arriving behind the inbox watermark unre
     await expect(markAll).toBeEnabled();
     await markAll.click();
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
+    try {
+        await expect.poll(() => refreshing).toBe(true);
+        await expect(result).toBeHidden();
+    } finally {
+        resume();
+    }
     await result.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(
+        table.getByRole("row").filter({ hasText: "Previously queued plan" }).getByText("Read", { exact: true }),
+    ).toBeVisible();
     await expect(
         table.getByRole("row").filter({ hasText: "New plan" }).getByText("Unread", { exact: true }),
     ).toBeVisible();

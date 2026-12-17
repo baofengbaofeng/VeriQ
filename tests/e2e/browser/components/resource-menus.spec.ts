@@ -348,7 +348,7 @@ test("dataset headers and long values stay on one line inside the scroll area", 
     await expect(main.getByLabel("label", { exact: true })).toHaveValue("Wide dataset row");
     await closeResourceEditor(page);
     await page.getByRole("searchbox", { name: "Search name or key" }).fill("inexistent dataset");
-    await expect(page.getByText("No matching resources", { exact: true })).toHaveCSS("text-align", "center");
+    await expect(page.getByText("No data", { exact: true })).toHaveCSS("text-align", "center");
 });
 
 /**
@@ -458,7 +458,7 @@ test("dataset table combines the standard toolbar with its range and pagination"
     await size.click();
     await page.getByRole("option", { name: "5", exact: true }).click();
     await search.fill("inexistent dataset");
-    await expect(frame.getByText("No matching resources", { exact: true })).toBeVisible();
+    await expect(frame.getByText("No data", { exact: true })).toBeVisible();
     await expect(pager.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
     await expect(pager.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
     await expect(frame.getByText("Showing 0 to 0 of 0 entries", { exact: true })).toBeVisible();

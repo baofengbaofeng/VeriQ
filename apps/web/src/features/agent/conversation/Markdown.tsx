@@ -53,12 +53,12 @@ const LINK_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z0-9+.-]+(?:[^a-z0-9+.:-]|$))
 function renderNode(
     node: Node,
     index: number,
-    tableNumbers: ReadonlyMap<HTMLTableElement, number>,
+    tableNumbers: ReadonlyMap<HTMLTableElement, number> | undefined,
     exportAllowed: boolean,
 ): ReactNode {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent;
     if (!(node instanceof HTMLElement)) return null;
-    if (node instanceof HTMLTableElement) {
+    if (tableNumbers && node instanceof HTMLTableElement) {
         return <MarkdownTable key={index} table={node} tableNumbers={tableNumbers} exportAllowed={exportAllowed} />;
     }
 
@@ -202,9 +202,11 @@ function MarkdownTable({
 export const Markdown = memo(function Markdown({
     children,
     exportAllowed = true,
+    staticTables = false,
 }: {
     children: string;
     exportAllowed?: boolean;
+    staticTables?: boolean;
 }) {
     const fragment = DOMPurify.sanitize(marked.parse(children, { async: false }) as string, {
         ALLOWED_TAGS: TEXT_TAGS,
@@ -214,7 +216,9 @@ export const Markdown = memo(function Markdown({
         ALLOWED_URI_REGEXP: LINK_URI,
         RETURN_DOM_FRAGMENT: true,
     });
-    const tableNumbers = new Map(Array.from(fragment.querySelectorAll("table"), (table, index) => [table, index + 1]));
+    const tableNumbers = staticTables
+        ? undefined
+        : new Map(Array.from(fragment.querySelectorAll("table"), (table, index) => [table, index + 1]));
     return (
         <div className="vq-agent-md">
             {Array.from(fragment.childNodes, (node, index) => renderNode(node, index, tableNumbers, exportAllowed))}

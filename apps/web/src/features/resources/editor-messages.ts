@@ -661,6 +661,11 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Authentication and credentials sections": ["认证与凭证分类", "Authentication and credentials sections"],
     "认证适配器 / Authentication adapters": ["认证适配器", "Authentication adapters"],
     "Authentication adapter versions": ["认证适配器固定版本", "Authentication adapter versions"],
+    "Adapter search guidance": ["输入类型、身份路径或版本 ID。", "Enter a type, identity path or version ID."],
+    "Credential search guidance": [
+        "输入引用 Key、允许身份或版本 ID。",
+        "Enter a reference key, identity or version ID.",
+    ],
     "Search adapter versions": ["搜索适配器版本", "Search adapter versions"],
     "Adapter table pagination": ["适配器版本分页", "Adapter table pagination"],
     "No matching adapter versions.": ["未找到符合条件的适配器版本。", "No matching adapter versions."],

@@ -489,7 +489,7 @@ export function HttpDatasetFields({
                             </>
                         )}
                         {(!receipt || receipt.baseline !== owner.baseline || receipt.context !== owner.context) && (
-                            <p className="vq-table-empty vq-http-preview-empty">{tx("HTTP dataset preview empty")}</p>
+                            <p className="vq-table-empty vq-http-preview-empty">{tx("No data")}</p>
                         )}
                         {auth.kind === "SIGNED" && auth.algorithm === "HMAC_SHA256" && (
                             <fieldset className="vq-http-dataset-signature vq-http-dataset-grid" disabled={readOnly}>
@@ -602,7 +602,7 @@ function MaskedSample({
                             {view.rows.length === 0 && (
                                 <tr>
                                     <TableStateCell colSpan={2}>
-                                        {tx(results.error ? "Preview unavailable" : "No matching rows.")}
+                                        {results.error && <span role="alert">{tx("Preview unavailable")}</span>}
                                     </TableStateCell>
                                 </tr>
                             )}

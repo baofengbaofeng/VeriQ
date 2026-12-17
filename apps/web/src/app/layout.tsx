@@ -513,9 +513,11 @@ export function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout
                         aria-label={collapsed ? user.displayName : undefined}
                         aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
                     >
-                        <Avatar name={user.displayName} showTitle={false} />
+                        <span className="vq-account-avatar">
+                            <Avatar name={user.displayName} showTitle={false} />
+                            {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
+                        </span>
                         {!collapsed && <span className="vq-user-name">{user.displayName}</span>}
-                        {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Portal>
                         <DropdownMenu.Content

@@ -136,7 +136,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     expect(savedSettings.status(), await savedSettings.text()).toBe(200);
     await acknowledgeOperation(page, "Model settings saved");
     await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
-    await expect(page.getByText(/Model ready/).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
     const { environmentVersionId, suiteVersionId, runtimeId } = await agentAssets(page, scope);
     const plan = {
         name: "Conversation smoke",
@@ -220,7 +220,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
     await expect(page.getByRole("dialog", { name: "Agent", exact: true })).toBeVisible();
-    await expect(page.getByText(/Model unavailable/).first()).toBeVisible();
+    await expect(page.getByText(/Model unavailable/)).toHaveCount(0);
     await expect(page.getByText("No AI Provider configured", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "New conversation", exact: true })).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
@@ -230,7 +230,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     });
     expect(configuredAgain.status()).toBe(200);
     await page.reload();
-    await expect(page.getByText(/Model ready/).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
     const stream = page.waitForRequest((request) => request.url().endsWith("/events/stream"));
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("A second client proposes another run.", { exact: true })).toBeVisible();

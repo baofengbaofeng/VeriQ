@@ -1,0 +1,40 @@
+.vq-popover-position {
+    z-index: 1200;
+}
+.vq-top-popover {
+    width: min(390px, calc(100vw - 24px));
+    background: var(--vq-surface);
+    color: var(--vq-secondary);
+    border-radius: 12px;
+    box-shadow:
+        0 4px 8px -2px rgb(16 24 40 / 10%),
+        0 2px 4px -2px rgb(16 24 40 / 8%);
+}
+[data-theme="dark"] .vq-top-popover {
+    background: #1e2635;
+}
+.vq-popover-scroll {
+    box-sizing: border-box;
+    padding: 16px 20px;
+    max-block-size: min(360px, var(--available-height));
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.vq-popover-scroll > h2 {
+    font-size: inherit;
+    margin: 0 0 8px;
+    font-weight: 600;
+}
+.vq-popover-scroll :is(pre, table) {
+    max-width: 100%;
+    overflow: auto;
+}
+.vq-popover-arrow {
+    bottom: -5px;
+    width: 12px;
+    height: 12px;
+    background: inherit;
+    transform: rotate(45deg);
+}

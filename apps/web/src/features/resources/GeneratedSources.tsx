@@ -79,7 +79,7 @@ export function GeneratedSources({
                         <thead>
                             <tr>
                                 <th scope="col">{tx("File path")}</th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Size (KB)")}
                                 </th>
                                 <th scope="col">SHA-256</th>
@@ -284,7 +284,7 @@ export function Impact({
                             <th scope="col">{t("columnName")}</th>
                             <th scope="col">{t("columnKey")}</th>
                             <th scope="col">{t("columnKind")}</th>
-                            <th scope="col" className="vq-table-compact">
+                            <th scope="col" className="vq-table-center vq-table-compact">
                                 {t("columnStatus")}
                             </th>
                         </tr>
@@ -421,7 +421,7 @@ export function SuitePlanImpact({
                             <th scope="col" className="vq-table-compact">
                                 {tx("Overlap policy")}
                             </th>
-                            <th scope="col" className="vq-table-compact">
+                            <th scope="col" className="vq-table-center vq-table-compact">
                                 {tx("Status")}
                             </th>
                             <TableActionHeader />

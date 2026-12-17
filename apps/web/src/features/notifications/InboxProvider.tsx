@@ -104,6 +104,7 @@ export function InboxProvider({
     const agentWindow = useAgentWindow();
     const [busySignal, setBusySignal] = useState<AbortSignal>();
     const mutation = useRef<AbortSignal>();
+    const refreshQueued = useRef<AbortSignal>();
     const [streaming, setStreaming] = useState(false);
     const refreshMode = streaming && liveUpdates === "stream" ? "stream" : "poll";
     const [queue, setQueue] = useState<AlertQueue>();
@@ -144,8 +145,13 @@ export function InboxProvider({
         setQueue((current) => reconcileAlerts(current, through, windowData.deliveries));
     }, [signal, parentSignal, windowData]);
     const invalidate = useCallback(() => {
+        // Do not let a stream event cancel the read-after-write refresh.
+        if (signal && mutation.current === signal) {
+            refreshQueued.current = signal;
+            return;
+        }
         void cache.invalidateQueries({ queryKey: inboxKey(owner) });
-    }, [cache, owner]);
+    }, [cache, owner, signal]);
     useEffect(() => {
         if (liveUpdates !== "stream" || !owner || !signal || !ready || !navigator.locks) return;
         const controller = new AbortController();
@@ -196,16 +202,25 @@ export function InboxProvider({
         try {
             await submit(signal);
             signal.throwIfAborted();
+            // Discard pre-write reads, including the first fetch of a newly mounted page.
+            await cache.cancelQueries({ queryKey: inboxKey(owner) });
+            signal.throwIfAborted();
+            await cache.invalidateQueries({ queryKey: inboxKey(owner) }, { throwOnError: true });
+            signal.throwIfAborted();
             feedback.complete("success", tx(result));
         } catch (error) {
-            if (!signal.aborted) feedback.complete("failure", operationError(error));
+            if (!signal.aborted) {
+                invalidate();
+                feedback.complete("failure", operationError(error));
+            }
         } finally {
             if (mutation.current === signal) {
                 mutation.current = undefined;
                 setBusySignal(undefined);
+                if (refreshQueued.current === signal && !signal.aborted) invalidate();
+                refreshQueued.current = undefined;
             }
             if (signal.aborted) feedback.dismiss();
-            else invalidate();
         }
     }
 

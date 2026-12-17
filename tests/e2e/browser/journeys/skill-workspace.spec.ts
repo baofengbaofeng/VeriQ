@@ -56,9 +56,22 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     const access = path + "/skills/" + versionId + "/access";
     expect((await page.request.post(access, { headers, data: { action: "DISABLE" } })).status()).toBe(404);
     expect((await managed())[0].hasGrant).toBe(false);
-    const shared = page.waitForResponse((r) => r.url().endsWith("/skills/" + versionId + "/access"));
-    await row.getByRole("button", { name: "Share", exact: true }).click();
-    expect((await shared).status()).toBe(200);
+    const sharing = row.getByRole("button", { name: /^(Share|Unshare)$/ });
+    const toggleSharing = async (from: string, to: string) => {
+        await expect(sharing).toHaveCount(1);
+        await expect(sharing).toHaveAccessibleName(from);
+        await expect(sharing.locator("svg")).toBeVisible();
+        const before = await sharing.boundingBox();
+        const changed = page.waitForResponse((r) => r.url().endsWith("/skills/" + versionId + "/access"));
+        await sharing.click();
+        expect((await changed).status()).toBe(200);
+        await expect(sharing).toHaveAccessibleName(to);
+        expect((await sharing.boundingBox())?.x).toEqual(before?.x);
+        expect((await personal(code))[0].shared).toBe(to === "Unshare");
+    };
+    await toggleSharing("Share", "Unshare");
+    await toggleSharing("Unshare", "Share");
+    await toggleSharing("Share", "Unshare");
     expect((await managed())[0].hasGrant).toBe(true);
     const newer = await page.request.post(skills, { headers, data: { ...copy, revision: 1, name: "Revision two" } });
     expect(newer.status()).toBe(200);
@@ -66,7 +79,7 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
         (await personal(encodeURIComponent(copy.name))).find((v: { versionId: string }) => v.versionId === versionId)
             .isLatest,
     ).toBe(false);
-    await page.getByRole("textbox", { name: "Search skills" }).fill(copy.name);
+    await page.getByRole("searchbox", { name: "Search by name or code" }).fill(copy.name);
     await expect(row.getByRole("button", { name: "New version" })).toHaveCount(0);
     await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
     await expect(row.getByRole("button", { name: "View" })).toBeEnabled();
@@ -90,7 +103,8 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     });
     expect(update.status()).toBe(422);
     expect(await (await page.request.get(profile)).json()).toEqual(original);
-    await page.getByRole("textbox", { name: /Agent name/ }).fill("Order analyst");
+    await expect(page.getByRole("textbox", { name: /Agent name/ })).toHaveCount(0);
+    await page.getByRole("textbox", { name: /Role and responsibilities/ }).fill("Order analyst");
     await page.getByRole("textbox", { name: /Default prompt/ }).fill("Verify order totals");
     const privateRow = page.getByRole("row").filter({ hasText: code }).filter({ hasText: "Revision two" });
     await expect(privateRow).toBeVisible();
@@ -105,7 +119,8 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     await acknowledgeOperation(page, "Agent settings saved");
     const saved = await (await page.request.get(profile)).json();
     expect(saved).toMatchObject({
-        name: "Order analyst",
+        name: original.name,
+        definition: "Order analyst",
         prompt: "Verify order totals",
         defaultSkills: [versionId],
         revision: 1,
@@ -113,7 +128,7 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     expect((await page.request.put(profile, { headers, data: original })).status()).toBe(409);
     expect(await (await page.request.get(profile)).json()).toEqual(saved);
     await page.reload();
-    await expect(page.getByRole("textbox", { name: /Agent name/ })).toHaveValue("Order analyst");
+    await expect(page.getByRole("textbox", { name: /Role and responsibilities/ })).toHaveValue("Order analyst");
     expect((await change(2)).status()).toBe(200);
     await page.reload();
     await expect(page.getByRole("row").filter({ hasText: code })).toHaveCount(0);

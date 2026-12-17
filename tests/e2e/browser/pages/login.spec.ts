@@ -1,6 +1,6 @@
 /**
  * Authentication page layout regression: the sign-in page should be an independent full-screen split with a
- * dark brand panel on the left and a theme/language tool row at the top right, no longer showing the app
+ * theme-aware brand panel on the left and a theme/language tool row at the bottom right, no longer showing the app
  * banner; narrow screens hide the left column.
  * Observe with the real installation state, constructing no permission or report responses.
  */
@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => installed(page));
 
 /**
  * After initialization the sign-in page presents an independent split: no role=banner, the left complementary
- * brand panel contains the VeriQ image, the top right keeps theme and language toggles, and form fields remain
+ * brand panel contains the VeriQ image, the bottom right keeps theme and language toggles, and form fields remain
  * accessible.
  */
 test("sign-in page renders the standalone split layout", async ({ page }) => {
@@ -24,6 +24,18 @@ test("sign-in page renders the standalone split layout", async ({ page }) => {
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("img", { name: "VeriQ" })).toBeVisible();
     const tagline = panel.locator(".vq-auth-tagline");
+    await expect(page.locator(".vq-breadcrumb-row")).toHaveCount(0);
+    const logo = panel.getByRole("img", { name: "VeriQ" });
+    await expect(logo).toHaveAttribute("src", /logo-light/);
+    for (const element of [logo, tagline]) {
+        const rect = await element.boundingBox();
+        expect(rect && rect.x + rect.width / 2).toBeCloseTo(320, 0);
+    }
+    const theme = page.getByRole("button", { name: "Dark mode" });
+    await expect(theme).toHaveCSS("width", "56px");
+    await theme.click();
+    await expect(logo).toHaveAttribute("src", /logo-dark/);
+    await theme.click();
     await expect(tagline).toHaveText("Reproducible verification, reliable software quality.");
     await expect(page).toHaveTitle(`VeriQ · ${(await tagline.textContent()) ?? ""}`);
     await page.getByRole("button", { name: "English", exact: true }).click();

@@ -19,9 +19,6 @@
     gap: 8px;
     flex-wrap: wrap;
 }
-.vq-skills-line > input[type="text"] {
-    max-width: 300px;
-}
 .vq-skills pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -31,4 +28,62 @@
 .vq-skills h3 {
     font-size: inherit;
     font-weight: 600;
+}
+
+.vq-skill-fields,
+.vq-agent-preferences .vq-agent-settings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+}
+.vq-skills .vq-field :is(input, textarea) {
+    width: 100%;
+    min-width: 0;
+}
+.vq-agent-preferences .vq-agent-toolbar {
+    grid-column: 1/-1;
+    display: flex;
+    justify-content: flex-end;
+}
+.vq-agent-preferences .vq-agent-dialog-body {
+    padding: 0;
+}
+.vq-agent-preferences .vq-agent-dialog-body > p {
+    margin: 0 0 12px;
+}
+.vq-skill-drop {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    text-align: center;
+    overflow-wrap: anywhere;
+    border: 1px dashed var(--vq-profile-border);
+    border-radius: 12px;
+    padding: 32px;
+    background: var(--vq-canvas);
+    cursor: pointer;
+}
+.vq-skill-drop:is(:hover, :focus-visible, [data-active]) {
+    border-color: #465fff;
+    background: var(--vq-brand-soft);
+}
+.vq-skill-upload-icon {
+    display: grid;
+    place-items: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    background: var(--vq-border);
+    margin-block-end: 8px;
+}
+.vq-skill-drop strong {
+    font-weight: 600;
+    max-width: 100%;
+}
+.vq-skill-drop u {
+    color: var(--vq-brand-dark);
+    margin-block-start: 8px;
 }

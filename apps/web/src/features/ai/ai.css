@@ -71,7 +71,7 @@
     color: var(--vq-muted);
 }
 .vq-ai-request,
-.vq-ai .vq-ai-request-group,
+.vq-ai-generation-workbench .vq-ai-request-group,
 .vq-ai-context-preview {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -417,12 +417,14 @@
  * * dialog's border and background, avoiding another nested card inside the dialog.
  */
 .vq-ai-provider-dialog .vq-ai-form {
+    padding: 0;
     border: 0;
     background: transparent;
     grid-template-columns: minmax(0, 1fr);
     margin: 0;
 }
 .vq-ai-provider-dialog .vq-ai-form-row {
+    margin: 0;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     border: 0;
     padding: 0;

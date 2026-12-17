@@ -1,27 +1,19 @@
 import type { ReactNode } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { PageBreadcrumb } from "./layout";
 import { useTagline } from "./application-title";
 import { LanguageDropdown } from "../i18n/locale-ui";
 import { ThemeToggle } from "./theme-toggle";
+import logoLight from "../../../../assets/branding/verifyquality-logo-light.svg";
 import logoDark from "../../../../assets/branding/verifyquality-logo-dark.svg";
 
 /**
- * Authentication layout: the left dark brand panel (white logo + tagline, decoration in pure CSS) is hidden on narrow
- * screens; the right column puts theme and language controls at the top and centers the content that bears the
- * authentication routes.
+ * Sign-in has no navigation. Keep contextual help on setup and password recovery routes.
  */
 export function AuthLayout({ signIn = false }: { signIn?: boolean }) {
+    const login = useLocation().pathname === "/login" || signIn;
     return (
-        <AuthFrame
-            tools={<LanguageDropdown />}
-            breadcrumb={
-                <PageBreadcrumb
-                    currentLabel={signIn ? "Sign in to VeriQ" : undefined}
-                    guideRoute={signIn ? "/login" : undefined}
-                />
-            }
-        >
+        <AuthFrame tools={<LanguageDropdown />} breadcrumb={!login && <PageBreadcrumb />}>
             <Outlet />
         </AuthFrame>
     );
@@ -43,7 +35,8 @@ export function AuthFrame({
     return (
         <div className="vq-auth">
             <aside className="vq-auth-panel">
-                <img className="vq-auth-logo" src={logoDark} alt="VeriQ" />
+                <img className="vq-auth-logo vq-auth-light" src={logoLight} alt="VeriQ" />
+                <img className="vq-auth-logo vq-auth-dark" src={logoDark} alt="VeriQ" />
                 <p className="vq-auth-tagline">{tagline}</p>
             </aside>
             <main id="main-content" className="vq-auth-main" tabIndex={-1}>

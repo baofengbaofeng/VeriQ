@@ -666,10 +666,10 @@ export function AiWorkspaceView({
                                             <th className="vq-table-compact">{t("purpose")}</th>
                                             <th className="vq-table-compact">{t("caller")}</th>
                                             <th className="vq-ai-history-prompt">{t("prompt")}</th>
-                                            <th className="vq-table-compact">{t("status")}</th>
-                                            <th className="vq-table-compact">{t("cost")}</th>
-                                            <th className="vq-table-compact">{t("tokensIn")}</th>
-                                            <th className="vq-table-compact">{t("tokensOut")}</th>
+                                            <th className="vq-table-center vq-table-compact">{t("status")}</th>
+                                            <th className="vq-table-center vq-table-compact">{t("cost")}</th>
+                                            <th className="vq-table-center vq-table-compact">{t("tokensIn")}</th>
+                                            <th className="vq-table-center vq-table-compact">{t("tokensOut")}</th>
                                             <th className="vq-table-compact">{t("time")}</th>
                                             <TableActionHeader />
                                         </tr>

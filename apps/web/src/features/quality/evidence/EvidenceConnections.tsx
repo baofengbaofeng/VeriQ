@@ -342,7 +342,7 @@ function ConnectionList({
                                         </th>
                                     </>
                                 )}
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Status")}
                                 </th>
                                 <th scope="col">{tx("Credential")}</th>

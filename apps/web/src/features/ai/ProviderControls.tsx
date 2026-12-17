@@ -526,7 +526,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                 setFormOpen(true);
                             }}
                         >
-                            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none">
                                 <path
                                     d="M10 4v12M4 10h12"
                                     stroke="currentColor"
@@ -600,8 +600,8 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                         <th>{t("adapter")}</th>
                                         <th>{t("model")}</th>
                                         <th>{t("endpoint")}</th>
-                                        <th className="vq-table-compact">{t("status")}</th>
-                                        <th>{t("budget")}</th>
+                                        <th className="vq-table-center vq-table-compact">{t("status")}</th>
+                                        <th className="vq-table-center">{t("budget")}</th>
                                         {manage && <TableActionHeader className="vq-ai-provider-edit-column" />}
                                     </tr>
                                 </thead>

@@ -332,6 +332,7 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     Workspaces: ["工作区", "Workspaces"],
     "VeriQ unavailable": ["VeriQ 暂时不可用", "VeriQ unavailable"],
     Retry: ["重试", "Retry"],
+    "No data": ["暂无数据", "No data"],
     "Loading VeriQ…": ["正在加载 VeriQ…", "Loading VeriQ…"],
     Account: ["账号", "Account"],
     Reports: ["报告", "Reports"],

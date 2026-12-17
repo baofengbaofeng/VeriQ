@@ -128,7 +128,7 @@ test("Agent Markdown renders formatting and links without loading remote assets"
             "Checked",
         ]);
         await page.getByRole("searchbox", { name: "Search message table 1" }).fill("absent");
-        await table.getByRole("cell", { name: "No matching rows", exact: true }).waitFor();
+        await table.getByRole("cell", { name: "No data", exact: true }).waitFor();
         assert.equal(await table.getByRole("columnheader").count(), 3);
         assert.equal(await page.getByRole("button", { name: "Download" }).isDisabled(), true);
         assert.deepEqual(requests, []);

@@ -1091,7 +1091,7 @@ test("administrator audit keeps the table during loading and clears backend filt
     } finally {
         release();
     }
-    await expect(table.getByRole("cell", { name: "No matching audit entries" })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "No data" })).toBeVisible();
     await expect(chart).toBeVisible();
     await expect(area).toBeAttached();
     await expect(area).not.toHaveAttribute("d", filteredArea);
@@ -1305,7 +1305,7 @@ test("notification filters submit backend conditions and see all clears the quer
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect.poll(() => queries.at(-1)?.searchParams.has("unread")).toBe(false);
-    await expect(page.getByText("No notifications yet", { exact: true })).toBeVisible();
+    await expect(page.getByText("No data", { exact: true })).toBeVisible();
 });
 test("AI history uses localized business values and All refreshes the list", async ({ page }) => {
     await consoleFixture(page, "zh");
@@ -2268,7 +2268,7 @@ test("execution plan toolbar sends archive status to the server and pins the act
     await expect(table.getByRole("columnheader", { name: "Actions", exact: true })).toBeVisible();
     expect((await loading.boundingBox())?.height).toBeCloseTo(rowHeight, 0);
     releaseArchive();
-    const empty = table.getByRole("cell", { name: "No matching execution plans", exact: true });
+    const empty = table.getByRole("cell", { name: "No data", exact: true });
     await expect(empty).toBeVisible();
     expect((await empty.boundingBox())?.height).toBeCloseTo(rowHeight, 0);
     expect(received.some((query) => query.get("archived") === "true" && query.get("q") === "Synthetic")).toBe(true);
@@ -2423,10 +2423,10 @@ test("service token scope has inline validation and purpose stays a server filte
     await page.getByRole("menuitemradio", { name: "Maintenance", exact: true }).press("Enter");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await expect(tokens.getByRole("cell", { name: "No matching service tokens", exact: true })).toBeVisible();
+    await expect(tokens.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     expect(tokenFilters).toContain("MAINTENANCE");
     await tokens.getByRole("button", { name: "All", exact: true }).click();
-    await expect(tokens.getByRole("cell", { name: "No tokens issued for this account", exact: true })).toBeVisible();
+    await expect(tokens.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
 });
 
 test("Agent model settings keep the same feedback dialog and rejected selection", async ({ page }) => {

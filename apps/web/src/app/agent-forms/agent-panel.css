@@ -111,8 +111,10 @@
     place-items: center;
 }
 
-.vq-agent-panel-body > .vq-agent-unconfigured > [role="status"] {
-    color: inherit;
+.vq-agent-unconfigured > .vq-btn {
+    margin: 0;
+    background: transparent;
+    border-color: transparent;
 }
 
 .vq-agent-panel-resize {

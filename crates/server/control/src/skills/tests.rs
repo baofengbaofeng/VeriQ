@@ -73,6 +73,29 @@ async fn skill_access_scopes_and_removed_defaults() -> anyhow::Result<()> {
     let _ = account(&r, f.uid, &[]).await.unwrap();
     r.method = "GET";
     r.body = b"";
+    for query in [
+        "kinds=unknown",
+        "kinds=script,script",
+        "sort=revision:desc,revision:asc",
+        "sort=name:desc",
+        "sort=kind:invalid",
+    ] {
+        r.query = query;
+        assert!(matches!(account(&r, f.uid, &[]).await, Err(Fault(422, _))));
+    }
+    r.query = "kinds=script";
+    assert_eq!(
+        body(account(&r, f.uid, &[]).await.unwrap()).await["total"],
+        0
+    );
+    r.query = "kinds=document,script&sort=revision:asc&size=1&page=2";
+    let second = body(account(&r, f.uid, &[]).await.unwrap()).await;
+    assert_eq!(second["total"], 2);
+    assert_eq!(second["items"][0]["revision"], 2);
+    r.query = "manage=true&kinds=document&sort=kind:asc,revision:desc&size=1";
+    let managed = body(workspace(&r, &a, &wid, &[]).await.unwrap()).await;
+    assert_eq!(managed["total"], 2);
+    assert_eq!(managed["items"][0]["revision"], 2);
     r.query = "q=First&size=1";
     let personal = body(account(&r, f.uid, &[]).await.unwrap()).await;
     assert_eq!(personal["total"], 1);

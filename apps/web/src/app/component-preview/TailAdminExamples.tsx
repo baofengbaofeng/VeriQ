@@ -13,7 +13,7 @@ import { ButtonGroup } from "../../../vendor/catalog/tailadmin/button-group";
 import { Card, CardContent, CardTitle, CardHeader, CardDescription } from "../../../vendor/catalog/tailadmin/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../../vendor/catalog/tailadmin/collapsible";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "../../../vendor/catalog/tailadmin/input-otp";
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../../../vendor/catalog/tailadmin/popover";
+import { TopPopover } from "../../components/TopPopover";
 import { Progress } from "../../../vendor/catalog/tailadmin/progress-bar";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "../../../vendor/catalog/tailadmin/resizable";
 import { ScrollArea } from "../../../vendor/catalog/tailadmin/scroll-area";
@@ -28,7 +28,6 @@ export default function TailAdminExample({ kind }: { kind: string }) {
     const zh = useAppLocale().language === "zh";
     const { state } = useSampleState();
     const disabled = state === "disabled";
-    const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
     const [choice, setChoice] = useState(0);
     const [value, setValue] = useState(45);
     const choices = zh ? ["概览", "详情", "记录"] : ["Overview", "Details", "History"];
@@ -124,17 +123,9 @@ export default function TailAdminExample({ kind }: { kind: string }) {
             );
         case "popover":
             return (
-                <div ref={setAnchor}>
-                    <Popover>
-                        <PopoverTrigger disabled={disabled} className={trigger}>
-                            {title}
-                        </PopoverTrigger>
-                        <PopoverContent container={anchor ?? undefined} className="p-4">
-                            <PopoverTitle>{heading}</PopoverTitle>
-                            {detail}
-                        </PopoverContent>
-                    </Popover>
-                </div>
+                <TopPopover disabled={disabled} className={trigger} trigger={title} title={heading}>
+                    {detail}
+                </TopPopover>
             );
         case "resizable":
             return (

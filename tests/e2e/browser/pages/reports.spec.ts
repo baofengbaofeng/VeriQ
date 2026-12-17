@@ -1382,7 +1382,7 @@ test("workspace log configuration controls visibility independently of retained 
     await systemLogsTab.click();
     await expect(page.getByRole("table", { name: "Execution attempts", exact: true })).toHaveCount(0);
     await expect(logs).toBeVisible();
-    await expect(logs.getByRole("cell", { name: "No system logs", exact: true })).toBeVisible();
+    await expect(logs.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Execution attempts" }).click();
     await expect(page.getByRole("searchbox", { name: "Search case executions or failure codes" })).toHaveValue("ERROR");
     await page.goto(reportPath + "#system-logs");

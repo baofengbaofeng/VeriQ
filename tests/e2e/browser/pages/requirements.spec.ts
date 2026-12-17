@@ -144,7 +144,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     await expect(page).toHaveURL(/\/resources\/requirements$/);
     await expect(detail).toBeHidden();
     const agent = page.getByRole("dialog", { name: "Agent", exact: true });
-    await expect(agent).toContainText("Model ready");
+    await expect(agent).not.toContainText("Model ready");
     await expect(agent.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
     expect(agentTurns).toBe(0);
 });

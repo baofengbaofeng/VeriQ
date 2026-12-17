@@ -72,7 +72,7 @@ test("a newly created workspace exposes an empty persisted AI history", async ({
     const chart = await usage;
     expect(chart.ok(), await chart.text()).toBe(true);
     expect(new URL(chart.url()).searchParams.get("statuses")).toBe("FAILED,CANCELLED");
-    await expect(history.getByRole("cell", { name: "No matching calls" })).toBeVisible();
+    await expect(history.getByRole("cell", { name: "No data" })).toBeVisible();
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     await expect(filter.getByRole("combobox", { name: "Caller", exact: true })).toHaveValue(new RegExp(callerName));
 });

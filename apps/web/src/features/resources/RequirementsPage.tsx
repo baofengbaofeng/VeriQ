@@ -204,14 +204,18 @@ function RequirementDocuments({
                             <tr>
                                 <th scope="col">{tx("Key")}</th>
                                 <th scope="col">{tx("Requirement title")}</th>
-                                <th scope="col" className="vq-table-compact vq-requirement-count">
+                                <th scope="col" className="vq-table-center vq-table-compact vq-requirement-count">
                                     {tx("Revision")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Parsing status")}
                                 </th>
                                 {["Attachment count", "Linked case count"].map((label) => (
-                                    <th key={label} scope="col" className="vq-table-compact vq-requirement-count">
+                                    <th
+                                        key={label}
+                                        scope="col"
+                                        className="vq-table-center vq-table-compact vq-requirement-count"
+                                    >
                                         {tx(label)}
                                     </th>
                                 ))}

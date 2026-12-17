@@ -374,6 +374,16 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
         await copy.evaluate((element) => element.style.removeProperty("max-inline-size"));
         await expect(copy).toHaveCSS("text-align", "center");
     }
+    async function expectPromptRatio(dialog: ReturnType<typeof page.getByRole>) {
+        await expect
+            .poll(() =>
+                dialog.evaluate((node) => {
+                    const { width, height } = node.getBoundingClientRect();
+                    return width / height;
+                }),
+            )
+            .toBeCloseTo(5 / 3, 3);
+    }
     const feedback = page.getByRole("button", { name: "Waiting feedback", exact: true });
     await feedback.click();
     const waiting = page.getByRole("dialog", { name: "Operation feedback" });
@@ -386,6 +396,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expect(success.locator("h2")).toBeVisible();
     await expect(success.locator(".vq-operation-message")).toHaveText("The example operation is complete");
     await expectDescriptionAlignment(success);
+    await expectPromptRatio(success);
     await success.getByRole("button", { name: "OK" }).click();
     await expect(feedback).toBeFocused();
 
@@ -396,6 +407,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expect(failure.locator("h2")).toBeVisible();
     await expect(failure.locator(".vq-operation-message")).toHaveText("Enter an example name, then try again");
     await expectDescriptionAlignment(failure);
+    await expectPromptRatio(failure);
     await failure.getByRole("button", { name: "OK" }).click();
 
     await selectSection(page, "confirmation");
@@ -403,6 +415,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     const confirmation = page.getByRole("dialog", { name: "Remove example", exact: true });
     await expect(confirmation).toBeFocused();
     await expectDescriptionAlignment(confirmation);
+    await expectPromptRatio(confirmation);
     await confirmation.getByRole("button", { name: "Confirm", exact: true }).click();
     await expect(page.getByRole("button", { name: "Remove example", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Restore example" })).toBeVisible();
@@ -523,7 +536,7 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await expect(loading.getByRole("status")).toHaveText("");
     await expect(loading.getByRole("status").locator("svg")).toBeVisible();
     await expect(loading.getByRole("columnheader", { name: "ID" })).toBeVisible();
-    await expect(empty.getByRole("status")).toHaveText("No examples yet");
+    await expect(empty.getByRole("status")).toHaveText("No data");
     await expect(tables.getByRole("table", { name: "With rows", exact: true }).getByRole("row")).toHaveCount(4);
     const example = tables.getByRole("table", { name: "With rows", exact: true });
     const statusSort = example.getByRole("button", { name: "Status", exact: true });
@@ -594,7 +607,7 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await page.getByRole("menuitemradio", { name: "Paused", exact: true }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await expect(table.getByText("No matching examples", { exact: true })).toBeVisible();
+    await expect(table.getByText("No data", { exact: true })).toBeVisible();
     await area.getByRole("button", { name: "All", exact: true }).click();
     await expect(table.getByText("DEMO-01", { exact: true })).toBeVisible();
     const download = page.waitForEvent("download");

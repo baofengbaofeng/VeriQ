@@ -394,10 +394,10 @@ function RunHistory({
                                 <th scope="col" className="vq-table-compact">
                                     {t("runSource")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Status")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {t("runOutcome")}
                                 </th>
                                 <TableActionHeader scope="col" className="report-history-action" />
@@ -1041,10 +1041,10 @@ function ReportArtifactsTable({
                                 <th scope="col" className="vq-table-compact">
                                     {t("evidenceKind")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {t("evidenceKilobytes")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Status")}
                                 </th>
                                 <TableActionHeader />
@@ -1367,7 +1367,7 @@ function ReportAttempts({
                         <thead>
                             <tr>
                                 <th scope="col">{t("cases")}</th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Status")}
                                 </th>
                                 <th scope="col">{t("environment")}</th>
@@ -1987,10 +1987,10 @@ function AttemptEvidenceTable({
                                 <th scope="col" className="vq-table-compact">
                                     {t("evidenceKind")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {t("evidenceKilobytes")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-center vq-table-compact">
                                     {tx("Status")}
                                 </th>
                                 <TableActionHeader />

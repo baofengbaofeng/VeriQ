@@ -420,7 +420,7 @@ test("device status exclusion and search use the same backend page and All reset
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(filter).toBeFocused();
-    await expect(table.getByRole("cell", { name: "No matching devices", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     expect(Object.fromEntries(requirePresent(requests.at(-1)))).toEqual({
         page: "1",
         size: "10",

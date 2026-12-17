@@ -96,6 +96,7 @@ function WorkspaceMount({ parentSignal, ...props }: WorkspaceProps) {
  * additionally provide a workspace-switch signal and a plan locator used only for drafts.
  */
 interface WorkspaceProps {
+    onConfigure?: () => void;
     workspace: Workspace;
     owner: string;
     adapter: CloudAgentAdapter;
@@ -232,12 +233,18 @@ function WorkspaceModelBoundary(props: WorkspaceConversationProps) {
             <Spinner label={tx("Loading VeriQ…")} />
         );
     }
-    if (presentation && !rail && !configured) {
+    if (presentation && (!rail || props.onConfigure) && !configured) {
         return (
             <div className="vq-agent-unconfigured">
-                <p className="vq-agent-empty" role="status">
-                    {tx("No AI Provider configured")}
-                </p>
+                {props.onConfigure ? (
+                    <Button type="button" tone="ghost" onClick={props.onConfigure}>
+                        {tx("No AI Provider configured")}
+                    </Button>
+                ) : (
+                    <p className="vq-agent-empty" role="status">
+                        {tx("No AI Provider configured")}
+                    </p>
+                )}
             </div>
         );
     }

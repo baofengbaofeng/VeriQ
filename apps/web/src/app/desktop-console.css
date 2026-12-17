@@ -132,9 +132,6 @@
     max-width: 880px;
     margin-inline: auto;
 }
-.vq-desktop-model {
-    align-self: flex-end;
-}
 .vq-desktop-chat .vq-agent-web-toolbar {
     border-bottom: 1px solid var(--vq-border);
     padding-bottom: 8px;

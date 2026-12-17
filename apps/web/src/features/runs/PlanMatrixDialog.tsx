@@ -174,7 +174,9 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                                     <th
                                         scope="col"
                                         key={header}
-                                        className={header === "Suite entry" ? "vq-plan-numeric" : undefined}
+                                        className={
+                                            header === "Suite entry" ? "vq-table-center vq-plan-numeric" : undefined
+                                        }
                                     >
                                         {tx(header)}
                                     </th>
@@ -208,7 +210,7 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                                             item.rowKey,
                                         ])}
                                     >
-                                        <th scope="row" className="vq-plan-numeric">
+                                        <th scope="row" className="vq-table-center vq-plan-numeric">
                                             {item.suiteEntryIndex + 1}
                                         </th>
                                         <td>

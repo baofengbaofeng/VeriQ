@@ -148,6 +148,16 @@
   "messageRows": [
     "position"
   ],
+  "personalSkills": [
+    "createdAt",
+    "revision",
+    "kind"
+  ],
+  "workspaceSkills": [
+    "createdAt",
+    "revision",
+    "kind"
+  ],
   "notifications": [
     "createdAt",
     "time",

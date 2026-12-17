@@ -3313,12 +3313,12 @@ export interface components {
                     | "databaseEvidence" | "datasetRows" | "defects" | "dependents" | "deploymentAccounts"
                     | "deviceMembers" | "events" | "httpHeaders" | "httpForm" | "httpQuery" | "httpParameters"
                     | "httpRows" | "importRows" | "invitations" | "linkedPlans" | "links" | "localAudit"
-                    | "localHistory" | "logs" | "manual" | "matrix" | "members" | "messageRows" | "notifications"
-                    | "planDevices" | "plans" | "preview" | "providers" | "requirements" | "resources"
-                    | "resources.ASSERTION" | "resources.CASE" | "resources.DATASET" | "resources.ELEMENT_CATALOG"
-                    | "resources.ENVIRONMENT" | "resources.FIXTURE" | "resources.FLOW" | "resources.SUITE"
-                    | "runArtifacts" | "runs" | "runtimes" | "serviceAccounts" | "serviceTokens" | "sessions"
-                    | "sources" | "users" | "workspaceAudit" | "workspaceUsers";
+                    | "localHistory" | "logs" | "manual" | "matrix" | "members" | "messageRows" | "personalSkills"
+                    | "workspaceSkills" | "notifications" | "planDevices" | "plans" | "preview" | "providers"
+                    | "requirements" | "resources" | "resources.ASSERTION" | "resources.CASE" | "resources.DATASET"
+                    | "resources.ELEMENT_CATALOG" | "resources.ENVIRONMENT" | "resources.FIXTURE" | "resources.FLOW"
+                    | "resources.SUITE" | "runArtifacts" | "runs" | "runtimes" | "serviceAccounts" | "serviceTokens"
+                    | "sessions" | "sources" | "users" | "workspaceAudit" | "workspaceUsers";
                 sort: string;
             };
         };
@@ -6669,6 +6669,9 @@ export interface components {
             sessionId: components["schemas"]["Id"];
             turnId: components["schemas"]["Id"];
             sessionTitle: string;
+            /**
+             * @description Up to 160 characters in lists. The authorized detail includes the complete reply.
+             */
             preview: string;
         };
         NotificationRunDTO: {

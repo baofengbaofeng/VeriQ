@@ -18271,6 +18271,8 @@
                                     "matrix",
                                     "members",
                                     "messageRows",
+                                    "personalSkills",
+                                    "workspaceSkills",
                                     "notifications",
                                     "planDevices",
                                     "plans",

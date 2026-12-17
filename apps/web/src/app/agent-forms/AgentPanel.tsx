@@ -21,7 +21,6 @@ import { useUiAudit } from "../../features/audit/audit-context";
 import type { AgentPanelResume } from "../../features/agent/AgentWorkspaceView";
 import { useWebFormLauncher, webFormHref } from "./WebAgentFormHost";
 import { WebAgentWorkspaceView } from "../../features/agent/WebAgentWorkspaceView";
-import { AgentSummary } from "../../features/agent/AgentPreferences";
 import { acknowledgeAgentReply } from "../../features/notifications/transport";
 import { AgentPanelResizeHandle } from "./AgentPanelResizeHandle";
 import "./agent-panel.css";
@@ -152,7 +151,6 @@ export function AgentPanel() {
         setPanelOpen(false);
         if (notification) agentWindow?.clear();
     }
-    const model = activeWorkspace && <AgentSummary workspace={activeWorkspace.id} owner={user.id} />;
     const body = (
         <div className="vq-agent-panel-body">
             {!activeWorkspace && <WorkspaceStatus inline />}
@@ -162,6 +160,10 @@ export function AgentPanel() {
                     workspace={activeWorkspace}
                     owner={user.id}
                     ownerName={user.displayName}
+                    onConfigure={() => {
+                        if (!docked) changeOpen(false);
+                        void navigate("/workspaces?tab=agent-settings");
+                    }}
                     adapter={adapters.agent}
                     providers={adapters.providers}
                     reports={adapters.reports}
@@ -189,7 +191,6 @@ export function AgentPanel() {
     if (docked)
         return (
             <section className="vq-desktop-chat" aria-label={title}>
-                <div className="vq-desktop-model">{model}</div>
                 {body}
             </section>
         );
@@ -274,7 +275,6 @@ export function AgentPanel() {
                             </Dialog.Description>
                         </div>
                     </div>
-                    {model}
                     <div className="vq-agent-panel-actions">
                         <Dialog.Close asChild>
                             <IconButton

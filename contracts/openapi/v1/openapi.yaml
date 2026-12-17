@@ -6831,6 +6831,8 @@
                           "matrix",
                           "members",
                           "messageRows",
+                          "personalSkills",
+                          "workspaceSkills",
                           "notifications",
                           "planDevices",
                           "plans",
@@ -15480,7 +15482,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100,
-              "default": 20
+              "default": 25
             }
           },
           {
@@ -15489,6 +15491,23 @@
             "schema": {
               "type": "string",
               "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:createdAt|revision|kind):(?:asc|desc)(?:,(?:createdAt|revision|kind):(?:asc|desc))*$",
+              "description": "Each column may occur once."
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(script|document|script,document|document,script)$"
             }
           },
           {
@@ -15739,7 +15758,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100,
-              "default": 20
+              "default": 25
             }
           },
           {
@@ -15748,6 +15767,23 @@
             "schema": {
               "type": "string",
               "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:createdAt|revision|kind):(?:asc|desc)(?:,(?:createdAt|revision|kind):(?:asc|desc))*$",
+              "description": "Each column may occur once."
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(script|document|script,document|document,script)$"
             }
           },
           {

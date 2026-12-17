@@ -89,7 +89,10 @@ export function useLocalSort<Row>(
             <th
                 key={field}
                 scope="col"
-                className={className ?? "vq-table-compact"}
+                className={
+                    className ??
+                    (["status", "outcome"].includes(field) ? "vq-table-compact vq-table-center" : "vq-table-compact")
+                }
                 aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}
             >
                 <button type="button" className="vq-sort-header" onClick={() => sort.update(field, next, true)}>

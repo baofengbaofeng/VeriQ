@@ -394,10 +394,10 @@ function UserDirectory({ userId }: { userId: string }) {
                                     <th scope="col" className="vq-table-compact">
                                         {tx("Role")}
                                     </th>
-                                    <th scope="col" className="vq-table-compact">
+                                    <th scope="col" className="vq-table-center vq-table-compact">
                                         {tx("Enabled status")}
                                     </th>
-                                    <th scope="col" className="vq-table-compact">
+                                    <th scope="col" className="vq-table-center vq-table-compact">
                                         {tx("Administrator permission")}
                                     </th>
                                     <TableActionHeader scope="col" />

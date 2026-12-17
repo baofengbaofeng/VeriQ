@@ -76,7 +76,7 @@ function ExampleTable({
                         <th scope="col">ID</th>
                         <th scope="col">{tx("Name")}</th>
                         {onOpen ? (
-                            <th scope="col" className="vq-table-compact">
+                            <th scope="col" className="vq-table-center vq-table-compact">
                                 {tx("Status")}
                             </th>
                         ) : (
