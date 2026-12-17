@@ -13,7 +13,14 @@ table :is(td, th) time[datetime],
 
 body {
     font-size: var(--vq-text-size);
+    font-weight: 400;
+    text-shadow: none;
     text-size-adjust: 100%;
+}
+
+/* Inline emphasis follows its context, including Markdown in messages and reports. */
+:where(b, strong) {
+    font-weight: inherit;
 }
 
 :where(
@@ -51,6 +58,9 @@ body {
         textarea,
         select,
         option,
+        .vq-state,
+        .vq-field-hint,
+        .vq-btn,
         .vq-filter-button,
         .vq-select-trigger,
         .vq-dropdown-item,

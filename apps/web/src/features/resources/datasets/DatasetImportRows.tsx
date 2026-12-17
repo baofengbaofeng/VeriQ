@@ -798,7 +798,11 @@ export function ImportRows({
                                             />
                                         </svg>
                                     </span>
-                                    <span className="vq-dataset-upload-title" aria-live="polite">
+                                    <span
+                                        className="vq-dataset-upload-title"
+                                        data-selected={!!selectedFile || undefined}
+                                        aria-live="polite"
+                                    >
                                         {selectedFile?.name ?? tx("Drop a file here or browse")}
                                     </span>
                                     <span id={uploadHintId} className="vq-dataset-upload-hint">

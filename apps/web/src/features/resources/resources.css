@@ -395,8 +395,10 @@ fieldset.vq-dataset-control-lock {
     color: var(--vq-brand);
 }
 .vq-dataset-upload-title {
-    font-weight: 600;
     overflow-wrap: anywhere;
+}
+.vq-dataset-upload-title:not([data-selected]) {
+    font-weight: 600;
 }
 .vq-dataset-upload-progress {
     position: relative;
@@ -407,7 +409,6 @@ fieldset.vq-dataset-control-lock {
     overflow: hidden;
     border-radius: 999px;
     line-height: 10px;
-    font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--vq-secondary);
 }

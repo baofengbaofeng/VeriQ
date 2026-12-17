@@ -107,8 +107,8 @@ test("manual assignment validates required steps and persists after reload", asy
     const details = page.getByRole("dialog", { name: title, exact: true });
     await expect(details).toContainText("Open the order");
     const stepText = details.locator(".vq-manual-step-text").first();
-    await expect(stepText.getByText("Instruction", { exact: true })).toHaveCSS("font-weight", "600");
-    await expect(stepText.getByText("Expected result", { exact: true })).toHaveCSS("font-weight", "600");
+    await expect(stepText.getByText("Instruction", { exact: true })).toHaveCSS("font-weight", "400");
+    await expect(stepText.getByText("Expected result", { exact: true })).toHaveCSS("font-weight", "400");
     await expect(stepText.getByText("Open the order", { exact: true })).toHaveCSS("font-weight", "400");
     await expect(details.getByRole("button", { name: "Complete test", exact: true })).toBeDisabled();
     for (const [index, observation] of ["Order information is visible", "The receipt amount is correct"].entries()) {

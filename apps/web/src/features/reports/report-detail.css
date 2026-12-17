@@ -60,7 +60,6 @@
 .report-summary-metric dt {
     margin-block-end: 6px;
     color: var(--vq-muted);
-    font-weight: 500;
 }
 
 .report-summary-metric dd {

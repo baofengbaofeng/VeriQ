@@ -136,10 +136,6 @@ a {
     color: #193038;
 }
 
-.vq-user-name {
-    font-weight: 550;
-}
-
 /*
  * * The avatar's diameter is set by the component; the styles preserve the avatar's
  * size in the horizontal layout and center the character both horizontally and vertically on the
@@ -152,7 +148,6 @@ a {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-weight: 650;
     line-height: 1;
     flex: 0 0 auto;
 }
@@ -385,7 +380,6 @@ a {
     border-radius: 8px;
     padding: 6px 14px;
     font-size: 12px;
-    font-weight: 500;
     line-height: 16px;
     max-width: min(320px, calc(100vw - 24px));
     overflow-wrap: anywhere;
@@ -700,7 +694,6 @@ td > small {
     border-radius: 8px;
     background: transparent;
     color: var(--vq-secondary, var(--vq-brand-text));
-    font-weight: 500;
     line-height: 1.5;
     white-space: nowrap;
 }
@@ -780,7 +773,6 @@ td > small {
     color: #667085;
     box-shadow: none;
     font-size: 12px;
-    font-weight: 500;
     line-height: 20px;
 }
 :is(.vq-settings-tabs, .vq-default-tabs, .vq-grid-tabs) > button > svg {

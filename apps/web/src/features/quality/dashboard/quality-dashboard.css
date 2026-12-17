@@ -85,7 +85,6 @@ footer.vq-quality-dashboard-toolbar {
 }
 
 .vq-quality-breakdown dd {
-    font-weight: 600;
     font-variant-numeric: tabular-nums;
     text-align: end;
 }
@@ -97,7 +96,6 @@ footer.vq-quality-dashboard-toolbar {
 }
 
 .vq-quality-total {
-    font-weight: 600;
     border-block-end: 1px solid var(--vq-border);
     padding-block-end: 8px;
 }

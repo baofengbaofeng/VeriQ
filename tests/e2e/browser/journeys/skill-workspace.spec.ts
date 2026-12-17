@@ -49,6 +49,8 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     await dialog
         .locator('input[type="file"]')
         .setInputFiles({ name: "orders.md", mimeType: "text/markdown", buffer: Buffer.from("Verify the total") });
+    await expect(dropzone.getByText("orders.md", { exact: true })).toHaveCSS("font-weight", "400");
+    await expect(dialog.getByRole("button", { name: "Upload", exact: true })).toHaveCSS("font-weight", "400");
     const uploaded = page.waitForResponse((r) => r.url().endsWith(skills) && r.request().method() === "POST");
     await dialog.getByRole("button", { name: "Upload", exact: true }).click();
     const response = await uploaded;

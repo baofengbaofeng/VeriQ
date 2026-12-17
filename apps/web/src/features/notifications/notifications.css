@@ -16,6 +16,10 @@
     justify-content: center;
     align-self: center;
 }
+.vq-inbox-alert-message > strong,
+.vq-notice-summary > strong {
+    font-weight: 600;
+}
 .vq-notice-summary {
     display: grid;
     min-inline-size: 0;

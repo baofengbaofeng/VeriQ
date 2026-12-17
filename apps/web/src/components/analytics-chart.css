@@ -23,7 +23,6 @@ section.vq-analytics {
 }
 .vq-analytics-header p {
     margin: 0;
-    font-weight: 500;
 }
 .vq-analytics .vq-analytics-periods {
     --vq-control-height: 32px;
@@ -44,7 +43,6 @@ section.vq-analytics {
     border-radius: 6px;
     background: transparent;
     color: #667085;
-    font-weight: 500;
     white-space: nowrap;
 }
 .vq-analytics .vq-analytics-periods button:hover {

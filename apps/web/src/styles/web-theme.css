@@ -57,7 +57,6 @@
 }
 .vq-user-trigger .vq-user-name {
     line-height: 18px;
-    font-weight: 500;
 }
 .vq-user-trigger .vq-account-avatar {
     position: relative;
@@ -120,7 +119,6 @@
 .vq-menu-identity strong,
 :is(.vq-profile-menu, .vq-preference-menu, .vq-workspace-menu) .vq-menu-item {
     line-height: 16px;
-    font-weight: 500;
 }
 .vq-menu-identity span {
     line-height: 16px;
@@ -130,7 +128,6 @@
     gap: 8px;
     color: var(--vq-profile-body);
     border-radius: 6px;
-    font-weight: 500;
     cursor: pointer;
 }
 .vq-profile-menu .vq-nav-icon,
@@ -492,7 +489,6 @@
 .vq-workspace-caption {
     flex: none;
     color: var(--vq-profile-muted);
-    font-weight: 700;
     white-space: nowrap;
 }
 .vq-workspace-divider {
@@ -597,7 +593,6 @@
     background: transparent;
     box-shadow: none;
     color: var(--vq-profile-muted);
-    font-weight: 500;
     line-height: 20px;
 }
 .vq-settings-tabs button[role="tab"]:hover {

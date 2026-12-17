@@ -107,6 +107,16 @@
  --line: #475467;
  --shade: #344054;
 }
+/* The sample shadow root cannot inherit the app's control and inline emphasis rules. */
+.library {
+ font-weight: 400;
+ text-shadow: none;
+}
+.library :where(:not(h1, h2, h3, h4, h5, h6, [role="heading"], [data-slot$="-title"], th, [role="columnheader"], label, legend, [data-slot="field-label"])) {
+ font-weight: inherit;
+ text-shadow: none;
+}
+.library :where(input, textarea, select, [role="combobox"], [role="option"]) { font-weight:400; }
 .library :where(button:not(:disabled), [role="button"]) { cursor:pointer; }
 .library :where(button, input, textarea):focus-visible { outline:2px solid #7592ff; outline-offset:2px; }
 .library > * {max-width:100%;}

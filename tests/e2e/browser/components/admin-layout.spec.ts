@@ -138,6 +138,23 @@ test("console content and sidebar navigation use 12px at supported viewports", a
         table.locator(".vq-admin-user-name").first(),
         profileButton(page).locator(".vq-avatar"),
     ];
+    const initialDark = (await page.locator("html").getAttribute("data-theme")) === "dark";
+    for (const dark of [!initialDark, initialDark]) {
+        await setConsoleTheme(page, dark);
+        await expect(usersLink).toHaveCSS("font-weight", "450");
+        await expect(table.getByRole("columnheader").first()).not.toHaveCSS("font-weight", "400");
+        const regular = [
+            table.getByRole("cell").first(),
+            table.locator(".vq-admin-user-name").first(),
+            profileButton(page).locator(".vq-avatar"),
+            page.locator(".vq-pagination button").first(),
+            page.getByRole("button", { name: "Create user", exact: true }),
+        ];
+        for (const item of regular) {
+            await expect(item).toHaveCSS("font-weight", "400");
+            await expect(item).toHaveCSS("text-shadow", "none");
+        }
+    }
     for (const width of [1280, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         await expect(usersLink).toHaveCSS("font-size", "12px");

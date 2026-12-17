@@ -75,17 +75,20 @@
     gap: 4px 12px;
 }
 
-.vq-manual-step-heading h3,
-.vq-manual-step-text .vq-manual-step-label {
+.vq-manual-step-heading h3 {
     margin: 0;
     font-weight: 600;
+}
+
+.vq-manual-step-text .vq-manual-step-label {
+    margin: 0;
 }
 
 .vq-manual-step-text {
     margin: 0;
 }
 
-.vq-manual-step-text :is(dt, dd):not(.vq-manual-step-label) {
+.vq-manual-step-text :is(dt, dd) {
     font-weight: 400;
 }
 

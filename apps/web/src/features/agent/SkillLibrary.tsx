@@ -76,7 +76,7 @@ export function PersonalSkills({ children }: { children: React.ReactNode }) {
                 activate={setTab}
                 tabs={[
                     { id: "account", label: t("个人信息", "Profile") },
-                    { id: "skills", label: t("我的 Skill", "My skills") },
+                    { id: "skills", label: t("我的技能", "My skills") },
                 ]}
             />
             <SettingsPanel prefix={id} tab="account" selected={tab}>
@@ -140,7 +140,7 @@ export function SkillLibrary({
         [removal, remove] = useState<Skill>(),
         [output, setOutput] = useState("");
     const base = personal ? "/account/skills" : path(workspace);
-    const label = personal ? t("我的 Skill", "My skills") : t("工作区 Skill", "Workspace skills");
+    const label = personal ? t("我的技能", "My skills") : t("工作区 Skill", "Workspace skills");
     const listing = useCollectionPage({
         queryKey: ["skills", workspace, base, manage, kinds],
         initial: { page: 1, pageSize: 10, search: initial },
@@ -585,7 +585,9 @@ function SkillFile({ onChange }: { onChange: (file?: File) => void }) {
             <span className="vq-skill-upload-icon">
                 <Upload size={28} aria-hidden="true" />
             </span>
-            <strong>{acceptedFiles[0]?.name ?? t("将文件拖放到此处", "Drop file here")}</strong>
+            <strong data-selected={acceptedFiles.length > 0 || undefined}>
+                {acceptedFiles[0]?.name ?? t("将文件拖放到此处", "Drop file here")}
+            </strong>
             <span>
                 {t(
                     "支持 Markdown 或包含 SKILL.md 的 ZIP，最大 10 MiB。脚本需经工作区审批。",

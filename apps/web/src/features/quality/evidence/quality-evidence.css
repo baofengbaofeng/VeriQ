@@ -97,6 +97,9 @@
     grid-column: 1 / -1;
 }
 
+.vq-database-policy-heading > strong {
+    font-weight: 600;
+}
 .vq-database-policy-heading {
     display: flex;
     align-items: center;

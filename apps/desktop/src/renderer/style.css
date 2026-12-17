@@ -114,6 +114,9 @@ body {
     align-items: center;
     margin: 0 4px 36px;
 }
+.desktop-brand strong {
+    font-weight: 700;
+}
 .desktop-brand small {
     display: block;
     letter-spacing: 1px;
@@ -189,7 +192,6 @@ body {
 .eyebrow {
     letter-spacing: 2px;
     color: #71877c;
-    font-weight: 700;
 }
 .header-actions {
     display: flex;
@@ -380,7 +382,6 @@ body {
 .recording-tabs button[aria-current="page"] {
     color: #234d81;
     border-bottom-color: #3875c9;
-    font-weight: 600;
 }
 
 .recording-tool-content {

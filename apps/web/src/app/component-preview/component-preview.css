@@ -79,7 +79,6 @@
     border-radius: 4px;
     color: var(--vq-brand);
     background: var(--vq-brand-soft);
-    font-weight: 500;
     white-space: nowrap;
 }
 
@@ -238,7 +237,6 @@
     gap: 6px;
     margin: 0 16px;
     padding-block: 12px;
-    font-weight: 500;
     border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 }
 

@@ -37,6 +37,15 @@
     min-inline-size: 0;
 }
 
+/* These compact section titles use strong without a heading element. */
+.vq-agent-thread-title,
+.vq-agent-card > strong,
+.vq-agent-history-heading > strong,
+.vq-desktop-tasks > strong,
+.vq-agent-context-heading > div > strong {
+    font-weight: 600;
+}
+
 .vq-agent-thread-title {
     min-inline-size: 0;
     overflow: hidden;
@@ -335,9 +344,6 @@
 
 .vq-agent-save {
     margin-inline-start: auto;
-}
-.vq-agent-status {
-    font-weight: 650;
 }
 .vq-agent-rename {
     display: inline-flex;
@@ -676,7 +682,6 @@
     min-width: 0;
 }
 .vq-agent-user-name {
-    font-weight: 600;
     color: var(--vq-muted);
 }
 .vq-agent-user-text {
@@ -739,7 +744,6 @@
 }
 
 .vq-agent-reply-name {
-    font-weight: 600;
     color: var(--vq-muted);
 }
 
@@ -851,7 +855,6 @@
     border: none;
     background: transparent;
     color: var(--vq-muted);
-    font-weight: 600;
     cursor: pointer;
 }
 .vq-agent-thinking-summary .vq-agent-spinner {
@@ -910,9 +913,6 @@
 .vq-agent-step[data-status="FAILED"] .vq-agent-step-icon {
     color: #b42318;
 }
-.vq-agent-step-name {
-    font-weight: 600;
-}
 .vq-agent-step-status {
     color: var(--vq-muted);
 }
@@ -949,9 +949,6 @@
     margin: 4px 0;
     padding-inline-start: 1.25em;
     list-style: disc;
-}
-.vq-agent-step-resources span {
-    font-weight: 600;
 }
 .vq-agent-execution-facts {
     display: grid;

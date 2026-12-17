@@ -338,6 +338,10 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
     font-weight: 500;
     color: var(--vq-muted);
 }
+/* Record names may use row headers for accessibility, but are ordinary table data. */
+table[data-vq-table]:has(> thead) > tbody > tr > th {
+    font-weight: 400;
+}
 
 .vq-data-table > .table-scroll > table th,
 .vq-data-table > .table-scroll > table td {

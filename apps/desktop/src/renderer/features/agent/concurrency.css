@@ -12,9 +12,11 @@
     grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
     margin: 0;
 }
+.agent-slot > header > strong {
+    font-weight: 600;
+}
 .agent-metrics dd {
     margin: 4px 0 0;
-    font-weight: 600;
 }
 .agent-options,
 .agent-slots {

@@ -135,6 +135,9 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     await expect(popup).toHaveCSS("font-size", "14px");
     await expect(popup).toContainText(workspaceName + " · " + sessionTitle);
     await expect(popup.locator("strong")).toHaveText("Formatted");
+    await expect(title).toHaveCSS("font-weight", "600");
+    await expect(popup.locator("strong")).toHaveCSS("font-weight", "400");
+    await expect(popup.locator("strong")).toHaveCSS("text-shadow", "none");
     await expect(popup).toContainText("Last paragraph");
     expect(await popup.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     await popup.hover();
