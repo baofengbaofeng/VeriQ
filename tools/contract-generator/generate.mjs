@@ -2034,6 +2034,27 @@ for (const op of [
             revision: { type: "integer", minimum: 0, maximum: 9007199254740990 },
         }),
     );
+    paths[personal].post.description =
+        "Upload one Markdown or ZIP skill, or create 2–32 private document skills atomically from [wrapper/]skills/<slug>/SKILL.md at revision zero. Collection names and codes use the supplied prefixes. Scripts and repository files are excluded.";
+    const skillReceipt = { versionId: { type: "string", format: "uuid" }, revision: { type: "integer", minimum: 1 } };
+    paths[personal].post.responses[200].content = {
+        "application/json": {
+            schema: {
+                oneOf: [
+                    closed(skillReceipt),
+                    closed({
+                        imported: { type: "integer", minimum: 2, maximum: 32 },
+                        items: {
+                            type: "array",
+                            minItems: 2,
+                            maxItems: 32,
+                            items: closed({ ...skillReceipt, code: { type: "string" } }),
+                        },
+                    }),
+                ],
+            },
+        },
+    };
     path(
         "put",
         personal + "/{id}",

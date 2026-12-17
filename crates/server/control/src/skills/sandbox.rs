@@ -114,3 +114,39 @@ async fn execute(script: &str, code: &[u8], input: &str) -> Result<String> {
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "checks fail-closed defaults, or real runsc isolation with a pinned Python VERIQ_SKILL_IMAGE"]
+    async fn unconfigured_runner_denies_or_python_has_isolated_scratch() {
+        if std::env::var_os("VERIQ_SKILL_IMAGE").is_none() {
+            assert!(matches!(
+                run("scripts/check.py", b"print(1)", "").await,
+                Err(Fault(503, "SKILL_SANDBOX_UNAVAILABLE"))
+            ));
+            return;
+        }
+        let script = br#"
+import os, socket
+assert VERIQ_INPUT == "example"
+assert os.getuid() == 65534
+assert not any(k.startswith('VERIQ_') for k in os.environ)
+assert all(name == 'lo' for _, name in socket.if_nameindex())
+assert not os.path.exists('/var/run/docker.sock')
+assert not os.path.exists('/workspace/VeriQ')
+assert os.statvfs('/').f_flag & os.ST_RDONLY
+assert os.getcwd() == '/tmp'
+assert not os.path.exists('previous_invocation')
+with open('previous_invocation', 'w') as out:
+    out.write('only here')
+print("isolated")
+"#;
+        for _ in 0..2 {
+            let output = run("scripts/check.py", script, "example").await.unwrap();
+            assert_eq!(output, "isolated\n");
+        }
+    }
+}

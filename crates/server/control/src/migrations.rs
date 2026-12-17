@@ -129,11 +129,18 @@ const CLOSED: Change = Change {
     after: "8974301e69359812c1ed499e0c45518148c7cb6ea2e2c7fa1d742cbbaeaa18b6",
 };
 
+const SKILL_REVIEW: Change = Change {
+    table: "workspace_skills",
+    before: "383c8daf349fa2d1f4b20ca8931ba6267e3b4a6c22236ba044f4ab4d8127a990",
+    after: "da07be85b67eaa7235d3811b3c67b9796eebede08d1e3cb4eeab8392e9106d81",
+};
+
 async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
     let changes: &[Change] = match version {
         35 => &[JOBS, ATTEMPTS],
         47 => &[NOTICES],
         48 => &[CLOSED],
+        49 => &[SKILL_REVIEW],
         _ => {
             sqlx::raw_sql(sql).execute(db).await?;
             return Ok(());

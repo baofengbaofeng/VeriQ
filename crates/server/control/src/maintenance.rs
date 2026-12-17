@@ -28,7 +28,7 @@ pub async fn doctor(app: &App) -> anyhow::Result<()> {
     }
     ensure!(
         hex::encode(hasher.finalize())
-            == "00e07f2e61366ad73187342b2474b14be2bb121673c392cc2f68e39f47f93603",
+            == "e582d45fbd135f5a1813d87f717cad453bff2493ce1e06dc287e7ed18f819fcb",
         "Column inventory mismatch"
     );
     app.store.ready().await?;

@@ -10,7 +10,7 @@ export const qualityEvidenceMessages = {
         "Off by default. Playwright retains a trace for passing and failing tests. Screenshots and other evidence preserve business data. Traces may include page text, form input, network requests and responses. Members who can download evidence may see this information. Files also use more storage. Authorized database checks may verify business state. AI analysis may send selected evidence to the workspace model provider. Check your organization’s data policy.",
     ],
     "Test evidence sensitive guidance": [
-        "使用真实姓名、联系方式、订单或财务数据时请勾选。系统将对执行结果脱敏，并停止采集可能暴露原文的 Trace、截图、视频和下载文件。任务执行时或当前工作区启用保护时，系统禁止查询业务数据库进行错误定位，也不会在 AI、Agent、Skill 或报告分析中使用历史数据库证据。部分问题将无法进行数据层验证。两种模式均保护托管凭证和密钥，请勿将密钥直接写在用例中。",
+        "使用真实姓名、联系方式、订单或财务数据时请勾选。系统将对执行结果脱敏，并停止采集可能暴露原文的 Trace、截图、视频和下载文件。任务执行时或当前工作区启用保护时，系统禁止查询业务数据库进行错误定位，也不会在 AI、Agent、技能或报告分析中使用历史数据库证据。部分问题将无法进行数据层验证。两种模式均保护托管凭证和密钥，请勿将密钥直接写在用例中。",
         "Enable this for real names, contact details, orders or financial data. Results are redacted and raw traces, screenshots, videos and downloads are suppressed. When protection applies to the original attempt or the current workspace, database diagnostics are blocked. AI, Agent, skills and reports cannot use earlier database evidence. Some findings may remain unverified. Both modes protect managed credentials and keys. Never enter secrets directly in test cases.",
     ],
     "Test evidence policy scope": [

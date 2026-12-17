@@ -1,3 +1,5 @@
+import { strToU8, zipSync } from "fflate";
+import { createWorkspace } from "../support/control-session";
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { test, editorScope, acknowledgeOperation } from "../support/editor-fixture";
@@ -147,4 +149,114 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     await page.getByRole("button", { name: "Save Agent settings", exact: true }).click();
     await acknowledgeOperation(page, "Agent settings saved");
     expect((await (await page.request.get(profile)).json()).defaultSkills).toEqual([]);
+});
+
+test("skill collection imports are private, atomic and document-only", async ({ page, baseURL }) => {
+    await installed(page, baseURL);
+    const { workspaceId, headers } = await editorScope(page, "collection-" + randomUUID(), "/account");
+    const code = "SET_" + randomUUID().replaceAll("-", "").toUpperCase();
+    const api = "/api/v1/account/skills";
+    const path = "/api/v1/workspaces/" + workspaceId + "/skills/";
+    const archive = zipSync({
+        "release/.github/workflows/test.yml": strToU8("ignored"),
+        "release/hooks/start.sh": strToU8("ignored"),
+        "release/skills/first/SKILL.md": strToU8("Use references/sample.md"),
+        "release/skills/first/references/sample.md": strToU8("only first"),
+        "release/skills/first/scripts/test.py": strToU8("ignored"),
+        "release/skills/second/SKILL.md": strToU8("second"),
+    });
+    const payload = {
+        code,
+        name: "Examples",
+        description: "",
+        format: "ZIP",
+        revision: 0,
+        content: Buffer.from(archive).toString("base64"),
+    };
+    const list = async (prefix: string) => (await (await page.request.get(api + "?q=" + prefix)).json()).items;
+    const conflict = code + "X";
+    const existing = await page.request.post(api, {
+        headers,
+        data: {
+            ...payload,
+            code: conflict + "_SECOND",
+            format: "MD",
+            content: Buffer.from("existing").toString("base64"),
+        },
+    });
+    expect(existing.status()).toBe(200);
+    const rejected = await page.request.post(api, { headers, data: { ...payload, code: conflict } });
+    expect(rejected.status()).toBe(409);
+    expect(await list(conflict + "_FIRST")).toHaveLength(0);
+    expect(await list(conflict + "_SECOND")).toHaveLength(1);
+    for (const data of [
+        { ...payload, revision: 1 },
+        {
+            ...payload,
+            content: Buffer.from(
+                zipSync({ "skills/one/SKILL.md": strToU8("one"), "skills/two/SKILL.md": strToU8(" ") }),
+            ).toString("base64"),
+        },
+    ]) {
+        expect((await page.request.post(api, { headers, data })).status()).toBe(422);
+        expect(await list(code + "_")).toHaveLength(0);
+    }
+    await page.getByRole("tab", { name: "My skills" }).click();
+    await page.getByRole("button", { name: "Upload skill" }).click();
+    const dialog = page.getByRole("dialog", { name: "Upload skill" });
+    await dialog.locator('[name="name"]').fill(payload.name);
+    await dialog.locator('[name="code"]').fill(code);
+    await dialog
+        .locator('input[type="file"]')
+        .setInputFiles({ name: "release.zip", mimeType: "application/zip", buffer: Buffer.from(archive) });
+    await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+    await acknowledgeOperation(page, "Imported 2 private document skills");
+    const rows = await list(code + "_");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+        expect(row).toMatchObject({ mine: true, scripted: false, shared: false, revision: 1 });
+        const preview = await (await page.request.get(path + row.versionId)).json();
+        expect(preview.files).toEqual(
+            row.code === code + "_FIRST"
+                ? { "SKILL.md": "Use references/sample.md", "references/sample.md": "only first" }
+                : { "SKILL.md": "second" },
+        );
+        expect(
+            (
+                await page.request.post(path + row.versionId + "/execute", {
+                    headers,
+                    data: { script: "scripts/test.py", input: "" },
+                })
+            ).status(),
+        ).toBe(422);
+    }
+});
+
+test("script approval stays in one workspace and ends on withdrawal", async ({ page, baseURL }) => {
+    await installed(page, baseURL);
+    const { workspaceId, headers } = await editorScope(page, "request-" + randomUUID(), "/account");
+    const other = await createWorkspace(page.request, headers, { key: "second-" + randomUUID(), name: "Other" });
+    const code = "PY_" + randomUUID().replaceAll("-", "").toUpperCase();
+    const script = "scripts/check.py";
+    const source = "#".repeat(8200) + "\nprint('review the end')";
+    const content = Buffer.from(
+        zipSync({ "SKILL.md": strToU8("Example"), [script]: strToU8(source) }, { level: 0 }),
+    ).toString("base64");
+    const saved = await page.request.post("/api/v1/account/skills", {
+        headers,
+        data: { code, name: "Script", description: "", format: "ZIP", content, revision: 0 },
+    });
+    expect(saved.status()).toBe(200);
+    const { versionId } = await saved.json();
+    const url = (w: string) => "/api/v1/workspaces/" + w + "/skills/" + versionId;
+    const access = (w: string, action: string) => page.request.post(url(w) + "/access", { headers, data: { action } });
+    const execute = (w: string) => page.request.post(url(w) + "/execute", { headers, data: { script, input: "" } });
+    expect((await execute(workspaceId)).status()).toBe(403);
+    expect((await access(workspaceId, "REQUEST")).status()).toBe(200);
+    expect((await (await page.request.get(url(workspaceId))).json()).files[script]).toEqual(source);
+    expect((await access(workspaceId, "APPROVE")).status()).toBe(200);
+    expect((await execute(other.workspaceId)).status()).toBe(403);
+    expect((await access(workspaceId, "UNSHARE")).status()).toBe(200);
+    expect((await access(workspaceId, "APPROVE")).status()).toBe(404);
+    expect((await execute(workspaceId)).status()).toBe(403);
 });

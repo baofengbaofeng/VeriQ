@@ -60,6 +60,14 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     ],
     STATE_CONFLICT: ["请求与已有数据冲突，请刷新后重试", "Request conflicts with existing data"],
     INVALID_INPUT: ["请检查填写的内容及文件格式", "Check the entered values and file format"],
+    SKILL_COLLECTION_NEW_ONLY: [
+        "技能合集只能通过“上传技能”新建，不能作为单个技能的新版本。",
+        "Use Upload skill to create a collection. A collection cannot replace a single skill version.",
+    ],
+    SKILL_COLLECTION_PREFIX: [
+        "合并目录名后，名称或编码过长，或编码重复。请缩短前缀并检查目录名。",
+        "The generated name or code is too long, or codes overlap. Shorten the prefixes and check the folder names.",
+    ],
     SKILL_SANDBOX_UNAVAILABLE: [
         "安全执行环境不可用，请联系管理员",
         "Contact an administrator to enable the secure execution environment",

@@ -136,6 +136,33 @@ async fn skill_access_scopes_and_removed_defaults() -> anyhow::Result<()> {
         assert_eq!(item.get("hasGrant"), manage.then_some(&Value::Bool(true)));
     }
 
+    r.query = "";
+    // The administrator may review an actively shared document, but a former
+    // grant must not allow discovery, preview (including cache hits) or execution.
+    assert!(fetch(&r, &admin, vid, true).await.is_ok());
+    r.method = "POST";
+    r.body = br#"{"action":"UNSHARE"}"#;
+    let _ = workspace(&r, &a, &wid, &[vid, "access"]).await.unwrap();
+    for review in [true, false] {
+        assert!(matches!(
+            fetch(&r, &admin, vid, review).await,
+            Err(Fault(403, _))
+        ));
+    }
+    r.body = br#"{"action":"APPROVE"}"#;
+    assert!(matches!(
+        workspace(&r, &a, &wid, &[vid, "access"]).await,
+        Err(Fault(422, _))
+    ));
+    r.method = "GET";
+    r.body = b"";
+    r.query = "manage=true";
+    assert_eq!(
+        body(workspace(&r, &admin, &wid, &[]).await.unwrap()).await["total"],
+        0
+    );
+    r.query = "";
+
     // An explicit empty selection bypasses a deleted default without
     // changing the original profile or reviving a previously cached bundle.
     let conversation = id();

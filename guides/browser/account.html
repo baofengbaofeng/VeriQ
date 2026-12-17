@@ -12,9 +12,20 @@
             <h1>Profile and active sessions</h1>
             <h2>My skills</h2>
             <p>
-                Choose My skills, then Upload skill. Supply a name and an uppercase code starting with a letter. Upload
-                one Markdown file or a ZIP with a single SKILL.md at the root or under one top-level folder. The upload
-                limit is 10 MiB. Do not include credentials.
+                Choose My skills, then Upload skill. Enter a name and an uppercase code starting with a letter. Upload a
+                Markdown file, a ZIP with one SKILL.md, or a collection ZIP up to 10 MiB. Do not include credentials.
+            </p>
+            <p>
+                For a collection, put 2–32 skills under skills/&lt;folder&gt;/SKILL.md, optionally inside one repository
+                folder. Use letters A–Z, digits, hyphens and underscores for folder names. The name and code are
+                prefixes. For example, DEMO and code-review produce DEMO_CODE_REVIEW. Each skill starts private. Only
+                Markdown documents inside its folder are imported. Scripts, hooks and repository settings are excluded.
+                If a code conflicts, no skills are added. Use a new prefix or update one skill separately.
+            </p>
+            <p>
+                Review instructions before use. Selected instructions and excerpts from referenced files are sent to the
+                configured model. Requesting script review lets workspace administrators inspect that version. Revoke
+                review access or unshare the version to withdraw that permission.
             </p>
             <p>
                 Review the files before sharing a version with the current workspace. New versions require separate
@@ -88,11 +99,21 @@
             <h1>个人资料与有效会话</h1>
             <h2>我的技能</h2>
             <p>
-                选择“我的技能 → 上传 Skill”，填写名称和以大写字母开头的编码。可上传一个 Markdown
-                文件，或在根目录或唯一顶级目录包含 SKILL.md 的 ZIP，上传上限 10 MiB。请勿附带账号凭证。
+                选择“我的技能 → 上传技能”，填写名称和以大写字母开头的编码。支持单个 Markdown 文件、含一个 SKILL.md 的
+                ZIP 或技能合集 ZIP，上传上限为 10 MiB。请勿附带账号凭证。
             </p>
             <p>
-                核对当前工作区和文件内容后，按版本共享。新版本需要重新共享及审批脚本。在 Agent 对话点 Skill 或输入 /
+                合集需包含 2 至 32 个
+                skills/目录名/SKILL.md，外层可有一层仓库目录。目录名使用英文字母、数字、连字符或下划线。
+                名称和编码用作前缀。例如，编码 DEMO 和目录 code-review 会生成 DEMO_CODE_REVIEW。每个技能初始为私有，
+                仅导入该目录内的 Markdown 文档，跳过脚本、钩子和仓库配置。编码冲突时整批取消，可更换前缀或单独更新技能。
+            </p>
+            <p>
+                使用前请检查技能指令。选中的指令和引用资料摘录会发送给已配置的模型。申请脚本审批后，工作区管理员可查看该版本。
+                撤回审核授权或取消共享后，管理员将失去此项查看权限。
+            </p>
+            <p>
+                核对当前工作区和文件内容后，按版本共享。新版本需要重新共享及审批脚本。在 Agent 对话中点击“技能”或输入 /
                 搜索。脚本须获工作区审批且部署隔离运行环境。检查输出后再插入草稿。
             </p>
             <p>在个人资料中核对登录身份、修改密码，并管理此账号的浏览器会话。</p>

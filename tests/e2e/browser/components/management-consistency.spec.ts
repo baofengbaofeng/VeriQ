@@ -31,6 +31,41 @@ test("the console keeps its desktop layout and scrolls the page below the minimu
 });
 
 for (const language of ["en", "zh"] as const) {
+    test(`skill labels follow the console language in settings and Agent chat (${language})`, async ({ page }) => {
+        const zh = language === "zh";
+        const upload = zh ? "上传技能" : "Upload skill";
+        const library = zh ? "工作区技能" : "Workspace skills";
+        await consoleFixture(page, language);
+        await page.route("**/agent/settings", (route) => route.fulfill({ json: { providerStatus: "READY" } }));
+        const session = { id: "33333333-3333-4333-8333-333333333333", title: "Review", archived: false };
+        await page.route("**/agent/sessions?*", (route) =>
+            route.fulfill({
+                json: pageData(new URL(route.request().url()).searchParams.get("archived") === "true" ? [] : [session]),
+            }),
+        );
+        await page.route(`**/agent/sessions/${session.id}`, (route) => route.fulfill({ json: session }));
+        await page.goto("/account");
+        await page.getByRole("tab", { name: zh ? "我的技能" : "My skills", exact: true }).click();
+        await page.getByRole("button", { name: upload, exact: true }).click();
+        await expect(page.getByRole("dialog", { name: upload, exact: true })).toContainText("SKILL.md");
+        await page.keyboard.press("Escape");
+
+        await page.goto("/workspaces?tab=agent-settings");
+        await expect(page.getByRole("heading", { name: library, exact: true })).toBeVisible();
+        await expect(page.getByRole("table", { name: library, exact: true })).toBeVisible();
+        await page.getByRole("button", { name: zh ? "打开 Agent 窗口" : "Open Agent window", exact: true }).click();
+        await page.getByRole("button", { name: zh ? "会话历史" : "Session history", exact: true }).click();
+        await page.getByRole("button", { name: session.title, exact: true }).click();
+        await page
+            .getByRole("button", { name: zh ? "技能 · 继承会话默认值" : "Skill · Session defaults", exact: true })
+            .click();
+        const picker = page.getByRole("dialog", { name: zh ? "选择技能" : "Select skills", exact: true });
+        await expect(
+            picker.getByRole("button", { name: zh ? "不使用技能" : "Use no skills", exact: true }),
+        ).toBeVisible();
+        await expect(picker.getByRole("table", { name: library, exact: true })).toBeVisible();
+    });
+
     test(`report deep links select the ordered Execution submenu (${language})`, async ({ page }) => {
         const zh = language === "zh";
         const labels = zh ? ["执行计划", "执行设备", "报告"] : ["Plans", "Runtimes", "Reports"];

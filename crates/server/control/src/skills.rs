@@ -4,6 +4,7 @@ use auth::Access;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeSet;
 mod execution;
+mod import;
 mod package;
 mod sandbox;
 #[cfg(test)]
@@ -38,7 +39,7 @@ struct Page {
 }
 
 const JOIN: &str = " FROM skills s JOIN skill_versions v ON v.skill_id=s.id LEFT JOIN workspace_skills g ON g.version_id=v.id AND g.workspace_id=? ";
-const VISIBLE: &str = "s.deleted=0 AND s.enabled=1 AND (s.created_by=? OR g.shared=1) AND COALESCE(g.enabled,1)=1 AND (v.scripted=0 OR g.approved=1)";
+const VISIBLE: &str = "s.deleted=0 AND s.enabled=1 AND (s.created_by=? OR g.shared=1) AND COALESCE(g.enabled,1)=1 AND (v.scripted=0 OR (g.approved=1 AND (g.shared=1 OR g.review_requested=1)))";
 async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -> Result<Response> {
     let p: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     checked(p.q.chars().count() <= 200 && r.body.is_empty(), INVALID)?;
@@ -66,7 +67,7 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
     };
     let allowed = if p.manage {
         checked(access.is_some_and(|a| a.workspace), FORBIDDEN)?;
-        "s.deleted=0 AND (s.created_by=? OR g.id IS NOT NULL)"
+        "s.deleted=0 AND (s.created_by=? OR (s.enabled=1 AND (g.shared=1 OR g.review_requested=1)))"
     } else if access.is_none() {
         "s.deleted=0 AND s.created_by=?"
     } else {
@@ -87,14 +88,14 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
         ",CAST(NOT EXISTS(SELECT 1 FROM skill_versions newer
             WHERE newer.skill_id=v.skill_id AND newer.revision>v.revision) AS SIGNED) AS latest"
     } else if p.manage {
-        ",g.id AS grant_id"
+        ",IF(g.shared=1 OR g.review_requested=1,g.id,NULL) AS grant_id"
     } else {
         ""
     };
     let rows = query(&format!(
         "SELECT s.public_id AS skill,s.code,s.enabled,s.created_by,
         v.public_id,v.revision,v.name,v.description,v.scripted,v.created_at,
-        g.enabled as permitted,g.shared,g.approved,
+        g.enabled as permitted,g.shared,IF(g.shared=1 OR g.review_requested=1,g.approved,NULL) as approved,g.review_requested,
         (SELECT COUNT(*) FROM skill_executions x WHERE x.version_id=v.id
             AND (x.created_by=? OR x.workspace_id=?)) AS uses_count {eligibility}
         {scope} ORDER BY {order} LIMIT ? OFFSET ?"
@@ -120,6 +121,7 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
             "createdAt":timestamp(x.get("created_at")),"uses":x.get::<i64,_>("uses_count")
         });
         if access.is_none() {
+            item["reviewRequested"]=json!(x.get::<Option<i8>,_>("review_requested")==Some(1));
             item["isLatest"]=json!(x.get::<i64,_>("latest")==1);
         } else if p.manage {
             item["hasGrant"]=json!(x.get::<Option<i64>,_>("grant_id").is_some());
@@ -187,70 +189,13 @@ pub(super) async fn account(r: &Request<'_>, user: i64, tail: &[&str]) -> Result
             .execute(&mut *tx)
             .await?;
         if c.action != "ENABLE" {
-            query("UPDATE workspace_skills g JOIN skill_versions v ON g.version_id=v.id SET g.approved=0,g.shared=0,g.updated_by=? WHERE v.skill_id=?").bind(user).bind(pk).execute(&mut *tx).await?;
+            query("UPDATE workspace_skills g JOIN skill_versions v ON g.version_id=v.id SET g.approved=0,g.shared=0,g.review_requested=0,g.updated_by=? WHERE v.skill_id=?").bind(user).bind(pk).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         return Ok(response(json!({"action":c.action})));
     }
     checked(tail.is_empty() && r.method == "POST", MISSING)?;
-    let u: Upload = parse(r.body)?;
-    checked(
-        (0..=9007199254740990).contains(&u.revision)
-            && code_valid(&u.code)
-            && !u.name.trim().is_empty()
-            && u.name.chars().count() <= 160
-            && u.description.chars().count() <= 1000
-            && u.content.len() <= 13981016,
-        INVALID,
-    )?;
-    let bytes = STANDARD.decode(&u.content).map_err(|_| INVALID)?;
-    let hash = digest(&bytes);
-    let pkg = package::parse_package(u.format, bytes.clone()).await?;
-    let vid = id();
-    let s3 = bucket(&r.app.store);
-    if s3 {
-        let mut tx = r.app.pool.begin().await?;
-        checked(auth::actor(&mut tx, r).await? == user, FORBIDDEN)?;
-        owner(&mut tx, user, &u.code, u.revision).await?;
-        tx.commit().await?;
-        r.app.store.put(&object(&vid), &bytes).await?;
-    }
-    // A package has a fresh immutable object key. Compensate only for
-    // failures before commit. An ambiguous commit may have succeeded.
-    let mut manifest = pkg.manifest;
-    if s3 {
-        manifest["packageBytes"] = json!(bytes.len());
-    }
-    let prepared = async {
-    let mut tx = r.app.pool.begin().await?;
-    checked(auth::actor(&mut tx, r).await? == user, FORBIDDEN)?;
-    let sid = if let Some(pk) = owner(&mut tx, user, &u.code, u.revision).await? {
-        pk
-    } else {
-        query("INSERT INTO skills(public_id,code,created_by,updated_by) VALUES(?,?,?,?)")
-            .bind(id())
-            .bind(&u.code)
-            .bind(user)
-            .bind(user)
-            .execute(&mut *tx)
-            .await?
-            .last_insert_id() as i64
-    };
-    query("INSERT INTO skill_versions(skill_id,public_id,revision,name,description,manifest,storage_kind,content,content_hash,scripted,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(sid).bind(&vid).bind(u.revision+1).bind(u.name.trim()).bind(u.description).bind(manifest).bind(if s3{"S3"}else{"MYSQL"}).bind((!s3).then_some(bytes)).bind(hash).bind(pkg.scripted).bind(user).bind(user).execute(&mut *tx).await?;
-        Ok::<_, Fault>(tx)
-    }.await;
-    let tx = match prepared {
-        Ok(tx) => tx,
-        Err(err) => {
-            if s3 {
-                r.app.store.remove_object(&object(&vid)).await?;
-            }
-            return Err(err);
-        }
-    };
-    tx.commit().await?;
-    Ok(response(json!({"versionId":vid,"revision":u.revision+1})))
+    import::save(r, user, parse(r.body)?).await
 }
 fn code_valid(s: &str) -> bool {
     s.len() <= 64
@@ -331,7 +276,7 @@ pub(super) async fn profile(
 
 async fn version(db: &mut Db, a: &Access, v: &str, review: bool) -> Result<MySqlRow> {
     let allow = if review {
-        "s.deleted=0 AND (s.created_by=? OR (s.enabled=1 AND g.shared=1 AND g.enabled=1 AND (v.scripted=0 OR g.approved=1)) OR (g.id IS NOT NULL AND ?))"
+        "s.deleted=0 AND (s.created_by=? OR (s.enabled=1 AND g.shared=1 AND g.enabled=1 AND (v.scripted=0 OR g.approved=1)) OR (s.enabled=1 AND (g.shared=1 OR g.review_requested=1) AND ?))"
     } else {
         VISIBLE
     };
@@ -422,8 +367,19 @@ pub(super) async fn workspace(
                     action != "REQUEST" || row.get::<i8, _>("scripted") == 1,
                     INVALID,
                 )?;
-                query("INSERT INTO workspace_skills(workspace_id,version_id,shared,created_by,updated_by) VALUES(?,?,?,?,?) AS new ON DUPLICATE KEY UPDATE shared=new.shared,approved=IF(?,0,approved),updated_by=new.updated_by")
-                    .bind(now.w).bind(pk).bind(action=="SHARE").bind(now.uid).bind(now.uid).bind(action=="UNSHARE").execute(&mut *tx).await?;
+                // A historical grant is not permission to review a private package.
+                // Keep workspace disablement in force across revocation and re-sharing.
+                if action == "UNSHARE" {
+                    query("UPDATE workspace_skills SET shared=0,review_requested=0,approved=0,updated_by=? WHERE workspace_id=? AND version_id=?")
+                        .bind(uid).bind(now.w).bind(pk).execute(&mut *tx).await?;
+                } else {
+                    query("INSERT INTO workspace_skills(workspace_id,version_id,shared,review_requested,created_by,updated_by)
+                        VALUES(?,?,?,?,?,?) AS new ON DUPLICATE KEY UPDATE
+                        approved=IF(workspace_skills.shared=1 OR workspace_skills.review_requested=1,workspace_skills.approved,0),
+                        shared=IF(new.review_requested=1,workspace_skills.shared,new.shared),
+                        review_requested=new.review_requested,updated_by=new.updated_by")
+                        .bind(now.w).bind(pk).bind(action=="SHARE").bind(action=="REQUEST").bind(uid).bind(uid).execute(&mut *tx).await?;
+                }
                 match action {
                     "SHARE" => "skill.share",
                     "REQUEST" => "skill.request",
@@ -432,7 +388,11 @@ pub(super) async fn workspace(
             }
             "APPROVE" | "ENABLE" | "DISABLE" => {
                 checked(now.workspace, FORBIDDEN)?;
-                let row=query("UPDATE workspace_skills SET enabled=?,approved=?,updated_by=? WHERE workspace_id=? AND version_id=?")
+                checked(
+                    action != "APPROVE" || row.get::<i8, _>("scripted") == 1,
+                    INVALID,
+                )?;
+                let row=query("UPDATE workspace_skills SET enabled=?,approved=?,updated_by=? WHERE workspace_id=? AND version_id=? AND (shared=1 OR review_requested=1)")
                     .bind(action!="DISABLE").bind(action=="APPROVE").bind(now.uid).bind(now.w).bind(pk).execute(&mut *tx).await?;
                 checked(row.rows_affected() == 1, MISSING)?;
                 match action {
@@ -464,9 +424,16 @@ pub(super) async fn workspace(
             .files
             .iter()
             .filter_map(|(k, v)| {
-                std::str::from_utf8(v)
-                    .ok()
-                    .map(|text| (k, text.chars().take(8192).collect::<String>()))
+                let text = std::str::from_utf8(v).ok()?;
+                // Reviewers need the complete instructions and scripts, including their final lines.
+                Some((
+                    k,
+                    if k == "SKILL.md" || package::is_script(k) {
+                        text.to_owned()
+                    } else {
+                        text.chars().take(8192).collect()
+                    },
+                ))
             })
             .collect();
         return Ok(response(

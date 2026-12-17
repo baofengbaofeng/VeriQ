@@ -37,7 +37,9 @@ fi
 # Reconstruct the exact state after 0047 but before its ledger insert.
 db -e 'DELETE FROM schema_versions WHERE version>=47; ALTER TABLE attempts DROP COLUMN closed_at'
 "$admin" migrate
-db -e 'DELETE FROM schema_versions WHERE version=48'
+db -e 'DELETE FROM schema_versions WHERE version>=48'
+"$admin" migrate
+db -e 'DELETE FROM schema_versions WHERE version=49'
 "$admin" migrate
 "$admin" migrate
 rm -rf -- "$fixture"

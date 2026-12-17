@@ -216,7 +216,7 @@ function AuthorizedPreferences({
                     </section>
                     {can && (
                         <section className="vq-ai-request-group">
-                            <h3>{t("工作区 Skill", "Workspace skills")}</h3>
+                            <h3>{t("工作区技能", "Workspace skills")}</h3>
                             <p className="vq-ai-request-note">
                                 {t(
                                     "为新对话选择默认版本，最多可选 8 个。",
@@ -304,7 +304,7 @@ export function SkillPicker({
     return (
         <div className="vq-skills-line">
             <Button type="button" tone="secondary" onClick={() => set(true)}>
-                Skill ·{" "}
+                {t("技能", "Skill")} ·{" "}
                 {selected === undefined
                     ? t("继承会话默认值", "Session defaults")
                     : selected.length || t("不使用", "None")}
@@ -318,7 +318,7 @@ export function SkillPicker({
                 description={t("选择要在对话中引用的版本", "Choose versions to use in the conversation")}
                 size="large"
                 open={open || slash}
-                title={t("选择 Skill", "Select skills")}
+                title={t("选择技能", "Select skills")}
                 onOpenChange={(v) => {
                     set(v);
                     if (!v && slash) onText("");
@@ -341,7 +341,7 @@ export function SkillPicker({
                                 aria-pressed={selected?.length === 0}
                                 onClick={() => change([])}
                             >
-                                {t("不使用 Skill", "Use no skills")}
+                                {t("不使用技能", "Use no skills")}
                             </Button>
                             {selected && selected.length > 0 && (
                                 <span>

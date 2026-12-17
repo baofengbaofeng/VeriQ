@@ -46,6 +46,7 @@ type Skill = {
     uses: number;
     isLatest?: boolean;
     hasGrant?: boolean;
+    reviewRequested?: boolean;
 };
 type Preview = { files: Record<string, string>; manifest: { files: { path: string; script: boolean }[] } };
 
@@ -140,7 +141,7 @@ export function SkillLibrary({
         [removal, remove] = useState<Skill>(),
         [output, setOutput] = useState("");
     const base = personal ? "/account/skills" : path(workspace);
-    const label = personal ? t("我的技能", "My skills") : t("工作区 Skill", "Workspace skills");
+    const label = personal ? t("我的技能", "My skills") : t("工作区技能", "Workspace skills");
     const listing = useCollectionPage({
         queryKey: ["skills", workspace, base, manage, kinds],
         initial: { page: 1, pageSize: 10, search: initial },
@@ -216,7 +217,7 @@ export function SkillLibrary({
                             }}
                         >
                             <Upload size={16} aria-hidden="true" />
-                            {t("上传 Skill", "Upload skill")}
+                            {t("上传技能", "Upload skill")}
                         </Button>
                     )
                 }
@@ -302,10 +303,21 @@ export function SkillLibrary({
                                                         <RowActionSlot>
                                                             {item.scripted && (
                                                                 <SkillAction
-                                                                    label={t("申请审批", "Request approval")}
+                                                                    label={
+                                                                        item.reviewRequested && !item.shared
+                                                                            ? t("撤回审核授权", "Revoke review access")
+                                                                            : t("申请审批", "Request approval")
+                                                                    }
                                                                     icon={Send}
                                                                     disabled={a.busy || !workspace || !item.enabled}
-                                                                    onClick={() => mutate(item, "REQUEST")}
+                                                                    onClick={() =>
+                                                                        mutate(
+                                                                            item,
+                                                                            item.reviewRequested && !item.shared
+                                                                                ? "UNSHARE"
+                                                                                : "REQUEST",
+                                                                        )
+                                                                    }
                                                                 />
                                                             )}
                                                         </RowActionSlot>
@@ -388,7 +400,7 @@ export function SkillLibrary({
                                 <tr>
                                     <TableStateCell colSpan={6}>
                                         {listing.isError && (
-                                            <span role="alert">{t("无法读取 Skill", "Could not load skills")}</span>
+                                            <span role="alert">{t("无法读取技能", "Could not load skills")}</span>
                                         )}
                                     </TableStateCell>
                                 </tr>
@@ -404,7 +416,7 @@ export function SkillLibrary({
                     if (!v) setUpload(undefined);
                 }}
                 size="large"
-                title={t("上传 Skill", "Upload skill")}
+                title={t("上传技能", "Upload skill")}
             >
                 {upload !== undefined && (
                     <form
@@ -413,15 +425,15 @@ export function SkillLibrary({
                             event.preventDefault();
                             const data = new FormData(event.currentTarget);
                             const file = selectedFile;
-                            void a.submit(async () => {
-                                if (!file || !file.size || file.size > 10485760 || !/[.](zip|md)$/i.test(file.name))
+                            void a.submit(async (done) => {
+                                if (!file?.size || file.size > 10485760 || !/[.](zip|md)$/i.test(file.name))
                                     throw new Error(
                                         t(
                                             "请上传不超过 10 MiB 的 ZIP 或 Markdown 文件",
                                             "Select a ZIP or Markdown file up to 10 MiB",
                                         ),
                                     );
-                                await request(base, "POST", {
+                                const result = await request<{ imported?: number }>(base, "POST", {
                                     name: data.get("name"),
                                     code: data.get("code"),
                                     description: data.get("description"),
@@ -430,6 +442,14 @@ export function SkillLibrary({
                                     content: await encoded(file),
                                 });
                                 setUpload(undefined);
+                                if (result.imported) {
+                                    done(
+                                        t(
+                                            `已导入 ${result.imported} 个私有文档技能。未导入脚本或仓库配置。`,
+                                            `Imported ${result.imported} private document skills. Scripts and repository configuration were excluded.`,
+                                        ),
+                                    );
+                                }
                                 await listing.refetch();
                             });
                         }}
@@ -495,7 +515,7 @@ export function SkillLibrary({
                 description={t("删除后工作区将无法继续使用。", "Workspaces will lose access.")}
                 confirmation
                 open={!!removal}
-                title={t("删除 Skill 的全部版本？", "Delete all versions of this skill?")}
+                title={t("删除该技能的全部版本？", "Delete all versions of this skill?")}
                 onOpenChange={() => remove(undefined)}
             >
                 {removal && (
@@ -510,7 +530,7 @@ export function SkillLibrary({
             <FormDialog
                 description={t("使用前请检查文件内容和权限。", "Review files and permissions before use.")}
                 open={!!preview}
-                title={preview?.skill.name ?? "Skill"}
+                title={preview?.skill.name ?? t("技能", "Skill")}
                 size="large"
                 onOpenChange={() => show(undefined)}
             >
@@ -590,8 +610,8 @@ function SkillFile({ onChange }: { onChange: (file?: File) => void }) {
             </strong>
             <span>
                 {t(
-                    "支持 Markdown 或包含 SKILL.md 的 ZIP，最大 10 MiB。脚本需经工作区审批。",
-                    "Use Markdown or a ZIP containing SKILL.md, up to 10 MiB. Scripts require workspace approval.",
+                    "支持 Markdown 或含 SKILL.md 的 ZIP，最大 10 MiB。单技能脚本须审批。新建时可上传含多个 skills/目录名/SKILL.md 的 ZIP，名称和编码用作前缀，仅导入 Markdown 文档。",
+                    "Upload Markdown or a ZIP with SKILL.md, up to 10 MiB. Scripts require approval. For new skills, a ZIP with multiple skills/folder/SKILL.md entries imports Markdown only, using the name and code as prefixes.",
                 )}
             </span>
             <u>{t("浏览文件", "Browse file")}</u>

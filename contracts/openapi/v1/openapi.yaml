@@ -15877,7 +15877,75 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "versionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [
+                        "versionId",
+                        "revision"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "imported": {
+                          "type": "integer",
+                          "minimum": 2,
+                          "maximum": 32
+                        },
+                        "items": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 32,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "versionId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "revision": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "versionId",
+                              "revision",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "imported",
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
           },
           "default": {
             "description": "Request failed",
@@ -15889,7 +15957,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Upload one Markdown or ZIP skill, or create 2–32 private document skills atomically from [wrapper/]skills/<slug>/SKILL.md at revision zero. Collection names and codes use the supplied prefixes. Scripts and repository files are excluded."
       }
     },
     "/api/v1/account/skills/{id}": {
