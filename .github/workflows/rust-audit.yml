@@ -1,8 +1,5 @@
 name: Rust dependency audit
 
-env:
-  PYTHONDONTWRITEBYTECODE: "1"
-
 on:
   pull_request:
     paths: ["**/Cargo.toml", "**/Cargo.lock", "third_party/**", "deny.toml", ".github/workflows/rust-audit.yml"]

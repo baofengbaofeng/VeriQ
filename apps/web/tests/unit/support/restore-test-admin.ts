@@ -552,7 +552,7 @@ test("invalid origins and target paths are rejected before client creation", asy
 /**
  * This regression starts the real browserless runner and retains traces of two controlled failures, inflating
  * every member one by one to check dynamic sentinels rather than only the final error message. The private
- * sidecar is not added to the trace; the Python standard ZIP implementation checks the source, JSON escaping,
+ * sidecar stays outside the trace. A separate Node process checks the source, JSON escaping,
  * and encoded body, outputting only boolean facts.
  */
 test("retained Playwright traces exclude recovery credentials after cleanup", { timeout: 40_000 }, async (context) => {
@@ -590,75 +590,19 @@ test("retained Playwright traces exclude recovery credentials after cleanup", { 
                 },
             );
             await writeFile(join(directory, "runner.log"), run.stdout + run.stderr, { mode: 0o600 });
-            const report = JSON.parse(await readFile(reportPath, "utf8"));
-            const audit = spawnSync(
-                "python3",
-                [
-                    "-B",
-                    "-c",
-                    `
-import base64, json, pathlib, re, sys, zipfile
-root = pathlib.Path(sys.argv[1])
-sentinels = []
-facts = []
-for mode in ("success", "network-failure"):
-    data = json.loads((root / (mode + ".json")).read_text())
-    sentinels.extend(data.pop("sentinels"))
-    facts.append(data["cleanupSettled"] and data["protocolValid"] and data["requests"] == 4
-        and data["recovered"] == (mode == "success") and data["patched"] == data["recovered"]
-        and data["fixedFailure"] == (mode == "network-failure"))
-needles = [variant.encode() for value in sentinels for variant in
-    (value, json.dumps(value)[1:-1], base64.b64encode(value.encode()).decode())]
-leaked = False
-positive = 0
-members = 0
-archives = list((root / "results").rglob("*.zip"))
-blobs = [(root / "runner.log").read_bytes(), (root / "report.json").read_bytes()]
-blobs.extend(path.read_bytes() for path in (root / "results").rglob("*") if path.is_file() and path.suffix != ".zip")
-for archive in archives:
-    with zipfile.ZipFile(archive) as zipped:
-        marked = False
-        for member in zipped.infolist():
-            members += 1
-            content = zipped.read(member)
-            blobs.append(content)
-            if member.filename.endswith(".trace"):
-                for line in content.splitlines():
-                    event = json.loads(line)
-                    marked |= (event.get("type") == "before" and event.get("method") == "test.step"
-                        and event.get("title") == "trace-positive-control")
-        positive += marked
-for blob in blobs:
-    decoded = []
-    for token in re.findall(rb"[A-Za-z0-9+/]{16,}={0,2}", blob):
-        try:
-            decoded.append(base64.b64decode(token + b"=" * (-len(token) % 4), validate=True))
-        except ValueError:
-            pass
-    leaked |= any(needle in content for needle in needles for content in [blob, *decoded])
-report = json.loads((root / "report.json").read_text())
-def results(suite):
-    return [result for spec in suite.get("specs", []) for test in spec["tests"] for result in test["results"]] + [
-        result for child in suite.get("suites", []) for result in results(child)]
-recorded = results(report)
-controlled = len(recorded) == 2 and all(
-    result["status"] == "failed" and len(result["errors"]) == 1
-    and result["errors"][0]["message"].splitlines()[0] == "Error: Controlled recovery trace probe failure"
-    for result in recorded)
-print(json.dumps({"controlledBodyFailures": controlled, "twoRetainedArchives": len(archives) == 2,
-    "nonemptyMembers": members > 0,
-    "positiveTraceControl": positive == 2, "protocolAndCleanup": all(facts), "secretLeak": leaked}))
-`,
-                    directory,
-                ],
-                { encoding: "utf8", timeout: 5_000, maxBuffer: 1024 * 1024 },
-            );
+            const auditor = fileURLToPath(new URL("./fixtures/audit-recovery-traces.ts", import.meta.url));
+            const audit = spawnSync(process.execPath, [auditor], {
+                cwd: directory,
+                encoding: "utf8",
+                timeout: 5_000,
+                maxBuffer: 1024 * 1024,
+            });
             assert.equal(audit.status === 0 && audit.signal === null, true);
             const facts = JSON.parse(audit.stdout);
             context.diagnostic(JSON.stringify({ expectedRunnerExit: run.status === 1, ...facts }));
             assert.equal(run.status === 1 && run.signal === null, true);
-            assert.equal(report.stats.unexpected === 2 && report.stats.skipped === 0, true);
             assert.deepEqual(facts, {
+                expectedStats: true,
                 controlledBodyFailures: true,
                 twoRetainedArchives: true,
                 nonemptyMembers: true,

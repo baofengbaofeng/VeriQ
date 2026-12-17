@@ -27,8 +27,6 @@ requirements conflict with product constraints. Language details follow the dedi
 - Source must obey the [display-column hard limit](#11-unified-display-column-width-calculation). Prettier's
   `printWidth: 120` is only a layout target; the hard limit is determined by the display-column checker.
 - Character set and newlines: UTF-8, LF, newline at end of file; follow the repository root `.editorconfig`.
-- Python: static analysis uses pylint with pylintrc; formatting uses Black or Pyink. Style details follow the
-  "Python Coding Standard".
 - TypeScript/JavaScript: defer to Biome / Prettier / `tsc`; style details follow the
   "TypeScript/JavaScript Coding Standard".
 - C/C++ native code: 4 spaces; keep consistent with the existing style of the platform's native module; new files must
@@ -49,16 +47,16 @@ count, and JavaScript UTF-16 length.
   requirement.
 - `// ` plus 59 Chinese characters is 121 columns and must wrap; a body of 60 Chinese characters is exactly
   120 columns.
-- Applies to code, comments, docstrings, import statements and generated source; overruns cannot be hidden by disabling
+- Applies to code, comments, import statements and generated source; overruns cannot be hidden by disabling
   checks or escaping wide characters.
 
-Run `python3 -B scripts/line_width.py` for supported source types. Rust formatting uses rustfmt.
+Run `node scripts/line_width.mjs` for supported source types. Rust formatting uses rustfmt.
 The scope includes tests, fixtures, build scripts, native code and installation scripts; generated source must be fixed in
 the generator and regenerated. Markdown bodies, data schemas, dependency lockfiles and third-party dependencies are not
 part of this source scan. Source examples inside those files must still follow the same column measure when written and
 reviewed.
 
-Line-width settings in Prettier, Black/Pyink and Ruff are only layout targets and cannot guarantee that long comments and
+Line-width settings in Prettier are only layout targets and cannot guarantee that long comments and
 strings meet the display-column limit. Do not pass off IDE automatic soft wrapping as wrapped source; overruns must be
 broken for real in the source. Comment lines use the same limit, and the overflow must be wrapped. Code should break at
 legal syntax boundaries. Strings must preserve runtime content and must not introduce newlines into SQL, snapshots or
@@ -76,15 +74,13 @@ whitespace, or delete key explanations, merely to satisfy mechanical checks.
 ## 2. Naming and Identifiers
 
 - The human-readable product name is **VeriQ**; technical identifiers stay lowercase: `veriq`, `@veriq/*`, `veriq_server`.
-- Python: modules/packages/functions use `snake_case`; classes use `PascalCase`; constants use `UPPER_SNAKE_CASE`
-  (consistent with the PY guide).
 - TypeScript: follow the naming conventions in the TS guide; exported symbols must be coverable by public API comments and
   contract generation.
 - Use the versioned SQL under `database/` and the binary names in `distribution/products.json`.
 
 ## 3. Comments (English)
 
-- Source comments (module descriptions, public API docstrings, critical-path inline notes) are always **English**; product
+- Source comments (module descriptions, public API documentation, critical-path inline notes) are always **English**; product
   names and technical identifiers may remain as-is.
 - Comment coverage must be **> 40%** (comment lines / (comment lines + non-blank code lines)); only generated artifacts and
   vendored dependencies are excluded.
@@ -97,10 +93,10 @@ whitespace, or delete key explanations, merely to satisfy mechanical checks.
   [display column width](#11-unified-display-column-width-calculation) requirements; empty short titles and
   uninformative padding are prohibited.
 - Test comments focus on describing behavior; do not pad them.
-- Mechanical checks: `scripts/comment_audit.py` (body/coverage), `scripts/comment_blocks.py` (block layout) and
-  `scripts/line_width.py` (display columns). An automatic pass does not replace human quality review.
+- Mechanical checks: `scripts/comment_audit.mjs` (body/coverage), `scripts/comment_blocks.mjs` (block layout) and
+  `scripts/line_width.mjs` (display columns). An automatic pass does not replace human quality review.
 
-Check Rust documentation with the selected Cargo features. Use the Python comment tools only on the source types their parsers support.
+Check Rust documentation with the selected Cargo features. Use the Node.js comment tools only on the source types their parsers support.
 
 Fixed tokens whose context is confirmed by a mature parser and that have actual tool behavior evidence are counted as
 functional code, contributing `C=0`, with their original text retained on non-empty physical code lines `K`. Tokens and
@@ -127,12 +123,11 @@ license blocks follow the same shape and keep their respective opening marker.
 
 Do not let the body immediately follow `/**`, or let `*/` share a line with the last body sentence. The "first-line body"
 is the first effective explanation in the example above; a delimiter-only line must not be treated as an under-length
-comment. Python `#` comments and triple-quoted docstrings keep this language's syntax and are not converted to C-style
-blocks. Inline type annotations, compiler/formatter directives and other tool syntax stay in place to avoid automatic
+comment. Inline type annotations, compiler/formatter directives and other tool syntax stay in place to avoid automatic
 semicolon or directive semantic changes. Strings, templates, regular expressions, and fixture content that intentionally
 tests comment text are not real source comments and must not be handled by whole-text regex replacement.
 
-Use `scripts/comment_blocks.py` for sources supported by its parsers. If generated output fails checks, fix the generator and regenerate.
+Use `scripts/comment_blocks.mjs` for sources supported by its parsers. If generated output fails checks, fix the generator and regenerate.
 never edit generated files by hand. Block layout, body length, content quality and comment coverage are checked
 separately; do not inflate coverage with added delimiter blank lines.
 
@@ -196,7 +191,7 @@ separately; do not inflate coverage with added delimiter blank lines.
   accounting is complete, comment coverage is strictly greater than 40%, and body checks pass
 - [ ] Logs are English and contain no sensitive information
 - [ ] No immutable generated artifact was edited by hand; contract changes have been regenerated
-- [ ] No style exceptions conflicting with the PY/TS guides or this general standard were introduced
+- [ ] No style exceptions conflicting with the TypeScript and JavaScript guide or this general standard were introduced
 
 ## 9. Architecture Boundaries and Extensibility
 
@@ -664,7 +659,7 @@ chain and compliance risk.
 - Product dependencies must not use `latest` or floating major versions without an upper bound; keep exact pins.
 - JavaScript uses a pnpm workspace. The root `package.json` pins pnpm **11.25.0**, and `pnpm-workspace.yaml` preserves
   `saveExact`, strict engine/peer and the approved installation policy. CI and releases install from frozen lockfiles.
-- Cargo manifests and lockfiles own production Rust dependencies. Python tools and demo fixtures are separate.
+- Cargo manifests and lockfiles own production Rust dependencies. The workspace lockfile pins Node.js tools and demo dependencies.
 
 ### 14.2 License Compatibility
 

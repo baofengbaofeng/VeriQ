@@ -85,4 +85,8 @@ The standalone Web component preview at `/component-preview` uses Browser and De
 
 ## Verification Entry Points
 
+For repository tools, run `node scripts/prepare_comment_tools.mjs --print-source` and download the listed archive.
+Run `node scripts/prepare_comment_tools.mjs --archive <path>` to verify its digest and prepare the local PowerShell
+parser, then run `pnpm test:tools`. The other grammars load from the pinned workspace packages.
+
 Run `pnpm check:boundaries`, `pnpm format:check`, `pnpm check` and `pnpm test` with pinned toolchains. Run `pnpm --filter @veriq/web build` and `pnpm --filter @veriq/desktop build:renderer` before validating help assets or native views. Use `pnpm desktop:test` with native prerequisites. Review [page ownership](tests/e2e/WEB-PAGES.md), [CI](.github/workflows/rust-control.yml) and [release checks](.github/workflows/rust-candidates.yml). Repeat live database and device tests in isolated environments. A skipped platform, local simulation or unsigned package cannot establish release readiness.

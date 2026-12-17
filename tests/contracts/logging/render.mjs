@@ -7,7 +7,7 @@ import { renderLog } from "../../../packages/contracts/src/log-format.ts";
 const source = readFileSync(new URL("../../../packages/contracts/fixtures/log-format.json", import.meta.url), "utf8");
 assert.equal(
     createHash("sha256").update(source.replaceAll("\r\n", "\n")).digest("hex"),
-    "065a6c91dbcd8b93c6d9f8f23398c5ffd671f67e04c6632d47fcb903ddaa44c4",
+    "852230508306f18bf897682286783a63214cf13c67ba5cc9ee78e8375678ab5f",
     "The shared log format changed. Review the protocol fixture and both formatters.",
 );
 const samples = JSON.parse(source);

@@ -1,8 +1,5 @@
 name: Rust control plane
 
-env:
-  PYTHONDONTWRITEBYTECODE: "1"
-
 on:
   push:
     branches: [dev]
@@ -40,6 +37,12 @@ jobs:
         with:
           version: 11.25.0
       - run: pnpm install --frozen-lockfile
+      - name: Verify the pinned shell parser and run repository tool tests
+        run: |
+          url=$(node scripts/prepare_comment_tools.mjs --print-source | jq -er '.url')
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' "$url" -o "$RUNNER_TEMP/parser.tar.gz"
+          node scripts/prepare_comment_tools.mjs --archive "$RUNNER_TEMP/parser.tar.gz"
+          pnpm test:tools
       - name: Use the signed Ubuntu repositories for browser and Oracle prerequisites
         run: |
           # On this disposable Noble runner unrelated vendor indexes may return

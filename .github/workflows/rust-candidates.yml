@@ -1,8 +1,5 @@
 name: Linux test packages
 
-env:
-  PYTHONDONTWRITEBYTECODE: "1"
-
 on:
   workflow_dispatch:
     inputs:

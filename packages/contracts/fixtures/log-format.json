@@ -36,7 +36,7 @@
         "input": {
             "level": "ERROR",
             "timestamp": "2026-10-15T06:03:27.812Z",
-            "location": "call.py:7",
+            "location": "call.ts:7",
             "tag": "_com_http_failure",
             "fields": {
                 "clientSecret": "value",
@@ -53,7 +53,7 @@
                 "payload_summary": "{\"accessToken\":\"abc\\\"def\",\"password\":\"another\"}"
             }
         },
-        "expected": "[ERROR][2026-10-15T06:03:27.812+0000][call.py:7] _com_http_failure||clientSecret=***||Authorization=***||id_card=***||token_count=12||errmsg=*** *** token:\u00a0*** *** ***||url=https://example.org/path?api_key\\=***&result\\=404||payload_summary={\"accessToken\":***,\"password\":***}"
+        "expected": "[ERROR][2026-10-15T06:03:27.812+0000][call.ts:7] _com_http_failure||clientSecret=***||Authorization=***||id_card=***||token_count=12||errmsg=*** *** token:\u00a0*** *** ***||url=https://example.org/path?api_key\\=***&result\\=404||payload_summary={\"accessToken\":***,\"password\":***}"
     },
     {
         "name": "unlabelled personal data and database connection strings are masked",
@@ -74,7 +74,7 @@
         "input": {
             "level": "error]\n[notice",
             "timestamp": "2026-10-15T06:03:27.812Z",
-            "location": "fake.py:1\n",
+            "location": "fake.ts:1\n",
             "tag": "_com_unsupported"
         },
         "expected": "[NOTICE][2026-10-15T06:03:27.812+0000][] _undef||"

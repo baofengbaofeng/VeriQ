@@ -27,7 +27,7 @@ export const states = defineStates([
     label: "URL only",
     note: "Nothing could be unfurled, so the host stands in for the title.",
     Component: () => (
-      <LinkPreview href="https://docs.python.org/3/library/asyncio-task.html" />
+      <LinkPreview href="https://nodejs.org/api/timers.html" />
     ),
   },
   {

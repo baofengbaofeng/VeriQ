@@ -49,11 +49,11 @@ independent review opinion.
 ### 3.4 Engineering and Comments
 
 - [ ] 4-space indentation and toolchain checks pass
-- [ ] `python3 -B scripts/line_width.py` reports no violations; see
+- [ ] `node scripts/line_width.mjs` reports no violations; see
   [Unified Display-Column Width Calculation](./coding-standard.md#11-unified-display-column-width-calculation)
 - [ ] English comments are substantively adequate (not filler), comply with the
   [body length requirement](./coding-standard.md#12-comment-body-length), and cover public APIs
-- [ ] Repository-wide comment coverage is verified separately with `scripts/comment_audit.py` at **> 40%**. The
+- [ ] Repository-wide comment coverage is verified separately with `scripts/comment_audit.mjs` at **> 40%**. The
   `lint:comments` check in the root `pnpm lint` checks block-comment layout. For commands see the
   [Testing Standard](./testing-standard.md)
 - [ ] Logs are English and contain no sensitive fields

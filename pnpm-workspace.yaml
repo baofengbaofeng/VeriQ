@@ -16,3 +16,7 @@ overrides:
   vitest>vite: 6.4.5
 allowBuilds:
   esbuild: true
+  tree-sitter-bash: false
+  tree-sitter-css: false
+  tree-sitter-html: false
+  tree-sitter-java: false

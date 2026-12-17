@@ -106,7 +106,7 @@ async fn excerpts(key: &str, sha: &str, terms: &[String]) -> Result<Vec<String>>
         cmd.args(["-e", term]);
     }
     cmd.args([
-        sha, "--", "*.md", "*.rs", "*.ts", "*.tsx", "*.js", "*.py", "*.java", "*.go", "*.vue",
+        sha, "--", "*.md", "*.rs", "*.ts", "*.tsx", "*.js", "*.mjs", "*.java", "*.go", "*.vue",
         "*.sql", "*.cs", "*.php",
     ]);
     let bytes = collectors::run(&mut cmd).await?;

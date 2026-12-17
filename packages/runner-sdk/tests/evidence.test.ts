@@ -3,8 +3,7 @@ import { test, expect } from "vitest";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { inspectEvidenceZip } from "../../../tests/support/evidence-zip.mts";
 import { fixture } from "./helpers.js";
 test(
     "actual raw Trace/screenshots remain restricted wh" + "ile ordinary events redact credentials and headers",
@@ -26,19 +25,13 @@ test(
             const screenshot = await policy.screenshot(f.page, directory);
             const trace = await policy.stopTrace(f.page.context(), directory);
             expect((await stat(screenshot.path)).size).toBeGreaterThan(100);
-            const python = process.platform === "win32" ? "python" : "python3";
-            const archive = await promisify(execFile)(python, [
-                "-B",
-                "-c",
-                "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(any(sys.argv[2].encode() in z.read(n) for" +
-                    " n i" +
-                    "n z.namelist()))",
-                trace.path,
-                secret,
-            ]);
+            let containsCredential = false;
+            await inspectEvidenceZip(trace.path, (_, content) => {
+                if (content.includes(secret)) containsCredential = true;
+            });
             // First check that the real Trace archive actually contains the synthetic test credential, then verify
             // original access authorization and redaction in ordinary reports.
-            expect(archive.stdout.trim()).toBe("True");
+            expect(containsCredential).toBe(true);
             expect(() => policy.access(trace, { credentialEvidence: false })).toThrow("CREDENTIAL_EVIDENCE_FORBIDDEN");
             expect(policy.access(trace, { credentialEvidence: true }).path).toBe(trace.path);
             const projected = policy.redact({

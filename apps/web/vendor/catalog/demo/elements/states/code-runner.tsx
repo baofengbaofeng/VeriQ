@@ -65,9 +65,8 @@ queue.enqueue("also add a changeset");`}
     note: "The snippet ran cleanly but printed nothing.",
     Component: () => (
       <CodeRunner
-        language="python"
-        code={`import json
-config = json.loads('{"model": "claude-sonnet-4-5"}')`}
+        language="typescript"
+        code={`const config = JSON.parse('{"model": "claude-sonnet-4-5"}');`}
         state="ok"
         output={[]}
         durationMs={21}
@@ -95,10 +94,22 @@ config = json.loads('{"model": "claude-sonnet-4-5"}')`}
     note: "Wide code and many output lines scroll sideways inside the card.",
     Component: () => (
       <CodeRunner
-        language="python"
-        code={`import pandas as pd
-df = pd.read_csv("s3://acme-analytics/exports/2026-11/events.csv", usecols=["thread_id", "model", "input_tokens", "output_tokens"])
-print(df.groupby("model")[["input_tokens", "output_tokens"]].sum().sort_values("input_tokens", ascending=False))`}
+        language="typescript"
+        code={`const events = [
+  { model: "claude-sonnet-4-5", input_tokens: 18402211, output_tokens: 2210934 },
+  { model: "claude-haiku-4-5", input_tokens: 9120448, output_tokens: 804112 },
+  { model: "gpt-4o-mini", input_tokens: 4410093, output_tokens: 391207 },
+  { model: "claude-opus-4-1", input_tokens: 1203377, output_tokens: 188450 },
+  { model: "gemini-2.5-flash", input_tokens: 880216, output_tokens: 70114 },
+];
+const totals = new Map<string, { input_tokens: number; output_tokens: number }>();
+for (const { model, input_tokens, output_tokens } of events) {
+  const row = totals.get(model) ?? { input_tokens: 0, output_tokens: 0 };
+  row.input_tokens += input_tokens;
+  row.output_tokens += output_tokens;
+  totals.set(model, row);
+}
+console.table(Object.fromEntries([...totals].sort(([, a], [, b]) => b.input_tokens - a.input_tokens)));`}
         state="ok"
         output={[
           "                     input_tokens  output_tokens",

@@ -21,12 +21,11 @@ The unified requirements for source code and comments are in the Coding Standard
 
 ## 2. Language Guides under `coding-standard-rules/`
 
-When writing Python, TypeScript or JavaScript, you must comply with both the [Coding Standard](./coding-standard.md)
+When writing TypeScript or JavaScript, you must comply with both the [Coding Standard](./coding-standard.md)
 and the corresponding language guide in the table below. If a language guide conflicts with the general rules,
 the general rules and the non-negotiable baseline in [`AGENTS.md`](../../AGENTS.md) take precedence.
 Numbers and tool names already stated in the general rules and language guides must not be overwritten by older drafts.
 
 | File | Purpose | When to Read or Apply |
 | --- | --- | --- |
-| [`.agents/policy/coding-standard-rules/python-coding-standard.md`](./coding-standard-rules/python-coding-standard.md) | Python language and style details; the VeriQ adaptation at the top of the file is normative. | When writing or reviewing Python source code. |
 | [`.agents/policy/coding-standard-rules/typescript-javascript-coding-standard.md`](./coding-standard-rules/typescript-javascript-coding-standard.md) | TypeScript and JavaScript style details; the VeriQ formatting rules in the document are normative. | When writing or reviewing TypeScript or JavaScript source code. |

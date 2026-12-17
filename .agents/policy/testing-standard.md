@@ -131,9 +131,9 @@ the valid authorized operation through the same entry point. Include the fronten
 
 ## 6. Coverage and Quality Gates
 
-- Unless the task explicitly narrows the scope, the line coverage target for Python and core TypeScript packages is
+- Unless the task explicitly narrows the scope, the line coverage target for Node.js tools and core TypeScript packages is
   **≥ 75%**.
-- Use `pnpm lint` for Clippy and Biome. Review auxiliary Python parser reports separately and identify any unsupported source types.
+- Use `pnpm lint` for Clippy and Biome. Review auxiliary parser reports separately and identify any unsupported source types.
 - Critical paths (authentication, authorization, leases, stop proof, signing, credentials) still require dedicated behavior
   tests even when line coverage meets the target.
 - The default release gate should run the full relevant tests; exits such as `--skip-tests` must carry a reason and must
@@ -165,10 +165,10 @@ node --test tests/contracts/control/*.test.mjs
 
 Run the native and isolated MySQL suites from [CI](../../.github/workflows/rust-control.yml) with the required service dependencies. Measure the real platform separately from the renderer snapshots.
 
-For the Python repository tools, install the locked development and parser groups with
-`uv sync --project fixtures --frozen --group tools`. Prepare the pinned PowerShell parser using
-`python3 -B scripts/prepare_comment_tools.py --help` and the verified archive for the current platform.
-Run `uv run --project fixtures --frozen --group tools python -B -m pytest tests/acceptance`.
+Use Node.js 24 and install the workspace with `pnpm install --frozen-lockfile`.
+Run `node scripts/prepare_comment_tools.mjs --print-source` to identify the official PowerShell 7.6.6 archive.
+Download the indicated file and pass its local path to `node scripts/prepare_comment_tools.mjs --archive <path>`.
+The preparation tool verifies the pinned digest before extraction. Run `pnpm test:tools` for repository tooling tests.
 Run the demo and SSO checks with `node --test fixtures/demo-app/*.test.mjs` on Node.js 24 with OpenSSL available for test certificates. The SDK starts the isolated demo using its own Node.js executable.
 
 ## 9. Checklist
@@ -182,7 +182,7 @@ Run the demo and SSO checks with `node --test fixtures/demo-app/*.test.mjs` on N
 
 ## 10. Source Display-Column Width Check
 
-Run `python3 -B scripts/line_width.py`, covering tests, fixtures and generated source.
-The boundary acceptance for the display-column-width tool lives in `tests/acceptance/test_line_width.py`.
+Run `node scripts/line_width.mjs`, covering tests, fixtures and generated source.
+The boundary acceptance for the display-column-width tool lives in `tests/acceptance/line_width.test.mjs`.
 Check actual physical lines according to
 [Unified Display-Column Width Calculation](./coding-standard.md#11-unified-display-column-width-calculation).

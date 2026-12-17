@@ -11,6 +11,7 @@
     "scripts": {
         "build": "./build.sh",
         "test": "cargo test --locked --workspace && pnpm --filter @veriq/contracts --filter @veriq/compiler --filter @veriq/runner-sdk --filter @veriq/runner-worker test && pnpm --filter @veriq/web test:control && pnpm --filter @veriq/desktop test:unit && node --test scripts/check_ts_boundaries.test.mjs fixtures/demo-app/*.test.mjs tests/contracts/control/*.test.mjs tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs",
+        "test:tools": "node --test --test-concurrency=2 tests/acceptance/*.test.mjs",
         "check": "pnpm check:boundaries && pnpm --filter @veriq/web check:types && cargo check --locked --workspace && pnpm --filter @veriq/contracts --filter @veriq/compiler --filter @veriq/runner-sdk --filter @veriq/runner-worker --filter @veriq/desktop check",
         "check:boundaries": "node tools/architecture-check/check.mjs && node scripts/check_ts_boundaries.mjs",
         "contracts:generate": "node tools/contract-generator/generate.mjs && pnpm --filter @veriq/contracts generate && node apps/desktop/scripts/generate-operations.mjs",
@@ -24,6 +25,14 @@
         "@types/node": "24.10.1",
         "prettier": "3.6.2",
         "tsx": "4.23.15",
-        "@veriq/contracts": "workspace:*"
+        "@veriq/contracts": "workspace:*",
+        "web-tree-sitter": "0.26.3",
+        "tree-sitter-bash": "0.25.1",
+        "tree-sitter-css": "0.25.0",
+        "tree-sitter-html": "0.23.2",
+        "tree-sitter-java": "0.23.5",
+        "moo": "0.5.3",
+        "yauzl": "3.4.0",
+        "@types/yauzl": "3.4.0"
     }
 }

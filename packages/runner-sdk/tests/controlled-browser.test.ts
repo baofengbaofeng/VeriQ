@@ -6,6 +6,7 @@
  */
 import { requirePresent } from "@veriq/contracts/required";
 import { test, expect } from "vitest";
+import { zipSync } from "fflate";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -68,68 +69,10 @@ async function command(
     }
 }
 
-/**
- * Python's standard zipfile preserves the existing mature parsing path and input, member, and total expansion limits;
- * static viewer HTML is scanned for raw bytes only rather than mistaken for the main report;
- * if the private configuration is copied into trace source, that archive member is still scanned and must not be
- * excluded to pass the test.
- */
-const scanProgram =
-    String.raw`
-import base64,io,json,pathlib,re,sys,urllib.parse,zipfile
-v=json.load(sys.stdin)
-root=pathlib.Path(v['root'])
-forms=set()
-for value in [v['endpoint'],v['token']]:
-    for text in [value,urllib.parse.quote(value,safe=''),urllib.parse.quote(value,safe=':/'),json.dumps(value)[1:-1]` +
-    `,base64.b64encode(value.encode()).decode(),base64.urlsafe_b64encode(value.encode()).decode(),base64.urlsafe_b64e` +
-    `ncode(value.encode()).decode().rstrip('=')]:
-        forms.add(text.encode())
-r={'hits':0,'containers':{},'files':0,'traceFiles':0,'traceEntries':0,'sourceEntries':0,'htmlZipEntries':0,'referenc` +
-    `edFiles':0,'mainReport':False,'fixedFailure':False}
-def check(body,kind):
-    hits=sum(marker in body for marker in forms)
-    r['hits']+=hits
-    if hits:r['containers'][kind]=r['containers'].get(kind,0)+hits
-    if b'VERIQ_BROWSER_CONNECTION_FAILED' in body:r['fixedFailure']=True
-def archive(body,kind):
-    if len(body)>33554432:raise ValueError('ZIP_INPUT_LIMIT')
-    with zipfile.ZipFile(io.BytesIO(body)) as z:
-        entries=z.infolist()
-        if len(entries)>4096:raise ValueError('ZIP_ENTRY_LIMIT')
-        total=0
-        for e in entries:
-            total+=e.file_size
-            if e.file_size>16777216 or total>67108864:raise ValueError('ZIP_OUTPUT_LIMIT')
-            check(e.filename.encode(),kind);check(z.read(e),kind)
-            if kind=='trace.zip:decoded':r['traceEntries']+=1
-            else:r['htmlZipEntries']+=1
-            if 'src@' in e.filename:r['sourceEntries']+=1
-for folder in ['reports','results']:
-    base=root/folder
-    if not base.exists():continue
-    for path in base.rglob('*'):
-        if not path.is_file():continue
-        r['files']+=1
-        if r['files']>4096:raise ValueError('FILE_COUNT_LIMIT')
-        rel=path.relative_to(root).as_posix();body=path.read_bytes();kind='referenced-data'
-        if rel=='reports/playwright.json':kind='json'
-        elif rel=='reports/junit.xml':kind='junit'
-        elif rel=='reports/html/index.html':kind='report.html'
-        elif rel.endswith('.zip'):kind='trace.zip'
-        check(body,kind)
-        if kind=='trace.zip':r['traceFiles']+=1;archive(body,'trace.zip:decoded')
-        if kind=='report.html':
-            found=re.search(rb'data:application/zip;base64,([A-Za-z0-9+/=\\r\\n]+)',body)
-            if not found:raise ValueError('REPORT_ZIP_REQUIRED')
-            r['mainReport']=True;archive(base64.b64decode(found.group(1)),'report.html:decoded')
-        if rel.startswith('reports/html/data/') or rel.startswith('reports/html/trace/'):r['referencedFiles']+=1
-for field in ['stdout','stderr']:check(base64.b64decode(v[field]),field)
-print(json.dumps(r))
-`;
+const scanProgram = fileURLToPath(new URL("./scan-browser-reports.ts", import.meta.url));
 
 /**
- * Generates a real compressed archive with the standard library and places the marker in the last member, then runs
+ * Generates a real compressed archive independently of the reader and places the marker in the last member, then runs
  * the shared scanning program directly, preventing newline truncation or checking only raw HTML from producing a
  * false green.
  * Both encodings must read the complete archive, and hit counts come only from decompressed bodies, not from outer
@@ -139,38 +82,23 @@ test.each(["one-line", "CRLF"] as const)(
     "embedded report scanner reads all members with %s base64",
     async (wrapping) => {
         const root = await mkdtemp(join(tmpdir(), "veriq-report-scan-"));
-        const python = process.platform === "darwin" ? "python3" : "python";
         const endpoint = "ws://synthetic.invalid/scanner-endpoint";
         const token = "synthetic-scanner-token";
         try {
-            const fixture = await command(
-                python,
-                [
-                    "-B",
-                    "-c",
-                    String.raw`
-import base64,io,json,pathlib,sys,zipfile
-v=json.load(sys.stdin)
-archive=io.BytesIO()
-with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as z:
-    z.writestr('report.json','{}')
-    z.writestr('resources/src@scanner.txt',v['endpoint']+'\n'+v['token']+'\nVERIQ_BROWSER_CONNECTION_FAILED')
-encoded=base64.b64encode(archive.getvalue()).decode()
-if v['wrapping']=='CRLF':encoded='\r\n'.join(encoded[i:i+40] for i in range(0,len(encoded),40))
-report=pathlib.Path(v['root'])/'reports'/'html'/'index.html'
-report.parent.mkdir(parents=True)
-report.write_bytes(('<script>data:application/zip;base64,'+encoded+'</script>').encode())
-`,
-                ],
-                root,
-                JSON.stringify({ root, wrapping, endpoint, token }),
-            );
-            expect(fixture.code).toBe(0);
+            const archive = zipSync({
+                "report.json": Buffer.from("{}"),
+                "resources/src@scanner.txt": Buffer.from(`${endpoint}\n${token}\nVERIQ_BROWSER_CONNECTION_FAILED`),
+            });
+            const encoded = Buffer.from(archive).toString("base64");
+            const body = wrapping === "CRLF" ? encoded.replace(/.{40}(?=.)/g, "$&\r\n") : encoded;
+            const folder = join(root, "reports", "html");
+            await mkdir(folder, { recursive: true });
+            await writeFile(join(folder, "index.html"), `<script>data:application/zip;base64,${body}</script>`);
             const scan = await command(
-                python,
-                ["-B", "-c", scanProgram],
+                process.execPath,
+                [scanProgram],
                 root,
-                JSON.stringify({ root, endpoint, token, stdout: "", stderr: "" }),
+                JSON.stringify({ endpoint, token, stdout: "", stderr: "" }),
             );
             expect(scan.code).toBe(0);
             const facts = JSON.parse(scan.stdout.toString());
@@ -292,11 +220,10 @@ test.skipIf(process.platform === "win32")(
             const reserve = await statfs(parent);
             expect(reserve.bavail * reserve.bsize >= RESERVE).toBe(true);
             const scan = await command(
-                process.platform === "darwin" ? "python3" : "python",
-                ["-B", "-c", scanProgram],
+                process.execPath,
+                [scanProgram],
                 root,
                 JSON.stringify({
-                    root,
                     endpoint,
                     token,
                     stdout: actual.stdout.toString("base64"),

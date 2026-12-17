@@ -1,9 +1,6 @@
 # Simple workflow for deploying static content to GitHub Pages
 name: Deploy static content to Pages
 
-env:
-  PYTHONDONTWRITEBYTECODE: "1"
-
 on:
   # Runs on pushes targeting the default branch
   push:
@@ -38,8 +35,11 @@ jobs:
           persist-credentials: false
       - name: Setup Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
       - name: Stage the explicit public site inventory
-        run: python3 -B scripts/stage_pages.py
+        run: node scripts/stage_pages.mjs
       - name: Upload artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
