@@ -5,6 +5,8 @@
 - Interface text uses the font stack and 12px size from `@veriq/ui/typography.css`. Source code content retains the editor's original monospace typography. Use font weight and color
   to establish hierarchy. Standalone error, coming-soon and maintenance views share the same text size.
   Keep artwork dimensions independent of heading size. Pages and components inherit typography and set their interaction dimensions independently.
+- Size switch tracks to the adjacent label's font size (1em). Scale width, thumb, insets and travel together
+  using the original proportions. Keep the pointer target, keyboard focus and disabled behavior intact.
 - The minimum supported Web viewport is 1280 × 800 CSS pixels. Below 1280 pixels wide, retain the desktop layout and
   scroll the page horizontally. Check wide tables inside supported viewports with long content or constrained table
   containers. Scroll within the table when its columns exceed the container width.

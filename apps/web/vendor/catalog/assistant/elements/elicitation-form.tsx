@@ -25,14 +25,14 @@ function Toggle({ value }: { value: string }) {
       <span
         aria-hidden
         className={cn(
-          "flex h-4 w-7 items-center rounded-full p-0.5 transition-colors duration-200",
+          "switch-track switch-track-small flex items-center rounded-full text-xs transition-colors duration-200",
           enabled ? "bg-foreground/80" : "bg-foreground/15",
         )}
       >
         <span
           className={cn(
-            "bg-background size-3 rounded-full transition-transform duration-200 motion-reduce:transition-none",
-            enabled && "translate-x-3",
+            "bg-background switch-thumb transition-transform duration-200 motion-reduce:transition-none",
+            enabled && "switch-thumb-on",
           )}
         />
       </span>

@@ -49,12 +49,12 @@ export function ScheduleCard({
 
       {...props}
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2.5 text-[13.5px]">
         <span className="bg-foreground/[0.05] text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-lg">
           <ClockIcon className="size-3.5" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13.5px] font-medium">{name}</span>
+          <span className="truncate font-medium">{name}</span>
           <span className={cn(mono, "text-muted-foreground")}>{cadence}</span>
         </div>
         <button
@@ -64,14 +64,14 @@ export function ScheduleCard({
           aria-label={`${enabled ? "Pause" : "Resume"} ${name}`}
           onClick={onToggle}
           className={cn(
-            "flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200",
+            "switch-track flex shrink-0 items-center rounded-full transition-colors duration-200",
             enabled ? "bg-foreground/80" : "bg-foreground/15",
           )}
         >
           <span
             className={cn(
-              "bg-background size-4 rounded-full transition-transform duration-200 motion-reduce:transition-none",
-              enabled && "translate-x-4",
+              "bg-background switch-thumb transition-transform duration-200 motion-reduce:transition-none",
+              enabled && "switch-thumb-on",
             )}
           />
         </button>

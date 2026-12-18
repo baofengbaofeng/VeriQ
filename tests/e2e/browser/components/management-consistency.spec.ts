@@ -845,8 +845,25 @@ test("user directory displays an avatar and changes access only after server con
     await expect(enabled).toBeChecked();
     await expect(admin).not.toBeChecked();
     await expect(role).toHaveText("Standard user");
-    await expect(enabled).toHaveCSS("width", "44px");
-    await expect(enabled).toHaveCSS("height", "20px");
+    for (const control of [enabled, admin, self.getByRole("switch").first()]) {
+        const metrics = await control.evaluate((element) => {
+            const { width, height } = element.getBoundingClientRect();
+            const thumb = getComputedStyle(element, "::before");
+            return {
+                width,
+                height,
+                font: parseFloat(getComputedStyle(element).fontSize),
+                thumbWidth: parseFloat(thumb.width),
+                thumbHeight: parseFloat(thumb.height),
+                left: parseFloat(thumb.insetInlineStart),
+            };
+        });
+        expect(metrics.height).toBe(metrics.font);
+        expect(metrics.width).toBeCloseTo(metrics.height * 2.2, 1);
+        expect(metrics.thumbWidth).toBeCloseTo(metrics.height * 1.2, 1);
+        expect(metrics.thumbHeight).toBeCloseTo(metrics.height * 0.8, 1);
+        expect(metrics.left).toBeCloseTo(metrics.height * ((await control.isChecked()) ? 0.9 : 0.1), 1);
+    }
     const assertSwitchColors = async () => {
         const color = (switchElement: Element) => getComputedStyle(switchElement).backgroundColor;
         const on = await enabled.evaluate(color);

@@ -650,14 +650,14 @@ export const definitions = {
         zh: [
             "控制即时生效的二元状态。",
             "点击或按空格切换，右侧状态文字同步更新。",
-            "44 × 20px 胶囊轨道，白色滑块，开启时显示品牌蓝。",
+            "轨道与字号等高，宽度为高度的 2.2 倍。12px 字号下为 26.4 × 12px，白色滑块，开启时显示品牌蓝。",
             "滑块在轨道内垂直居中，状态文字在右侧同一中线上。",
             "开启时滑块靠右，关闭时靠左，禁用时位置不变。",
         ],
         en: [
             "Control an immediate on/off state.",
             "Click or press Space to toggle the switch and its status text.",
-            "A 44 × 20px pill track with a white thumb and blue active fill.",
+            "A 2.2em × 1em track (26.4 × 12px at 12px), with a white thumb and blue active fill.",
             "The thumb centers vertically in its track, level with the state on the right.",
             "On moves right, off moves left and disabled keeps the position.",
         ],

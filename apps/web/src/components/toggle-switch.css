@@ -2,8 +2,10 @@
     position: relative;
     display: inline-block;
     box-sizing: border-box;
-    inline-size: 44px;
-    block-size: 20px;
+    flex: none;
+    font-size: inherit;
+    inline-size: 2.2em;
+    block-size: 1em;
     margin: 0;
     padding: 0;
     border: 0;
@@ -13,12 +15,20 @@
     cursor: pointer;
 }
 
+/* Keep the previous pointer target centered on the smaller track. */
+.vq-toggle-switch::after {
+    content: "";
+    position: absolute;
+    inset-inline: min(0px, 50% - 22px);
+    inset-block: min(0px, 50% - 10px);
+}
+
 .vq-toggle-switch::before {
     position: absolute;
-    inset-block-start: 2px;
-    inset-inline-start: 2px;
-    inline-size: 24px;
-    block-size: 16px;
+    inset-block-start: 10%;
+    inset-inline-start: 0.1em;
+    inline-size: 1.2em;
+    block-size: 80%;
     border-radius: inherit;
     background: #fff;
     box-shadow: 0 1px 2px rgb(0 0 0 / 18%);
@@ -30,7 +40,7 @@
 }
 
 .vq-toggle-switch[aria-checked="true"]::before {
-    inset-inline-start: 18px;
+    inset-inline-start: 0.9em;
 }
 
 .vq-toggle-switch:disabled {

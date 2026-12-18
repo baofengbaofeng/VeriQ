@@ -111,7 +111,9 @@ Dependency changes follow the repository's approval and ADR rules.
   correspond to standalone checkboxes, a group of mutually exclusive values, and an instant toggle. Use
   `Checkbox` and `Radio` from `@veriq/ui` for Web and desktop forms. Reuse their label and keyboard behavior
   for independent and mutually exclusive choices. The workspace menu uses a Radix radio group for menu selection.
-  See upstream `Switch` for standalone instant toggles.
+  Use VQ-C035 (`ToggleSwitch`) for a standalone switch. Its 2.2em × 1em track is 26.4 × 12px at the standard
+  font size. Use a 1.2em × 0.8em thumb with 0.1em insets. Keep the 44 × 20px pointer target centered on the track.
+  The assistant examples retain their own track ratios at the same 1em height.
   [Upstream Checkbox][u-checkbox] · [Upstream RadioGroup][u-radio-group] · [Upstream Switch][u-switch]
   · [Provider form][providers] · [Workspace menu][workspace-menu]
 

@@ -44,11 +44,11 @@
 | `/reports/audit` | `pages/workspace-audit.spec.ts` |
 | `/ai/generation-analysis` | `pages/ai-generation-analysis.spec.ts`、`journeys/rust-generation.mjs` |
 | `/ai/history` | `pages/ai-history.spec.ts` |
-| `/admin/users` | `pages/admin-users.spec.ts`、`pages/table-sorting.spec.ts` |
+| `/admin/users` | `pages/admin-users.spec.ts`、`pages/table-sorting.spec.ts`、`components/management-consistency.spec.ts`（状态和权限开关） |
 | `/admin/audit` | `pages/system-audit.spec.ts` |
 | `/notifications` | `pages/notifications.spec.ts` |
 | `/integrations/mcp/review` | `pages/mcp-review.spec.ts`、`journeys/rust-mcp.mjs` |
-| `/component-preview` | `pages/component-preview.spec.ts` |
+| `/component-preview` | `pages/component-preview.spec.ts`（含 VQ-C035、130、140、162 的开关尺寸与交互） |
 | `/`、未注册路径 | `pages/routing.spec.ts` |
 
 ## 页面行为与维护

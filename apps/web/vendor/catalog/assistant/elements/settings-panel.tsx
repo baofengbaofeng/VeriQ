@@ -133,9 +133,9 @@ export function SettingsPanel({
 
       <div className="flex flex-col gap-2.5">
         {toggles.map((toggle) => (
-          <div key={toggle.key} className="flex items-center gap-3">
+          <div key={toggle.key} className="flex items-center gap-3 text-[13px]">
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[13px]">{toggle.label}</span>
+              <span className="truncate">{toggle.label}</span>
               <span className="text-muted-foreground truncate text-xs">
                 {toggle.detail}
               </span>
@@ -148,14 +148,14 @@ export function SettingsPanel({
                 aria-label={toggle.label}
                 onClick={() => onToggle(toggle.key)}
                 className={cn(
-                  "flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200",
+                  "switch-track flex shrink-0 items-center rounded-full transition-colors duration-200",
                   toggle.on ? "bg-foreground/80" : "bg-foreground/15",
                 )}
               >
                 <span
                   className={cn(
-                    "bg-background size-4 rounded-full transition-transform duration-200 motion-reduce:transition-none",
-                    toggle.on && "translate-x-4",
+                    "bg-background switch-thumb transition-transform duration-200 motion-reduce:transition-none",
+                    toggle.on && "switch-thumb-on",
                   )}
                 />
               </button>
@@ -166,14 +166,14 @@ export function SettingsPanel({
                 aria-disabled="true"
                 aria-label={toggle.label}
                 className={cn(
-                  "flex h-5 w-9 shrink-0 items-center rounded-full p-0.5",
+                  "switch-track flex shrink-0 items-center rounded-full",
                   toggle.on ? "bg-foreground/80" : "bg-foreground/15",
                 )}
               >
                 <span
                   className={cn(
-                    "bg-background size-4 rounded-full",
-                    toggle.on && "translate-x-4",
+                    "bg-background switch-thumb",
+                    toggle.on && "switch-thumb-on",
                   )}
                 />
               </span>

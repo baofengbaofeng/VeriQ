@@ -119,6 +119,31 @@
 .library :where(input, textarea, select, [role="combobox"], [role="option"]) { font-weight:400; }
 .library :where(button:not(:disabled), [role="button"]) { cursor:pointer; }
 .library :where(button, input, textarea):focus-visible { outline:2px solid #7592ff; outline-offset:2px; }
+/* Retain each assistant sample's track ratio and scale the thumb with its label. */
+.library .switch-track {
+ inline-size: 1.8em;
+ block-size: 1em;
+ padding: 0.1em;
+}
+.library .switch-track-small {
+ inline-size: 1.75em;
+ padding: 0.125em;
+}
+.library .switch-thumb {
+ block-size: 100%;
+ aspect-ratio: 1;
+ border-radius: inherit;
+ flex: none;
+}
+.library .switch-thumb-on { transform:translateX(100%); }
+.library button[role="switch"] { position:relative; }
+.library button[role="switch"]::after {
+ content:"";
+ position:absolute;
+ inset-block:min(0px, 50% - 10px);
+ inset-inline:min(0px, 50% - 18px);
+}
+.library button[role="switch"]:has(> .switch-track-small)::after { inset-inline:-4px; }
 .library > * {max-width:100%;}
 .library .shimmer {animation:pulse 1.5s ease-in-out infinite;}
 @media (prefers-reduced-motion: reduce){.library .shimmer{animation:none;}}

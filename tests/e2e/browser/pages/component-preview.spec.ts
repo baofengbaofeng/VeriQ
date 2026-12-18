@@ -938,6 +938,60 @@ test("desktop controls only update samples and never contact the host", async ({
     expect(external).toEqual([]);
 });
 
+test("switch tracks scale with their labels across component previews", async ({ page }) => {
+    for (const [id, ratio] of [
+        ["VQ-C035", 44 / 20],
+        ["VQ-C130", 28 / 16],
+        ["VQ-C140", 36 / 20],
+        ["VQ-C162", 36 / 20],
+    ] as const) {
+        await page.goto(`/component-preview#${id}`);
+        const frames = page.locator(`iframe[data-preview="${id}"]`);
+        await expect(frames).toHaveCount(3);
+        for (const sample of [page, ...(await frames.all()).map((frame) => frame.contentFrame())]) {
+            const control = sample.locator(`[data-number="${id}"]`).getByRole("switch").first();
+            await expect(control).toBeVisible();
+            const dimensions = await control.evaluate((button, id) => {
+                const track = id === "VQ-C130" ? button.firstElementChild : button;
+                let label = button.previousElementSibling?.firstElementChild;
+                if (id === "VQ-C035") label = button.parentElement;
+                if (id === "VQ-C130") label = button.lastElementChild;
+                if (!label || !track) throw new Error(`Missing switch track or label in ${id}`);
+                const { width, height } = track.getBoundingClientRect();
+                return { width, height, font: parseFloat(getComputedStyle(label).fontSize) };
+            }, id);
+            expect(dimensions.height).toBeCloseTo(dimensions.font, 1);
+            expect(dimensions.width).toBeCloseTo(dimensions.font * ratio, 1);
+        }
+        const control = page.getByRole("switch").first();
+        await control.scrollIntoViewIfNeeded();
+        const expectThumbPosition = async () => {
+            if (id === "VQ-C035") return; // The directory test measures the standard switch's pseudo-element.
+            await expect
+                .poll(() =>
+                    control.evaluate((button) => {
+                        const thumb = button.querySelector(".switch-thumb");
+                        if (!thumb?.parentElement) throw new Error("Missing switch thumb");
+                        const track = thumb.parentElement.getBoundingClientRect();
+                        const rect = thumb.getBoundingClientRect();
+                        const gap = button.ariaChecked === "true" ? track.right - rect.right : rect.left - track.left;
+                        return Math.abs(gap - (rect.top - track.top));
+                    }),
+                )
+                .toBeLessThan(0.1);
+        };
+        await expectThumbPosition();
+        const checked = await control.isChecked();
+        const box = requirePresent(await control.boundingBox());
+        const previousWidth = id === "VQ-C035" ? 44 : 36;
+        await page.mouse.click(box.x + box.width / 2 - previousWidth / 2 + 1, box.y + box.height / 2);
+        await expect(control).toBeChecked({ checked: !checked });
+        await expectThumbPosition();
+        await control.press("Space");
+        await expect(control).toBeChecked({ checked });
+    }
+});
+
 test("embedded examples keep their own dialog, option and choice state", async ({ page }) => {
     await page.goto("/component-preview#VQ-C003");
     const variant = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
