@@ -20,12 +20,21 @@ type Scope = {
     workspaceId: string;
     runId: string;
     signal?: AbortSignal;
+    allowTableExport: boolean;
     canCollect: boolean;
     active: boolean;
     onConfiguredChange: (configured: boolean) => void;
 };
 
-export function ReportSystemLogs({ workspaceId, runId, signal, canCollect, active, onConfiguredChange }: Scope) {
+export function ReportSystemLogs({
+    workspaceId,
+    runId,
+    signal,
+    allowTableExport,
+    canCollect,
+    active,
+    onConfiguredChange,
+}: Scope) {
     const { hash } = useLocation();
     const section = useRef<HTMLElement>(null);
     useAppLocale();
@@ -106,6 +115,14 @@ export function ReportSystemLogs({ workspaceId, runId, signal, canCollect, activ
                 view={view}
                 searchLabel={tx("Search system logs")}
                 busy={logs.isFetching}
+                exportAllowed={allowTableExport && logs.isSuccess && active && !!scope && !scope.aborted}
+                exportColumns={[
+                    { label: tx("Audit time"), value: (row) => timestamp(row.eventAt) },
+                    { label: tx("System log level"), value: (row) => row.level },
+                    { label: tx("System log service"), value: (row) => row.service },
+                    { label: tx("Log source"), value: (row) => row.sourceName },
+                    { label: tx("System log message"), value: (row) => row.message },
+                ]}
                 actions={
                     canCollect &&
                     !logs.isError && (

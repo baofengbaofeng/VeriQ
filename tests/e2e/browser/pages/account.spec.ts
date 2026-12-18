@@ -134,6 +134,11 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 
     const search = page.getByRole("searchbox", { name: "Search sessions", exact: true });
+    await search.fill("no matching session");
+    await expect(table).toContainText("No data");
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect(otherRow).toBeVisible();
     await search.fill("Linux");
     await expect(table.getByRole("row")).toHaveCount(2);
     const downloading = page.waitForEvent("download");

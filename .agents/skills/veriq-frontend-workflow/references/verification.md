@@ -66,6 +66,9 @@ requested by the user. Web and desktop GUI tests are discovered independently fr
   previous page, page numbers, next page, and body text. Verify that the current page button box grows naturally with
   the text line height and vertical padding, that text is fully displayed, and use Tab and Enter to verify visible
   focus and page changes. [Data table standards][data-tables]
+- Measure single-line confirmations at the 400 × 185px minimum on desktop. Compare pending and terminal
+  feedback for stable geometry at 412px width. Test four lines and overflowing descriptions, including the
+  action row and keyboard scrolling, without enforcing an exact aspect ratio. Check that forms size independently.
 - Verify that submit is blue and delete entries and delete confirmation are red. Verify success, rejection or failure,
   cancellation, and applicable shortcuts for modification actions. Delay business responses and confirm that the same
   shared Dialog switches from in progress to the final result, that acceptance or queuing still shows progress, and

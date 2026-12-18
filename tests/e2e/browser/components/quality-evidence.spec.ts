@@ -747,6 +747,15 @@ test("protected report logs paginate, search and collect with a confirmed result
     await expect(logs.getByRole("cell", { name: "First page" })).toBeVisible();
     await logs.getByRole("button", { name: "2", exact: true }).click();
     const message = logs.getByText(longMessage, { exact: true });
+    await expect(message).toBeVisible();
+    const [file] = await Promise.all([
+        page.waitForEvent("download"),
+        logs.getByRole("button", { name: "下载", exact: true }).click(),
+    ]);
+    const logCsv = await readFile(await file.path(), "utf8");
+    expect(logCsv).toContain(longMessage);
+    expect(logCsv).not.toContain("First page");
+    expect(logCsv).not.toContain(defectId);
     await expect(message).toHaveCSS("white-space", "nowrap");
     await expect(message).toHaveCSS("text-overflow", "ellipsis");
     expect(
@@ -833,6 +842,7 @@ test("defect repair context links to protected logs and leaves repository naviga
     await expect(page).toHaveURL(reportPath);
     const logs = page.getByRole("region", { name: "System logs" });
     await expect(logs.getByRole("cell", { name: "Correlated log" })).toBeVisible();
+    await expect(logs.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
     await expect(logs.getByRole("button", { name: "Recollect" })).toHaveCount(0);
 });
 

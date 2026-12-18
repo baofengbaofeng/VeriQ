@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { captureUploads } from "../support/attachment-uploads";
 import { expect, test } from "@playwright/test";
@@ -6,22 +7,40 @@ import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
 test("read-only requirement lists keep current page download disabled", async ({ page }) => {
     await consoleFixture(page, "en", "VIEWER");
-    await page.route("**/requirement-documents?*", (route) =>
+    const row = {
+        documentId: crypto.randomUUID(),
+        title: "Refund policy",
+        key: "refund",
+        revision: 1,
+        sourceFormat: "MARKDOWN",
+        createdAt: workspace.createdAt,
+    };
+    const detail = `**/requirement-documents/${row.documentId}`;
+    await page.route("**/requirement-documents?*", (route) => route.fulfill({ json: pageData([row]) }));
+    await page.route(detail, (route) => route.fulfill({ json: { ...row, markdown: "Seven days." } }));
+    await page.route(`${detail}/case-links?*`, (route) =>
         route.fulfill({
             json: pageData([
                 {
-                    documentId: crypto.randomUUID(),
-                    title: "Refund policy",
-                    key: "refund",
-                    revision: 1,
-                    createdAt: workspace.createdAt,
+                    id: crypto.randomUUID(),
+                    documentId: row.documentId,
+                    caseName: "Refund boundary",
+                    version: 1,
+                    caseVersionId: crypto.randomUUID(),
+                    location: { line: 2 },
+                    status: "RETEST",
                 },
             ]),
         }),
     );
     await page.goto("/resources/requirements");
-    await expect(page.getByRole("cell", { name: "Refund policy" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: row.title })).toBeVisible();
     await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: row.title, exact: true });
+    await expect(drawer.getByRole("table", { name: "Linked test cases" })).toContainText("Refund boundary");
+    const links = drawer.locator(".vq-requirement-links");
+    await expect(links.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
 });
 
 test("imports a requirement revision and opens its source in Agent", async ({ page }) => {
@@ -122,7 +141,7 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     });
     await page.goto("/resources/requirements");
     const table = page.getByRole("table", { name: "Requirement documents" });
-    await expect(table).toContainText("No requirement documents");
+    await expect(table).toContainText("No data");
     await page.getByRole("button", { name: "Import requirement", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Import requirement" });
     await dialog.getByLabel("Requirement Key").fill("refund");
@@ -319,16 +338,29 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     );
     const cases = drawer.getByRole("table", { name: "Linked test cases" });
     const toolbar = drawer.locator(".vq-requirement-links .vq-data-table-toolbar");
-    const centers = await toolbar
-        .locator(".vq-data-table-size, .vq-user-search, .vq-icon-button")
-        .evaluateAll((items) =>
+    const download = toolbar.getByRole("button", { name: "Download", exact: true });
+    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+    const csv = await readFile(await file.path(), "utf8");
+    expect(csv).toContain('"Refund boundary · v1","L2","Needs retest"');
+    expect(csv).not.toContain(caseLinkId);
+    expect(csv).not.toContain(link.caseVersionId);
+    const search = toolbar.getByRole("searchbox");
+    await search.fill("Refund");
+    await toolbar.getByRole("button", { name: "All", exact: true }).click();
+    await expect(search).toHaveValue("");
+    for (const row of [
+        ".vq-data-table-size, .vq-user-search",
+        "button.vq-table-filter-button, .vq-data-table-download, .vq-icon-button",
+    ]) {
+        const centers = await toolbar.locator(row).evaluateAll((items) =>
             items.map((item) => {
                 const rect = item.getBoundingClientRect();
                 return rect.top + rect.height / 2;
             }),
         );
-    expect(centers).toHaveLength(3);
-    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+        expect(centers.length).toBeGreaterThanOrEqual(2);
+        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+    }
     const viewport = drawer.locator(".vq-requirement-links .table-scroll");
     await expect.poll(() => viewport.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
     const unlink = cases.locator("tbody tr td:last-child").getByRole("button", { name: "Unlink case version" });
@@ -357,7 +389,8 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     await unlink.click();
     await confirm.getByRole("button", { name: "Unlink", exact: true }).click();
     await page.getByRole("button", { name: "OK", exact: true }).click();
-    await expect(cases).toContainText("No linked cases");
+    await expect(cases).toContainText("No data");
+    await expect(download).toBeDisabled();
     expect(deletes).toBe(1);
     await expect.poll(() => listReads).toBeGreaterThan(readsBeforeUnlink);
     await drawer.getByRole("button", { name: "Design tests with Agent" }).click();

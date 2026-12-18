@@ -164,6 +164,14 @@ for (const language of ["en", "zh"] as const) {
                     const add = scope.getByRole("table", { name: section, exact: true }).locator("tfoot");
                     for (const role of ["textbox", "checkbox", "combobox"] as const)
                         await expect(add.getByRole(role)).toHaveAccessibleDescription(/\S/);
+                    await add.getByRole("combobox").click();
+                    await page.getByRole("option", { name: "json", exact: true }).click();
+                    const json = add.locator("[data-resource-inline-json]");
+                    await expect(json).toHaveAccessibleDescription(/JSON/);
+                    await json.fill("{");
+                    await expect(json).toHaveAttribute("aria-invalid", "true");
+                    await json.press("Escape");
+                    await expect(json).toHaveAccessibleDescription(/type/);
                 }
             }
             if (kind === "ENVIRONMENT") {
@@ -211,6 +219,70 @@ for (const language of ["en", "zh"] as const) {
             await field.focus();
             if (kind === "SUITE") await expect(field).toBeFocused();
             else await expect(field).not.toHaveAttribute("aria-invalid", "true");
+            const choose = async (name: string, option: string) => {
+                await scope.getByRole("combobox", { name, exact: true }).click();
+                await page.getByRole("option", { name: option, exact: true }).click();
+            };
+            if (kind === "CASE") {
+                const checkpoint = scope.getByRole("combobox", {
+                    name: zh ? "持久化检查点" : "Persistence checkpoint",
+                    exact: true,
+                });
+                for (const mode of ["WRITE", "READ"]) {
+                    await choose(zh ? "读写类型" : "Case kind", mode);
+                    await expect(checkpoint).toHaveAttribute("aria-required", String(mode === "WRITE"));
+                    await expect(checkpoint.locator("xpath=ancestor::*[contains(@class,'vq-field')][1]")).toContainText(
+                        mode === "WRITE" ? /\*/ : /^[^*]+$/,
+                    );
+                }
+            }
+            if (kind === "ASSERTION" || kind === "FLOW") {
+                if (kind === "ASSERTION") {
+                    await choose(zh ? "预期值方式" : "Expected value mode", zh ? "数据集查询" : "Dataset query");
+                    for (const name of zh
+                        ? ["查询别名", "查询操作", "查询字段"]
+                        : ["Query alias", "Query operation", "Query field"])
+                        await expect(
+                            scope.getByRole(name === (zh ? "查询操作" : "Query operation") ? "combobox" : "textbox", {
+                                name,
+                                exact: true,
+                            }),
+                        ).toHaveAccessibleDescription(/\S/);
+                    for (const op of ["contains", "filter", "path", "children", "field"]) {
+                        await choose(zh ? "查询操作" : "Query operation", op);
+                        if (op === "filter") {
+                            const select = scope.getByRole("textbox", {
+                                name: zh ? "返回字段" : "Selected field",
+                                exact: true,
+                            });
+                            await expect(select).toHaveAccessibleDescription(/匹配行|matching row/);
+                        }
+                        const argument = scope.locator(".vq-typed-field").last().getByRole("combobox").first();
+                        const hint =
+                            op === "filter"
+                                ? /比较|filter by/
+                                : op === "children"
+                                  ? /父节点|parent/
+                                  : /字符串键|row key/;
+                        await expect(argument).toHaveAccessibleDescription(hint);
+                    }
+                } else {
+                    await choose(zh ? "动作" : "Action", zh ? "发送请求" : "API request");
+                    await expect(
+                        scope.getByRole("combobox", { name: zh ? "HTTP 方法" : "Method", exact: true }),
+                    ).toHaveAccessibleDescription(/GET/);
+                    await choose(zh ? "HTTP 方法" : "Method", "POST");
+                    for (const hint of [/URL/, /Accept/, /请求体|body type/]) {
+                        await expect(scope.locator(".vq-typed-field").filter({ hasText: hint })).toBeVisible();
+                    }
+                }
+                const groups = scope.locator(".vq-typed-field");
+                await expect(groups).toHaveCount(kind === "ASSERTION" ? 2 : 3);
+                for (const group of await groups.all()) {
+                    for (const input of await group.locator('input:visible, button[role="combobox"]:visible').all())
+                        await expect(input).toHaveAccessibleDescription(/\S/);
+                }
+            }
             if (nested)
                 await scope.getByRole("button", { name: language === "en" ? "Cancel" : "取消", exact: true }).click();
             await expect(page.getByRole("dialog")).toHaveCount(0);

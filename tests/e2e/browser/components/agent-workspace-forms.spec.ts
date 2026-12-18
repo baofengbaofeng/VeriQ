@@ -283,7 +283,9 @@ for (const scenario of [
                 ).toBeVisible();
             } else if (scenario.capability === "DEVICE_CREDENTIAL_DELIVERY") {
                 await expect(
-                    panel.getByText("No registered Runtimes in this Workspace", { exact: true }),
+                    panel
+                        .getByRole("table", { name: "Registered devices", exact: true })
+                        .getByRole("cell", { name: "No data", exact: true }),
                 ).toBeVisible();
                 await expect(panel.getByRole("heading", { name: "Deployment service accounts" })).toHaveCount(0);
                 await expect(panel.getByRole("button", { name: "Inspect device" })).toHaveCount(0);

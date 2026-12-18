@@ -10,6 +10,7 @@
 
 | 页面或入口 | 页面与跨页用例 |
 | --- | --- |
+| `/errors/404`、`/errors/500`、`/errors/503`、`/errors/maintenance`、`/errors/coming-soon` | `pages/status.spec.ts` 检查明暗主题下的字号与按钮样式。 |
 | `/setup` | `pages/setup.spec.ts`、`journeys/00-auth.spec.ts` |
 | `/login` | `pages/login.spec.ts` |
 | `/reset` | `pages/password-reset.spec.ts` |
@@ -61,6 +62,10 @@
 2. Web 主业务的逐页用例放在 `browser/pages`，跨页操作及兼容边界放在 `browser/journeys`。可控拦截、共享交互和故障注入场景放在 `browser/components`。桌面测试和各自的 Playwright 配置独立运行。
 3. 用真实浏览器、Rust 和隔离 MySQL 验证页面操作与持久化。组件配置单独运行，记录模拟数据的边界。
 4. 变更页面功能、路由、表单校验或授权呈现时，同一个 PR 更新对应的页面用例和本表。跨页业务变化同步更新流程用例。
+
+组件预览的弹窗样例核对单行尺寸、等待到结果的布局、四行文本和超长正文滚动，按钮保持可见。个人会话与两张认证版本表的「查看全部」由 `pages/account.spec.ts` 和 `components/account-tables.spec.ts` 验证。需求详情的关联用例及报告系统日志核对当前页导出和授权范围。
+
+资源编辑复验要切换读写类型、请求动作和断言预期值方式，检查动态必填状态与展开字段的说明。输入和输出 Schema 都要切到 JSON 类型，检查正常、校验失败与撤销后的说明。HTTP 数据集同时检查字段必需和允许空值的帮助。
 
 报告详情的系统日志按执行归属读取。诊断页证据抽屉展示各次执行的 Git 提交和日志采集结果。设备详情验证 Headless 切换、修订号以及没有可用显示环境时禁用窗口模式。服务端节点按服务账号注册，浏览器并行度与证据目录隔离需在真实运行时上单独验证。
 

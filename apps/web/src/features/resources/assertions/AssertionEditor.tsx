@@ -1,3 +1,5 @@
+import { useId } from "react";
+import { Field as FormField } from "../../../components";
 import { BindingField as JsonField } from "../BindingFields";
 import { useNetworkDefault } from "../editor-choices";
 /**
@@ -186,6 +188,7 @@ function DatasetQueryEditor({
 }) {
     const set = useSet();
     const bindings = useValue<Record<string, string> | undefined>("content.document.datasetBindings");
+    const aliasId = useId();
     const sourceKind = (alias: string) => {
         const source = versions.find((v) => v.id === bindings?.[alias])?.content;
         if (source?.kind !== "DATASET") return undefined;
@@ -195,9 +198,10 @@ function DatasetQueryEditor({
     const remote = kind === "HTTP" || (kind === undefined && (scope !== "CASE" || query.parameters !== undefined));
     return (
         <>
-            <label>
-                {tx("查询别名 / Query alias")}
+            <FormField htmlFor={aliasId} required label={tx("查询别名 / Query alias")} hint={tx("Query alias hint")}>
                 <input
+                    id={aliasId}
+                    aria-required="true"
                     value={query.alias}
                     onChange={(e) => {
                         const alias = e.target.value;
@@ -209,9 +213,10 @@ function DatasetQueryEditor({
                         });
                     }}
                 />
-            </label>
+            </FormField>
             <ResourceSelectField
                 label={tx("查询操作 / Query operation")}
+                hint={tx("Query operation hint")}
                 required
                 value={query.op}
                 onValueChange={(selection) => {
@@ -242,15 +247,31 @@ function DatasetQueryEditor({
                 <JsonField
                     name={path + ".parameters"}
                     label={tx("HTTP 数据源实参 / HTTP source arguments")}
+                    hint={tx("Query arguments hint")}
                     allowBinding
                 />
             )}
-            {"field" in query && <Field name={path + ".field"} label={tx("查询字段 / Query field")} />}
-            {query.op === "filter" && <Field name={path + ".select"} label={tx("返回字段 / Selected field")} />}
+            {"field" in query && (
+                <Field name={path + ".field"} label={tx("查询字段 / Query field")} hint={tx("Query field hint")} />
+            )}
+            {query.op === "filter" && (
+                <Field
+                    name={path + ".select"}
+                    label={tx("返回字段 / Selected field")}
+                    hint={tx("Query selected field hint")}
+                />
+            )}
             <JsonField
                 key={query.op}
                 name={path + (query.op === "filter" ? ".equals" : query.op === "children" ? ".parentKey" : ".key")}
                 label={tx("查询参数 / Query argument")}
+                hint={tx(
+                    query.op === "children"
+                        ? "Query parent hint"
+                        : query.op === "filter"
+                          ? "Query equals hint"
+                          : "Query key hint",
+                )}
                 allowBinding
             />
         </>

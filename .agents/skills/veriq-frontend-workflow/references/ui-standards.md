@@ -3,7 +3,8 @@
 ## Font Sizes, Viewports, and Layout
 
 - Interface text uses the font stack and 12px size from `@veriq/ui/typography.css`. Source code content retains the editor's original monospace typography. Use font weight and color
-  to establish hierarchy. Pages and components inherit typography and set their interaction dimensions independently.
+  to establish hierarchy. Standalone error, coming-soon and maintenance views share the same text size.
+  Keep artwork dimensions independent of heading size. Pages and components inherit typography and set their interaction dimensions independently.
 - The minimum supported Web viewport is 1280 × 800 CSS pixels. Below 1280 pixels wide, retain the desktop layout and
   scroll the page horizontally. Check wide tables inside supported viewports with long content or constrained table
   containers. Scroll within the table when its columns exceed the container width.
@@ -33,7 +34,9 @@
 - Toolbars use Basic Table 5's grouping. On the left, place only the page size; on the right, place the
   always-visible standalone search box, filter, see all, sort, and download, in that order. The download icon and text are
   vertically centered within the button. Collect business filters in the filter entry, preserving query semantics and
-  permissions. Tables without business filters omit the filter button. Existing create and row actions follow their
+  permissions. Search-only toolbars keep See all and omit the filter button. In narrow drawers, group the
+  page size and search on one row above reset, sort, download and domain actions. Apply the same current-page
+  download authorization and explicit column selection to linked cases and system logs. Existing create and row actions follow their
   own responsibilities and authorization. Place the add-member plus button to the right of the Invitations block
   title.
   [TailAdmin React example][Basic Table 5]
@@ -91,7 +94,13 @@
   through `FormDialog`. Use the confirmation surface with a minimum width of 400px, minimum height of 185px,
   and four ninths of ordinary dialog padding on each side (about 10.67px on desktop). Cap each dimension at one
   third of the corresponding viewport dimension, with the cap taking precedence if it is smaller than the minimum.
-  Center one rendered line and align multiple lines to the start.
+  Center one rendered line and align multiple lines to the start. For action and confirmation dialogs, use
+  8px row gaps. Size the dialog to its content. Keep 5:3 as a visual reference only. Never derive extra height
+  from width or clip actions to match the ratio. Scroll long descriptions within the available middle row.
+- Use a 412px preferred width for pending, success and failure feedback within the viewport gutters. Keep
+  the same footprint for a single line when the state changes. Grow naturally for additional lines and details,
+  then scroll the message and details together with the action row visible. Ordinary forms, previews and drawers
+  keep their own presets and have no aspect ratio constraint.
 - Submit buttons use blue `primary`; delete entries and delete confirmation buttons use red `danger`. Choose colors
   for other buttons according to their operation purpose.
 - In Web and Tauri Agent messages, use VQ-C010 transparent (`ghost`) buttons for message actions, including report
@@ -157,6 +166,9 @@
   control associated with the field, supporting keyboard focus and expanding full instructions. Both short hints and
   expanded input instruction copy inherit the shared 12px. Placeholders only add input examples. Field validation errors use a
   reserved area or floating layer to avoid form content jumping with feedback. [Field entry][Field]
+- Apply hint and required semantics again when the field list or the selected mode changes. Check both directions
+  of the READ/WRITE switch, dataset queries, HTTP request bindings, field options and nested schema editors.
+  Distinguish a missing field from an explicit null. Preserve help when clearing a validation error.
 - Search and filters in list toolbars omit the `?` help entry. The search box uses a short placeholder and an
   accessible name, and the filter's visible label is on the same line as the control. Dropdown values and expanded
   options inherit the font size of the adjacent label or body text. [Member toolbar][member-toolbar]

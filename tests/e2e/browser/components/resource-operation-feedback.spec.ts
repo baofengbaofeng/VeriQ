@@ -402,7 +402,9 @@ test("filtered dataset row edits retain their original draft positions", async (
     const removal = page.getByRole("dialog", { name: "Remove row", exact: true });
     await expect(removal.getByText("row_26", { exact: true })).toBeVisible();
     await removal.getByRole("button", { name: "Remove row", exact: true }).click();
-    await expect(editor.getByText("No matching rows", { exact: true })).toBeVisible();
+    const rowsTable = editor.getByRole("table", { name: "Dataset rows", exact: true });
+    await expect(rowsTable.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
+    await expect(rowKeys).toHaveCount(0);
     const saved = page.waitForResponse(
         (response) => response.url().endsWith(`${base}/${id}/draft`) && response.request().method() === "PUT",
     );

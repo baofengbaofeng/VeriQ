@@ -30,7 +30,7 @@ export function BindingField(props: ComponentProps<typeof JsonField>) {
     return bounded ? <TypedField {...props} /> : <JsonField {...props} />;
 }
 
-function TypedField({ name, label, allowBinding }: ComponentProps<typeof JsonField>) {
+function TypedField({ name, label, allowBinding, hint }: ComponentProps<typeof JsonField>) {
     const current = useValue<JsonValue | undefined>(name);
     const value = current === undefined ? {} : current;
     const set = useSet();
@@ -38,7 +38,7 @@ function TypedField({ name, label, allowBinding }: ComponentProps<typeof JsonFie
     return (
         <DraftFieldTarget name={name} group>
             <div className="vq-value vq-case-fixture-bindings vq-typed-field">
-                <JsonTypeSelect label={label} value={value} onChange={change} />
+                <JsonTypeSelect label={label} value={value} onChange={change} hint={hint} />
                 <BindingMode.Provider value={!!allowBinding}>
                     <FixtureBindingValue label={label} value={value} onChange={change} />
                 </BindingMode.Provider>
@@ -185,13 +185,30 @@ function FixtureBooleanInput({
     return (
         <div className="vq-case-fixture-boolean" role="radiogroup" aria-label={label}>
             <label htmlFor={id + "-true"}>
-                <Radio id={id + "-true"} name={id} value="true" checked={value} onChange={() => onChange(true)} />
+                <Radio
+                    aria-describedby={id + "-hint"}
+                    id={id + "-true"}
+                    name={id}
+                    value="true"
+                    checked={value}
+                    onChange={() => onChange(true)}
+                />
                 True
             </label>
             <label htmlFor={id + "-false"}>
-                <Radio id={id + "-false"} name={id} value="false" checked={!value} onChange={() => onChange(false)} />
+                <Radio
+                    aria-describedby={id + "-hint"}
+                    id={id + "-false"}
+                    name={id}
+                    value="false"
+                    checked={!value}
+                    onChange={() => onChange(false)}
+                />
                 False
             </label>
+            <small id={id + "-hint"} className="vq-field-hint">
+                {tx("Case fixture value hint boolean")}
+            </small>
         </div>
     );
 }
@@ -287,7 +304,7 @@ export function InlineJsonInput({
                     ? schema === "JsonSchema"
                         ? tx("Schema object required")
                         : tx("输入有效的 JSON 对象或数组 / Enter a valid JSON object or array")
-                    : undefined
+                    : tx(schema === "JsonSchema" ? "Inline schema hint" : "Inline JSON hint")
             }
         >
             <input
@@ -360,7 +377,14 @@ function FixtureMemberRow({
         <tr>
             <th scope="row">{name}</th>
             <td>
-                <JsonTypeSelect label={label} value={value} onChange={onChange} hideLabel nestedJson />
+                <JsonTypeSelect
+                    label={label}
+                    value={value}
+                    onChange={onChange}
+                    hideLabel
+                    nestedJson
+                    hint={tx("Binding type hint")}
+                />
             </td>
             <td>
                 <FixtureMemberValue label={label} value={value} onChange={onChange} />
@@ -463,6 +487,7 @@ function FixtureObjectEditor({
                             htmlFor={id}
                             label={tx("{{value0}} 字段名 / Field name", { value0: label })}
                             invalid={!!name && !valid}
+                            hint={tx("Binding name hint")}
                             hideLabel
                         >
                             <input

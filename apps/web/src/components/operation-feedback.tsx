@@ -224,15 +224,17 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                 </svg>
                             </div>
                         )}
-                        <DialogDescription
-                            className="vq-operation-message"
-                            aria-live={current.pending ? "polite" : undefined}
-                        >
-                            {genericWaiting
-                                ? tx("The result will appear here when the operation finishes.")
-                                : copy?.text}
-                        </DialogDescription>
-                        {copy?.details && <div className="vq-operation-details">{copy.details}</div>}
+                        <div className="vq-operation-body">
+                            <DialogDescription
+                                className="vq-operation-message"
+                                aria-live={current.pending ? "polite" : undefined}
+                            >
+                                {genericWaiting
+                                    ? tx("The result will appear here when the operation finishes.")
+                                    : copy?.text}
+                            </DialogDescription>
+                            {copy?.details && <div className="vq-operation-details">{copy.details}</div>}
+                        </div>
                         <div className="vq-operation-actions">
                             {retry && (
                                 <button

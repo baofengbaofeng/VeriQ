@@ -154,6 +154,7 @@ export function ReportPage({
                                 !reportAdapter && hasWorkspacePermission(workspace, "view") ? workspace.id : undefined
                             }
                             databaseAccess={reportDatabaseAccess(workspace)}
+                            allowTableExport={canExportWorkspaceTable(workspace)}
                             showSystemLogs={hash === "#system-logs"}
                             canCollectSystemLogs={!workspace.archived && hasWorkspacePermission(workspace, "execute")}
                             canAskAgent={
@@ -263,6 +264,7 @@ export function ReportWorkspaceView({
                     evidenceWorkspaceId={evidenceWorkspaceId}
                     sourceWorkspaceId={sourceWorkspaceId}
                     databaseAccess={databaseAccess}
+                    allowTableExport={allowTableExport}
                     canCollectSystemLogs={canCollectSystemLogs}
                     canAskAgent={canAskAgent}
                     defectWorkspaceId={defectWorkspaceId}
@@ -553,6 +555,7 @@ export function ReportView({
     evidenceWorkspaceId,
     sourceWorkspaceId,
     databaseAccess,
+    allowTableExport = false,
     showSystemLogs = false,
     canCollectSystemLogs = false,
     canAskAgent = false,
@@ -566,6 +569,7 @@ export function ReportView({
     evidenceWorkspaceId?: string;
     sourceWorkspaceId?: string;
     databaseAccess?: ReportDatabaseAccess;
+    allowTableExport?: boolean;
     showSystemLogs?: boolean;
     canCollectSystemLogs?: boolean;
     canAskAgent?: boolean;
@@ -718,6 +722,7 @@ export function ReportView({
                     </dl>
                 </section>
                 <ReportEvidenceTabs
+                    allowTableExport={allowTableExport}
                     showSystemLogs={showSystemLogs}
                     databaseAccess={run.source === "OFFLINE_IMPORT" ? undefined : databaseAccess}
                     adapter={adapter}
@@ -751,12 +756,14 @@ function ReportEvidenceTabs({
     workspaceId,
     databaseAccess,
     showSystemLogs,
+    allowTableExport,
     canCollect,
     defectWorkspaceId,
     ...scope
 }: ReportAttemptScope & {
     workspaceId?: string;
     showSystemLogs: boolean;
+    allowTableExport: boolean;
     canCollect: boolean;
     defectWorkspaceId?: string;
 }) {
@@ -807,6 +814,7 @@ function ReportEvidenceTabs({
                     <ReportSystemLogs
                         workspaceId={workspaceId}
                         {...logScope}
+                        allowTableExport={allowTableExport}
                         canCollect={canCollect}
                         active={selected === "system-logs"}
                         onConfiguredChange={setHasLogPanel}

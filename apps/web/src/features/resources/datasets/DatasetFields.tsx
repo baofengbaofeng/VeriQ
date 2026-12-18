@@ -150,15 +150,21 @@ function DatasetFieldDialog({
                 )}
                 <div className="vq-dataset-field-options">
                     {(["required", "nullable"] as const).map((flag) => (
-                        <label key={flag} className="vq-check">
-                            <Checkbox
-                                checked={field[flag]}
-                                onChange={(event) =>
-                                    setField((previous) => ({ ...previous, [flag]: event.target.checked }))
-                                }
-                            />
-                            {tx(flag === "required" ? "Required" : "Nullable")}
-                        </label>
+                        <div key={flag}>
+                            <label className="vq-check">
+                                <Checkbox
+                                    aria-describedby={id + "-" + flag}
+                                    checked={field[flag]}
+                                    onChange={(event) =>
+                                        setField((previous) => ({ ...previous, [flag]: event.target.checked }))
+                                    }
+                                />
+                                {tx(flag === "required" ? "Required" : "Nullable")}
+                            </label>
+                            <span className="vq-field-hint" id={id + "-" + flag}>
+                                {tx(flag === "required" ? "Dataset required hint" : "Dataset nullable hint")}
+                            </span>
+                        </div>
                     ))}
                 </div>
                 {issue && (

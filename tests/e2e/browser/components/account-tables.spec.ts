@@ -378,6 +378,8 @@ test("workspace identity tables search across pages without displaying credentia
     const adapterSearch = page.getByRole("searchbox", { name: "Search adapter versions" });
     await expect(adapterSearch).toHaveAttribute("placeholder", "Search adapter versions");
     await expect(page.locator(".vq-data-table-toolbar:visible .vq-field-hint")).toHaveCount(0);
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(adapterTable.locator("tbody tr")).toHaveCount(10);
     await adapterSearch.fill("/me10");
     await expect(adapterTable.getByRole("cell", { name: "/me10", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Credential versions", exact: true }).click();
@@ -411,6 +413,13 @@ test("workspace identity tables search across pages without displaying credentia
     expect(csv).not.toContain("private-fixture");
     await credentialSearch.fill("private-fixture");
     await expect(credentials).toContainText("No data");
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(credentialSearch).toHaveValue("");
+    await expect(credentials.locator("tbody tr")).toHaveCount(10);
+    await page.getByRole("tab", { name: "Authentication adapters", exact: true }).click();
+    await expect(adapterSearch).toHaveValue("/me10");
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(adapterSearch).toHaveValue("");
 });
 
 /**

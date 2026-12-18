@@ -122,7 +122,7 @@ test("all console routes share the icon breadcrumb below the header", async ({ p
     await expectBreadcrumb(page, "个人资料", "面包屑导航", "首页");
 });
 
-test("public and standalone pages show one breadcrumb and keep the console menu private", async ({ page }) => {
+test("public pages keep the console menu private and omit the breadcrumb on login", async ({ page }) => {
     await installed(page);
     for (const [path, name] of [
         ["/login", "Sign in to VeriQ"],
@@ -132,7 +132,7 @@ test("public and standalone pages show one breadcrumb and keep the console menu 
         ["/invitations/accept", "Accept Workspace invitation"],
     ]) {
         await page.goto(path);
-        if (name === "Page not found") {
+        if (path === "/login") {
             await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
             await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
         } else await expectBreadcrumb(page, name);

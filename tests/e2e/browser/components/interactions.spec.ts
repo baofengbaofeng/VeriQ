@@ -4321,6 +4321,20 @@ for (const shape of ["TABLE", "TREE"]) {
         await expect(adding.getByRole("textbox", { name: "Field pointer", exact: true })).toHaveAccessibleDescription(
             /JSON Pointer/,
         );
+        const required = adding.getByRole("checkbox", { name: "Required", exact: true });
+        const nullable = adding.getByRole("checkbox", { name: "Nullable", exact: true });
+        await expect(required).toHaveAccessibleDescription(/present/);
+        await expect(nullable).toHaveAccessibleDescription(/null/);
+        await expect(required).toBeChecked();
+        await expect(nullable).not.toBeChecked();
+        for (const present of [false, true]) {
+            await required.setChecked(present);
+            for (const allowNull of [true, false]) {
+                await nullable.setChecked(allowNull);
+                await expect(required).toBeChecked({ checked: present });
+                await expect(nullable).toBeChecked({ checked: allowNull });
+            }
+        }
         await adding.getByRole("textbox", { name: "Field pointer", exact: true }).fill("/display_name");
         await adding.getByRole("button", { name: "Apply", exact: true }).click();
         const card = fields.locator(".vq-dataset-field-card").filter({ has: page.getByText("title", { exact: true }) });

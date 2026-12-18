@@ -660,12 +660,14 @@ function DeclaredNumberInput({
     onChange: (value: number) => void;
 }) {
     const [draft, setDraft] = useState<string>();
+    const hintId = useId();
     return (
         <label>
             {hideLabel ? <span className="vq-visually-hidden">{label}</span> : label}
             <input
                 aria-label={label}
                 type="number"
+                aria-describedby={hideLabel ? hintId : undefined}
                 step={integer ? 1 : "any"}
                 value={draft ?? value}
                 onChange={(e) => setDraft(e.currentTarget.value)}
@@ -675,6 +677,11 @@ function DeclaredNumberInput({
                     if (Number.isFinite(next) && (!integer || Number.isInteger(next)) && next !== value) onChange(next);
                 }}
             />
+            {hideLabel && (
+                <small id={hintId} className="vq-field-hint">
+                    {tx("Binding number hint")}
+                </small>
+            )}
         </label>
     );
 }
@@ -686,6 +693,7 @@ function DeclaredNumberInput({
  * nodes continue to use the generic selector, and switching type explicitly resets to the default value.
  */
 export function JsonValueControl({
+    hint,
     value,
     onChange,
     label,
@@ -715,6 +723,7 @@ export function JsonValueControl({
     declaredType?: DataFieldV2["type"];
     hideLabel?: boolean;
     hideType?: boolean;
+    hint?: string;
 }) {
     useAppLocale();
     const bindingHintId = useId();
@@ -738,7 +747,7 @@ export function JsonValueControl({
     return (
         <div className="vq-value">
             {!declaredType && !hideType && (
-                <JsonTypeSelect label={label} value={value} onChange={onChange} hideLabel={hideLabel} />
+                <JsonTypeSelect label={label} value={value} onChange={onChange} hideLabel={hideLabel} hint={hint} />
             )}
             {type === "string" &&
                 (renderString ? (
@@ -944,11 +953,13 @@ function JsonArrayControl({
  * No eval during input; contract validation runs only at Apply/save.
  */
 export function JsonField({
+    hint,
     name,
     label,
     allowBinding = false,
     bindings,
 }: {
+    hint?: string;
     name: string;
     label: string;
     allowBinding?: boolean;
@@ -963,6 +974,7 @@ export function JsonField({
             render={({ field }) => (
                 <DraftFieldTarget name={field.name} group>
                     <JsonValueControl
+                        hint={hint}
                         label={label}
                         value={(field.value === undefined ? {} : field.value) as JsonValue}
                         onChange={field.onChange}

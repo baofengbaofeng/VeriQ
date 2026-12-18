@@ -65,12 +65,12 @@ export function EditorBindingCombobox({
     });
     if (reader === null)
         return (
-            <Field htmlFor={id} label={label} hideLabel>
+            <Field htmlFor={id} label={label} hideLabel hint={tx("Binding text hint")}>
                 <input id={id} value={value} onChange={(event) => onChange(event.currentTarget.value)} />
             </Field>
         );
     return (
-        <Field htmlFor={id} label={label} hideLabel>
+        <Field htmlFor={id} label={label} hideLabel hint={tx("Binding text hint")}>
             <SearchCombobox
                 id={id}
                 value={value}

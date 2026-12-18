@@ -33,6 +33,11 @@ Dependency changes follow the repository's approval and ADR rules.
   filtering that can be completed inside a command menu; when adding a floating layer containing an input or a
   complete form, adapt according to its focus semantics. Use `Tooltip` for short help.
   [Upstream Popover][u-popover] · [Workspace filter][workspace] · [Web Tooltip][tooltip]
+- **Search-only lists and detail tables.** VQ-C008 adds `TableResetButton` for paged tables with a search label
+  and no custom `beforeDownload` controls. A custom filter group owns its own reset. Show exactly one reset
+  action per toolbar. Clear the current table’s search and filters, return to page one and keep the page size.
+  Declare authorized export columns explicitly for paged detail lists. In narrow drawers place actions below
+  page size and search.
 - **Display identifiers in lists.** In repeating record columns, dropdown options, their selected labels and vertical record lists, show only the final 12-character UUID group in monospace. Show the complete identifier in horizontal field/value details, receipts and expanded values. Reveal the original UUID in a shared tooltip on hover or focus. Keep adjacent names, versions and separators. Other ID cells use monospace and retain their original value. Options, searches, exports, copy actions and submissions use full identifiers. Reuse `UuidText` from `@veriq/ui`.
 - When email and employee display name share a table, distribute the space left after compact columns in proportion to their model limits (254 to 160). Truncate overflowing text and expose its full value on hover and focus.
 - Clicking or tapping outside the topmost dismissible dialog closes that layer through its existing cancel/close path. Moving the pointer, shifting focus, or interacting with its own portalled controls keeps it open. Pending writes that already lock dismissal retain their submission guard. For dialogs with a separate body, group the title and introduction with a 6 px gap and leave 20 px before the body. In a confirmation, the consequence is the body: center it vertically between the heading and the action buttons. Center a single line horizontally and start-align wrapped lines. Log evidence uses the document preview size, up to 900 × 640 px within 75% of each viewport dimension. Preserve line breaks and scroll overflowing log lines inside the body.
@@ -69,7 +74,11 @@ Dependency changes follow the repository's approval and ADR rules.
   `DialogSurface` confirmation variant, directly or through `FormDialog`. Its minimum size is 400 × 185 px
   with width and height each capped at one third of the corresponding viewport dimension. The cap takes precedence
   in small windows. Use four ninths of ordinary dialog padding on each side (about 10.67px on desktop). Center a single displayed line
-  and left-align descriptions that wrap. In-progress and final
+  and left-align descriptions that wrap. For VQ-C002 and VQ-C004 use independent dimension limits with
+  a scrollable consequence and visible actions. For VQ-C001, VQ-C039 and VQ-C040 prefer 412px width and
+  equal indicator space across states. Fit height to the content and scroll only overflowing copy. Treat 5:3
+  as a visual reference. Do not stretch a prompt to fit its width. VQ-C003 retains the form sizing rules.
+  In-progress and final
   results are presented by the shared `OperationFeedbackProvider` in the same Dialog, receiving real business status
   through `useOperationFeedback`. [Operation standards][standards]
   [Upstream Dialog][u-dialog] · [Web confirmation wrapper][locale-ui] · [Shared confirmation][shared-ui]
@@ -86,7 +95,8 @@ Dependency changes follow the repository's approval and ADR rules.
   [Upstream Sheet][u-sheet] · [Web Sheet][sheet] · [Resource drawer][resources] · [UI standards][standards]
 - **Input, validation, and help.** Upstream `Field`, `Input`, `Textarea`, and `Tooltip`. Reuse Web `Input` and
   `Textarea` for single-line and multi-line input respectively, and use `Field` to associate descriptions and
-  validation. Resource names and key names show ordinary descriptions and long help. For multi-line JSON input, see
+  validation. VQ-C200 also covers dynamically revealed fields, nested JSON values and checkboxes. Update the
+  visible required marker and the control semantics together when the mode changes. Resource names and key names show ordinary descriptions and long help. For multi-line JSON input, see
   the shared `SourceEditor` for execution plan variables.
   [Upstream Field][u-field] · [Upstream Input][u-input] · [Upstream Textarea][u-textarea]
   · [Upstream Tooltip][u-tooltip] · [Web Field][field] · [Web Input / Textarea][input] · [Web Tooltip][tooltip]

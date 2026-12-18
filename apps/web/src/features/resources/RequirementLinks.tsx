@@ -7,7 +7,14 @@ import { SourceEditor } from "../../components/SourceEditor";
 import { IconButton } from "../../components/Button";
 import { originalLocations } from "./RequirementBody";
 import { Button, Field, Input } from "../../components";
-import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
+import {
+    type TableExportColumn,
+    TableViewport,
+    Table,
+    TableStateCell,
+    DataTable,
+    TableBody,
+} from "../../components/table-view";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useCollectionPage } from "../../components/collection-page";
 import { useOperationFeedback } from "../../components/operation-feedback";
@@ -66,6 +73,7 @@ export function RequirementLinks({
     workspaceId,
     owner,
     writable,
+    allowTableExport,
     signal: parent,
     onLinked,
 }: {
@@ -73,6 +81,7 @@ export function RequirementLinks({
     workspaceId: string;
     owner: string;
     writable: boolean;
+    allowTableExport: boolean;
     signal?: AbortSignal;
     onLinked: () => void;
 }) {
@@ -86,7 +95,6 @@ export function RequirementLinks({
     const [version, setVersion] = useState("");
     const [invalid, setInvalid] = useState(false);
     const unlink = useAction();
-    const columnCount = writable ? 6 : 5;
     const { showPending } = useOperationFeedback();
     const links = useCollectionPage({
         sorting: { table: "links", fields: { version: tx("Case version"), createdAt: tx("Created") } },
@@ -101,6 +109,34 @@ export function RequirementLinks({
             ),
     });
     const title = tx("Linked test cases");
+    const columns: (TableExportColumn<CaseLink> & {
+        center?: boolean;
+        href?: (row: CaseLink) => string | undefined;
+    })[] = [
+        { label: tx("Case version"), value: (row) => row.caseName + " · v" + row.version },
+        {
+            label: tx("Source location"),
+            value: (row) =>
+                "line" in row.location ? "L" + row.location.line : row.location.sheet + "!" + row.location.cell,
+        },
+        { label: tx("Status"), center: true, value: (row) => tx(labels[row.status]) },
+        {
+            label: tx("Manual result"),
+            center: true,
+            href: ({ manualEvidence }) =>
+                manualEvidence &&
+                `/quality/manual-tests?${new URLSearchParams({ workspaceId, manualExecutionId: manualEvidence.id })}`,
+            value: (row) => row.manualEvidence && tx(row.manualEvidence.outcome),
+        },
+        {
+            label: tx("Automated result"),
+            center: true,
+            href: ({ automatedEvidence }) =>
+                automatedEvidence && `/reports?${new URLSearchParams({ workspaceId, runId: automatedEvidence.id })}`,
+            value: (row) => row.automatedEvidence && tx(row.automatedEvidence.outcome),
+        },
+    ];
+    const columnCount = columns.length + (writable ? 1 : 0);
     const data = !links.error && links.isFetchedAfterMount ? links.data : undefined;
     const rows = data?.items ?? [];
     const lineSource = revision.sourceFormat !== "XLSX";
@@ -185,6 +221,8 @@ export function RequirementLinks({
                 searchLabel={tx("Search linked cases")}
                 view={{ ...links.view, rows, filteredCount: data?.total }}
                 busy={links.isFetching}
+                exportAllowed={allowTableExport && !!data && links.isSuccess && !!scoped && !scoped.aborted}
+                exportColumns={columns}
                 actions={
                     writable && (
                         <IconButton
@@ -221,13 +259,11 @@ export function RequirementLinks({
                     <Table appearance="standard" aria-label={title}>
                         <thead>
                             <tr>
-                                {["Case version", "Source location", "Status", "Manual result", "Automated result"].map(
-                                    (label) => (
-                                        <th scope="col" key={label}>
-                                            {tx(label)}
-                                        </th>
-                                    ),
-                                )}
+                                {columns.map(({ label, center }) => (
+                                    <th scope="col" className={center ? "vq-table-center" : undefined} key={label}>
+                                        {label}
+                                    </th>
+                                ))}
                                 {writable && <TableActionHeader />}
                             </tr>
                         </thead>
@@ -243,39 +279,15 @@ export function RequirementLinks({
                             )}
                             {rows.map((row) => (
                                 <tr key={row.id}>
-                                    <td>
-                                        {row.caseName} · v{row.version}
-                                    </td>
-                                    <td>
-                                        {"line" in row.location
-                                            ? `L${row.location.line}`
-                                            : `${row.location.sheet}!${row.location.cell}`}
-                                    </td>
-                                    <td>{tx(labels[row.status])}</td>
-                                    <td>
-                                        {row.manualEvidence && (
-                                            <Link
-                                                to={`/quality/manual-tests?${new URLSearchParams({
-                                                    workspaceId,
-                                                    manualExecutionId: row.manualEvidence.id,
-                                                })}`}
-                                            >
-                                                {tx(row.manualEvidence.outcome)}
-                                            </Link>
-                                        )}
-                                    </td>
-                                    <td>
-                                        {row.automatedEvidence && (
-                                            <Link
-                                                to={`/reports?${new URLSearchParams({
-                                                    workspaceId,
-                                                    runId: row.automatedEvidence.id,
-                                                })}`}
-                                            >
-                                                {tx(row.automatedEvidence.outcome)}
-                                            </Link>
-                                        )}
-                                    </td>
+                                    {columns.map(({ label, value, center, href }) => {
+                                        const to = href?.(row);
+                                        const content = value(row);
+                                        return (
+                                            <td key={label} className={center ? "vq-table-center" : undefined}>
+                                                {to ? <Link to={to}>{content}</Link> : content}
+                                            </td>
+                                        );
+                                    })}
                                     {writable && (
                                         <TableActionCell>
                                             <ConfirmDialog

@@ -411,6 +411,7 @@ function RequirementDocuments({
                         )}
                         {parsed && (
                             <RequirementLinks
+                                allowTableExport={canExportWorkspaceTable(workspace)}
                                 key={revision.documentId}
                                 revision={revision}
                                 workspaceId={workspace.id}

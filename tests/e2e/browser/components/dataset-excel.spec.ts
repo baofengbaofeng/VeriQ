@@ -145,7 +145,7 @@ test("previews and saves a typed Excel worksheet, rejecting a sparse workbook fi
     ).toHaveText(["reader", "001\n  测试  ", "true", "8"]);
     await importPanel.getByRole("combobox", { name: "Search row keys" }).fill("absent");
     await expect(previewTable.locator("thead tr").last().getByRole("columnheader")).toHaveCount(4);
-    await expect(previewTable.getByText("No matching rows")).toBeVisible();
+    await expect(previewTable.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     await editor.getByRole("tab", { name: "Data (Form)", exact: true }).click();
     await expect(editor.getByRole("textbox", { name: "employee", exact: true })).toHaveValue("Original");
     await editor.getByRole("tab", { name: "Import", exact: true }).click();
@@ -219,6 +219,13 @@ test("keeps dataset row identity across page size and search changes", async ({ 
     await search.fill("updated");
     await expect(table.getByRole("row")).toHaveCount(2);
     await expect(rowKey).toHaveValue("updated_employee");
+    const toolbar = editor
+        .locator(".vq-data-table-toolbar")
+        .filter({ has: page.getByRole("searchbox", { name: "Search row keys" }) });
+    await toolbar.getByRole("button", { name: "All", exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect(table.getByRole("row")).toHaveCount(6);
+    await expect(rowKey).toHaveValue("employee_1");
     const saved = await saveDraft(page);
     expect(saved.content).toMatchObject({
         document: {

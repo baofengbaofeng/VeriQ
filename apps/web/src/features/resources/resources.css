@@ -267,8 +267,9 @@ fieldset.vq-dataset-control-lock {
     flex: none;
 }
 .vq-dataset-field-options {
-    display: flex;
-    align-items: center;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
     gap: 16px;
 }
 .vq-dataset-field-actions .vq-icon-button {

@@ -22,6 +22,7 @@ import {
 import { UuidText, compactUuidText } from "@veriq/ui";
 import { SortMenu, type TableSort } from "./table-sort";
 import { Button } from "./Button";
+import { TableResetButton } from "./TableFilters";
 import { Select, SelectItem } from "./Select";
 import { Spinner } from "./Spinner";
 import { tx, useAppLocale } from "../i18n/locale";
@@ -374,7 +375,7 @@ export function DataTable<Row>({
                 {size}
                 <div className="vq-data-table-controls">
                     {search}
-                    {beforeDownload}
+                    {beforeDownload ?? (searchLabel && <TableResetButton onReset={() => view.setSearch("")} />)}
                     {view.sort && <SortMenu sort={view.sort} />}
                     {exportColumns && (
                         <Button

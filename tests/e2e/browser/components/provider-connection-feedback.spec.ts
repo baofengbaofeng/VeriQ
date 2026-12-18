@@ -286,11 +286,14 @@ test("provider actions have matching dimensions and a green connection button", 
             remove.boundingBox(),
         ]);
         if (!formBox || !saveBox || !testBox || !deleteBox) throw new Error("Expected editor geometry in both themes");
-        const cardBottom = formBox.y + formBox.height;
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toHaveCSS("padding-bottom", "24px");
+        const heading = await dialog.locator(".vq-card-heading").boundingBox();
+        if (!heading) throw new Error("Expected provider dialog heading");
+        expect(formBox.x).toBeCloseTo(heading.x, 1);
+        expect(formBox.width).toBeCloseTo(heading.width, 1);
         for (const box of [saveBox, testBox, deleteBox]) {
-            const bottomSpace = cardBottom - box.y - box.height;
-            expect(bottomSpace).toBeGreaterThanOrEqual(12);
-            expect(bottomSpace).toBeLessThanOrEqual(18);
+            expect(box.y + box.height).toBeCloseTo(formBox.y + formBox.height, 1);
         }
         await expect(save).toHaveCSS("background-color", "rgb(70, 95, 255)");
         await expect(trigger).toHaveCSS("background-color", "rgb(6, 118, 71)");

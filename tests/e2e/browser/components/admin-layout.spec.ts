@@ -121,6 +121,9 @@ async function signIn(page: Page) {
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
+    // A previous browser context may have persisted Chinese for this test administrator.
+    await expect(profileButton(page)).toBeVisible();
+    if ((await page.locator("html").getAttribute("lang")) === "zh-CN") await chooseLanguage(page, "en");
     await expect(page.getByRole("heading", { level: 1, name: "Profile", exact: true })).toBeVisible();
 }
 

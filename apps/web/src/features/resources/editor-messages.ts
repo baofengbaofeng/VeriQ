@@ -12,6 +12,52 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Schema property hint": ["填写当前对象内唯一的字段名。", "Use a unique name within this object."],
     "Schema required hint": ["勾选后此字段必填。", "Require this property."],
     "Step critical guidance": ["标记关键写入，供持久化检查定位。", "Mark a critical write for persistence checks."],
+    "Step HTTP method hint": [
+        "按接口约定选择，例如 GET 查询、POST 提交。",
+        "Match the endpoint, e.g. GET to read or POST to submit.",
+    ],
+    "Request query hint": [
+        "填写 URL 查询参数，例如 page 取值 1。",
+        "Add URL query parameters, such as page with value 1.",
+    ],
+    "Request headers hint": [
+        "按接口要求填写请求头，例如 Accept。",
+        "Add the headers required by the endpoint, such as Accept.",
+    ],
+    "Request body hint": [
+        "按接口要求选择请求体类型并填写要发送的数据。",
+        "Choose the body type and enter the data expected by the endpoint.",
+    ],
+    "Query alias hint": [
+        "填写用例绑定的数据集别名，例如 dataset。",
+        "Use the dataset alias bound by the case, such as dataset.",
+    ],
+    "Query operation hint": [
+        "field 取字段，contains 判断行是否存在，filter 按值筛选。树形数据还可查路径或子节点。",
+        "field reads a value, contains checks a key, filter finds rows. Use path and children with trees.",
+    ],
+    "Query field hint": ["填写数据集中的字段名，例如 price。", "Enter a dataset field name, such as price."],
+    "Query selected field hint": [
+        "填写要从每条匹配行返回的字段名。",
+        "Name the field to return from each matching row.",
+    ],
+    "Query arguments hint": [
+        "按 HTTP 数据源声明填写参数名和值。",
+        "Supply names and values declared by the HTTP source.",
+    ],
+    "Query key hint": [
+        "填写目标行的字符串键，或引用能解析为该键的变量。",
+        "Enter the target row key as a string or bind a variable that resolves to it.",
+    ],
+    "Query equals hint": [
+        "填写与查询字段比较的值，类型需一致。",
+        "Match the type and value of the field to filter by.",
+    ],
+    "Query parent hint": ["填写父节点键。查询根节点时选 null。", "Enter the parent key. Select null for root nodes."],
+    "Binding name hint": ["填写唯一字段名。", "Use a unique name."],
+    "Binding type hint": ["选择值类型。", "Choose a type."],
+    "Binding text hint": ["输入文本或选择绑定值。", "Enter text or a binding."],
+    "Binding number hint": ["输入数值。", "Enter a number."],
     "Checkpoint guidance": [
         "写入用例需选择验证落库结果的步骤，读取用例可留空。",
         "For write cases choose a step verifying persisted changes. Leave blank for read cases.",
@@ -57,6 +103,16 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "Enter the value on the page for the selected locator.",
     ],
     "Locator exact guidance": ["勾选后匹配完整文本。", "Check to match the entire text."],
+    "Dataset required hint": ["勾选后每行都必须包含此字段。", "Require this field to be present in every row."],
+    "Dataset nullable hint": [
+        "勾选后字段值可以是 null，字段是否可省略由「必需」决定。",
+        "Allow null as a value. Required controls whether the field can be omitted.",
+    ],
+    "Inline schema hint": [
+        '填写 JSON Schema 对象，例如 {"type":"string"}。',
+        'Enter a JSON Schema object, e.g. {"type":"string"}.',
+    ],
+    "Inline JSON hint": ["填写 JSON 对象或数组，例如 [1, 2]。", "Enter a JSON object or array, e.g. [1, 2]."],
     "Dataset type guidance": [
         "按字段的实际数据类型选择，例如文本选 string。",
         "Match the field’s data type, such as string for text.",

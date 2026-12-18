@@ -449,6 +449,7 @@ export function CaseEditor({
     const choiceSource = (currentSteps: StepV1[]) =>
         JSON.stringify({ fields, variables: initialVariables, steps: currentSteps });
     const source = choiceSource(steps);
+    const caseKind = useValue<string | undefined>("content.document.kind");
     const checkpoint = !flow && (
         <Field
             name="content.document.persistenceCheckpointStepId"
@@ -457,7 +458,7 @@ export function CaseEditor({
             options={[...new Set(steps.map((step) => step.id).filter((id) => typeof id === "string" && id.length > 0))]}
             selectContentClassName="vq-case-checkpoint-menu"
             showUnlistedValue
-            optional
+            optional={caseKind !== "WRITE"}
         />
     );
     return (
@@ -820,10 +821,30 @@ function StepFields({
             )}
             {step.action === "apiRequest" && (
                 <>
-                    <Field name={`${path}.method`} label={tx("HTTP 方法 / Method")} options={methods} />
-                    <JsonField name={`${path}.query`} label={tx("请求查询 / Request query")} allowBinding />
-                    <JsonField name={`${path}.headers`} label={tx("请求头 / Request headers")} allowBinding />
-                    <JsonField name={`${path}.body`} label={tx("请求体 / Request body")} allowBinding />
+                    <Field
+                        name={`${path}.method`}
+                        label={tx("HTTP 方法 / Method")}
+                        hint={tx("Step HTTP method hint")}
+                        options={methods}
+                    />
+                    <JsonField
+                        name={`${path}.query`}
+                        label={tx("请求查询 / Request query")}
+                        hint={tx("Request query hint")}
+                        allowBinding
+                    />
+                    <JsonField
+                        name={`${path}.headers`}
+                        label={tx("请求头 / Request headers")}
+                        hint={tx("Request headers hint")}
+                        allowBinding
+                    />
+                    <JsonField
+                        name={`${path}.body`}
+                        label={tx("请求体 / Request body")}
+                        hint={tx("Request body hint")}
+                        allowBinding
+                    />
                 </>
             )}
             {step.action === "callFlow" && (
@@ -1036,7 +1057,12 @@ function ObserverFields({ path }: { path: string }) {
             <Field name={`${path}.timeoutMs`} label={tx("超时 ms / Timeout")} optional number />
             {kind === "network" && (
                 <>
-                    <Field name={`${path}.method`} label={tx("HTTP 方法 / Method")} options={methods} />
+                    <Field
+                        name={`${path}.method`}
+                        label={tx("HTTP 方法 / Method")}
+                        hint={tx("Step HTTP method hint")}
+                        options={methods}
+                    />
                     <Field name={`${path}.path`} label={tx("精确相对路径 / Exact path")} />
                     <JsonField name={`${path}.queryMatch`} label={tx("查询匹配 / Query match")} allowBinding />
                     <JsonField name={`${path}.bodyMatch`} label={tx("请求体匹配 / Body match")} allowBinding />
