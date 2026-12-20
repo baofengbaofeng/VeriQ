@@ -81,7 +81,7 @@ test("Analytics chart uses the demo period track and selected surface in both th
     const week = periods.getByRole("button", { name: "7 days", exact: true });
     await week.click();
     await expect(week).toHaveAttribute("aria-pressed", "true");
-    await expect(week).toHaveCSS("height", "32px");
+    await expect(week).toHaveCSS("height", "36px");
     await expect(week).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await expect(periods).toHaveCSS("background-color", "rgb(242, 244, 247)");
     await page.getByRole("button", { name: "Dark mode", exact: true }).click();
@@ -706,7 +706,7 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await expect(page.getByText("Last action: Icon action", { exact: true })).toHaveCount(0);
 });
 
-test("text actions share horizontal padding across menus and the Agent composer", async ({ page }) => {
+test("text actions share dimensions across menus and the Agent composer", async ({ page }) => {
     for (const [id, selectors] of [
         ["VQ-C196", [".vq-btn"]],
         ["VQ-C059", [".vq-agent-attach-labeled", ".vq-agent-send"]],
@@ -717,6 +717,7 @@ test("text actions share horizontal padding across menus and the Agent composer"
             for (const selector of selectors) {
                 const action = sample.locator(`[data-number="${id}"] ${selector}`);
                 await expect(action).toBeVisible();
+                await expect(action).toHaveCSS("height", "36px");
                 await expect(action).toHaveCSS("padding-left", "12px");
                 await expect(action).toHaveCSS("padding-right", "12px");
             }

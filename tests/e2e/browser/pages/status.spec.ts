@@ -14,6 +14,7 @@ for (const theme of ["light", "dark"]) {
                 await expect(content.locator(selector)).toHaveCSS("font-size", "12px");
             }
             await expect(content.locator(".vq-status-page-action")).toHaveCSS("box-shadow", "none");
+            await expect(content.locator(".vq-status-page-action")).toHaveCSS("height", "36px");
             await expect(content.locator(".vq-status-page-action")).toHaveCSS("padding-left", "12px");
             await expect(content.locator(".vq-status-page-action")).toHaveCSS("padding-right", "12px");
             await expect(content.locator(".vq-status-page-action")).toHaveCSS("text-decoration-line", "none");

@@ -315,6 +315,8 @@ body {
     overflow: hidden;
 }
 .desktop-history-filter {
+    block-size: var(--vq-control-height);
+    line-height: var(--vq-control-height);
     padding-inline: var(--vq-button-inline-padding);
 }
 

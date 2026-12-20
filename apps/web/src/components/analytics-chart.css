@@ -25,7 +25,6 @@ section.vq-analytics {
     margin: 0;
 }
 .vq-analytics .vq-analytics-periods {
-    --vq-control-height: 32px;
     border: 0;
     margin: 0 0 0 auto;
     min-inline-size: 0;

@@ -527,7 +527,8 @@ async function expectAgentPanelComposer(page: Page) {
     await expect(drawer.getByRole("navigation", { name: "Conversation history" })).toHaveCount(0);
     await expect(composer).toHaveCSS("border-radius", "10px");
     await expect(composer.locator(".vq-agent-composer-footer")).toHaveCSS("padding-block", "7px");
-    await expect(send).toHaveCSS("height", "34px");
+    await expect(attachment).toHaveCSS("height", "36px");
+    await expect(send).toHaveCSS("height", "36px");
     const message = page.getByRole("textbox", { name: "Message", exact: true });
     await message.fill("Unsaved draft");
     await expect(send).toBeEnabled();
