@@ -372,7 +372,7 @@ function AgentFixture({ conversation = false, panel = false }: { conversation?: 
 }
 
 /**
- * The focus fixture uses actual combo search, input controls, and line tabs to verify background changes;
+ * The focus fixture uses actual combo search, input controls, and default tabs to verify background changes;
  * the editor loads language and command services only in its dedicated scenarios.
  */
 function FocusFixture({ editor, longOptions }: { editor: boolean; longOptions: boolean }) {
@@ -392,7 +392,7 @@ function FocusFixture({ editor, longOptions }: { editor: boolean; longOptions: b
                 prefix="focus-fixture"
                 activate={setTab}
                 label="Workspace settings"
-                className="vq-settings-tabs"
+                variant="default"
             />
             <TableSearch label="Search synthetic items" value={search} onChange={setSearch} />
             <Field label="Synthetic name">
@@ -583,7 +583,7 @@ function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
                         prefix={prefix}
                         activate={() => {}}
                         label="Dataset editor"
-                        className="vq-settings-tabs vq-dataset-tabs"
+                        variant="default"
                     />
                     <div className="vq-dataset-panels">
                         <SettingsPanel tab="form" selected="form" prefix={prefix}>

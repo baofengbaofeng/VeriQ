@@ -57,7 +57,16 @@ export function useCollectionPage<Result extends Metadata>({
         queryKey: [...queryKey, params],
         queryFn: ({ signal }) => queryFn({ pageParam: params, signal }),
     });
+    // Exports re-read the same authorized query without replacing the displayed page or populating its cache.
     const view = {
+        exportSource:
+            options.enabled === false
+                ? undefined
+                : {
+                      key: hashKey([scope, params.q]),
+                      read: (page: number, size: number, signal: AbortSignal) =>
+                          queryFn({ pageParam: { ...params, page, size }, signal }),
+                  },
         sort: sorting && sort,
         page,
         pageCount: Math.max(1, query.data?.totalPages ?? state.page),

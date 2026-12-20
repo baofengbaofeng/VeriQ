@@ -8,6 +8,7 @@ import { ConfirmDialog as SharedConfirmDialog } from "@veriq/ui";
 import { appI18n, tx, useAppLocale } from "./locale";
 import { OperationFeedbackProvider } from "../components/operation-feedback";
 import { useInlineFormValidation } from "../components/inline-form-validation";
+import adminIcons from "../styles/admin-icons.svg?no-inline";
 
 /**
  * The global Provider explicitly binds the app instance, and when embedded in a host it can still reuse the same state
@@ -45,25 +46,36 @@ export function LanguageControl() {
 
 /**
  * The language dropdown switch reuses the TailAdmin Default Dropdown appearance, replacing the native select with a
- * button plus a radio menu; the trigger shows only the current language name and a dropdown arrow, and once opened the
- * RadioGroup makes a mutually exclusive choice between the two persisted language values.
+ * button plus a radio menu; the default trigger shows the current language name and a dropdown arrow, while the
+ * iconOnly trigger is a round icon button matching the theme toggle on authentication pages.
  */
-export function LanguageDropdown() {
+export function LanguageDropdown({ iconOnly = false }: { iconOnly?: boolean }) {
     const { language, setLanguage } = useAppLocale();
     const active = language === "zh" ? "中文" : "English";
     return (
         <DropdownMenu.Root>
-            <DropdownMenu.Trigger className="vq-filter-button">
-                {active}
-                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
-                    <path
-                        d="m3 4.5 3 3 3-3"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    />
-                </svg>
+            <DropdownMenu.Trigger
+                className={iconOnly ? "vq-language-toggle" : "vq-filter-button"}
+                aria-label={iconOnly ? active : undefined}
+            >
+                {iconOnly ? (
+                    <svg className="vq-nav-icon" aria-hidden="true" width="16" height="16">
+                        <use href={`${adminIcons}#globe`} />
+                    </svg>
+                ) : (
+                    <>
+                        {active}
+                        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
+                            <path
+                                d="m3 4.5 3 3 3-3"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            />
+                        </svg>
+                    </>
+                )}
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content className="vq-dropdown" align="start" sideOffset={4} collisionPadding={8}>

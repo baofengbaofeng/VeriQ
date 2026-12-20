@@ -132,3 +132,7 @@
     scrollbar-gutter: stable both-edges;
     padding: 24px;
 }
+
+.vq-sheet-body > .vq-default-tabs {
+    margin-block-end: 16px;
+}

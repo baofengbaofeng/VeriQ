@@ -289,7 +289,16 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "Restore resource confirmation": ["确定要恢复资源“{{name}}”吗？", "Restore resource “{{name}}”?"],
     "Search references": ["搜索引用资源", "Search references"],
     "No matching references.": ["没有符合条件的引用资源", "No matching references."],
-    "Download current page as CSV": ["将当前页下载为 CSV", "Download current page as CSV"],
+    "Download all matches as XLSX": ["将全部匹配记录下载为 XLSX", "Download all matches as XLSX"],
+    "Preparing workbook": ["正在生成工作簿", "Preparing workbook"],
+    "Table export failed": [
+        "未能导出全部记录，请刷新表格后重试",
+        "Could not export all rows. Refresh the table and try again",
+    ],
+    "Excel size limit": [
+        "数据超出 Excel 格式限制，请缩小导出范围",
+        "The data exceeds Excel format limits. Narrow the export range",
+    ],
     "Showing {{first}} to {{last}}": ["显示第 {{first}} 至 {{last}} 条", "Showing {{first}} to {{last}}"],
     "Table showing filtered entries": [
         "显示第 {{first}} 至 {{last}} 条，共 {{count}} 条",

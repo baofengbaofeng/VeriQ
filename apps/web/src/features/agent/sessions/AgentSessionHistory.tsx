@@ -87,12 +87,13 @@ export function AgentSessionHistory({
             </div>
             <SettingsTabList
                 tabs={[
-                    { id: "recent", label: tx("Recent conversations") },
-                    { id: "archived", label: tx("Archived conversations") },
+                    { id: "recent", label: tx("Recent conversations"), icon: "nav-history" },
+                    { id: "archived", label: tx("Archived conversations"), icon: "archive" },
                 ]}
                 selected={archived ? "archived" : "recent"}
                 label={tx("Session history")}
                 prefix={id}
+                variant="icons"
                 activate={(tab) => onArchived(tab === "archived")}
             />
             {(["recent", "archived"] as const).map((tab) => (

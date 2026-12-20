@@ -90,6 +90,10 @@
     min-inline-size: 0;
 }
 
+.report-diagnostic-attempts > .vq-settings-tabs {
+    margin-block: 0;
+}
+
 .report-diagnostic-tables #system-logs {
     scroll-margin-block-start: calc(var(--vq-header-height, 64px) + 16px);
 }

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import type { PlatformComponents } from "@veriq/contracts";
 import { expect, test, type Page } from "@playwright/test";
@@ -369,12 +369,25 @@ test("log connections search and paginate through the workspace API", async ({ p
     await page.route(`**${connectionsPath}?*`, (route) => {
         const query = new URL(route.request().url()).searchParams;
         reads.push(Object.fromEntries(query));
-        const rows =
+        const size = Number(query.get("size"));
+        const number = Number(query.get("page"));
+        const matches =
             query.get("group") === "LOG"
-                ? [{ ...sshConnection, name: query.get("page") === "2" ? "第二页日志" : "Checkout log" }]
+                ? Array.from({ length: 11 }, (_, i) => ({
+                      ...sshConnection,
+                      id: sshConnection.id.slice(0, -2) + String(i).padStart(2, "0"),
+                      name: i === 10 ? "第二页日志" : i ? "Checkout log " + i : "Checkout log",
+                  }))
                 : [];
+        const rows = matches.slice((number - 1) * size, number * size);
         return route.fulfill({
-            json: { ...pageData(rows), page: Number(query.get("page")), total: 26, totalPages: 2 },
+            json: {
+                ...pageData(rows),
+                size,
+                page: number,
+                total: matches.length,
+                totalPages: Math.ceil(matches.length / size),
+            },
         });
     });
     await page.goto("/workspaces?tab=evidence-sources");
@@ -390,12 +403,14 @@ test("log connections search and paginate through the workspace API", async ({ p
         page.waitForEvent("download"),
         logs.getByRole("button", { name: "下载", exact: true }).click(),
     ]);
-    const csv = await readFile(await download.path(), "utf8");
-    expect(csv).toContain("第二页日志");
-    expect(csv).toContain("/logs/checkout.log@checkout.example.test:22");
-    expect(csv).not.toContain("Checkout log");
-    expect(csv).not.toContain(sshConnection.id);
-    expect(csv).not.toContain(sshConnection.settings.username);
+    const sheet = await tableDownload(page, download);
+    expect(reads).toContainEqual({ group: "LOG", page: "1", size: "100", q: "checkout" });
+    expect(sheet).toHaveLength(12);
+    expect(sheet.flat()).toContain("第二页日志");
+    expect(sheet.flat().join("\n")).toContain("/logs/checkout.log@checkout.example.test:22");
+    expect(sheet.flat()).toContain("Checkout log");
+    expect(sheet.flat().join("\n")).not.toContain(sshConnection.id.slice(0, -2));
+    expect(sheet.flat().join("\n")).not.toContain(sshConnection.settings.username);
     await logs.getByRole("button", { name: "筛选", exact: true }).click();
     await page.getByRole("menuitem", { name: "连接类型" }).press("ArrowRight");
     await page.getByRole("menuitemradio", { name: "SSH 日志文件" }).click();
@@ -722,16 +737,25 @@ test("protected report logs paginate, search and collect with a confirmed result
                 const current = Number(query.get("page"));
                 const q = query.get("q");
                 const log = { id: defectId, eventAt: time, level: "ERROR", service: "checkout" };
-                const message = current === 2 ? longMessage : q ? "Filtered result" : "First page";
                 const levels = query.getAll("levels");
+                const size = Number(query.get("size"));
+                const matches =
+                    q || levels.length
+                        ? [{ ...log, message: q ? "Filtered result" : "First page" }]
+                        : Array.from({ length: 11 }, (_, i) => ({
+                              ...log,
+                              id: defectId.slice(0, -2) + String(i).padStart(2, "0"),
+                              message: i === 10 ? longMessage : i ? "Log " + i : "First page",
+                          }));
                 return route.fulfill({
                     json: {
-                        ...pageData([{ ...log, message }]),
+                        ...pageData(matches.slice((current - 1) * size, current * size)),
+                        size,
                         sourceConfigured: true,
                         availableLevels: ["ERROR", "WARN"],
                         page: current,
-                        total: q || levels.length ? 1 : 26,
-                        totalPages: q || levels.length ? 1 : 2,
+                        total: matches.length,
+                        totalPages: Math.ceil(matches.length / size),
                     },
                 });
             }
@@ -752,10 +776,10 @@ test("protected report logs paginate, search and collect with a confirmed result
         page.waitForEvent("download"),
         logs.getByRole("button", { name: "下载", exact: true }).click(),
     ]);
-    const logCsv = await readFile(await file.path(), "utf8");
-    expect(logCsv).toContain(longMessage);
-    expect(logCsv).not.toContain("First page");
-    expect(logCsv).not.toContain(defectId);
+    const logCells = (await tableDownload(page, file)).flat();
+    expect(logCells).toContain(longMessage);
+    expect(logCells).toContain("First page");
+    expect(logCells.join("\n")).not.toContain(defectId.slice(0, -2));
     await expect(message).toHaveCSS("white-space", "nowrap");
     await expect(message).toHaveCSS("text-overflow", "ellipsis");
     expect(

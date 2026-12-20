@@ -13,6 +13,7 @@ import {
     useContext,
     useLayoutEffect,
     useRef,
+    useState,
     type HTMLAttributes,
     type ReactElement,
     type ReactNode,
@@ -20,12 +21,17 @@ import {
     type TdHTMLAttributes,
 } from "react";
 import { UuidText, compactUuidText } from "@veriq/ui";
+import { useDisplayTimeZone, useTableTimestamp } from "../i18n/display-time-zone";
+import type { TableExportColumns } from "./table-export";
+import type { TableExportSource } from "../lib/page-query";
 import { SortMenu, type TableSort } from "./table-sort";
 import { Button } from "./Button";
 import { TableResetButton } from "./TableFilters";
 import { Select, SelectItem } from "./Select";
 import { Spinner } from "./Spinner";
 import { tx, useAppLocale } from "../i18n/locale";
+
+export type { TableExportColumn } from "./table-export";
 
 type PaginationView = { page: number; pageCount: number; setPage: (page: number) => void };
 
@@ -35,21 +41,13 @@ type PaginationView = { page: number; pageCount: number; setPage: (page: number)
  */
 export type TableDataView<Row> = PaginationView & {
     rows: readonly Row[];
+    exportSource?: TableExportSource<Row>;
     search: string;
     setSearch: (value: string) => void;
     pageSize: number;
     setPageSize: (value: number) => void;
     filteredCount?: number;
     sort?: TableSort | undefined;
-};
-
-/**
- * The caller declares downloadable display values per column; the table shell never takes values from the record
- * object, hidden cells, or business action entries.
- */
-export type TableExportColumn<Row> = {
-    label: string;
-    value: (row: Row) => string | number | boolean | null | undefined;
 };
 
 /**
@@ -241,42 +239,97 @@ export function TableStateCell({ className, children, ...props }: TdHTMLAttribut
     );
 }
 
-/**
- * A leading formula marker, tab, or carriage-return/newline in text is interpreted specially by spreadsheets; export
- * preserves the original value and uses a text prefix to block formula execution.
- * Numbers and booleans are supplied by the controlled columns, and negative numbers are kept as numbers. All fields
- * are escaped uniformly so commas, quotes, and line breaks cannot split a cell.
- */
-function csvCell(value: ReturnType<TableExportColumn<never>["value"]>) {
-    const text = String(value ?? "");
-    const formula = typeof value === "string" && /^\s*[=+@＝＋＠－-]|^[\t\r\n]/u.test(value);
-    return `"${formula ? "'" : ""}${text.replaceAll('"', '""')}"`;
-}
+/** Cancel unfinished exports when the query, display preferences or access scope changes. */
+function TableDownload<Row>({
+    label,
+    view,
+    columns,
+    disabled,
+    tone,
+}: {
+    label: string;
+    view: TableDataView<Row>;
+    columns: TableExportColumns<Row>;
+    disabled: boolean;
+    tone: "secondary" | "ghost";
+}) {
+    const timestamp = useTableTimestamp();
+    const { exportSource, filteredCount } = view;
+    const active = useRef<AbortController>();
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState("");
+    useLayoutEffect(() => {
+        return () => {
+            active.current?.abort();
+            active.current = undefined;
+        };
+    }, []);
 
-/**
- * Generate a UTF-8 encoded file readable by spreadsheet applications, in current-page order. The browser handles the
- * download; local paths and file system permissions remain with the host.
- */
-function downloadTablePage<Row>(label: string, rows: readonly Row[], columns: readonly TableExportColumn<Row>[]) {
-    const lines = [
-        columns.map((column) => csvCell(column.label)).join(","),
-        ...rows.map((row) => columns.map((column) => csvCell(column.value(row))).join(",")),
-    ];
-    const url = URL.createObjectURL(
-        new Blob(["\uFEFF", lines.join("\r\n"), "\r\n"], { type: "text/csv;charset=utf-8" }),
+    async function download() {
+        if (!exportSource || !filteredCount || disabled || active.current) return;
+        const controller = new AbortController();
+        active.current = controller;
+        setPending(true);
+        setError("");
+        try {
+            const { tableWorkbook } = await import("./table-export");
+            const file = await tableWorkbook(exportSource, columns, filteredCount, controller.signal);
+            controller.signal.throwIfAborted();
+            const name =
+                label
+                    .replace(/[^\p{L}\p{N}-]+/gu, "-")
+                    .replace(/^-+|-+$/gu, "")
+                    .slice(0, 72) || "table";
+            const date = timestamp(new Date().toISOString()).replace(/[-:]/gu, "").replace(" ", "-");
+            const link = document.createElement("a");
+            link.download = `${name}-${date}.xlsx`;
+            const url = URL.createObjectURL(file);
+            link.href = url;
+            try {
+                link.click();
+            } finally {
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }
+        } catch (failure) {
+            if (!controller.signal.aborted)
+                setError(failure instanceof RangeError ? "Excel size limit" : "Table export failed");
+        } finally {
+            if (active.current === controller) {
+                active.current = undefined;
+                setPending(false);
+            }
+        }
+    }
+    return (
+        <>
+            <Button
+                className="vq-data-table-download"
+                tone={tone}
+                disabled={
+                    disabled ||
+                    pending ||
+                    !exportSource ||
+                    !filteredCount ||
+                    (typeof columns !== "function" && !columns.length)
+                }
+                aria-busy={pending || undefined}
+                tooltip={pending ? tx("Preparing workbook") : tx("Download all matches as XLSX")}
+                onClick={() => void download()}
+            >
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path
+                        d={pending ? "M14 8a6 6 0 1 1-6-6" : "M8 2v8m-3-3 3 3 3-3M3 10v3h10v-3"}
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </svg>
+                {tx("Download table")}
+            </Button>
+            {error && <span role="alert">{tx(error)}</span>}
+        </>
     );
-    const link = document.createElement("a");
-    const filename =
-        label
-            .replace(/[^\p{L}\p{N}-]+/gu, "-")
-            .replace(/^-+|-+$/gu, "")
-            .slice(0, 72) || "table";
-    link.href = url;
-    link.download = `${filename}.csv`;
-    link.click();
-    // The host starts the download asynchronously; release the file URL after the click event returns, while also
-    // avoiding an unreleased object left behind by every export.
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /**
@@ -306,7 +359,7 @@ export function DataTable<Row>({
     view?: TableDataView<Row>;
     searchLabel?: string;
     searchMaxLength?: number;
-    exportColumns?: readonly TableExportColumn<Row>[];
+    exportColumns?: TableExportColumns<Row>;
     exportAllowed?: boolean;
     actionTone?: "secondary" | "ghost";
     pageSizes?: readonly number[];
@@ -319,6 +372,7 @@ export function DataTable<Row>({
     busy?: boolean;
 }) {
     const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     if (!view)
         return (
             <div className="vq-data-table">
@@ -378,24 +432,21 @@ export function DataTable<Row>({
                     {beforeDownload ?? (searchLabel && <TableResetButton onReset={() => view.setSearch("")} />)}
                     {view.sort && <SortMenu sort={view.sort} />}
                     {exportColumns && (
-                        <Button
-                            className="vq-data-table-download"
+                        <TableDownload
+                            key={JSON.stringify([
+                                view.exportSource?.key,
+                                exportAllowed,
+                                language,
+                                timeZone,
+                                label,
+                                count,
+                            ])}
+                            label={label}
+                            view={view}
+                            columns={exportColumns}
+                            disabled={!exportAllowed || busy || !view.rows.length}
                             tone={actionTone}
-                            disabled={!exportAllowed || busy || view.rows.length === 0 || exportColumns.length === 0}
-                            tooltip={tx("Download current page as CSV")}
-                            onClick={() => downloadTablePage(label, view.rows, exportColumns)}
-                        >
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                                <path
-                                    d="M8 2v8m-3-3 3 3 3-3M3 10v3h10v-3"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                            </svg>
-                            {tx("Download table")}
-                        </Button>
+                        />
                     )}
                     {actions}
                 </div>

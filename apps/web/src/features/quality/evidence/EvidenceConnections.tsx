@@ -91,7 +91,7 @@ export function EvidenceConnections({
                     activate={setSelected}
                     prefix={prefix}
                     label={tx("Evidence sources")}
-                    variant="line"
+                    variant="default"
                 />
             </SettingsTabHeader>
             {(["logs", "git", "database"] as const).map((id) => (

@@ -37,7 +37,7 @@
   always-visible standalone search box, filter, see all, sort, and download, in that order. The download icon and text are
   vertically centered within the button. Collect business filters in the filter entry, preserving query semantics and
   permissions. Search-only toolbars keep See all and omit the filter button. In narrow drawers, group the
-  page size and search on one row above reset, sort, download and domain actions. Apply the same current-page
+  page size and search on one row above reset, sort, download and domain actions. Apply the same
   download authorization and explicit column selection to linked cases and system logs. Existing create and row actions follow their
   own responsibilities and authorization. Place the add-member plus button to the right of the Invitations block
   title.
@@ -71,10 +71,10 @@
   page after changing page size, search, or filters. In narrow containers, the toolbar and footer may wrap, and the
   table body scrolls horizontally on its own. Pagination uses body font size; page-number button height grows
   naturally from line height and vertical padding. Focus retains the resting appearance.
-- Download writes the currently visible and authorized business columns of the current page to CSV, with the caller
-  explicitly declaring exported fields. Filtering, pagination, and read permissions follow the scope currently shown
-  on screen. Exclude the action column and hidden internal fields, and correctly escape delimiters, quotes, newlines,
-  and text that might be treated as formulas. Workspace tables enable export according to the current workspace's
+- Download writes all rows matching the active search and filters in server order to an XLSX workbook. Keep the
+  current page in place. Append the download date and time in the selected display time zone to the filename
+  (`YYYYMMDD-HHmmss`). Include only explicitly declared, authorized business columns. Exclude actions and hidden
+  internal fields. Preserve formula-like text as literal text. Workspace tables enable export according to the current workspace's
   download permission; disable download when authorization is unconfirmed, there are no downloadable rows, or data is
   not ready.
 - When a table has no records or filters match nothing, keep the `thead`, column header semantics, toolbar, and
@@ -189,7 +189,7 @@
   Theme, language, and time zone share the same submenu pattern. The time-zone submenu keeps a search field above
   its scrollable options. Store these settings and sorting by table in the authenticated employee's preferences.
   [Web styles][web-styles] · [Desktop styles][desktop-styles]
-- Tabs use the Line Variant. Horizontal tabs mark the active tab with a brand-color underline.
+- Page-level tab navigation uses the Icon Tabs variant (VQ-C048): 16px icons with a 2px selected underline and 32px gaps. When a page's tab panel contains a second tab group, that nested group uses the Default tabs variant (VQ-C038): horizontal rounded options in a tinted track, with the active tab highlighted by its own surface rather than an underline. The Line Variant (VQ-C014) remains in the component preview's tab examples.
 - Opening a page leaves focus where the user put it. Dialogs, drawers, and operation feedback anchor keyboard
   navigation on the named container when opened. Tab moves to the first available control. Keep focus on a
   surviving control as feedback updates and retain explicit navigation, validation, and close-time focus handling.
@@ -213,7 +213,7 @@
   for zero or one case retry. The version selector fills the right column of each resource row, and its label, input,
   and hint share a left edge. The resource selector fills the remaining width. Version popups show the version number
   and identifier on one line. The execution device table shows a select-all checkbox followed by the two name parts
-  separated by ` · ` and the device trust state. It has no search or pagination. The header checkbox reflects partial
+  separated by `·` and the device trust state. It has no search or pagination. The header checkbox reflects partial
   selection and respects the plan's device limit.
 
 ## Right-Side Drawer

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { resizeDrawer } from "../support/resize-drawer";
 /**
@@ -1015,11 +1015,12 @@ test("administrator audit keeps the table during loading and clears backend filt
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     const download = page.getByRole("button", { name: "Download", exact: true });
     const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
-    const csv = await readFile(await file.path(), "utf8");
-    expect(csv).toContain('"Workspace","Operation","Actor","Target","Source","Outcome","Time"');
-    expect(csv).toContain(workspace.name);
-    expect(csv).toContain(user.displayName);
-    for (const id of [audit.id, user.id, workspace.id]) expect(csv).not.toContain(id);
+    const sheet = await tableDownload(page, file);
+    const cells = sheet.flat().join("\n");
+    expect(sheet[0]).toEqual(["Workspace", "Operation", "Actor", "Target", "Source", "Outcome", "Time"]);
+    expect(cells).toContain(workspace.name);
+    expect(cells).toContain(user.displayName);
+    for (const id of [audit.id, user.id, workspace.id]) expect(cells).not.toContain(id);
     await page.setViewportSize({ width: 1280, height: 800 });
     const moved = await table.evaluate((element) => {
         const [first, second, middle] = element.querySelectorAll("th");

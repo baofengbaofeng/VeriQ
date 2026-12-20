@@ -55,7 +55,7 @@
     gap: 12px;
     z-index: 1;
 }
-:root .vq-auth-tools :is(.vq-theme-toggle, .vq-filter-button) {
+:root .vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle, .vq-filter-button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -70,16 +70,13 @@
     color: white;
     border: 0;
 }
-:root .vq-auth-tools :is(.vq-theme-toggle, .vq-filter-button):hover {
+:root .vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle, .vq-filter-button):hover {
     background: #3641f5;
 }
-.vq-auth-tools .vq-theme-toggle .vq-nav-icon {
+.vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle) .vq-nav-icon {
     width: 22px;
     height: 22px;
     flex-basis: 22px;
-}
-.vq-auth-main > .vq-breadcrumb-row {
-    margin: 72px 24px 0;
 }
 .vq-auth-content {
     flex: 1;

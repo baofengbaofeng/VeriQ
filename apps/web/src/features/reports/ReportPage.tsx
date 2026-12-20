@@ -775,12 +775,14 @@ function ReportEvidenceTabs({
     useEffect(() => {
         if (workspaceId && showSystemLogs) setActive("system-logs");
     }, [workspaceId, showSystemLogs]);
-    const tabs: { id: EvidenceTab; label: string }[] = [{ id: "attempts", label: t("attemptsTitle") }];
+    const tabs: { id: EvidenceTab; label: string; icon: string }[] = [
+        { id: "attempts", label: t("attemptsTitle"), icon: "execution" },
+    ];
     const zh = useAppLocale().language === "zh";
-    if (workspaceId) tabs.push({ id: "document", label: zh ? "报告" : "Report" });
-    if (workspaceId && hasLogPanel) tabs.push({ id: "system-logs", label: tx("System logs") });
-    if (scope.adapter.runArtifacts) tabs.push({ id: "evidence", label: t("fileEvidence") });
-    if (databaseAccess) tabs.push({ id: "data-evidence", label: t("dataEvidence") });
+    if (workspaceId) tabs.push({ id: "document", label: zh ? "报告" : "Report", icon: "nav-document" });
+    if (workspaceId && hasLogPanel) tabs.push({ id: "system-logs", label: tx("System logs"), icon: "nav-audit" });
+    if (scope.adapter.runArtifacts) tabs.push({ id: "evidence", label: t("fileEvidence"), icon: "archive" });
+    if (databaseAccess) tabs.push({ id: "data-evidence", label: t("dataEvidence"), icon: "nav-database" });
     const selected = tabs.some((tab) => tab.id === active) ? active : "attempts";
     const logScope = { runId: scope.runId, signal: scope.signal };
     return (
@@ -791,7 +793,7 @@ function ReportEvidenceTabs({
                 prefix={prefix}
                 activate={setActive}
                 label={t("diagnosticTables")}
-                className="vq-settings-tabs"
+                variant="icons"
             />
             {workspaceId && (
                 <SettingsPanel tab="document" prefix={prefix} selected={selected}>
@@ -1167,7 +1169,7 @@ function DiagnosticAttempts({
                         activate={setSelected}
                         prefix={prefix}
                         label={t("attemptsTitle")}
-                        variant="default"
+                        variant="icons"
                     />
                     {attempts.map(({ entry, attempt }) => (
                         <SettingsPanel key={attempt.id} selected={current.attempt.id} tab={attempt.id} prefix={prefix}>

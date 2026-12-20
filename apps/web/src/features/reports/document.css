@@ -12,6 +12,9 @@
     gap: 12px;
     margin-bottom: 12px;
 }
+.vq-document > .vq-default-tabs {
+    margin-block-end: 12px;
+}
 .vq-doc-body {
     height: 58vh;
     overflow: auto;

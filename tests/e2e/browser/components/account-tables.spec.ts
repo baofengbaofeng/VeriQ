@@ -4,7 +4,7 @@ import { expectFailure, loginSession, currentSession, identityFixture } from "..
  * filter-wide visible summaries, and empty-table layout, without forging server cursors.
  */
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test, acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { acknowledgeBrowserAudit } from "../support/browser-audit";
@@ -275,12 +275,12 @@ test("administrator filters apply to the complete result and next page replaces 
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download", exact: true }).click();
     const download = await downloading;
-    const csv = await readFile(await download.path(), "utf8");
-    expect(csv).toContain('"Display name","Email","Access"');
+    const sheet = await tableDownload(page, download);
+    expect(sheet[0]).toEqual(["Display name", "Email", "Access"]);
     expect(secondEmail).toBeTruthy();
     expect(firstEmail).toBeTruthy();
-    expect(csv).toContain(secondEmail);
-    expect(csv).not.toContain(firstEmail);
+    expect(sheet.flat()).toContain(secondEmail);
+    expect(sheet.flat()).toContain(firstEmail);
     await pages.getByRole("button", { name: "Previous" }).click();
     await expect(rows.first()).toHaveText(first);
 });
@@ -405,12 +405,10 @@ test("workspace identity tables search across pages without displaying credentia
         .getByRole("tabpanel", { name: "Credential versions", exact: true })
         .getByRole("button", { name: "Download", exact: true })
         .click();
-    const path = await (await download).path();
-    if (!path) throw new Error("Credential metadata CSV was not downloaded");
-    const csv = await readFile(path, "utf8");
-    expect(csv).toContain('"sample_10"');
-    expect(csv).not.toContain('"sample_0"');
-    expect(csv).not.toContain("private-fixture");
+    const sheet = await tableDownload(page, await download);
+    expect(sheet.flat()).toContain("sample_10");
+    expect(sheet.flat()).not.toContain("sample_0");
+    expect(sheet.flat()).not.toContain("private-fixture");
     await credentialSearch.fill("private-fixture");
     await expect(credentials).toContainText("No data");
     await page.getByRole("button", { name: "All", exact: true }).click();

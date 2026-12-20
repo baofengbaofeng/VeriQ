@@ -12,7 +12,7 @@ import { consoleFixture, membership, pageData, workspace } from "../support/mock
  * All selectors use roles, accessible names, or public field labels, and mouse actions do not skip hit testing.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 test.describe("browser language without a saved preference", () => {
@@ -66,16 +66,18 @@ test("tab titles follow each authorized workspace and the shared sign-in languag
  */
 /**
  * * Check the visible row range through real dropdowns, paging, search, and file download, ensuring special
- * * cells written to CSV remain ordinary data and preserve quotes and newlines.
+ * * cells written to XLSX remain ordinary data and preserve quotes and newlines.
  */
-test("data table shows the current range and downloads only the visible page", async ({ page }) => {
+test("data table shows the current range and downloads all matching rows across pages", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     const initialPage = Promise.withResolvers<void>();
+    const exportPage = Promise.withResolvers<void>();
     await page.route("**/fixture/data-table?*", async (route) => {
         await initialPage.promise;
         const params = new URL(route.request().url()).searchParams;
         const page = Number(params.get("page")),
             size = Number(params.get("size"));
+        if (size === 100) await exportPage.promise;
         const rows = Array.from({ length: 12 }, (_, index) => ({
             name: "Record " + String(index + 1).padStart(2, "0"),
             note: index === 5 ? "=1+2" : index === 6 ? 'Value, "quoted"\nnew line' : "",
@@ -162,18 +164,47 @@ test("data table shows the current range and downloads only the visible page", a
     await pager.getByRole("button", { name: "Next" }).click();
     await expect(page.getByText("Showing 6 to 10 of 12 entries", { exact: true })).toBeVisible();
     await expect(pager.locator("[aria-current=page]")).toHaveText("2");
-    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
-    expect(file.suggestedFilename()).toBe("Example-records.csv");
-    const csv = await readFile(await file.path(), "utf8");
-    expect(csv).toBe(
-        '\uFEFF"Name","Note"\r\n' +
-            '"Record 06","\'=1+2"\r\n"Record 07","Value, ""quoted""\nnew line"\r\n' +
-            '"Record 08",""\r\n"Record 09",""\r\n"Record 10",""\r\n',
-    );
+    await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 0, 2, 3, 4, 5).getTime()));
+    const layout = () =>
+        Promise.all([download, download.locator("svg"), search, table, pager].map((el) => el.boundingBox()));
+    const icon = download.locator("svg path");
+    const arrow = await icon.getAttribute("d");
+    const beforeDownload = await layout();
+    const completed = page.waitForEvent("download");
+    await download.click();
+    try {
+        await expect(download).toBeDisabled();
+        expect(await layout()).toEqual(beforeDownload);
+        await expect(download).toHaveAttribute("aria-busy", "true");
+        await expect(icon).toHaveCount(1);
+        expect(await icon.getAttribute("d")).not.toBe(arrow);
+        await expect(icon).toHaveCSS("animation-name", "vq-spin");
+    } finally {
+        exportPage.resolve();
+    }
+    const file = await completed;
+    await expect(download).toBeEnabled();
+    expect(await icon.getAttribute("d")).toBe(arrow);
+    await expect(icon).toHaveCSS("animation-name", "none");
+    expect(await layout()).toEqual(beforeDownload);
+    expect(file.suggestedFilename()).toBe("Example-records-20260102-030405.xlsx");
+    const sheet = await tableDownload(page, file);
+    expect(sheet).toHaveLength(13);
+    expect(sheet[0]).toEqual(["Name", "Note"]);
+    expect(sheet[1]).toEqual(["Record 01", ""]);
+    expect(sheet[6]).toEqual(["Record 06", "=1+2"]);
+    expect(sheet[7]).toEqual(["Record 07", 'Value, "quoted"\nnew line']);
+    expect(sheet[12]).toEqual(["Record 12", ""]);
+    await expect(pager.locator("[aria-current=page]")).toHaveText("2");
     await search.fill("Record 12");
     await expect(pager.locator("[aria-current=page]")).toHaveText("1");
     await expect(page.getByText("Showing 1 to 1 of 1 entries", { exact: true })).toBeVisible();
     await expect(table.getByRole("cell", { name: "Record 12" })).toBeVisible();
+    const [filtered] = await Promise.all([page.waitForEvent("download"), download.click()]);
+    expect(await tableDownload(page, filtered)).toEqual([
+        ["Name", "Note"],
+        ["Record 12", ""],
+    ]);
     const singleRowHeight = await tbody.evaluate((body) => body.getBoundingClientRect().height);
     expect(loadingHeight).toBeCloseTo(singleRowHeight);
     await search.fill("unmatched");
@@ -188,6 +219,50 @@ test("data table shows the current range and downloads only the visible page", a
     await expect(download).toBeDisabled();
     await search.fill("Record 12");
     await expect(table.getByRole("cell", { name: "Record 12" })).toBeVisible();
+});
+
+test("workbook reuses the filter for every batch and discards incomplete downloads", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const batches: number[] = [];
+    let fail = true;
+    const downloads: string[] = [];
+    page.on("download", (file) => downloads.push(file.suggestedFilename()));
+    await page.route("**/fixture/data-table?*", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const number = Number(params.get("page"));
+        const size = Number(params.get("size"));
+        const q = params.get("q");
+        if (size === 100) {
+            expect(q).toBe("match");
+            batches.push(number);
+        }
+        const total = q === "match" ? 205 : 206;
+        const offset = (number - 1) * size;
+        const items = Array.from({ length: Math.min(size, total - offset) }, (_, i) => ({
+            name: "match " + (offset + i + 1),
+            note: "001 <A> & +测试",
+        }));
+        if (fail && size === 100 && number === 2) items.pop();
+        await route.fulfill({ json: { page: number, size, items, total, totalPages: Math.ceil(total / size) } });
+    });
+    await page.goto("/tests/interaction-fixture.html?data-table");
+    await page.getByRole("searchbox").fill("match");
+    await expect(page.getByText("Showing 1 to 10 of 205 entries")).toBeVisible();
+    const download = page.getByRole("button", { name: "Download", exact: true });
+    const arrow = await download.locator("svg path").getAttribute("d");
+    await download.click();
+    await expect(page.getByRole("alert")).toContainText("Could not export all rows");
+    expect(await download.locator("svg path").getAttribute("d")).toBe(arrow);
+    await expect(download).toBeEnabled();
+    expect(downloads).toHaveLength(0);
+    expect(batches).toEqual([1, 2]);
+    fail = false;
+    const [file] = await Promise.all([page.waitForEvent("download"), download.press("Enter")]);
+    expect(batches).toEqual([1, 2, 1, 2, 3]);
+    const sheet = await tableDownload(page, file);
+    expect(sheet.slice(1)).toEqual(Array.from({ length: 205 }, (_, i) => ["match " + (i + 1), "001 <A> & +测试"]));
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByText("Showing 1 to 10 of 205 entries")).toBeVisible();
 });
 
 test("wide tables keep both leading columns and the actions visible while the middle scrolls", async ({ page }) => {
@@ -966,22 +1041,30 @@ for (const mode of ["light", "dark", "forced"] as const) {
         if (mode === "dark") await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
         const selected = page.getByRole("tab", { name: "Basic information" });
         const members = page.getByRole("tab", { name: "Members" });
-        const line = await selected.evaluate((element) => getComputedStyle(element).borderBottomColor);
-        const restingSelected = await selected.evaluate((element) => getComputedStyle(element).backgroundColor);
-        const restingMembers = await members.evaluate((element) => getComputedStyle(element).backgroundColor);
+        const restingSelected = await selected.evaluate((element) => ({
+            background: getComputedStyle(element).backgroundColor,
+            color: getComputedStyle(element).color,
+        }));
+        const restingMembers = await members.evaluate((element) => ({
+            background: getComputedStyle(element).backgroundColor,
+            color: getComputedStyle(element).color,
+        }));
         await members.focus();
         await expect(members).toBeFocused();
-        await expect(members).toHaveCSS("background-color", restingMembers);
+        await expect(members).toHaveCSS("background-color", restingMembers.background);
+        await expect(members).toHaveCSS("color", restingMembers.color);
         await selected.press("ArrowRight");
         await expect(members).toBeFocused();
         await expect(members).toHaveCSS("outline-style", "none");
-        await expect(members).toHaveCSS("background-color", restingMembers);
+        await expect(members).toHaveCSS("background-color", restingMembers.background);
+        await expect(members).toHaveCSS("color", restingMembers.color);
         await expect(selected).toHaveAttribute("aria-selected", "true");
-        await expect(selected).toHaveCSS("border-bottom-color", line);
+        await expect(selected).toHaveCSS("background-color", restingSelected.background);
+        await expect(selected).toHaveCSS("color", restingSelected.color);
         await members.press("ArrowLeft");
         await expect(selected).toBeFocused();
-        await expect(selected).toHaveCSS("background-color", restingSelected);
-        await expect(selected).toHaveCSS("border-bottom-color", line);
+        await expect(selected).toHaveCSS("background-color", restingSelected.background);
+        await expect(selected).toHaveCSS("color", restingSelected.color);
 
         const search = page.getByRole("searchbox", { name: "Search synthetic items" });
         const searchFrame = page.locator(".vq-user-search");
@@ -2366,7 +2449,9 @@ test("a wide import preview keeps the row values aligned when changing the colum
     const destinationHeaders = preview.locator("thead tr").last().getByRole("columnheader");
     await expect(destinationHeaders).toHaveCount(11);
     await expect(preview.getByRole("cell", { name: firstKey, exact: true })).toHaveCSS("white-space", "nowrap");
-    const toolbar = preview.locator("../..").locator(".vq-data-table-toolbar");
+    const toolbar = drawer
+        .locator(".vq-data-table-toolbar")
+        .filter({ has: page.getByRole("combobox", { name: /^(Search row keys|搜索数据行标识)$/u }) });
     const toolbarControls = [
         toolbar.getByRole("combobox", { name: "Search row keys", exact: true }),
         toolbar.getByRole("combobox", { name: "Search column mappings", exact: true }),
@@ -2400,6 +2485,17 @@ test("a wide import preview keeps the row values aligned when changing the colum
     await expect(
         preview.getByRole("row", { name: /^\d+ imported/u }).locator("td:not(.vq-table-row-number)"),
     ).toHaveText([firstKey, ...Array.from({ length: 7 }, (_, i) => "value of field_" + (21 + i))]);
+    const exportPreview = async () => {
+        const [file] = await Promise.all([
+            page.waitForEvent("download"),
+            toolbar.getByRole("button", { name: "Download", exact: true }).click(),
+        ]);
+        return tableDownload(page, file);
+    };
+    expect((await exportPreview()).slice(1)).toEqual([
+        [firstKey, ...values],
+        ["other_row", ...values],
+    ]);
     const columnSearch = drawer.getByRole("combobox", { name: "Search column mappings", exact: true });
     await columnSearch.fill("field_12");
     await drawer.getByRole("option", { name: "field_12", exact: true }).click();
@@ -2412,7 +2508,8 @@ test("a wide import preview keeps the row values aligned when changing the colum
     await drawer.getByRole("option", { name: "other_row", exact: true }).click();
     await expect(preview.getByRole("cell", { name: firstKey, exact: true })).toHaveCount(0);
     await expect(preview.getByRole("cell", { name: "other_row", exact: true })).toBeVisible();
-    await drawer.getByRole("button", { name: "All", exact: true }).click();
+    expect((await exportPreview()).slice(1)).toEqual([["other_row", "value of field_12"]]);
+    await toolbar.getByRole("button", { name: "All", exact: true }).click();
     await expect(rowSearch).toHaveValue("");
     await expect(columnSearch).toHaveValue("");
     await expect(destinationHeaders).toHaveCount(11);
@@ -2422,7 +2519,7 @@ test("a wide import preview keeps the row values aligned when changing the colum
     );
     await expect(drawer.getByRole("combobox", { name: "搜索数据行标识", exact: true })).toBeVisible();
     await expect(drawer.getByRole("combobox", { name: "搜索列映射", exact: true })).toBeVisible();
-    await expect(drawer.getByRole("button", { name: "查看全部", exact: true })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "查看全部", exact: true })).toBeVisible();
     const keyHeading = drawer
         .getByRole("table", { name: "导入预览", exact: true })
         .getByRole("columnheader", { name: "数据行 Key", exact: true });
@@ -4962,7 +5059,7 @@ test.describe("element catalog upgrade", () => {
         });
     }
 
-    test("catalog cancels superseded searches and exports only the current server page", async ({ page }) => {
+    test("catalog cancels superseded searches and exports all matching catalog pages", async ({ page }) => {
         await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
         let release: () => void = () => {};
         const held = new Promise<void>((resolve) => {
@@ -4982,11 +5079,12 @@ test.describe("element catalog upgrade", () => {
             await route.fulfill({
                 json: {
                     page: number,
-                    size: 25,
-                    total: 26,
-                    totalPages: 2,
-                    items: [
-                        {
+                    size: Number(params.get("size")),
+                    total: 11,
+                    totalPages: Math.ceil(11 / Number(params.get("size"))),
+                    items: Array.from({ length: 11 }, (_, index) => {
+                        const number = index + 1;
+                        return {
                             id: `catalog-${number}`,
                             key: `key-${number}`,
                             name: search === "slow" ? "Stale catalog" : `=Current, "page ${number}"`,
@@ -4999,8 +5097,8 @@ test.describe("element catalog upgrade", () => {
                                 lastModifiedBy: { id: "editor", displayName: "Catalog editor" },
                                 lastSavedAt: "2026-12-01T02:30:00Z",
                             },
-                        },
-                    ],
+                        };
+                    }).slice((number - 1) * Number(params.get("size")), number * Number(params.get("size"))),
                 },
             });
         });
@@ -5019,7 +5117,7 @@ test.describe("element catalog upgrade", () => {
             release();
         }
         await page.getByRole("button", { name: "2", exact: true }).click();
-        await expect(page.getByRole("cell", { name: '=Current, "page 2"', exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: '=Current, "page 11"', exact: true })).toBeVisible();
         await expect(page.getByText("Stale catalog", { exact: true })).toHaveCount(0);
         await expect(page.getByRole("columnheader")).toHaveText([
             "#",
@@ -5039,12 +5137,11 @@ test.describe("element catalog upgrade", () => {
         await expect(page.locator("tbody time")).toHaveAttribute("dateTime", "2026-12-01T02:30:00Z");
         const downloaded = page.waitForEvent("download");
         await page.getByRole("button", { name: "Download", exact: true }).click();
-        const path = await (await downloaded).path();
-        if (!path) throw new Error("Expected a CSV download path");
-        expect(await readFile(path, "utf8")).toBe(
-            '\uFEFF"Name","Key","Elements","References","Status","Last modified by","Last saved"\r\n' +
-                `"'=Current, ""page 2""","key-2","12","0","Draft","Catalog editor","${saved}"\r\n`,
-        );
+        const sheet = await tableDownload(page, await downloaded);
+        expect(sheet[0]).toEqual(["Name", "Key", "Elements", "References", "Status", "Last modified by", "Last saved"]);
+        expect(sheet).toHaveLength(12);
+        expect(sheet[1][1]).toBe("key-1");
+        expect(sheet[11]).toEqual(['=Current, "page 11"', "key-11", "12", "0", "Draft", "Catalog editor", saved]);
     });
 
     test("element catalog supports seven locators without sequence controls", async ({ page }) => {

@@ -121,6 +121,16 @@ export function NotificationsPage() {
         table: "notifications",
         fields: { time: tx("Time"), read: tx("Status"), kind: tx("Notification type") },
     });
+    const readNotifications = (page: number, size: number, request: AbortSignal) =>
+        notificationApi.list(
+            size,
+            filter === "unread",
+            signal ? AbortSignal.any([request, signal]) : request,
+            page,
+            search,
+            kinds,
+            sort.value,
+        );
     const list = useQuery({
         queryKey: [
             ...inboxKey(owner),
@@ -133,16 +143,7 @@ export function NotificationsPage() {
             accessGeneration,
             sort.value,
         ],
-        queryFn: ({ signal: request }) =>
-            notificationApi.list(
-                pageSize,
-                filter === "unread",
-                signal ? AbortSignal.any([request, signal]) : request,
-                selectedPage,
-                search,
-                kinds,
-                sort.value,
-            ),
+        queryFn: ({ signal }) => readNotifications(selectedPage, pageSize, signal),
         enabled: !!owner && !!signal,
         refetchOnMount: "always",
         refetchInterval: ({ state }) =>
@@ -174,6 +175,10 @@ export function NotificationsPage() {
                             setSelectedPage(1);
                             sort.update(...args);
                         },
+                    },
+                    exportSource: {
+                        key: JSON.stringify([owner, filter, kinds, search, accessGeneration, sort.value]),
+                        read: readNotifications,
                     },
                     page: selectedPage,
                     pageCount: current?.totalPages || 1,

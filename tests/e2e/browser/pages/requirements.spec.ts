@@ -1,11 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { createHash } from "node:crypto";
 import { captureUploads } from "../support/attachment-uploads";
 import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
-test("read-only requirement lists keep current page download disabled", async ({ page }) => {
+test("read-only requirement lists keep table download disabled", async ({ page }) => {
     await consoleFixture(page, "en", "VIEWER");
     const row = {
         documentId: crypto.randomUUID(),
@@ -257,7 +257,10 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
                     editRevision: 1,
                 },
             });
-        if (path === `${detailPath}/case-links`) return route.fulfill({ json: pageData(deletes ? [] : [link]) });
+        if (path === `${detailPath}/case-links`)
+            return route.fulfill({
+                json: { ...pageData(deletes ? [] : [link]), size: Number(new URL(req.url()).searchParams.get("size")) },
+            });
         if (path === `${detailPath}/original`) originalReads += 1;
         expect(path).toBe(root);
         listReads += 1;
@@ -340,10 +343,11 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     const toolbar = drawer.locator(".vq-requirement-links .vq-data-table-toolbar");
     const download = toolbar.getByRole("button", { name: "Download", exact: true });
     const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
-    const csv = await readFile(await file.path(), "utf8");
-    expect(csv).toContain('"Refund boundary · v1","L2","Needs retest"');
-    expect(csv).not.toContain(caseLinkId);
-    expect(csv).not.toContain(link.caseVersionId);
+    const sheet = await tableDownload(page, file);
+    const cells = sheet.flat().join("\n");
+    expect(sheet[1].slice(0, 3)).toEqual(["Refund boundary · v1", "L2", "Needs retest"]);
+    expect(cells).not.toContain(caseLinkId);
+    expect(cells).not.toContain(link.caseVersionId);
     const search = toolbar.getByRole("searchbox");
     await search.fill("Refund");
     await toolbar.getByRole("button", { name: "All", exact: true }).click();

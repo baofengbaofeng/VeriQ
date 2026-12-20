@@ -27,7 +27,7 @@ export function SettingsTabList<T extends string>({
     activate,
     label,
     className,
-    variant = "line",
+    variant,
 }: {
     tabs: ReadonlyArray<{ id: T; label: ReactNode; icon?: string }>;
     selected: T;
@@ -35,7 +35,7 @@ export function SettingsTabList<T extends string>({
     activate: (tab: T) => void;
     label: string;
     className?: string;
-    variant?: "line" | "default" | "grid" | "scroll";
+    variant: "icons" | "default" | "line" | "grid" | "scroll";
 }) {
     const list = useRef<HTMLDivElement>(null);
     const [focused, setFocused] = useState<T>();
@@ -60,7 +60,9 @@ export function SettingsTabList<T extends string>({
                       ? "vq-grid-tabs"
                       : variant === "scroll"
                         ? "vq-settings-tabs vq-scroll-tabs"
-                        : (className ?? "vq-settings-tabs")
+                        : variant === "icons"
+                          ? "vq-settings-tabs"
+                          : (className ?? "vq-settings-tabs")
             }
             role="tablist"
             aria-label={label}
@@ -70,27 +72,32 @@ export function SettingsTabList<T extends string>({
                 if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
             }}
         >
-            {tabs.map(({ id, label, icon = variant === "default" ? "preview-tabs" : undefined }, index) => (
-                <button
-                    type="button"
-                    key={id}
-                    role="tab"
-                    id={`${prefix}-${id}-tab`}
-                    aria-selected={selected === id}
-                    aria-controls={`${prefix}-${id}-panel`}
-                    tabIndex={(focused ?? selected) === id ? 0 : -1}
-                    onFocus={() => setFocused(id)}
-                    onKeyDown={(e) => move(e, index)}
-                    onClick={() => activate(id)}
-                >
-                    {icon && (
-                        <svg aria-hidden="true" width="16" height="16">
-                            <use href={`${icons}#${icon}`} />
-                        </svg>
-                    )}
-                    <span className="vq-tab-label">{label}</span>
-                </button>
-            ))}
+            {tabs.map(
+                (
+                    { id, label, icon = variant === "default" || variant === "icons" ? "preview-tabs" : undefined },
+                    index,
+                ) => (
+                    <button
+                        type="button"
+                        key={id}
+                        role="tab"
+                        id={`${prefix}-${id}-tab`}
+                        aria-selected={selected === id}
+                        aria-controls={`${prefix}-${id}-panel`}
+                        tabIndex={(focused ?? selected) === id ? 0 : -1}
+                        onFocus={() => setFocused(id)}
+                        onKeyDown={(e) => move(e, index)}
+                        onClick={() => activate(id)}
+                    >
+                        {icon && (
+                            <svg aria-hidden="true" width="16" height="16">
+                                <use href={`${icons}#${icon}`} />
+                            </svg>
+                        )}
+                        <span className="vq-tab-label">{label}</span>
+                    </button>
+                ),
+            )}
         </div>
     );
 }

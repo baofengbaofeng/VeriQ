@@ -310,16 +310,22 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
             {!form && (
                 <SettingsTabList
                     tabs={[
-                        { id: "devices" as const, label: tx("Registered devices") },
+                        { id: "devices" as const, label: tx("Registered devices"), icon: "nav-device" },
                         ...(hasWorkspacePermission(workspace, "manage_workspace")
-                            ? [{ id: "accounts" as const, label: tx("Deployment service accounts") }]
+                            ? [
+                                  {
+                                      id: "accounts" as const,
+                                      label: tx("Deployment service accounts"),
+                                      icon: "account",
+                                  },
+                              ]
                             : []),
                     ]}
                     selected={tab}
                     prefix="device-management"
                     activate={setTab}
                     label={tx("Runtimes")}
-                    className="vq-settings-tabs"
+                    variant="icons"
                 />
             )}
             {form !== "credential-delivery" &&

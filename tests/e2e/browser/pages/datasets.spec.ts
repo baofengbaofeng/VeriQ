@@ -5,7 +5,7 @@ import { verifyResourceDirectory } from "../support/resource-pages";
  * same set of fields and status keeps displaying after switching language.
  */
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { test } from "../support/editor-fixture";
 import { expect } from "@playwright/test";
 import { closeResourceEditor, editorScope, saveDraft } from "../support/editor-fixture";
@@ -130,16 +130,22 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     await expect(flat.getByRole("cell", { name: /Draft.*Unpublished changes/ })).toBeVisible();
     await expect(flat.locator("time")).toHaveAttribute("datetime", saved.updatedAt);
 
-    // Export still uses the visible columns and order of the current page; the status hint is exported with
+    // Export still uses the visible columns and order of all matching rows; the status hint is exported with
     // the status, and row actions or draft bodies are not mixed into the download.
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download", exact: true }).click();
     const download = await downloading;
     try {
-        const csv = await readFile(await download.path(), "utf8");
-        expect(csv).toContain('"Name","Key","Format","Size","Status","Last saved"');
-        expect(csv).toContain('"Flat dataset","FLAT","Static table","1 field · 2 rows","Draft · Unpublished changes"');
-        expect(csv).not.toContain('"Actions"');
+        const sheet = await tableDownload(page, download);
+        expect(sheet[0]).toEqual(["Name", "Key", "Format", "Size", "Status", "Last saved"]);
+        expect(sheet.map((row) => row.slice(0, 5))).toContainEqual([
+            "Flat dataset",
+            "FLAT",
+            "Static table",
+            "1 field · 2 rows",
+            "Draft · Unpublished changes",
+        ]);
+        expect(sheet.flat().join("\n")).not.toContain("Actions");
     } finally {
         await download.delete();
     }

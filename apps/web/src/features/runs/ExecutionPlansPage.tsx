@@ -84,14 +84,14 @@ function PlanTokenForm({ workspaceId, signal }: { workspaceId: string; signal: A
         <div className="vq-plan-workspace">
             <SettingsTabList
                 tabs={[
-                    { id: "accounts", label: tx("CI service accounts tab") },
-                    { id: "tokens", label: tx("Plan tokens") },
+                    { id: "accounts", label: tx("CI service accounts tab"), icon: "account" },
+                    { id: "tokens", label: tx("Plan tokens"), icon: "key" },
                 ]}
                 selected={tab}
                 prefix={prefix}
                 activate={setTab}
                 label={tx("Plan tokens")}
-                className="vq-settings-tabs"
+                variant="icons"
             />
             <ServiceAccounts
                 workspace={workspaceId}
@@ -382,11 +382,11 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
             <PageLoading pending={plans.isPending || (!!requestedPlanId && requested.isPending)} initialOnly />
             <SettingsTabList
                 tabs={[
-                    { id: "plans" as const, label: tx("Plan list") },
+                    { id: "plans" as const, label: tx("Plan list"), icon: "nav-calendar" },
                     ...(canManageAccounts
                         ? [
-                              { id: "accounts" as const, label: tx("Service accounts") },
-                              { id: "tokens" as const, label: tx("Service tokens") },
+                              { id: "accounts" as const, label: tx("Service accounts"), icon: "account" },
+                              { id: "tokens" as const, label: tx("Service tokens"), icon: "key" },
                           ]
                         : []),
                 ]}
@@ -394,7 +394,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 prefix="execution-management"
                 activate={setTab}
                 label={tx("执行计划")}
-                className="vq-settings-tabs"
+                variant="icons"
             />
             <SettingsPanel tab="plans" selected={tab} prefix="execution-management">
                 <section className="vq-plan-section" aria-label={tx("Plan list")}>

@@ -33,7 +33,7 @@ const userPageSizes = [1, 5, 10, 20, 25, 50, 100];
 type ListFailure = { message: string; number: number };
 
 /**
- * The CSV exposes a localized access summary without internal identifiers or session operation credentials.
+ * The workbook exposes a localized access summary without internal identifiers or session operation credentials.
  */
 function userAccess(user: User) {
     if (user.disabled) return tx("Disabled");
@@ -299,6 +299,14 @@ function UserDirectory({ userId }: { userId: string }) {
                     busy={locked || !!failure}
                     view={{
                         sort,
+                        exportSource: {
+                            key,
+                            read: (page, size, signal) =>
+                                accountApi.users(
+                                    { ...filters, page, size, sort: sort.value },
+                                    AbortSignal.any([signal, owner.current.controller.signal]),
+                                ),
+                        },
                         rows: users ?? [],
                         search: query,
                         setSearch: setQuery,

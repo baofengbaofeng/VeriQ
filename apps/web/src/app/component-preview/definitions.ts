@@ -217,14 +217,14 @@ export const definitions = {
     "VQ-C008": {
         zh: [
             "查找并导出分页记录。",
-            "「查看全部」清空搜索和筛选，保留每页条数并回到首页。仅下载当前页已授权的业务列。",
+            "「查看全部」清空搜索和筛选，保留每页条数并回到首页。下载将全部匹配记录的授权列保存为 XLSX，文件名含下载时间。",
             "每页默认 10 行，左右固定列之间的内容可横向滚动。",
             "搜索文字靠左，行操作固定在右，空提示与加载环在表体居中。",
             "加载时保留表头，零匹配显示空提示，请求失败可重试。",
         ],
         en: [
             "Find and export paginated records.",
-            "All resets search, filters and page. Keep page size. Export only permitted columns on this page.",
+            "All resets search, filters and page. Keep page size. Download permitted columns for all matches as an XLSX file with a timestamp in its name.",
             "Defaults to 10 rows. Middle columns scroll between fixed edge columns.",
             "Search starts left, actions pin right and status rows center in the body.",
             "Loading keeps headers. Zero matches show a message. Retry a failed query.",

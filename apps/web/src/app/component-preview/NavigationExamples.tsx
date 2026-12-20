@@ -63,7 +63,7 @@ export function TabsExample({
             activate={setTab}
             prefix={id}
             label={t("tabs")}
-            variant={variant === "icons" ? "line" : variant === "actions" ? "default" : variant}
+            variant={variant === "icons" ? "icons" : variant === "actions" ? "default" : variant}
         />
     );
     return (

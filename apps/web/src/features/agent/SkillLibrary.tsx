@@ -75,9 +75,10 @@ export function PersonalSkills({ children }: { children: React.ReactNode }) {
                 label={t("账号设置", "Account settings")}
                 selected={tab}
                 activate={setTab}
+                variant="icons"
                 tabs={[
-                    { id: "account", label: t("个人信息", "Profile") },
-                    { id: "skills", label: t("我的技能", "My skills") },
+                    { id: "account", label: t("个人信息", "Profile"), icon: "account" },
+                    { id: "skills", label: t("我的技能", "My skills"), icon: "nav-document" },
                 ]}
             />
             <SettingsPanel prefix={id} tab="account" selected={tab}>

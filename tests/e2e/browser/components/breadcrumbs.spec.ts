@@ -122,26 +122,27 @@ test("all console routes share the icon breadcrumb below the header", async ({ p
     await expectBreadcrumb(page, "个人资料", "面包屑导航", "首页");
 });
 
-test("public pages keep the console menu private and omit the breadcrumb on login", async ({ page }) => {
+test("public auth pages keep the console menu private and omit breadcrumb and help", async ({ page }) => {
     await installed(page);
     for (const [path, name] of [
         ["/login", "Sign in to VeriQ"],
         ["/setup", "Set up VeriQ"],
         ["/reset", "Reset your password"],
         ["/reset/confirm", "Choose a new password"],
-        ["/invitations/accept", "Accept Workspace invitation"],
     ]) {
         await page.goto(path);
-        if (path === "/login") {
-            await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
-            await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
-        } else await expectBreadcrumb(page, name);
+        await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+        await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
+        await expect(page.locator(".vq-breadcrumb-row")).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Help", exact: true })).toHaveCount(0);
         await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
+        const language = page.getByRole("button", { name: "English", exact: true });
+        await expect(language).toHaveCSS("width", "56px");
+        await expect(language).toHaveCSS("height", "56px");
+        await expect(language).toHaveCSS("border-radius", "100px");
+        await expect(language.locator("svg")).toBeVisible();
     }
-
-    await page.goto("/reset/confirm");
-    const breadcrumb = await expectBreadcrumb(page, "Choose a new password");
-    await breadcrumb.getByRole("link", { name: "Reset your password", exact: true }).click();
-    await expect(page).toHaveURL("/reset");
-    await expectBreadcrumb(page, "Reset your password");
+    await page.goto("/invitations/accept");
+    await expectBreadcrumb(page, "Accept Workspace invitation");
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
 });

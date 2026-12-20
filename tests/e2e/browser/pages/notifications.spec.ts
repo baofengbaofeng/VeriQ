@@ -3,7 +3,7 @@ import { createWorkspace, expectFailure, identityFixture } from "../support/cont
  * Verify the sidebar notification read and handling flow through real accounts and workspace invitations,
  * isolating browser accounts to observe recipient identity boundaries.
  */
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { randomUUID } from "node:crypto";
 import { test } from "../support/editor-fixture";
 import { expect, type Page } from "@playwright/test";
@@ -95,7 +95,7 @@ test("notification actions appear in Chinese and align to the right", async ({ p
             json: {
                 items: matches,
                 page: 1,
-                size: 25,
+                size: Number(new URL(route.request().url()).searchParams.get("size")),
                 total: matches.length,
                 totalPages: matches.length ? 1 : 0,
                 unreadCount: items.length,
@@ -118,12 +118,13 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     const download = toolbar.getByRole("button", { name: "下载", exact: true });
     await expect(download.locator("xpath=following-sibling::*[1]")).toHaveText("全部已读");
     const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
-    const csv = await readFile(await file.path(), "utf8");
-    expect(csv).toContain('"通知类型","消息","时间","状态"');
-    expect(csv).toContain("A synthetic reply");
-    expect(csv).not.toContain("Last paragraph");
-    expect(csv).not.toContain(workspaceId);
-    for (const item of items) expect(csv).not.toContain(item.id);
+    const sheet = await tableDownload(page, file);
+    const cells = sheet.flat().join("\n");
+    expect(sheet[0]).toEqual(["通知类型", "消息", "时间", "状态"]);
+    expect(cells).toContain("A synthetic reply");
+    expect(cells).not.toContain("Last paragraph");
+    expect(cells).not.toContain(workspaceId);
+    for (const item of items) expect(cells).not.toContain(item.id);
     const [resetBox, markAllBox] = await Promise.all([reset.boundingBox(), markAll.boundingBox()]);
     if (!resetBox || !markAllBox) throw new Error("Notification toolbar actions are missing");
     expect(markAllBox.y).toBeCloseTo(resetBox.y, 0);

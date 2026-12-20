@@ -170,7 +170,7 @@ function ConnectionCreationTabs({ git, busy, onSave }: { git: boolean; busy: boo
                     if (!busy) setSelected(tab);
                 }}
                 label={tx(git ? "Repository role" : "Connection type")}
-                className="vq-settings-tabs"
+                variant="default"
             />
             {tabs.map(({ id }) => (
                 <SettingsPanel key={id} tab={id} prefix={prefix} selected={selected}>

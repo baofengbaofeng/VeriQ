@@ -6,7 +6,6 @@ Look up the page's primary spec in the [Web page inventory](../../../../tests/e2
 coverage. Run focused checks for individual changes. Update the E2E specs and run consolidated regression when
 requested by the user. Web and desktop GUI tests are discovered independently from `tests/e2e/browser` and `tests/e2e/desktop`.
 
-
 - Enter the actual page through the corresponding Web route. Resource lists, menus, drawers, and writes can be
   verified from `/resources/datasets` or the changed resource route. Workspace members, invitations, and permissions
   are verified from the actual tabs at `/workspaces`. Admin tables and standalone login are verified from
@@ -55,9 +54,9 @@ requested by the user. Web and desktop GUI tests are discovered independently fr
   cursor tables verify the actual range at the last page and when the total is undetermined. Check column header
   semantics, keyboard access to truncated values, and horizontal scrolling inside the table body.
   [Data table standards][data-tables] · [Table and resource menus][resource-menus] · [Workspace table][workspace-table]
-- Actually click download and read the CSV text; verify that it matches the current page's visible authorized columns
-  and row order, that commas, quotes, and newlines do not break the column structure, and that formula-like text
-  remains a plain value. Verify the download state for empty results, loading, or loss of permission.
+- Download from the second page and read the XLSX cells. Check the filename date and time, authorized columns,
+  all matching rows in server order, and the unchanged current page. Check commas, quotes, newlines, leading zeroes
+  and formula-like text. Verify empty results, loading, loss of permission and incomplete reads produce no file.
   [Component interaction cases][component-interactions]
 - Verify no records and no filter matches separately. In both cases, verify that the header remains visible and
   retains column header semantics, that the empty-state cell in `tbody` spans all currently visible columns, and that
@@ -86,10 +85,11 @@ requested by the user. Web and desktop GUI tests are discovered independently fr
   default background before and after focus, with their own border color showing focus. Confirm that control content
   is readable, that extra gray outer borders or shadow outlines are omitted, and that normal-state boundaries and
   validation feedback remain distinguishable. [Focus standards][fields]
-- Operate horizontal Tabs with the keyboard and verify that the current tab's bottom brand-color underline and focus
-  background can be distinguished separately. When selected and focused at the same time, both cues are visible. When
-  focus leaves, restore the normal background and keep the underline. Verify that there is no extra gray outer
-  border. [Workspace tabs and roles][workspace-permissions] · [Focus standards][fields]
+- Operate horizontal page tabs with the keyboard and verify the variant per level: a page-level or sole tab group
+  uses Icon Tabs (VQ-C048, icons with a 2px selected underline), while a second, nested tab group inside its panel
+  uses Default tabs (VQ-C038, rounded options with a selected surface). When selected and focused at the same time,
+  the selection cue remains visible, and focus neither changes the resting cue nor adds an extra gray outer border.
+  [Workspace tabs and roles][workspace-permissions] · [Focus standards][fields]
 - Measure the width of the trigger control and dropdown menu at default and compact viewports. Use short copy to
   verify that the menu fits the trigger control and the width required by the options, and long copy to verify that
   the menu widens with content and is limited to the viewport's available width. Verify that single-line options are

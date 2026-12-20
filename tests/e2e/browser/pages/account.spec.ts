@@ -5,7 +5,7 @@ import { identityFixture } from "../support/control-session";
  * refresh failures.
  */
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { expect, test } from "@playwright/test";
 import { acknowledgeOperation } from "../support/editor-fixture";
 import { acknowledgeBrowserAudit } from "../support/browser-audit";
@@ -95,7 +95,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
             "/api/v1/account/sessions": {
                 items: matches,
                 page: 1,
-                size: 25,
+                size: Number(new URL(route.request().url()).searchParams.get("size")),
                 total: matches.length,
                 totalPages: matches.length ? 1 : 0,
             },
@@ -145,9 +145,10 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await page.getByRole("button", { name: "Download", exact: true }).click();
     const download = await downloading;
     try {
-        const csv = await readFile(await download.path(), "utf8");
-        expect(csv).toContain('"Other session","Firefox 137.0.2 / Linux"');
-        expect(csv.includes(other.id) || csv.includes("Revoke session") || csv.includes("Chrome")).toBe(false);
+        const sheet = await tableDownload(page, download);
+        const cells = sheet.flat().join("\n");
+        expect(sheet[1].slice(0, 2)).toEqual(["Other session", "Firefox 137.0.2 / Linux"]);
+        expect(cells.includes(other.id) || cells.includes("Revoke session") || cells.includes("Chrome")).toBe(false);
     } finally {
         await download.delete();
     }

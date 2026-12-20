@@ -1,4 +1,5 @@
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
+import { tableDownload } from "../support/table-download";
 import { resizeDrawer } from "../support/resize-drawer";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -635,7 +636,21 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await expect(table.getByText("DEMO-01", { exact: true })).toBeVisible();
     const download = page.waitForEvent("download");
     await area.getByRole("button", { name: "Download", exact: true }).click();
-    expect((await download).suggestedFilename()).toMatch(/\.csv$/u);
+    const sheet = await tableDownload(page, await download);
+    expect(sheet).toHaveLength(37);
+    expect(sheet[1][0]).toBe("DEMO-01");
+    expect(sheet[36][0]).toBe("DEMO-36");
+    await area.getByRole("button", { name: "Sort", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Status", exact: true }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: "Ascending", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(firstRow).toContainText("DEMO-02");
+    const sorted = page.waitForEvent("download");
+    await area.getByRole("button", { name: "Download", exact: true }).click();
+    const ordered = await tableDownload(page, await sorted);
+    expect(ordered.slice(1, 19).map((row) => row[2])).toEqual(Array(18).fill("Paused"));
+    expect(ordered.slice(19).map((row) => row[2])).toEqual(Array(18).fill("Ready"));
     await selectSection(page, "buttons");
     await selectSection(page, "icon-button");
     await page.getByRole("button", { name: "Icon action", exact: true }).click();

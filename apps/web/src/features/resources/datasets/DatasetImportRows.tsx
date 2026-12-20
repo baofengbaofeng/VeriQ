@@ -1,4 +1,5 @@
 import { datasetFieldNameLimit } from "@veriq/contracts";
+import { exportBatches } from "../../../lib/page-query";
 import { rowSortFields } from "./row-sorting";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
@@ -269,7 +270,7 @@ function ImportRowPreview({
     useEffect(() => {
         if (editing && !mapped.busy && !editedColumnVisible) setEditing(undefined);
     }, [editing, mapped.busy, editedColumnVisible, setEditing]);
-    const columns: ImportPreviewColumn[] = [
+    const fixedColumns: ImportPreviewColumn[] = [
         {
             id: "key",
             source: plan ? (plan.rowKey ?? "") : "key",
@@ -278,7 +279,7 @@ function ImportRowPreview({
         },
     ];
     if (tree) {
-        columns.push(
+        fixedColumns.push(
             {
                 id: "parent",
                 source: plan?.tree?.parentKey ?? "parentKey",
@@ -293,9 +294,9 @@ function ImportRowPreview({
             },
         );
     }
-    for (const mapping of mapped.view.rows) {
+    function mappingColumn(mapping: ImportMapping): ImportPreviewColumn {
         const { field } = mapping;
-        columns.push({
+        return {
             id: `field:${mapping.header}`,
             source: mapping.header,
             label: field,
@@ -304,7 +305,18 @@ function ImportRowPreview({
                 const value = Object.hasOwn(row.values, field) ? row.values[field] : undefined;
                 return typeof value === "object" ? JSON.stringify(value) : value;
             },
-        });
+        };
+    }
+    const columns = [...fixedColumns, ...mapped.view.rows.map(mappingColumn)];
+    // The preview pages its column mappings independently from its rows.
+    async function exportColumns(signal: AbortSignal) {
+        const result = [...fixedColumns];
+        if (mapped.view.filteredCount) {
+            if (!mapped.view.exportSource) throw new Error("Unavailable column mappings");
+            for await (const batch of exportBatches(mapped.view.exportSource, mapped.view.filteredCount, signal))
+                result.push(...batch.map(mappingColumn));
+        }
+        return result;
     }
     const loading = (state.busy && !state.view.rows.length) || (mapped.busy && !mapped.view.rows.length);
     const columnPages = mappings.length > mapped.view.pageSize;
@@ -312,10 +324,16 @@ function ImportRowPreview({
     return (
         <DataTable
             label={tx("Import preview")}
-            view={state.view}
+            view={{
+                ...state.view,
+                exportSource: state.view.exportSource && {
+                    ...state.view.exportSource,
+                    key: JSON.stringify([state.view.exportSource.key, mapped.view.exportSource?.key]),
+                },
+            }}
             busy={state.busy || mapped.busy}
-            exportAllowed={allowTableExport}
-            exportColumns={columns}
+            exportAllowed={allowTableExport && !mapped.error}
+            exportColumns={exportColumns}
             beforeDownload={
                 <>
                     <ImportPreviewSearch

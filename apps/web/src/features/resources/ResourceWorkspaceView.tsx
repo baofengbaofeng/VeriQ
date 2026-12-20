@@ -242,7 +242,7 @@ function ResourceWorkspaceContent({
     };
     const refresh = () => client.invalidateQueries({ queryKey: ["workspace", workspace.id] });
     const datasetColumns = useMemo(() => {
-        // The table and CSV share the same summary wording and formatting rules, so downloads always match the
+        // The table and workbook share the same summary wording and formatting rules, so downloads always match the
         // visible columns and follow the UI's language and time zone.
         const locale = language === "zh" ? "zh-CN" : "en";
         const number = new Intl.NumberFormat(locale);

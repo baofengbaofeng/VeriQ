@@ -4,7 +4,7 @@
  */
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { tableDownload } from "../support/table-download";
 import { test } from "../support/editor-fixture";
 import { errors, expect } from "@playwright/test";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
@@ -112,9 +112,10 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
     let exportsMetadata = false;
     let excludesSecret = false;
     try {
-        const csv = await readFile(await download.path(), "utf8");
-        exportsMetadata = csv.includes(tokenId) && csv.includes('"Runtime enrollment"');
-        excludesSecret = issuedSecret.length > 0 && !csv.includes(issuedSecret);
+        const sheet = await tableDownload(page, download);
+        const cells = sheet.flat().join("\n");
+        exportsMetadata = cells.includes(tokenId) && cells.includes("Runtime enrollment");
+        excludesSecret = issuedSecret.length > 0 && !cells.includes(issuedSecret);
     } finally {
         await download.delete();
     }

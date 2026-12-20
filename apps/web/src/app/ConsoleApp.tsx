@@ -261,7 +261,7 @@ function ConsoleSession({ onWorkspaceName }: TitleProps) {
         ) {
             return (
                 <Routes>
-                    <Route element={<AuthLayout signIn />}>
+                    <Route element={<AuthLayout />}>
                         <Route path="*" element={<SignIn />} />
                     </Route>
                 </Routes>

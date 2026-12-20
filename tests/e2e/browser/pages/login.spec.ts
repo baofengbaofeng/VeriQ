@@ -35,6 +35,9 @@ test("sign-in page renders the standalone split layout", async ({ page }) => {
     await expect(theme).toHaveCSS("width", "56px");
     const language = page.getByRole("button", { name: "English", exact: true });
     await expect(language).toHaveCSS("height", "56px");
+    await expect(language).toHaveCSS("width", "56px");
+    await expect(language).toHaveCSS("border-radius", "100px");
+    await expect(language.locator("svg")).toBeVisible();
     expect((await language.boundingBox())?.y).toBe((await theme.boundingBox())?.y);
     await expect(tagline).toHaveCSS("font-size", "16px");
     await theme.click();

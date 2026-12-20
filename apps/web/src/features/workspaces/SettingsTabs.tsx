@@ -21,8 +21,8 @@ export const settingsTabs = [
 export type SettingsTab = (typeof settingsTabs)[number]["id"];
 
 /**
- * The workspace's top-level navigation keeps the icon-bearing underline layout, accepts route options, and hands
- * activation to the caller to update the browser address and history.
+ * The workspace's top-level navigation uses the icon tab style, accepts route options, and hands activation to
+ * the caller to update the browser address and history.
  */
 export function SettingsTabs({
     selected,
@@ -47,7 +47,7 @@ export function SettingsTabs({
             prefix={prefix}
             activate={activate}
             label={tx("Workspace settings")}
-            className="vq-settings-tabs"
+            variant="icons"
         />
     );
 }

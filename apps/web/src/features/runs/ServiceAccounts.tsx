@@ -481,7 +481,7 @@ export function ServiceAccounts({
                                 }}
                                 prefix={tokenAccountPrefix}
                                 label={accountsLabel}
-                                variant="grid"
+                                variant="default"
                             />
                             {tokenAccounts.more && (
                                 <Button tone="secondary" disabled={tokenAccounts.busy} onClick={tokenAccounts.loadMore}>

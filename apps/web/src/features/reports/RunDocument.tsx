@@ -328,6 +328,7 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
                             if (target && box.current) box.current.scrollTop = target.offsetTop;
                         }}
                         label={t("报告章节", "Report sections")}
+                        variant="default"
                     />
                     <div
                         ref={box}

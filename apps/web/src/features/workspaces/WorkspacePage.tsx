@@ -577,34 +577,25 @@ function WorkspaceMembers({
             membership: tx("Membership status"),
         },
     });
+    const readMembers = (page: number, size: number, querySignal: AbortSignal) =>
+        accountApi.users(
+            {
+                workspaceId: ws.id,
+                q: q || undefined,
+                role: roleFilter.join(",") || undefined,
+                membership: (membership || undefined) as "member" | "non-member" | undefined,
+                disabled: disabled === "" ? undefined : disabled === "true",
+                systemAdmin: systemAdmin === "" ? undefined : systemAdmin === "true",
+                size,
+                sort: userSort.value,
+                page,
+            },
+            signal ? AbortSignal.any([signal, querySignal]) : querySignal,
+        );
+    const memberKey = [ws.id, q, roleFilter, membership, disabled, systemAdmin, userSort.value];
     const users = useQuery({
-        queryKey: [
-            "workspace-users",
-            ws.id,
-            q,
-            roleFilter,
-            membership,
-            disabled,
-            systemAdmin,
-            memberPageSize,
-            page,
-            userSort.value,
-        ],
-        queryFn: ({ signal: querySignal }) =>
-            accountApi.users(
-                {
-                    workspaceId: ws.id,
-                    q: q || undefined,
-                    role: roleFilter.join(",") || undefined,
-                    membership: (membership || undefined) as "member" | "non-member" | undefined,
-                    disabled: disabled === "" ? undefined : disabled === "true",
-                    systemAdmin: systemAdmin === "" ? undefined : systemAdmin === "true",
-                    size: memberPageSize,
-                    sort: userSort.value,
-                    page,
-                },
-                signal ? AbortSignal.any([signal, querySignal]) : querySignal,
-            ),
+        queryKey: ["workspace-users", ...memberKey, memberPageSize, page],
+        queryFn: ({ signal }) => readMembers(page, memberPageSize, signal),
         enabled: active && selected === "members" && globalDirectory,
     });
     const [inviteRoles, setInviteRoles] = useState<string[]>([]);
@@ -703,7 +694,7 @@ function WorkspaceMembers({
                         activate={setSection}
                         prefix={prefix}
                         label={tx("Members")}
-                        variant="line"
+                        variant="default"
                     />
                 </SettingsTabHeader>
             )}
@@ -721,6 +712,7 @@ function WorkspaceMembers({
                         exportAllowed={canExportWorkspaceTable(ws)}
                         busy={users.isFetching || users.isError || !memberRows}
                         view={{
+                            exportSource: { key: JSON.stringify(memberKey), read: readMembers },
                             rows: memberRows ?? [],
                             sort: {
                                 ...userSort,

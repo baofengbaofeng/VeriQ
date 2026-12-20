@@ -28,3 +28,29 @@ export function pageQueryString(options: Record<string, string | number | boolea
     }
     return "?" + query.toString();
 }
+
+export type TableExportSource<Row> = {
+    key: string;
+    read: (page: number, size: number, signal: AbortSignal) => Promise<Page<Row>>;
+};
+
+/** Read the authorized result in server order without changing the interactive page or caching other pages. */
+export async function* exportBatches<Row>(source: TableExportSource<Row>, total: number, signal: AbortSignal) {
+    if (!Number.isSafeInteger(total) || total < 1) throw new Error("Invalid export total");
+    const size = 100;
+    const pages = Math.ceil(total / size);
+    for (let page = 1; page <= pages; page++) {
+        signal.throwIfAborted();
+        const batch = await source.read(page, size, signal);
+        signal.throwIfAborted();
+        if (
+            batch.page !== page ||
+            batch.size !== size ||
+            batch.total !== total ||
+            batch.totalPages !== pages ||
+            batch.items.length !== Math.min(total - (page - 1) * size, size)
+        )
+            throw new Error("Inconsistent export page");
+        yield batch.items;
+    }
+}

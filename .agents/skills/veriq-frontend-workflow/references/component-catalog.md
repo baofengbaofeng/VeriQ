@@ -42,7 +42,7 @@ Dependency changes follow the repository's approval and ADR rules.
 - When email and employee display name share a table, distribute the space left after compact columns in proportion to their model limits (254 to 160). Truncate overflowing text and expose its full value on hover and focus.
 - Clicking or tapping outside the topmost dismissible dialog closes that layer through its existing cancel/close path. Moving the pointer, shifting focus, or interacting with its own portalled controls keeps it open. Pending writes that already lock dismissal retain their submission guard. For dialogs with a separate body, group the title and introduction with a 6 px gap and leave 20 px before the body. In a confirmation, the consequence is the body: center it vertically between the heading and the action buttons. Center a single line horizontally and start-align wrapped lines. Log evidence uses the document preview size, up to 900 × 640 px within 75% of each viewport dimension. Preserve line breaks and scroll overflowing log lines inside the body.
 - **Display system tables.** Web, Tauri, and shared views all reuse `DataTable`, adopting Data Table 3's table
-  body, record range, pagination, and current-page download. Organize toolbars into groups according to Basic Table 5
+  body, record range, pagination, and XLSX download of all matching rows. Organize toolbars into groups according to Basic Table 5
   for search, filtering, and operations. Unpaginated simple tables reuse the `DataTable` frame and themed surface.
   Use semantic `table` to preserve business columns and row operations. Center
   sequence headings and values, vertically center cells, leave missing values blank, and let long text widen its column. Views

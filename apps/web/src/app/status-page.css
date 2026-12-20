@@ -119,6 +119,7 @@
     box-shadow: none;
     color: #344054;
     font-size: inherit;
+    text-decoration: none;
 }
 
 .vq-status-page .vq-status-page-action:hover {

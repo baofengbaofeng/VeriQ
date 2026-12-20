@@ -423,6 +423,29 @@ export function useTemporaryTable<Row>(
                     sort.update(...args);
                 },
             },
+            exportSource:
+                ready && lifetime && !busy && !error
+                    ? {
+                          key: JSON.stringify([ready.context.id, ready.context.revision, key]),
+                          read: async (number: number, limit: number, signal: AbortSignal) => {
+                              const { id, revision } = ready.context;
+                              const batch = await lifetime.transport.query<Row>(
+                                  id,
+                                  revision,
+                                  number,
+                                  limit,
+                                  term,
+                                  AbortSignal.any([signal, lifetime.controller.signal]),
+                                  rowType || sort.value ? { rowType, sort: sort.value } : undefined,
+                              );
+                              if (batch.revision !== revision) throw new Error("Temporary table revision changed");
+                              return {
+                                  ...batch,
+                                  items: batch.items.map(({ id, value }) => pendingValues.get(id) ?? value),
+                              };
+                          },
+                      }
+                    : undefined,
             rows: visible,
             search,
             setSearch,
