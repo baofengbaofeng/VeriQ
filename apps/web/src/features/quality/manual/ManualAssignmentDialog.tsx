@@ -69,6 +69,7 @@ function AssigneeField({
                 onReset={members.reset}
                 onChange={(next) => onChange(next, available.find((item) => item.id === next)?.label)}
                 more={members.more}
+                loadingMore={members.loadingMore}
                 onMore={members.loadMore}
                 busy={members.busy}
                 error={members.error}

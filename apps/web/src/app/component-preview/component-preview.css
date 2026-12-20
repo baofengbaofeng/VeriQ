@@ -317,9 +317,6 @@
     color: var(--vq-brand-text);
     background: var(--vq-brand-soft);
 }
-.vq-preview-demo .vq-btn[aria-busy] .vq-spinner {
-    --vq-spinner-height: 20px;
-}
 .vq-preview-demo .vq-breadcrumb {
     margin-bottom: 0;
     background: transparent;

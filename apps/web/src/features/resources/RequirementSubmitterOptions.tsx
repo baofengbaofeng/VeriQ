@@ -1,6 +1,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Input } from "../../components/Input";
 import { usePagedOptions } from "../../components/PagedSearchCombobox";
+import { ButtonLabel } from "../../components/Button";
 import { Spinner } from "../../components/Spinner";
 import { TableFilterCheckbox } from "../../components/TableFilters";
 import { tx } from "../../i18n/locale";
@@ -53,22 +54,26 @@ export function RequirementSubmitterOptions({
                         onChange={onChange}
                     />
                 ))}
-            {page.busy && <Spinner size="compact" label={tx("Loading VeriQ…")} />}
+            {page.busy && (page.searching || !page.rows.length) && (
+                <Spinner size="compact" label={tx("Loading VeriQ…")} />
+            )}
             {!page.busy && !page.error && !page.rows.length && (
                 <DropdownMenu.Item className="vq-dropdown-item" disabled>
                     {tx("No matching workspace members.")}
                 </DropdownMenu.Item>
             )}
-            {!page.busy && (page.more || page.error) && (
+            {!page.searching && (page.more || page.error) && (
                 <DropdownMenu.Item
                     className="vq-dropdown-item"
+                    disabled={page.busy}
+                    aria-busy={page.loadingMore || undefined}
                     onSelect={(event) => {
                         event.preventDefault();
                         if (page.error) page.retry();
                         else page.loadMore();
                     }}
                 >
-                    {page.error ? tx("Retry") : tx("Load more")}
+                    <ButtonLabel pending={page.loadingMore}>{page.error ? tx("Retry") : tx("Load more")}</ButtonLabel>
                 </DropdownMenu.Item>
             )}
         </>

@@ -58,20 +58,35 @@ test("failure feedback shows guidance or the specific error without a status pre
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     await page.route("**/api/v1/setup", (route) => route.fulfill({ json: { initialized: true } }));
     let message = "Operation failed.";
-    await page.route("**/api/v1/login", (route) =>
-        route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message } }),
-    );
+    const response = Promise.withResolvers<void>();
+    await page.route("**/api/v1/login", async (route) => {
+        await response.promise;
+        await route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message } });
+    });
     await page.goto("/login");
     await page.getByRole("textbox", { name: "Email" }).fill("feedback-check@example.com");
     await page.getByLabel("Password").fill("Synthetic password");
     const signIn = page.getByRole("button", { name: "Sign in" });
     const failure = page.getByRole("dialog", { name: "Operation failed", exact: true });
     const detail = failure.locator(".vq-operation-message");
+    const submit = page.locator('form button[type="submit"]');
+    const before = await signIn.boundingBox();
     await signIn.click();
+    try {
+        await expect(submit).toBeDisabled();
+        await expect(submit).toHaveAttribute("aria-busy", "true");
+        await expect(submit.locator("svg")).toHaveCount(1);
+        expect(await submit.boundingBox()).toEqual(before);
+    } finally {
+        response.resolve();
+    }
     await expect(detail).toHaveText("Please try again, or contact your administrator");
     await expect(failure.getByRole("heading", { name: "Operation failed" })).toBeVisible();
     await failure.getByRole("button", { name: "OK", exact: true }).click();
 
+    await expect(signIn).toBeEnabled();
+    await expect(signIn.locator("svg")).toHaveCount(0);
+    expect(await signIn.boundingBox()).toEqual(before);
     message = "Operation failed.\nCheck the account name.\nEnter the current password.";
     await signIn.click();
     await expect(detail).toHaveText("Check the account name. Enter the current password");

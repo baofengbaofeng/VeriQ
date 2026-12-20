@@ -37,8 +37,8 @@ export function SignIn() {
             >
                 <Field name="email" label={tx("Email")} type="email" hint={tx("Account email guidance")} />
                 <Field name="password" label={tx("Password")} type="password" hint={tx("Current password guidance")} />
-                <Button type="submit" size="regular" disabled={a.busy}>
-                    {a.busy ? tx("Signing in…") : tx("Sign in")}
+                <Button type="submit" size="regular" pendingLabel={a.busy ? tx("Signing in…") : undefined}>
+                    {tx("Sign in")}
                 </Button>
             </form>
             <Link to="/reset">{tx("Forgot password?")}</Link>
@@ -97,8 +97,8 @@ export function Setup() {
                     minLength={12}
                     hint={tx("至少 12 个字符，建议混用字母、数字与符号。")}
                 />
-                <Button type="submit" size="regular" disabled={a.busy}>
-                    {a.busy ? tx("Creating administrator…") : tx("Create administrator")}
+                <Button type="submit" size="regular" pendingLabel={a.busy ? tx("Creating administrator…") : undefined}>
+                    {tx("Create administrator")}
                 </Button>
             </form>
         </AuthCard>
@@ -134,8 +134,8 @@ export function ResetRequest() {
                 }}
             >
                 <Field name="email" label={tx("Email")} type="email" hint={tx("Account email guidance")} />
-                <Button type="submit" size="regular" disabled={a.busy}>
-                    {a.busy ? tx("Requesting…") : tx("Request password reset")}
+                <Button type="submit" size="regular" pendingLabel={a.busy ? tx("Requesting…") : undefined}>
+                    {tx("Request password reset")}
                 </Button>
             </form>
             <Link to="/login">{tx("Back to sign in")}</Link>
@@ -185,8 +185,13 @@ export function ResetConfirm() {
                         minLength={12}
                         hint={tx("至少 12 个字符，建议混用字母、数字与符号。")}
                     />
-                    <Button type="submit" size="regular" disabled={a.busy || done}>
-                        {a.busy ? tx("Updating…") : tx("Update password")}
+                    <Button
+                        type="submit"
+                        size="regular"
+                        disabled={done}
+                        pendingLabel={a.busy ? tx("Updating…") : undefined}
+                    >
+                        {tx("Update password")}
                     </Button>
                 </form>
             )}

@@ -1,5 +1,6 @@
 import { UuidText } from "@veriq/ui";
 import { Tooltip } from "../../../components/Tooltip";
+import { ButtonLabel } from "../../../components/Button";
 import { Spinner } from "../../../components/Spinner";
 /**
  * Background tasks are read independently per employee, workspace, and session; switching sessions cancels polling
@@ -168,7 +169,10 @@ export function useAgentTasks({
         });
     }
 
+    const loadingMore = !searching && query.pages > 1 && !!batches.at(-1)?.isLoading;
+    const visiblePages = loadingMore ? query.pages - 1 : query.pages;
     return {
+        loadingMore,
         items,
         enabled,
         open,
@@ -176,11 +180,11 @@ export function useAgentTasks({
         setSearch,
         setOpen,
         close,
-        more: query.pages < (batches[0]?.data?.totalPages ?? 0),
-        less: query.pages > 1,
+        more: visiblePages < (batches[0]?.data?.totalPages ?? 0),
+        less: visiblePages > 1,
         loadMore: () => setQuery((value) => ({ ...value, pages: value.pages + 1 })),
         loadLess: () => setQuery((value) => ({ ...value, pages: Math.max(1, value.pages - 1) })),
-        loading: searching || batches.some((batch) => batch.isFetching),
+        loading: searching || batches.some((batch) => batch.isFetching && !batch.isFetchedAfterMount),
         error: batches.find((batch) => batch.error)?.error,
         retry,
         busy,
@@ -345,7 +349,9 @@ export function BackgroundTasks({
                                 </li>
                             ))}
                         </ul>
-                        {tasks.loading && <Spinner label={tx("Loading VeriQ…")} size="compact" />}
+                        {tasks.loading && !tasks.items?.length && (
+                            <Spinner label={tx("Loading VeriQ…")} size="compact" />
+                        )}
                         {!tasks.loading && !tasks.error && !tasks.items?.length && (
                             <p className={emptyTaskClass}>{tx("No background tasks.")}</p>
                         )}
@@ -365,9 +371,10 @@ export function BackgroundTasks({
                                     <button
                                         type="button"
                                         disabled={tasks.loading || tasks.busy || !!tasks.error}
+                                        aria-busy={tasks.loadingMore || undefined}
                                         onClick={tasks.loadMore}
                                     >
-                                        {tx("Load more")}
+                                        <ButtonLabel pending={tasks.loadingMore}>{tx("Load more")}</ButtonLabel>
                                     </button>
                                 )}
                             </div>

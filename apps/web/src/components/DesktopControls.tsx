@@ -28,8 +28,11 @@ export function DesktopLogin({
                     : "Authorize VeriQ in your browser. Your workspace will open here automatically."}
             </p>
             {error && <p role="alert">{error}</p>}
-            <Button disabled={busy || !ready} onClick={(event) => onLogin(event.currentTarget)}>
-                {ready ? (zh ? "使用浏览器登录" : "Sign in with browser") : loading}
+            <Button
+                pendingLabel={busy || !ready ? loading : undefined}
+                onClick={(event) => onLogin(event.currentTarget)}
+            >
+                {zh ? "使用浏览器登录" : "Sign in with browser"}
             </Button>
             <Button tone="ghost" disabled={busy} onClick={onTools}>
                 {zh ? "本机工具" : "Desktop tools"}

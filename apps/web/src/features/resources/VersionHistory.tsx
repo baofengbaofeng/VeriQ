@@ -141,6 +141,7 @@ export function VersionHistory({
                                     onReset={versions.reset}
                                     onChange={picker.change}
                                     more={versions.more}
+                                    loadingMore={versions.loadingMore}
                                     less={versions.less}
                                     onMore={versions.loadMore}
                                     onLess={versions.loadLess}

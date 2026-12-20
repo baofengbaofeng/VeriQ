@@ -16,7 +16,7 @@ import { Navigate } from "react-router-dom";
 
 import { Auth } from "../accounts/auth-context";
 import { useOperationFeedback } from "../../components/operation-feedback";
-import { Spinner } from "../../components/Spinner";
+import { Button } from "../../components/Button";
 import { Panel } from "../../components/ui";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
@@ -77,7 +77,8 @@ export function BundleWorkspaceView({
         [basket, setBasket] = useState<{ resource: Resource; version: Version }[]>([]),
         [environment, setEnvironment] = useState(""),
         [environmentVersion, setEnvironmentVersion] = useState(""),
-        [busy, setBusy] = useState(false);
+        [pending, setPending] = useState<"export" | { download: string }>();
+    const busy = pending !== undefined;
     const retry = useRef<{ body: string; key: string }>();
     const controller = useMemo(() => new AbortController(), []);
     useEffect(() => () => controller.abort(), [controller]);
@@ -147,18 +148,18 @@ export function BundleWorkspaceView({
         (row) => row.id,
         (id, qs) => resources.version(environment, id, AbortSignal.any([combined, qs])),
     );
-    const operation = async (run: () => Promise<void>) => {
-        setBusy(true);
+    const operation = async (action: NonNullable<typeof pending>, run: () => Promise<void>) => {
+        setPending(action);
         try {
             await run();
         } catch (e) {
             if (!combined.aborted) feedback.showFailure(e instanceof Error ? e.message : "Export failed");
         } finally {
-            if (!combined.aborted) setBusy(false);
+            if (!combined.aborted) setPending(undefined);
         }
     };
     const exportBundle = () =>
-        operation(async () => {
+        operation("export", async () => {
             let selection: Parameters<BundleAdapter["export"]>[0];
             if (kind === "DRAFT") {
                 const preview = await resources.preview(resource, combined);
@@ -189,7 +190,7 @@ export function BundleWorkspaceView({
             }
         });
     const download = (id: string) =>
-        operation(async () => {
+        operation({ download: id }, async () => {
             if (adapter.install) {
                 await adapter.install(id, combined);
                 if (!combined.aborted) feedback.showSuccess("已下载并验签 / Downloaded and verified");
@@ -388,8 +389,8 @@ export function BundleWorkspaceView({
                             )}
                         </p>
                     )}
-                    <button
-                        type="button"
+                    <Button
+                        pendingLabel={pending === "export" ? tx("Operation in progress") : undefined}
                         disabled={
                             busy ||
                             !environmentVersion ||
@@ -398,7 +399,7 @@ export function BundleWorkspaceView({
                         onClick={() => void exportBundle()}
                     >
                         {tx("导出签名包 / Export signed bundle")}
-                    </button>
+                    </Button>
                     <CollectionControls
                         label={tx("更多资源 / More resources")}
                         view={list.view}
@@ -411,9 +412,18 @@ export function BundleWorkspaceView({
                                 <UuidText>{b.id}</UuidText> · {b.validationStatus} ·{" "}
                                 <time dateTime={b.createdAt}>{timestamp(b.createdAt)}</time>
                             </p>
-                            <button type="button" disabled={busy} onClick={() => void download(b.id)}>
+                            <Button
+                                tone="secondary"
+                                disabled={busy}
+                                pendingLabel={
+                                    typeof pending === "object" && pending.download === b.id
+                                        ? tx("Operation in progress")
+                                        : undefined
+                                }
+                                onClick={() => void download(b.id)}
+                            >
                                 {tx("下载 / Download")}
-                            </button>
+                            </Button>
                         </article>
                     ))}
                     {bundles.data && !bundles.data.items.length && <p>{tx("暂无离线包 / No bundles")}</p>}
@@ -432,7 +442,6 @@ export function BundleWorkspaceView({
                         bundles.error?.message}
                 </p>
             )}
-            {busy && <Spinner label={tx("Operation in progress")} />}
         </section>
     );
 }

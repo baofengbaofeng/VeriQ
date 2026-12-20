@@ -1,6 +1,7 @@
 import { readPlanPage } from "./plan-queries";
 import { pageSelection } from "./plan-access";
-import { UuidText, Checkbox, Button } from "@veriq/ui";
+import { UuidText, Checkbox } from "@veriq/ui";
+import { Button } from "../../components/Button";
 import type { Page, PageQuery } from "../../lib/page-query";
 import { useCollectionPage } from "../../components/collection-page";
 import { tx } from "../../i18n/locale";
@@ -108,6 +109,7 @@ export function PlanDeviceTable(props: Props) {
                     type="button"
                     tone="secondary"
                     disabled={props.disabled || list.isFetching}
+                    pendingLabel={list.isFetchingNextPage ? tx("Loading devices…") : undefined}
                     onClick={() => void list.fetchNextPage()}
                 >
                     {tx("Load more")}

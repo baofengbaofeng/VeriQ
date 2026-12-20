@@ -2,6 +2,7 @@
  * Conversation states use a limited set of business codes with Chinese/English descriptions. Unknown errors keep
  * their standard codes, preventing the desktop from placing host paths or exception stacks into a private thread.
  */
+import { ButtonLabel } from "../../components/Button";
 import { tx } from "../../i18n/locale";
 import { agentErrorCode } from "./adapters";
 
@@ -51,15 +52,23 @@ export function agentOperationError(error: unknown): string {
  * Query failures always provide an explicit retry entry; the parent unmounts this component after an identity or
  * workspace switch, so old exceptions never appear in the new conversation.
  */
-export function AgentError({ error, retry }: { error: unknown; retry?: () => void }) {
+export function AgentError({
+    error,
+    retry,
+    retrying = false,
+}: {
+    error: unknown;
+    retry?: () => void;
+    retrying?: boolean;
+}) {
     if (!error) return null;
     const code = agentErrorCode(error);
     return (
         <div className="vq-agent-feedback">
             <p role="alert">{code ? agentProblem(code) : tx("Unable to load conversation data. Retry the request.")}</p>
             {retry && (
-                <button type="button" onClick={retry}>
-                    {tx("Retry")}
+                <button type="button" disabled={retrying} aria-busy={retrying || undefined} onClick={retry}>
+                    <ButtonLabel pending={retrying}>{tx("Retry")}</ButtonLabel>
                 </button>
             )}
         </div>

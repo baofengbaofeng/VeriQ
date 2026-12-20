@@ -264,12 +264,13 @@ function SlotCard({
                 )}
                 {!target && <p role="alert">{label("槽位已变化", "Slot changed")}</p>}
                 <Button
-                    disabled={!target || agent.busy}
+                    disabled={!target}
+                    pendingLabel={agent.busy ? label("请求中…", "Requesting…") : undefined}
                     onClick={async () => {
                         if (target && (await agent.send(target))) setConfirm(undefined);
                     }}
                 >
-                    {agent.busy ? label("请求中…", "Requesting…") : label("确认取消", "Confirm cancellation")}
+                    {label("确认取消", "Confirm cancellation")}
                 </Button>
             </FormDialog>
         </article>

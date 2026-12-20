@@ -58,6 +58,9 @@ export function usePagedOptions<Row>({
         ...new Map(batches.flatMap((batch) => batch.data?.items ?? []).map((row) => [rowId(row), row])).values(),
     ];
     const totalPages = batches[0]?.data?.totalPages ?? 0;
+    // Retain the existing actions until the requested page arrives, including on the last page.
+    const loadingMore = enabled && !searching && query.pages > 1 && !!batches.at(-1)?.isLoading;
+    const visiblePages = loadingMore ? query.pages - 1 : query.pages;
     const error = searching ? undefined : batches.find((batch) => batch.error)?.error;
     const reset = useCallback(() => {
         setSearch("");
@@ -69,8 +72,9 @@ export function usePagedOptions<Row>({
         setSearch,
         term,
         searching,
-        more: !error && query.pages < totalPages,
-        less: query.pages > 1,
+        loadingMore,
+        more: !error && visiblePages < totalPages,
+        less: visiblePages > 1,
         loadMore: () =>
             setQuery((current) => (current.pages < totalPages ? { ...current, pages: current.pages + 1 } : current)),
         loadLess: () => setQuery((current) => ({ ...current, pages: Math.max(1, current.pages - 1) })),
@@ -219,6 +223,7 @@ export function PagedSearchCombobox<Row>({
             onOpenChange={setOpen}
             onReset={page.reset}
             more={page.more}
+            loadingMore={page.loadingMore}
             less={page.less}
             onMore={page.loadMore}
             onLess={page.loadLess}

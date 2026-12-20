@@ -222,6 +222,11 @@ test("expired recording columns require a new reader and manual confirmation", a
 test("history only shows cancellation for eligible running rows and legacy running rows", async ({ page }) => {
     await page.goto("/tests/renderer-feedback.html?history");
     await page.getByRole("heading", { name: /Historical runs/ }).waitFor();
+    const toolbar = page.locator(".vq-data-table-toolbar");
+    for (const control of [toolbar.locator("summary"), toolbar.getByRole("button", { name: "Sort", exact: true })]) {
+        await expect(control).toHaveCSS("padding-left", "12px");
+        await expect(control).toHaveCSS("padding-right", "12px");
+    }
     await expect(page.getByRole("button", { name: "Cancel run" })).toHaveCount(2);
     for (const i of [0, 1, 2, 3]) {
         const row = page.getByRole("row").filter({ hasText: "run-" + i });

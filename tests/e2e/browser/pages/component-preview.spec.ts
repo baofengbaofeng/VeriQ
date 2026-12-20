@@ -104,6 +104,55 @@ test("page loading has a themed preview with reduced motion support", async ({ p
     await expect(card).toHaveText("");
 });
 
+test("busy buttons keep their footprint and accessible name in both themes and languages", async ({ page }) => {
+    test.setTimeout(90_000);
+    for (const id of ["VQ-C022", "VQ-C023", "VQ-C024", "VQ-C010", "VQ-C041"]) {
+        await page.goto("/component-preview#" + id);
+        const selector = `[data-number="${id}"] ` + (id === "VQ-C041" ? ".desktop-login .vq-btn-primary" : ".vq-btn");
+        const buttons = [
+            page.locator(selector),
+            ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i).locator(selector)),
+        ];
+        const layout = () =>
+            Promise.all(
+                buttons.map(async (button) => {
+                    await expect(button).toBeVisible();
+                    return button.boundingBox();
+                }),
+            );
+        const states = page.locator(".vq-preview-states");
+        await expect(states.getByRole("button", { name: "Default" })).toHaveAttribute("aria-pressed", "true");
+        const before = await layout();
+        const names = await Promise.all(buttons.map((button) => button.innerText()));
+        await states.getByRole("button", { name: "In progress" }).click();
+        for (const [i, button] of buttons.entries()) {
+            await expect(button).toBeDisabled();
+            await expect(button).toHaveAttribute("aria-busy", "true");
+            await expect(button).toHaveAccessibleName(names[i]);
+            await expect(button.locator("svg")).toHaveCount(1);
+        }
+        expect(await layout()).toEqual(before);
+        if (id === "VQ-C022") {
+            const button = page.locator(selector);
+            const ring = button.locator("svg");
+            const bounds = requirePresent(await button.boundingBox());
+            const icon = requirePresent(await ring.boundingBox());
+            expect(icon.x + icon.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0);
+            expect(icon.y + icon.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
+            await expect(ring.locator("path")).toHaveCSS("animation-name", "vq-spin");
+            await page.emulateMedia({ reducedMotion: "reduce" });
+            await expect(ring.locator("path")).toHaveCSS("animation-name", "none");
+            await page.emulateMedia({ reducedMotion: "no-preference" });
+        }
+        await states.getByRole("button", { name: "Default" }).click();
+        for (const button of buttons) {
+            await expect(button).toBeEnabled();
+            await expect(button.locator("svg")).toHaveCount(0);
+        }
+        expect(await layout()).toEqual(before);
+    }
+});
+
 test("operation spinner is centered and honors reduced motion", async ({ page }) => {
     await page.goto("/component-preview#VQ-C021");
     const spinner = page.locator('[id="VQ-C021"]').getByRole("status", { name: "Operation in progress" });
@@ -655,6 +704,30 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await selectSection(page, "icon-button");
     await page.getByRole("button", { name: "Icon action", exact: true }).click();
     await expect(page.getByText("Last action: Icon action", { exact: true })).toHaveCount(0);
+});
+
+test("filter and sort match download padding in both languages and themes", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C008");
+    const toolbar = '[data-number="VQ-C008"] .vq-data-table-toolbar';
+    for (const language of ["en", "zh"]) {
+        for (const theme of ["light", "dark"]) {
+            const area =
+                language === "en" && theme === "light"
+                    ? page.locator(toolbar)
+                    : page.frameLocator(`iframe[data-language="${language}"][data-mode="${theme}"]`).locator(toolbar);
+            const labels = language === "zh" ? ["筛选", "排序", "下载"] : ["Filter", "Sort", "Download"];
+            const download = area.locator(".vq-data-table-download");
+            await expect(download).toBeVisible();
+            const downloadWidth = await download.evaluate((el) => getComputedStyle(el).width);
+            for (const name of labels) {
+                const button = area.getByRole("button", { name, exact: true });
+                await expect(button).toHaveCSS("padding-left", "12px");
+                await expect(button).toHaveCSS("padding-right", "12px");
+                await expect(button).toHaveCSS("height", "36px");
+                if (language === "zh") await expect(button).toHaveCSS("width", downloadWidth);
+            }
+        }
+    }
 });
 
 test("table filter menus fit their longest labels and reposition wide submenus", async ({ page }) => {

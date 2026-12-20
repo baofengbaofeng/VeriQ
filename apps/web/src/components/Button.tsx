@@ -4,9 +4,37 @@
  * distinguish them from the shared package's button classes.
  */
 
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { ButtonBase } from "@veriq/ui";
+import "./spinner.css";
+
+/** Keep the icon and its box mounted while the operation runs. Paths use a 16 by 16 viewBox. */
+export function ButtonPath({ pending, d }: { pending: boolean; d?: string }) {
+    return (
+        <path
+            className={pending ? "vq-button-arc" : undefined}
+            d={pending ? "M14 8a6 6 0 1 1-6-6" : d}
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+        />
+    );
+}
+
+/** Text-only actions retain the localized label for sizing and the accessible name. */
+export function ButtonLabel({ pending, children }: { pending: boolean; children: ReactNode }) {
+    if (!pending) return <>{children}</>;
+    return (
+        <span className="vq-pending-label">
+            <span>{children}</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <ButtonPath pending />
+            </svg>
+        </span>
+    );
+}
 
 /**
  * Tone describes an operation's priority or risk. The size class controls icon-only hit areas and the alignment of
@@ -30,15 +58,25 @@ const button = cva("vq-btn", {
 /**
  * The button component preserves native attributes and also accepts a tone and a presentation size.
  */
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof button> & { tooltip?: string };
+export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
+    VariantProps<typeof button> & { tooltip?: string; pendingLabel?: string | undefined };
 
 /**
  * The button has the primary tone by default and does not submit its owning form. The native type, disabled state, and
  * ref pass through to the actual button, preserving keyboard focus behavior.
  */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ tone, size, className, ...props }, ref) => (
-    <ButtonBase ref={ref} className={button({ tone, size, className })} {...props} />
-));
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
+    ({ tone, size, className, pendingLabel, children, ...props }, ref) => (
+        <ButtonBase
+            ref={ref}
+            className={button({ tone, size, className })}
+            {...props}
+            {...(pendingLabel !== undefined && { disabled: true, "aria-busy": true, "aria-description": pendingLabel })}
+        >
+            {pendingLabel !== undefined ? <ButtonLabel pending>{children}</ButtonLabel> : children}
+        </ButtonBase>
+    ),
+);
 Button.displayName = "Button";
 
 /**

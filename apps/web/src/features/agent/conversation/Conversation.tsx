@@ -2,7 +2,7 @@ import { SkillPicker } from "../AgentPreferences";
 import { requirePresent } from "@veriq/contracts/required";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
-import { Button } from "../../../components";
+import { Button, ButtonPath } from "../../../components/Button";
 import { ActionDialog } from "../../../components/ActionDialog";
 import { hasWorkspacePermission } from "../../workspaces/workspace-access";
 import { useConversationHistory } from "./useConversationHistory";
@@ -938,6 +938,7 @@ function Thread({
                                                     type="button"
                                                     className="vq-agent-thinking-summary"
                                                     aria-expanded={thinkingOpen}
+                                                    aria-busy={turn.status === "RUNNING" || undefined}
                                                     aria-controls={thinkingId}
                                                     onClick={() =>
                                                         setOpenThinking((previous) =>
@@ -949,23 +950,17 @@ function Thread({
                                                         aria-hidden="true"
                                                         width="12"
                                                         height="12"
-                                                        viewBox="0 0 24 24"
+                                                        viewBox="0 0 16 16"
                                                         fill="none"
                                                         className="vq-agent-thinking-chevron"
                                                         data-open={thinkingOpen}
                                                     >
-                                                        <path
-                                                            d="M9 18l6-6-6-6"
-                                                            stroke="currentColor"
-                                                            strokeWidth="2"
-                                                            strokeLinecap="round"
-                                                            strokeLinejoin="round"
+                                                        <ButtonPath
+                                                            pending={turn.status === "RUNNING"}
+                                                            d="M6 12l4-4-4-4"
                                                         />
                                                     </svg>
                                                     {tx("Reasoning summary")}
-                                                    {turn.status === "RUNNING" && (
-                                                        <span className="vq-agent-spinner" aria-hidden="true" />
-                                                    )}
                                                 </button>
                                                 <div
                                                     id={thinkingId}
@@ -1279,7 +1274,12 @@ function Thread({
                                     </div>
                                 ))}
                             {tasks.more && (
-                                <Button tone="ghost" onClick={tasks.loadMore}>
+                                <Button
+                                    tone="ghost"
+                                    disabled={tasks.loading || tasks.busy || !!tasks.error}
+                                    pendingLabel={tasks.loadingMore ? tx("Loading VeriQ…") : undefined}
+                                    onClick={tasks.loadMore}
+                                >
                                     {tx("Load more")}
                                 </Button>
                             )}

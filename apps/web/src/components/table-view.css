@@ -194,13 +194,6 @@ table td.vq-table-empty {
     cursor: default;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .vq-data-table-download[aria-busy="true"] > svg > path {
-        transform-origin: center;
-        animation: vq-spin 1s linear infinite;
-    }
-}
-
 .vq-data-table-controls .vq-user-search {
     display: flex;
     align-items: center;

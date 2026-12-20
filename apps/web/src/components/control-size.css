@@ -7,6 +7,7 @@
 
 :where(
     button:not([aria-haspopup="menu"], [aria-haspopup="listbox"], [role="combobox"]),
+    button.vq-table-filter-button,
     input:is([type="button"], [type="reset"], [type="submit"]),
     a.vq-btn,
     .vq-nav-sub

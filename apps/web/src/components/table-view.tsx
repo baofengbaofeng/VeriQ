@@ -25,7 +25,7 @@ import { useDisplayTimeZone, useTableTimestamp } from "../i18n/display-time-zone
 import type { TableExportColumns } from "./table-export";
 import type { TableExportSource } from "../lib/page-query";
 import { SortMenu, type TableSort } from "./table-sort";
-import { Button } from "./Button";
+import { Button, ButtonPath } from "./Button";
 import { TableResetButton } from "./TableFilters";
 import { Select, SelectItem } from "./Select";
 import { Spinner } from "./Spinner";
@@ -41,7 +41,7 @@ type PaginationView = { page: number; pageCount: number; setPage: (page: number)
  */
 export type TableDataView<Row> = PaginationView & {
     rows: readonly Row[];
-    exportSource?: TableExportSource<Row>;
+    exportSource?: TableExportSource<Row> | undefined;
     search: string;
     setSearch: (value: string) => void;
     pageSize: number;
@@ -317,13 +317,7 @@ function TableDownload<Row>({
                 onClick={() => void download()}
             >
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                    <path
-                        d={pending ? "M14 8a6 6 0 1 1-6-6" : "M8 2v8m-3-3 3 3 3-3M3 10v3h10v-3"}
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    />
+                    <ButtonPath pending={pending} d="M8 2v8m-3-3 3 3 3-3M3 10v3h10v-3" />
                 </svg>
                 {tx("Download table")}
             </Button>

@@ -824,6 +824,7 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
  * the loaded page, and search is always answered by the server.
  */
 test("Conversation history loads batches of 100 and searches on the server", async ({ page }) => {
+    const historyBatch = Promise.withResolvers<void>();
     const workspaceId = "00000000-0000-4000-8000-000000000001";
     const base = `/api/v1/workspaces/${workspaceId}`;
     const createdAt = "2026-01-01T00:00:00Z";
@@ -880,6 +881,7 @@ test("Conversation history loads batches of 100 and searches on the server", asy
                 expect(q).toBe("Remote query");
                 expect(number).toBe(1);
             }
+            if (number === 2) await historyBatch.promise;
             const items = q
                 ? [session("remote-only", "Server matched title")]
                 : number === 2
@@ -908,7 +910,17 @@ test("Conversation history loads batches of 100 and searches on the server", asy
     await expect(sheet.getByRole("navigation")).toHaveCount(0);
     await expect(sheet.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
     expect(requested.some((request) => request.page === 2)).toBe(false);
-    await sheet.getByRole("button", { name: "Load more", exact: true }).click();
+    const moreSessions = sheet.getByRole("button", { name: "Load more", exact: true });
+    await moreSessions.scrollIntoViewIfNeeded();
+    const originalLayout = await Promise.all([moreSessions.boundingBox(), options.boundingBox()]);
+    await moreSessions.click();
+    try {
+        await expect(moreSessions).toHaveAttribute("aria-busy", "true");
+        await expect(moreSessions).toBeDisabled();
+        expect(await Promise.all([moreSessions.boundingBox(), options.boundingBox()])).toEqual(originalLayout);
+    } finally {
+        historyBatch.resolve();
+    }
     await expect(options.getByRole("button")).toHaveCount(101);
     await sheet.getByRole("button", { name: "Load less", exact: true }).click();
     await expect(options.getByRole("button")).toHaveCount(100);
@@ -4075,6 +4087,7 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
         key: `DATASET-${n}`,
         versionNo: n,
     });
+    const nextBatch = Promise.withResolvers<void>();
     const spaces = Array.from({ length: 101 }, (_, n) => workspace(n + 1));
     const versions = Array.from({ length: 101 }, (_, n) => version(n + 1));
     const reads: { type: string; page: number; size: number; q: string; source: string | null }[] = [];
@@ -4098,6 +4111,7 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
         if (u.pathname === "/api/v1/workspaces") {
             expect(u.searchParams.get("role")).toBe("OWNER,ADMIN,EDITOR,EXECUTOR");
             expect(u.searchParams.get("excludeId")).toBe(id(1));
+            if (u.searchParams.get("page") === "2") await nextBatch.promise;
             return list(spaces, "spaces");
         }
         if (u.pathname.endsWith("/resources/dataset-copies")) return list(versions, "versions");
@@ -4128,7 +4142,18 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
     await source.click();
     await expect(page.getByRole("option", { name: "Source 100", exact: true })).toBeAttached();
     expect(reads.every((read) => read.page === 1)).toBe(true);
-    await dialog.getByRole("button", { name: "Load more", exact: true }).click();
+    const more = dialog.getByRole("button", { name: "Load more", exact: true });
+    const previous = await more.boundingBox();
+    await more.click();
+    try {
+        await expect(more).toHaveAttribute("aria-busy", "true");
+        await expect(more).toBeDisabled();
+        await expect(more.locator("svg")).toHaveCount(1);
+        expect(await more.boundingBox()).toEqual(previous);
+        await expect(dialog.getByRole("button", { name: "Load less" })).toHaveCount(0);
+    } finally {
+        nextBatch.resolve();
+    }
     await expect(page.getByRole("option", { name: "Source 101", exact: true })).toBeAttached();
     await dialog.getByRole("button", { name: "Load less", exact: true }).click();
     await expect(page.getByRole("option", { name: "Source 101", exact: true })).toHaveCount(0);

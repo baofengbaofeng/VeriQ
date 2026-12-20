@@ -196,9 +196,9 @@ function WorkspaceReadBoundary({
             <div className="vq-agent">
                 <AgentError
                     error={retryError?.read === read ? retryError.error : read.error}
-                    retry={retrying ? undefined : () => void retry()}
+                    retry={() => void retry()}
+                    retrying={retrying}
                 />
-                {retrying && <Spinner label={tx("Loading VeriQ…")} />}
             </div>
         );
     }
@@ -642,7 +642,9 @@ function WorkspaceConversation({
     const selectedTitle = listedSession?.title ?? selectedSession.data?.title ?? "";
     const directory = archived ? archivedSessions : activeSessions;
     const rows = search !== sessionSearch.trim() ? [] : archived ? archivedRows : activeRows;
-    const canLoadMore = directory.params.page < (directory.data?.totalPages ?? 0);
+    const loadingMore = search === sessionSearch.trim() && directory.loadingMore;
+    const visiblePages = loadingMore ? directory.params.page - 1 : directory.params.page;
+    const canLoadMore = visiblePages < (directory.data?.totalPages ?? 0);
     function closeHistory() {
         setHistoryOpen(false);
     }
@@ -670,8 +672,9 @@ function WorkspaceConversation({
             busy={search !== sessionSearch.trim() || directory.isFetching}
             error={directory.error}
             onRetry={() => void retrySessions()}
+            loadingMore={loadingMore}
             onMore={canLoadMore ? () => directory.view.setPage(directory.params.page + 1) : undefined}
-            onLess={directory.params.page > 1 ? () => directory.view.setPage(directory.params.page - 1) : undefined}
+            onLess={visiblePages > 1 ? () => directory.view.setPage(directory.params.page - 1) : undefined}
         />
     );
     return (
@@ -749,7 +752,8 @@ function WorkspaceConversation({
                             }}
                             onChange={(value) => choose(value || undefined)}
                             more={canLoadMore}
-                            less={directory.params.page > 1}
+                            less={visiblePages > 1}
+                            loadingMore={loadingMore}
                             onMore={() => directory.view.setPage(directory.params.page + 1)}
                             onLess={() => directory.view.setPage(directory.params.page - 1)}
                             busy={search !== sessionSearch.trim() || directory.isFetching}

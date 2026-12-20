@@ -37,6 +37,7 @@ export function useSessionPages({
     const metadata = current.data ?? previous.find((batch) => batch.data)?.data;
     return {
         ...current,
+        loadingMore: current.params.page > 1 && current.isLoading,
         loadedParams,
         data: metadata && {
             ...metadata,

@@ -1,4 +1,5 @@
 import { Tooltip } from "../../components/Tooltip";
+import { ButtonLabel } from "../../components/Button";
 import { Spinner } from "../../components/Spinner";
 /**
  * The top bar follows TailAdmin's searchable picker and only merges backend pages the user explicitly loaded;
@@ -29,14 +30,28 @@ export function WorkspaceCombobox() {
     const listId = useId();
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(-1);
-    const { rows, search, setSearch, term, searching, busy, error, more, less, loadMore, loadLess, retry, reset } =
-        usePagedOptions({
-            queryKey: ["workspaces", user?.id],
-            read: workspaceApi.workspaces,
-            rowId: (item) => item.id,
-            enabled: open && !!user,
-            staleTime: 15_000,
-        });
+    const {
+        rows,
+        search,
+        setSearch,
+        term,
+        searching,
+        busy,
+        error,
+        more,
+        less,
+        loadingMore,
+        loadMore,
+        loadLess,
+        retry,
+        reset,
+    } = usePagedOptions({
+        queryKey: ["workspaces", user?.id],
+        read: workspaceApi.workspaces,
+        rowId: (item) => item.id,
+        enabled: open && !!user,
+        staleTime: 15_000,
+    });
     const items = searching ? [] : rows;
     const failed = !!error;
     const label = workspace ? workspaceLabel(workspace) : tx("Select Workspace");
@@ -177,7 +192,7 @@ export function WorkspaceCombobox() {
                             </Tooltip>
                         ))}
                     </div>
-                    {busy ? (
+                    {busy && !items.length ? (
                         <Spinner label={tx("Loading Workspaces…")} size="compact" />
                     ) : (
                         <div className="vq-workspace-combobox-status" role="status">
@@ -204,8 +219,13 @@ export function WorkspaceCombobox() {
                                 </button>
                             )}
                             {more && (
-                                <button type="button" disabled={busy} onClick={loadMore}>
-                                    {tx("Load more")}
+                                <button
+                                    type="button"
+                                    aria-busy={loadingMore || undefined}
+                                    disabled={busy}
+                                    onClick={loadMore}
+                                >
+                                    <ButtonLabel pending={loadingMore}>{tx("Load more")}</ButtonLabel>
                                 </button>
                             )}
                         </div>

@@ -314,6 +314,10 @@ body {
     max-width: 100%;
     overflow: hidden;
 }
+.desktop-history-filter {
+    padding-inline: var(--vq-button-inline-padding);
+}
+
 .desktop-content table {
     width: 100%;
 }

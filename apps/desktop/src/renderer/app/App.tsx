@@ -314,6 +314,7 @@ export function App() {
                     <section className="panel desktop-task-panel" key={`evidence-${cloudScope}`}>
                         <h2>{tx("Evidence sources")}</h2>
                         <EvidenceConnections
+                            exportAllowed={canExportWorkspaceTable(workspace)}
                             workspaceId={workspace.id}
                             archived={workspace.archived}
                             signal={scope.signal}

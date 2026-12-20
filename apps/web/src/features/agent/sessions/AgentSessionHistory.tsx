@@ -18,6 +18,7 @@ export function AgentSessionHistory({
     onChoose,
     onBack,
     busy,
+    loadingMore,
     error,
     onRetry,
     onMore,
@@ -33,6 +34,7 @@ export function AgentSessionHistory({
     onChoose: (id: string) => void;
     onBack?: () => void;
     busy: boolean;
+    loadingMore: boolean;
     error: unknown;
     onRetry: () => void;
     onMore?: () => void;
@@ -107,7 +109,7 @@ export function AgentSessionHistory({
                     {archived === (tab === "archived") && (
                         <div aria-busy={busy}>
                             <AgentError error={error} retry={onRetry} />
-                            {busy && <Spinner label={tx("Loading VeriQ…")} />}
+                            {busy && !rows.length && <Spinner label={tx("Loading VeriQ…")} />}
                             {!busy && !error && rows.length === 0 && (
                                 <p className="vq-agent-empty">{tx("No conversations found")}</p>
                             )}
@@ -137,7 +139,12 @@ export function AgentSessionHistory({
                                         </Button>
                                     )}
                                     {onMore && (
-                                        <Button tone="ghost" disabled={busy} onClick={onMore}>
+                                        <Button
+                                            tone="ghost"
+                                            disabled={busy}
+                                            pendingLabel={loadingMore ? tx("Loading VeriQ…") : undefined}
+                                            onClick={onMore}
+                                        >
                                             {tx("Load more")}
                                         </Button>
                                     )}

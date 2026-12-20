@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 import { Avatar, Button, Field, IconButton, Select, SelectItem, Tooltip } from "../../components";
-import { Spinner } from "../../components/Spinner";
 import { useSampleState } from "./preview-state";
 import { SourceDiff, SourceEditor } from "../../components/SourceEditor";
 import { StatusTag } from "../../components/StatusTag";
@@ -17,10 +16,9 @@ export function ButtonExample({ tone }: { tone: ButtonTone }) {
             <Button
                 tone={tone === "disabled" ? "primary" : tone}
                 disabled={tone === "disabled" || state !== "normal"}
-                aria-busy={state === "busy" || undefined}
+                pendingLabel={state === "busy" ? t("busy") : undefined}
                 size="regular"
             >
-                {state === "busy" && <Spinner size="compact" />}
                 {t(tone)}
             </Button>
         </div>

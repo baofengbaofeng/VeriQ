@@ -91,7 +91,7 @@ export function LocalHistory({
                 busy={historyPage.isFetching}
                 beforeDownload={
                     <details>
-                        <summary>{language === "zh" ? "筛选" : "Filter"}</summary>
+                        <summary className="desktop-history-filter">{language === "zh" ? "筛选" : "Filter"}</summary>
                         <label>
                             {language === "zh" ? "运行状态" : "Run state"}
                             <select

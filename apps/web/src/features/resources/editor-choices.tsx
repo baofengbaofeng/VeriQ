@@ -84,6 +84,7 @@ export function EditorBindingCombobox({
                 onChange={onChange}
                 options={options.rows.map((row) => ({ id: row.value, label: row.value, tooltip: false }))}
                 more={options.more}
+                loadingMore={options.loadingMore}
                 less={options.less}
                 onMore={options.loadMore}
                 onLess={options.loadLess}

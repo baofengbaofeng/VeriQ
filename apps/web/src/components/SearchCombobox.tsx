@@ -20,6 +20,7 @@ import { createPortal } from "react-dom";
 import icons from "../styles/admin-icons.svg?no-inline";
 import { tx } from "../i18n/locale";
 import { Tooltip } from "./Tooltip";
+import { ButtonLabel } from "./Button";
 import { Spinner } from "./Spinner";
 import "./search-combobox.css";
 
@@ -156,6 +157,7 @@ export function SearchCombobox({
     singleLineOptions = false,
     onChange,
     more,
+    loadingMore = false,
     less,
     onMore,
     onLess,
@@ -196,6 +198,7 @@ export function SearchCombobox({
     singleLineOptions?: boolean;
     onChange: (value: string) => void;
     more?: boolean;
+    loadingMore?: boolean;
     less?: boolean;
     onMore?: () => void;
     onLess?: () => void;
@@ -441,7 +444,7 @@ export function SearchCombobox({
             {(showSelected || (!busy && !error)) && options.length === 0 && (
                 <div className="vq-workspace-combobox-status">{emptyLabel}</div>
             )}
-            {!showSelected && busy && <Spinner label={loadingLabel} size="compact" />}
+            {!showSelected && busy && !options.length && <Spinner label={loadingLabel} size="compact" />}
             {!showSelected && errorContent}
             {!showSelected && (more || less) && (
                 <div className="vq-workspace-combobox-actions">
@@ -461,13 +464,14 @@ export function SearchCombobox({
                     {more && (
                         <button
                             type="button"
+                            aria-busy={loadingMore || undefined}
                             disabled={busy || !!error}
                             onClick={() => {
                                 onMore?.();
                                 input.current?.focus({ preventScroll: true });
                             }}
                         >
-                            {tx("Load more")}
+                            <ButtonLabel pending={loadingMore}>{tx("Load more")}</ButtonLabel>
                         </button>
                     )}
                 </div>

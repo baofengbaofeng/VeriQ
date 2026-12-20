@@ -376,10 +376,11 @@ function RevokeVersionButton({
                     <DialogButton
                         size="regular"
                         tone="danger"
-                        disabled={pending || revoked}
+                        disabled={revoked}
+                        pendingLabel={pending ? tx("Revoking…") : undefined}
                         onClick={() => void confirmRevoke()}
                     >
-                        {tx(pending ? "Revoking…" : "撤销 / Revoke")}
+                        {revokeLabel}
                     </DialogButton>
                 </DialogActions>
             </DialogSurface>

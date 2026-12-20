@@ -15,7 +15,27 @@
     --vq-spinner-icon-size: 20px;
 }
 
+.vq-pending-label {
+    position: relative;
+    display: inline-block;
+}
+
+.vq-pending-label > span {
+    opacity: 0;
+}
+
+.vq-pending-label > svg {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+    .vq-button-arc {
+        transform-origin: center;
+    }
+
+    .vq-button-arc,
     .vq-spinner > svg {
         animation: vq-spin 1s linear infinite;
     }

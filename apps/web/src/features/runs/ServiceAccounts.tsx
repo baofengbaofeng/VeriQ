@@ -484,7 +484,14 @@ export function ServiceAccounts({
                                 variant="default"
                             />
                             {tokenAccounts.more && (
-                                <Button tone="secondary" disabled={tokenAccounts.busy} onClick={tokenAccounts.loadMore}>
+                                <Button
+                                    tone="secondary"
+                                    disabled={tokenAccounts.busy}
+                                    pendingLabel={
+                                        tokenAccounts.loadingMore ? tx("Loading service accounts…") : undefined
+                                    }
+                                    onClick={tokenAccounts.loadMore}
+                                >
                                     {tx("Load more")}
                                 </Button>
                             )}
