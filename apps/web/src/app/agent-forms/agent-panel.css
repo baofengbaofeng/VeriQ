@@ -181,6 +181,6 @@
 
 .vq-agent-panel-body :is(.vq-agent-send, .vq-agent-attach-labeled) {
     width: auto;
-    padding-inline: 8px;
+    padding-inline: var(--vq-button-inline-padding);
     gap: 5px;
 }

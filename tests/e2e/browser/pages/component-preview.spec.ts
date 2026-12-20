@@ -706,6 +706,24 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await expect(page.getByText("Last action: Icon action", { exact: true })).toHaveCount(0);
 });
 
+test("text actions share horizontal padding across menus and the Agent composer", async ({ page }) => {
+    for (const [id, selectors] of [
+        ["VQ-C196", [".vq-btn"]],
+        ["VQ-C059", [".vq-agent-attach-labeled", ".vq-agent-send"]],
+    ] as const) {
+        await page.goto(`/component-preview#${id}`);
+        const samples = [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))];
+        for (const sample of samples) {
+            for (const selector of selectors) {
+                const action = sample.locator(`[data-number="${id}"] ${selector}`);
+                await expect(action).toBeVisible();
+                await expect(action).toHaveCSS("padding-left", "12px");
+                await expect(action).toHaveCSS("padding-right", "12px");
+            }
+        }
+    }
+});
+
 test("filter and sort match download padding in both languages and themes", async ({ page }) => {
     await page.goto("/component-preview#VQ-C008");
     const toolbar = '[data-number="VQ-C008"] .vq-data-table-toolbar';

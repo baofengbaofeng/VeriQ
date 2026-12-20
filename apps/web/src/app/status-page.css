@@ -112,7 +112,6 @@
 
 .vq-status-page .vq-status-page-action {
     --vq-control-height: 50px;
-    --vq-current-control-inline-padding: 20px;
     border: 1px solid #d0d5dd;
     border-radius: 8px;
     background: #fff;
