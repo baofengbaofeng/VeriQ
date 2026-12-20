@@ -133,6 +133,13 @@ for (const language of ["en", "zh"] as const) {
             await expect(page).toHaveURL(`${path}/${id}?workspaceId=${ws}`);
             const tabs = main.getByRole("tablist", { name: language === "en" ? "Resource editor" : "资源编辑器" });
             await expect(tabs.getByRole("tab")).toHaveCount(4);
+            const checkTabSpacing = async () => {
+                const trail = await main.locator(".vq-breadcrumb").boundingBox();
+                const row = await tabs.boundingBox();
+                if (!trail || !row) throw new Error("Missing resource navigation");
+                expect(row.y - trail.y - trail.height).toBeCloseTo(12, 1);
+            };
+            await checkTabSpacing();
             const nested = kind === "ASSERTION" || kind === "FLOW" || kind === "SUITE";
             const addCase = language === "en" ? "Add case" : "新增用例";
             if (kind === "SUITE") await main.getByRole("button", { name: addCase, exact: true }).click();
@@ -292,6 +299,7 @@ for (const language of ["en", "zh"] as const) {
             await expect(
                 page.getByRole("textbox", { name: language === "en" ? "JSON source" : "JSON 源码", exact: true }),
             ).toBeVisible();
+            await checkTabSpacing();
             await tabs.getByRole("tab", { name: language === "en" ? "Versions" : "版本", exact: true }).click();
             await expect(page.getByRole("textbox", { name, exact: true })).not.toBeVisible();
             await tabs

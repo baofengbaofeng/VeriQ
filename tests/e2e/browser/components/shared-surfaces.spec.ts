@@ -5,6 +5,32 @@ test.use({ viewport: { width: 1280, height: 800 } });
 
 const settingsUrl = `/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`;
 
+for (const language of ["en", "zh"]) {
+    test(`page tabs stay 12px below the breadcrumb across routes in ${language}`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const main = page.getByRole("main");
+        const breadcrumb = main.locator(".vq-breadcrumb");
+        const tabs = main.getByRole("tablist").first();
+        let top: number | undefined;
+        for (const path of ["/runtimes", "/execution-plans", "/workspaces?tab=members", "/account"]) {
+            await page.goto(path);
+            await expect(tabs).toBeVisible();
+            const choices = tabs.getByRole("tab");
+            await expect(choices.nth(1)).toBeVisible();
+            for (const index of [0, 1]) {
+                const choice = choices.nth(index);
+                await choice.click();
+                await expect(choice).toHaveAttribute("aria-selected", "true");
+                const [trail, row] = await Promise.all([breadcrumb.boundingBox(), tabs.boundingBox()]);
+                if (!trail || !row) throw new Error(`Missing page navigation on ${path}`);
+                top ??= row.y;
+                expect(row.y - trail.y - trail.height, path).toBeCloseTo(12, 1);
+                expect(row.y, path).toBeCloseTo(top, 1);
+            }
+        }
+    });
+}
+
 test("console page containers are invisible in both themes", async ({ page }) => {
     test.setTimeout(90_000);
     await consoleFixture(page);
