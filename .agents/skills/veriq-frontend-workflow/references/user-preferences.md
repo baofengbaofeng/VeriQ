@@ -7,8 +7,9 @@ the user's own words.
 ## Confirmed Direction
 - Reuse the localized sign-in tagline in Web and desktop titles. Show `VeriQ · workspace name · tagline`
   in each browser tab with an active workspace. Desktop always uses `VeriQ · tagline`.
-- All dialogs have equal left and right padding in the content area, and a vertical scrollbar must not make one side
-  look wider; the title, body, form, and action area follow the same symmetric boundaries.
+- Give every centered dialog 24px of padding on all four sides, including forms. For dialogs without forms,
+  set the height first and keep the outer frame at 5:3. Center one rendered line of descriptive text and
+  align multiple lines to the start. Forms retain their own sizing and text alignment.
 - Use centered dialogs for compact read-only details and short sets of management controls, as on the execution devices page.
 - Every place that uses a badge style removes the dot before the text; workspace status and other badges follow the
   same requirement.

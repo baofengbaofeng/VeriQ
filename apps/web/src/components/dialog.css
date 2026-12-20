@@ -6,8 +6,15 @@
 }
 
 :root {
+    --vq-dialog-padding: 24px;
     --vq-dialog-heading-gap: 6px;
     --vq-dialog-body-gap: 20px;
+}
+
+.vq-dialog,
+.vq-operation-result {
+    box-sizing: border-box;
+    padding: var(--vq-dialog-padding);
 }
 
 .vq-dialog {
@@ -17,8 +24,7 @@
     transform: translateX(-50%);
     width: min(540px, 90vw);
     background: var(--vq-surface, var(--vq-text-input-background));
-    --vq-dialog-padding: clamp(16px, 4vw, 24px);
-    padding: 28px;
+    scrollbar-gutter: stable both-edges;
     border-radius: 12px;
     box-shadow: 0 20px 80px rgb(16 24 40 / 40%);
 }
@@ -31,6 +37,7 @@
     background: rgb(0 0 0 / 62%);
 }
 .vq-workspace-dialog {
+    --vq-dialog-height: 240px;
     top: 50%;
     transform: translate(-50%, -50%);
     width: min(var(--vq-dialog-width, 400px), calc(100vw - 32px));
@@ -39,18 +46,21 @@
 }
 .vq-workspace-dialog[data-vq-dialog-size="medium"] {
     --vq-dialog-width: 480px;
+    --vq-dialog-height: 288px;
 }
 .vq-workspace-dialog[data-vq-dialog-size="large"] {
     --vq-dialog-width: 560px;
+    --vq-dialog-height: 336px;
 }
 .vq-workspace-dialog[data-vq-dialog-size="wide"] {
     --vq-dialog-width: 800px;
+    --vq-dialog-height: 480px;
 }
 .vq-workspace-dialog[data-vq-dialog-size="extra-wide"] {
     --vq-dialog-width: 880px;
+    --vq-dialog-height: 528px;
 }
 .vq-dialog.vq-workspace-dialog {
-    padding: var(--vq-dialog-padding);
     border-radius: 16px;
     box-shadow:
         0 12px 24px -4px rgb(16 24 40 / 16%),
@@ -61,7 +71,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 28px;
+    min-height: 0;
     padding: 0;
 }
 .vq-workspace-dialog h2 {
@@ -83,19 +93,27 @@
     place-items: center;
     width: 28px;
     height: 28px;
+    /* Keep the full hit target without adding space above the title. */
+    margin-block: -6px;
     padding: 0;
     border-radius: 50%;
 }
 .vq-workspace-dialog .vq-sheet-close:hover {
     background: var(--vq-hover);
 }
-.vq-workspace-dialog-body,
 .vq-workspace-key-hint {
     margin: 12px 0 0;
     line-height: 18px;
-}
-.vq-workspace-key-hint {
     color: var(--vq-profile-muted, var(--vq-muted, #63767b));
+}
+.vq-workspace-dialog:has(> .vq-workspace-dialog-body) {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+}
+.vq-workspace-dialog-body {
+    overflow: auto;
+    line-height: 18px;
 }
 
 .vq-dialog-intro {
@@ -104,10 +122,10 @@
     font-weight: 400;
     line-height: 18px;
     overflow-wrap: anywhere;
-    text-align: start;
+    text-align: var(--vq-dialog-single-line-align, start);
 }
 
-.vq-dialog-description {
+.vq-dialog-description:not(.vq-dialog-intro) {
     line-height: 1.5;
     overflow-wrap: anywhere;
     white-space: pre-line;
@@ -116,6 +134,10 @@
 
 .vq-dialog-description[data-multiline] {
     text-align: start;
+}
+.vq-dialog-description > p:only-child {
+    margin: 0;
+    line-height: inherit;
 }
 
 .vq-workspace-form-actions {
@@ -131,32 +153,22 @@
     border-radius: 8px;
 }
 
-/*
- * The dialog uniformly uses equal left and right padding, and reserves equal space on both sides for
- * the vertical scrollbar so the body remains visually centered while scrollable.
- */
-:root .vq-dialog {
-    padding-inline: var(--vq-dialog-padding);
-    scrollbar-gutter: stable both-edges;
+/* Size the border box from the available height. Long messages wrap inside the frame. */
+.vq-operation-result,
+.vq-workspace-dialog:not(:has(form, :is(input, textarea, select, [role="combobox"]):not(.monaco-editor *))) {
+    --vq-dialog-single-line-align: center;
+    aspect-ratio: 5 / 3;
+    height: min(var(--vq-dialog-height), 100dvh - 32px, (100dvw - 32px) * 3 / 5);
+    width: auto;
+    min-width: 0;
 }
-
-/*
- * Size to content within the independent viewport caps. Keep long consequences between the heading and actions.
- */
 .vq-workspace-dialog[data-vq-confirmation] {
-    --vq-confirmation-max-width: calc(100dvw / 3);
-    box-sizing: border-box;
+    --vq-dialog-height: min(240px, 100dvh / 3, 20dvw);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     row-gap: 8px;
     align-items: center;
-    width: max-content;
-    min-width: min(400px, var(--vq-confirmation-max-width));
-    max-width: var(--vq-confirmation-max-width);
-    min-height: min(185px, calc(100dvh / 3));
-    max-height: calc(100dvh / 3);
-    padding: calc(var(--vq-dialog-padding) * 4 / 9);
 }
 :root .vq-workspace-dialog[data-vq-confirmation] > .vq-dialog-description {
     min-height: 0;

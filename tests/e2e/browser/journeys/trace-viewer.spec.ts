@@ -206,10 +206,11 @@ test.describe("report Trace replay", () => {
             await expect(viewer.getByText("Record action", { exact: false }).first()).toBeVisible();
             const viewport = requirePresent(page.viewportSize());
             const box = requirePresent(await drawer.boundingBox());
-            expect(box.x).toBeCloseTo(16, 0);
-            expect(box.y).toBeCloseTo(16, 0);
-            expect(box.width).toBe(viewport.width - 32);
-            expect(box.height).toBe(viewport.height - 32);
+            await expect(drawer).toHaveCSS("padding", "24px");
+            expect(box.height).toBeCloseTo(Math.min(viewport.height - 32, ((viewport.width - 32) * 3) / 5), 1);
+            expect(box.width).toBeCloseTo((box.height * 5) / 3, 1);
+            expect(box.x + box.width / 2).toBeCloseTo(viewport.width / 2, 0);
+            expect(box.y + box.height / 2).toBeCloseTo(viewport.height / 2, 0);
             await expect(viewer.locator("html")).toHaveClass(/light-mode/);
             await expect(viewer.getByRole("combobox", { name: "Language", exact: true })).toHaveCount(0);
             await viewer.getByRole("button", { name: "Settings", exact: true }).click();

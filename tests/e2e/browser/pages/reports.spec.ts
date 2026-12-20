@@ -716,6 +716,8 @@ test("evidence screenshots scale within the preview dialog and remain available 
         await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(width);
         const [dialogBox, imageBox] = await Promise.all([preview.boundingBox(), image.boundingBox()]);
         if (!dialogBox || !imageBox) throw new Error("Expected a visible screenshot dialog");
+        await expect(preview).toHaveCSS("padding", "24px");
+        expect(dialogBox.width).toBeCloseTo((dialogBox.height * 5) / 3, 1);
         expect(dialogBox.width).toBeLessThanOrEqual(viewport.width * 0.75);
         expect(dialogBox.height).toBeLessThanOrEqual(viewport.height * 0.75);
         expect(imageBox.width / imageBox.height).toBeCloseTo(width / height, 2);
@@ -838,6 +840,9 @@ test("evidence previews render HTML safely and preserve read-only source and log
     }
 
     const logs = await open("Log");
+    await expect(logs).toHaveCSS("padding", "24px");
+    const logBox = requirePresent(await logs.boundingBox());
+    expect(logBox.width).toBeCloseTo((logBox.height * 5) / 3, 1);
     const lines = logs.locator("pre");
     await expect(lines).toHaveCSS("white-space", "pre");
     expect(await lines.textContent()).toBe(files[3].text);

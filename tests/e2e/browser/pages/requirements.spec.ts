@@ -319,7 +319,9 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     await expect(full.locator(".vq-requirement-markdown")).toHaveCount(1);
     await expect(full.getByRole("heading", { name: "需求来源" })).toBeVisible();
     await expect(full.locator("ol").first()).toHaveText(/rules\.md[\s\S]*cases\.xlsx/);
-    const viewHeight = await full.evaluate((dialog) => dialog.getBoundingClientRect().height);
+    await expect(full).toHaveCSS("padding", "24px");
+    const { width, height: viewHeight } = await full.evaluate((dialog) => dialog.getBoundingClientRect().toJSON());
+    expect(width).toBeCloseTo((viewHeight * 5) / 3, 1);
     await full.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(full.locator(".monaco-editor")).toBeVisible({ timeout: 15000 });
     await expect(full).toHaveAccessibleName(title);

@@ -476,7 +476,6 @@ form {
 .panel form,
 .vq-ai fieldset,
 .panel > dl,
-.vq-dialog,
 .vq-editor-fields,
 .vq-item {
     border: 1px solid var(--vq-border);

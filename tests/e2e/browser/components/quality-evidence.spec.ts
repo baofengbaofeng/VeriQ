@@ -11,6 +11,7 @@ const defectId = "55555555-5555-4555-8555-555555555555";
 const runPath = `${workspacePath}/runs/${runId}`;
 const reportPath = `/reports?workspaceId=${workspace.id}&runId=${runId}#system-logs`;
 const time = "2026-06-30T12:30:00Z";
+
 const sourceRepository = { url: "https://source.example.test/project.git", ref: "main" };
 const connectionsPath = `${workspacePath}/quality/evidence-connections`;
 const sshConnection = {
@@ -320,6 +321,44 @@ test("defect editing requires a selected passing execution before closing", asyn
         .click();
     expect(writes).toEqual([{ revision: 1, state: "CLOSED", retestCaseExecutionId: retestId }]);
 });
+
+for (const language of ["zh", "en"]) {
+    test(`sensitivity confirmation keeps a 5:3 frame and wraps the warning in ${language}`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const methods: string[] = [];
+        await page.route(`**${workspacePath}/quality/evidence-policy`, (route) => {
+            methods.push(route.request().method());
+            return route.fulfill({ json: { sensitive: true, revision: 2 } });
+        });
+        await page.goto("/workspaces?tab=evidence-sources");
+        const sensitive = page.getByRole("checkbox", {
+            name: /测试数据包含敏感信息|Test data contains sensitive information/,
+        });
+        await expect(sensitive).toBeChecked();
+        await sensitive.press("Space");
+        const dialog = page.getByRole("dialog", { name: /确认取消敏感数据保护|Disable sensitive data protection/ });
+        const description = dialog.locator(".vq-dialog-description");
+        await expect(description).toContainText("Playwright");
+        await expect(dialog).toHaveCSS("padding", "24px");
+        for (const [width, height] of [
+            [1280, 800],
+            [1920, 1080],
+            [2560, 1440],
+        ] as const) {
+            await page.setViewportSize({ width, height });
+            const box = requirePresent(await dialog.boundingBox());
+            expect(box.height).toBeCloseTo(240, 0);
+            expect(box.width).toBeCloseTo((box.height * 5) / 3, 1);
+            await expect(description).toHaveCSS("text-align", "start");
+            expect(await description.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+            await expect(dialog.locator(".vq-workspace-form-actions")).toBeInViewport({ ratio: 1 });
+        }
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(sensitive).toBeChecked();
+        expect(methods).toEqual(["GET"]);
+    });
+}
 
 test("workspace evidence validates the repository URL before saving the selected source branch", async ({ page }) => {
     await consoleFixture(page, "en", "OWNER");

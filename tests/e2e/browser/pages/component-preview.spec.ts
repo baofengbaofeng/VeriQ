@@ -417,6 +417,13 @@ test("the standalone preview switches language and theme at the supported minimu
 
 test("preview dialogs and the drawer exercise the shared interactions", async ({ page }) => {
     await page.goto("/component-preview");
+    async function expectDialogPadding(dialog: ReturnType<typeof page.getByRole>) {
+        await expect(dialog).toHaveCSS("padding", "24px");
+        const frame = requirePresent(await dialog.boundingBox());
+        const title = requirePresent(await dialog.locator("h2").boundingBox());
+        const border = await dialog.evaluate((el) => el.clientTop);
+        expect(title.y - frame.y - border).toBeCloseTo(24, 1);
+    }
     async function expectDescriptionAlignment(dialog: ReturnType<typeof page.getByRole>) {
         const copy = dialog.locator(".vq-dialog-description");
         await expect(copy).toHaveCSS("text-align", "center");
@@ -426,10 +433,10 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
         await expect(copy).toHaveCSS("text-align", "center");
     }
     async function expectContentSizing(dialog: ReturnType<typeof page.getByRole>, confirmation = false) {
+        await expectDialogPadding(dialog);
         const bounds = requirePresent(await dialog.boundingBox());
-        expect(bounds.width).toBeCloseTo(confirmation ? 400 : 412, 0);
-        if (confirmation) expect(bounds.height).toBeCloseTo(185, 0);
-        else expect(bounds.height).toBeLessThan(260);
+        expect(bounds.height).toBeCloseTo(confirmation ? 240 : 252, 0);
+        expect(bounds.width).toBeCloseTo((bounds.height * 5) / 3, 1);
         const message = dialog.locator(".vq-dialog-description");
         const original = await message.innerText();
         const setLines = (count: number) =>
@@ -437,10 +444,13 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
                 el.textContent = text;
             }, Array(count).fill(original).join("\n"));
         await setLines(4);
-        expect(await dialog.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
-        if (!confirmation) expect(requirePresent(await dialog.boundingBox()).height).toBeGreaterThan(bounds.height);
-        await setLines(80);
+        await expect(message).toHaveCSS("text-align", "start");
         const body = confirmation ? message : dialog.locator(".vq-operation-body");
+        expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+        expect(await dialog.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+        await setLines(80);
+        await expect(message).toHaveCSS("text-align", "start");
+        expect(await dialog.boundingBox()).toEqual(bounds);
         expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
         const actions = dialog.locator(".vq-workspace-form-actions, .vq-operation-actions");
         await expect(actions).toBeInViewport({ ratio: 1 });
@@ -453,6 +463,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     const waiting = page.getByRole("dialog", { name: "Operation feedback" });
     await expect(waiting).toBeVisible();
     await expect(waiting).toBeFocused();
+    await expectDialogPadding(waiting);
     await expect(waiting.locator("h2")).toBeVisible();
     const waitingBounds = requirePresent(await waiting.boundingBox());
     const success = page.getByRole("dialog", { name: "Operation succeeded" });
@@ -462,7 +473,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expect(success.locator(".vq-operation-message")).toHaveText("The example operation is complete");
     await expectDescriptionAlignment(success);
     await expectContentSizing(success);
-    expect(requirePresent(await success.boundingBox()).height).toBeCloseTo(waitingBounds.height, 0);
+    expect(await success.boundingBox()).toEqual(waitingBounds);
     await success.getByRole("button", { name: "OK" }).click();
     await expect(feedback).toBeFocused();
 
@@ -505,6 +516,9 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await page.getByRole("tab", { name: "Form dialog", exact: true }).click();
     await page.getByRole("button", { name: "Form dialog", exact: true }).click();
     const form = page.getByRole("dialog", { name: "Form dialog", exact: true });
+    await expect(form).toHaveCSS("aspect-ratio", "auto");
+    await expectDialogPadding(form);
+    await expect(form.locator(".vq-dialog-intro")).toHaveCSS("text-align", "start");
     await form.getByRole("button", { name: "Save", exact: true }).click();
     const name = form.getByRole("textbox", { name: "Example name", exact: true });
     await expect(name).toHaveCSS("height", "36px");

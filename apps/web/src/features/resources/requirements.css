@@ -93,7 +93,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
-    block-size: min(640px, 75dvh);
     overflow: hidden;
 }
 

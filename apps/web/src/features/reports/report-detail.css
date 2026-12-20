@@ -319,18 +319,19 @@
 }
 
 :root .vq-dialog.report-evidence-preview {
-    --report-preview-padding: clamp(16px, 4vw, 24px);
-    --report-preview-content-width: calc(75vw - 2 * var(--report-preview-padding));
-    --report-preview-content-height: calc(
-        75dvh - 2 * var(--report-preview-padding) - 28px - var(--vq-dialog-heading-gap) - 18px -
-            var(--vq-dialog-body-gap)
+    --report-preview-overhead: calc(
+        2 * var(--vq-dialog-padding) + 2px + 28px + var(--vq-dialog-heading-gap) + 18px + var(--vq-dialog-body-gap)
     );
+    --report-preview-height: min(
+        75dvh,
+        45dvw,
+        max(240px, var(--report-image-height, 100dvh) + var(--report-preview-overhead))
+    );
+    --report-preview-content-width: calc(var(--report-preview-height) * 5 / 3 - 2 * var(--vq-dialog-padding) - 2px);
+    --report-preview-content-height: calc(var(--report-preview-height) - var(--report-preview-overhead));
+    --vq-dialog-height: calc(var(--report-preview-height) * var(--report-zoom, 1));
     display: flex;
     flex-direction: column;
-    width: max-content;
-    max-inline-size: 75vw;
-    max-block-size: 75dvh;
-    padding: var(--report-preview-padding);
     overflow: hidden;
     scrollbar-gutter: auto;
 }
@@ -365,11 +366,6 @@
     gap: 4px;
 }
 
-:root .vq-dialog.report-evidence-preview.report-evidence-zoomed {
-    max-inline-size: calc(100vw - 32px);
-    max-block-size: calc(100dvh - 32px);
-}
-
 .report-evidence-zoomed .report-preview-image {
     max-inline-size: none;
     max-block-size: none;
@@ -385,16 +381,11 @@
 }
 
 :root .vq-dialog.report-evidence-preview.report-evidence-trace-preview {
-    inline-size: calc(100vw - 32px);
-    block-size: calc(100dvh - 32px);
-    max-inline-size: none;
-    max-block-size: none;
-    padding: 12px 16px 16px;
+    --vq-dialog-height: 100dvh;
 }
 
 :root .vq-dialog.report-evidence-preview.report-evidence-document-preview {
-    inline-size: min(900px, 75vw);
-    block-size: min(640px, 75dvh);
+    --vq-dialog-height: min(540px, 75dvh, 45dvw);
 }
 
 .report-evidence-trace-preview .report-preview-body,

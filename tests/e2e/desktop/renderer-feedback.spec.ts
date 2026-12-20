@@ -16,6 +16,8 @@ for (const language of ["en", "zh"]) {
             .click();
         const origin = page.getByRole("textbox", { name: language === "en" ? "Server origin" : "服务端地址" });
         await expect(origin).toBeVisible();
+        await expect(page.getByRole("dialog")).toHaveCSS("padding", "24px");
+        await expect(page.getByRole("dialog")).toHaveCSS("aspect-ratio", "auto");
         const tabs = await page.locator(".desktop-settings-sections").boundingBox();
         const content = await page.locator(".desktop-settings-content:visible").boundingBox();
         if (!tabs || !content) throw new Error("Missing desktop settings navigation or content");
@@ -30,6 +32,10 @@ for (const language of ["en", "zh"]) {
         await save.click();
         const dialog = page.locator('[role="dialog"][data-result]');
         await expect(dialog).toHaveAttribute("data-result", "pending");
+        await expect(dialog).toHaveCSS("padding", "24px");
+        const pending = await dialog.boundingBox();
+        if (!pending) throw new Error("Missing feedback dialog");
+        expect(pending.width).toBeCloseTo((pending.height * 5) / 3, 1);
         await dialog.evaluate((node) => {
             (node as HTMLElement).dataset.sameDialog = "yes";
         });
@@ -40,6 +46,7 @@ for (const language of ["en", "zh"]) {
         expect(await backgroundSave.boundingBox()).toEqual(box);
         await page.evaluate(() => window.rendererControl.fail());
         await expect(dialog).toHaveAttribute("data-result", "failure");
+        expect(await dialog.boundingBox()).toEqual(pending);
         await expect(dialog).toHaveAttribute("data-same-dialog", "yes");
         await page.getByRole("button", { name: language === "en" ? "OK" : "确定", exact: true }).click();
         await expect(origin).toHaveValue("https://changed.example");

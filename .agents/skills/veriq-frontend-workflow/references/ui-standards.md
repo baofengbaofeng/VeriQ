@@ -22,7 +22,7 @@
 
 - In repeating record columns, dropdown options, their selected labels and vertical record lists, show only the final 12-character UUID group in monospace. Show the complete identifier in horizontal field/value details, receipts and expanded values. Reveal the original UUID in a shared tooltip on hover or focus. Keep adjacent names, versions and separators. Other ID cells use monospace and retain their original value. Options, searches, exports, copy actions and submissions use full identifiers.
 - When email and employee display name share a table, distribute the space left after compact columns in proportion to their model limits (254 to 160). Truncate overflowing text and expose its full value on hover and focus.
-- Clicking or tapping outside the topmost dismissible dialog closes that layer through its existing cancel/close path. Moving the pointer, shifting focus, or interacting with its own portalled controls keeps it open. Pending writes that already lock dismissal retain their submission guard. For dialogs with a separate body, group the title and introduction with a 6 px gap and leave 20 px before the body. In a confirmation, the consequence is the body: center it vertically between the heading and the action buttons. Center a single line horizontally and start-align wrapped lines. Log evidence uses the document preview size, up to 900 × 640 px within 75% of each viewport dimension. Preserve line breaks and scroll overflowing log lines inside the body.
+- Clicking or tapping outside the topmost dismissible dialog closes that layer through its existing cancel/close path. Moving the pointer, shifting focus, or interacting with its own portalled controls keeps it open. Pending writes that already lock dismissal retain their submission guard. For dialogs with a separate body, group the title and introduction with a 6 px gap and leave 20 px before the body. In a confirmation, the consequence is the body: center it vertically between the heading and the action buttons. Center a single line horizontally and start-align wrapped lines. Log evidence uses the document preview size, up to 900 × 540 px within 75% of each viewport dimension. Preserve line breaks and scroll overflowing log lines inside the body.
 
 - All tables reuse VeriQ's `DataTable`, with Data Table 3 as the default body and footer. This applies to Web and
   Tauri shared views, read-only details, editing or preview tables in dialogs and drawers, and data tables
@@ -92,17 +92,14 @@
 
 ## Operations, States, and Authorization
 
-- Render deletion and removal confirmation copy with the shared `DialogDescription`, including confirmations opened
-  through `FormDialog`. Use the confirmation surface with a minimum width of 400px, minimum height of 185px,
-  and four ninths of ordinary dialog padding on each side (about 10.67px on desktop). Cap each dimension at one
-  third of the corresponding viewport dimension, with the cap taking precedence if it is smaller than the minimum.
-  Center one rendered line and align multiple lines to the start. For action and confirmation dialogs, use
-  8px row gaps. Size the dialog to its content. Keep 5:3 as a visual reference only. Never derive extra height
-  from width or clip actions to match the ratio. Scroll long descriptions within the available middle row.
-- Use a 412px preferred width for pending, success and failure feedback within the viewport gutters. Keep
-  the same footprint for a single line when the state changes. Grow naturally for additional lines and details,
-  then scroll the message and details together with the action row visible. Ordinary forms, previews and drawers
-  keep their own presets and have no aspect ratio constraint.
+- Use the shared `DialogDescription` for confirmation and feedback text, including confirmation prompts in
+  `FormDialog`. Center a single rendered line and start-align wrapped or explicitly separated lines.
+- Set the height of non-form dialogs first and maintain a 5:3 border box within the available viewport.
+  Action and confirmation prompts use a 240px target height with 8px row gaps. Keep each dimension within
+  one third of the corresponding viewport dimension. Scroll long descriptions between the heading and actions.
+- Pending, success and failure feedback share a 252px target height. Keep the frame stable across state
+  changes and scroll overflowing messages and details together with the actions visible. Forms keep their
+  width presets, intrinsic height and alignment. Drawers have their own layout.
 - Submit buttons use blue `primary`; delete entries and delete confirmation buttons use red `danger`. Choose colors
   for other buttons according to their operation purpose.
 - In Web and Tauri Agent messages, use VQ-C010 transparent (`ghost`) buttons for message actions, including report
@@ -132,9 +129,9 @@
 - Open compact record details and short management forms in shared centered dialogs. Choose the width from the standard
   presets to fit the fields and actions.
 - Shared borderless detail tables use 36px rows for single-line values. Field names use semibold and values use regular weight.
-- Place one brief, localized sentence immediately below each visible dialog title. Explain the purpose or a dialog-wide instruction. Keep ordinary introductions left-aligned and associate them with the dialog for assistive technology. Reuse the specific consequence in confirmations and the actual outcome in feedback. Field guidance stays with its control.
-- All dialogs (form, confirmation, operation feedback, and detail dialogs) must have equal left and right padding in
-  the content area, consistent across Web, Tauri, and shared components.
+- Place one brief, localized sentence immediately below each visible dialog title. Explain the purpose or a dialog-wide instruction. Keep form introductions left-aligned and associate them with the dialog for assistive technology. Reuse the specific consequence in confirmations and the actual outcome in feedback. Field guidance stays with its control.
+- Apply 24px padding on all four sides of every centered Web and desktop dialog, including forms, action
+  prompts, confirmations, operation feedback and detail views.
 - Use the same horizontal padding value; the title, body, form, and bottom action area follow the same left and right
   content boundaries; inner forms must not add an extra one-sided margin or a one-sided patch for alignment.
 - Dialogs and drawers with vertical scrolling use `scrollbar-gutter: stable both-edges` or an equivalent symmetric

@@ -91,13 +91,9 @@ export function DialogHeading({
                 <Dialog.Title>{title}</Dialog.Title>
                 {children}
             </div>
-            {confirmation ? (
-                <DialogDescription className="vq-workspace-key-hint">{description}</DialogDescription>
-            ) : (
-                <Dialog.Description asChild>
-                    <div className="vq-dialog-intro">{description}</div>
-                </Dialog.Description>
-            )}
+            <DialogDescription className={confirmation ? "vq-workspace-key-hint" : "vq-dialog-intro"}>
+                {description}
+            </DialogDescription>
         </>
     );
 }
@@ -110,14 +106,12 @@ export function DialogDescription({ className, ...props }: ComponentProps<"div">
     useLayoutEffect(() => {
         const element = description.current;
         if (!element) return;
-        const update = (height: number) => {
+        const update = () => {
             const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
-            element.toggleAttribute("data-multiline", height > lineHeight + 0.5);
+            element.toggleAttribute("data-multiline", element.scrollHeight > lineHeight + 0.5);
         };
-        update(element.clientHeight);
-        const observer = new ResizeObserver(([entry]) => {
-            if (entry) update(entry.contentRect.height);
-        });
+        update();
+        const observer = new ResizeObserver(update);
         observer.observe(element);
         return () => observer.disconnect();
     }, []);

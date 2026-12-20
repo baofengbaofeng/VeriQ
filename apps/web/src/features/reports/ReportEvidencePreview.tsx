@@ -168,11 +168,8 @@ export function ReportEvidencePreview({
           `var(--report-preview-content-height) * ${imageSize.width / imageSize.height})`
         : undefined;
     const imageStyle: CSSProperties | undefined = fitWidth ? { inlineSize: `calc(${zoom} * ${fitWidth})` } : undefined;
-    const imageDialogStyle: CSSProperties | undefined = fitWidth
-        ? {
-              inlineSize:
-                  `calc(2 * var(--report-preview-padding) + ` + `max(200px, ${fitWidth}) + ${zoom - 1} * ${fitWidth})`,
-          }
+    const imageDialogStyle = imageSize
+        ? ({ "--report-image-height": `${imageSize.height}px`, "--report-zoom": zoom } as CSSProperties)
         : undefined;
 
     function renderContent() {
