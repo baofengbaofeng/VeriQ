@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { consoleFixture, pageData, workspace } from "../support/mock-console";
+import { expectTabContentGap } from "../support/console-controls";
+import { consoleFixture, membership, pageData, workspace } from "../support/mock-console";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -26,6 +27,40 @@ for (const language of ["en", "zh"]) {
                 top ??= row.y;
                 expect(row.y - trail.y - trail.height, path).toBeCloseTo(12, 1);
                 expect(row.y, path).toBeCloseTo(top, 1);
+                await expectTabContentGap(tabs, main.getByRole("tabpanel").first());
+            }
+        }
+    });
+
+    test(`workspace tabs keep the first content aligned in ${language}`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const permissions = ["view", "manage_environment", "manage_members", "manage_workspace", "manage_role_policy"];
+        const roles = { OWNER: permissions, ADMIN: ["view"], EDITOR: ["view"], EXECUTOR: ["view"], VIEWER: ["view"] };
+        await page.route(`**/workspaces/${workspace.id}`, (route) =>
+            route.fulfill({ json: { ...membership(workspace), permissions } }),
+        );
+        await page.route(`**/workspaces/${workspace.id}/role-policy`, (route) =>
+            route.fulfill({ json: { version: 1, permissions, roles, defaults: roles, ownerFixed: permissions } }),
+        );
+        await page.goto("/workspaces");
+        const main = page.getByRole("main");
+        const tabs = main.getByRole("tablist").first();
+        const nested = main.getByRole("tablist").nth(1);
+        for (const [label, first] of [
+            [/^Basic information$|^基本信息$/, ".vq-workspace-overview"],
+            [/^Members$|^成员$/, ".vq-settings-tab-header"],
+            [/^Authentication and credentials$|^认证与凭证$/, ".vq-identity-manager .vq-default-tabs"],
+            [/^AI providers$|^AI 提供方$/i, ".vq-workspace-table-heading"],
+            [/^Agent settings$|^Agent 设置$/, ".vq-ai-request-group"],
+            [/^Role permissions$|^角色权限$/, ".vq-role-policy .vq-default-tabs"],
+            [/^Evidence sources$|^证据来源$/, ".vq-test-evidence-policy"],
+        ] as const) {
+            await tabs.getByRole("tab", { name: label }).click();
+            await expectTabContentGap(tabs, main.locator(first).first());
+            const options = nested.getByRole("tab");
+            for (const option of await options.all()) {
+                await option.click();
+                await expectTabContentGap(nested, main.getByRole("tabpanel").nth(1));
             }
         }
     });

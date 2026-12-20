@@ -134,5 +134,5 @@
 }
 
 .vq-sheet-body > .vq-default-tabs {
-    margin-block-end: 16px;
+    margin-block-end: var(--vq-tab-content-gap);
 }

@@ -1,6 +1,5 @@
 .vq-role-policy {
     min-inline-size: 0;
-    padding-block-start: 12px;
 }
 
 /*
@@ -10,7 +9,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
-    gap: 12px 32px;
+    gap: var(--vq-tab-content-gap) 32px;
 }
 
 .vq-role-policy .vq-role-policy-layout form {

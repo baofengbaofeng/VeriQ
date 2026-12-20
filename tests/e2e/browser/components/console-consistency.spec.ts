@@ -6,6 +6,7 @@ import { identityFixture } from "../support/control-session";
 import { expect, test } from "@playwright/test";
 import { additionalResourceKinds, resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { serveFormPages } from "../support/form-pages";
+import { expectTabContentGap } from "../support/console-controls";
 
 const draftFieldLabels = {
     FIXTURE: ["Prepare path", "准备 POST 路径"],
@@ -138,6 +139,10 @@ for (const language of ["en", "zh"] as const) {
                 const row = await tabs.boundingBox();
                 if (!trail || !row) throw new Error("Missing resource navigation");
                 expect(row.y - trail.y - trail.height).toBeCloseTo(12, 1);
+                await expectTabContentGap(
+                    tabs,
+                    main.locator(".vq-dataset-panels > [role=tabpanel]:visible > :visible").first(),
+                );
             };
             await checkTabSpacing();
             const nested = kind === "ASSERTION" || kind === "FLOW" || kind === "SUITE";
@@ -301,11 +306,16 @@ for (const language of ["en", "zh"] as const) {
             ).toBeVisible();
             await checkTabSpacing();
             await tabs.getByRole("tab", { name: language === "en" ? "Versions" : "版本", exact: true }).click();
+            const nestedTabs = main.locator(".vq-resource-settings-layout:visible .vq-default-tabs");
+            await expectTabContentGap(tabs, nestedTabs);
+            await expectTabContentGap(nestedTabs, main.locator(".vq-resource-diff-panel:visible"));
             await expect(page.getByRole("textbox", { name, exact: true })).not.toBeVisible();
             await tabs
                 .getByRole("tab", { name: language === "en" ? "Settings & references" : "设置与引用", exact: true })
                 .click();
             await expect(page.getByRole("textbox", { name, exact: true })).toHaveValue(`narrow ${kind}`);
+            await expectTabContentGap(tabs, nestedTabs);
+            await expectTabContentGap(nestedTabs, main.locator(".vq-resource-rename-form:visible"));
             await page.reload();
             await expect(tabs.getByRole("tab")).toHaveCount(4);
             await main

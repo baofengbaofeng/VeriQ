@@ -102,7 +102,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
-    gap: 12px;
+    gap: var(--vq-tab-content-gap);
     min-inline-size: 0;
 }
 

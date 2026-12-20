@@ -1,4 +1,5 @@
 import { identityFixture } from "../support/control-session";
+import { expectTabContentGap } from "../support/console-controls";
 /**
  * The execution plan and device pages use real routes, production components, and a fully intercepted HTTP
  * boundary; any undeclared write fails, avoiding contact with manual acceptance data.
@@ -196,6 +197,8 @@ test("plan service accounts and tokens are separate tasks and failed creation re
         "aria-selected",
         "true",
     );
+    const tokens = page.getByRole("tabpanel", { name: "Service tokens", exact: true });
+    await expectTabContentGap(tokens.getByRole("tablist"), tokens.getByRole("tabpanel"));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 });
 

@@ -1,5 +1,6 @@
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { tableDownload } from "../support/table-download";
+import { expectTabContentGap } from "../support/console-controls";
 import { resizeDrawer } from "../support/resize-drawer";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -1151,6 +1152,12 @@ test("shared breadcrumbs and tab labels align across languages and themes", asyn
     await expect(page.locator(".vq-preview-component-id")).toHaveText("VQ-C014");
     for (const number of ["014", "038", "048", "049", "050", "051"]) {
         await page.goto("/component-preview#VQ-C" + number);
+        const example = page.locator(`.vq-preview-demo[data-number="VQ-C${number}"]:visible`);
+        await expectTabContentGap(example.getByRole("tablist"), example.getByRole("tabpanel"));
+        await expectTabContentGap(
+            page.locator(".vq-preview-section > [role=tablist]"),
+            page.locator(".vq-preview-section > [role=tabpanel]:visible"),
+        );
         await expect
             .poll(() =>
                 page.evaluate((id) => {

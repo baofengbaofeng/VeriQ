@@ -150,8 +150,11 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 8px;
     min-block-size: 0;
+}
+
+.vq-agent-session-history > :is(.vq-agent-history-heading, .vq-agent-history-search) {
+    margin-block-end: 8px;
 }
 
 .vq-agent-history-search {

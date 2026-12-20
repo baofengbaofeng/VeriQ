@@ -345,7 +345,7 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
-    gap: 12px;
+    gap: var(--vq-tab-content-gap);
 }
 
 .vq-resource-settings-layout > [role="tabpanel"] {

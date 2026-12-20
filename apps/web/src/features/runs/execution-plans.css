@@ -151,12 +151,17 @@ form.vq-plan-section {
 .vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
     min-inline-size: 0;
-    gap: 12px;
 }
 
 .vq-plan-account-nav,
 .vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
     display: grid;
+    gap: 12px;
+}
+
+.vq-plan-identities > .vq-plan-token-layout:not([hidden]),
+.vq-plan-account-nav {
+    row-gap: var(--vq-tab-content-gap);
 }
 
 .vq-plan-actions {

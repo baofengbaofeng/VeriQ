@@ -187,8 +187,8 @@
     margin-top: 8px;
 }
 
-.vq-preview-section .vq-default-tabs ~ [role="tabpanel"] {
-    margin-top: 20px;
+.vq-preview-section > [role="tabpanel"] {
+    margin-block-start: var(--vq-tab-content-gap);
 }
 
 .vq-preview-notes {
@@ -265,6 +265,10 @@
 :root[data-preview-frame][data-theme]:has([role="dialog"]) .vq-preview-samples {
     visibility: hidden;
 }
+.vq-preview-demo:not([hidden]):has(> [role="tabpanel"]) {
+    row-gap: var(--vq-tab-content-gap);
+}
+
 .vq-preview-demo:not([hidden]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

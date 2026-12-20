@@ -74,6 +74,9 @@
 .vq-dataset-panels > [role="tabpanel"] {
     min-width: 0;
 }
+.vq-dataset-panels > [role="tabpanel"] > :is(p, [role="alert"]):first-child {
+    margin-block-start: 0;
+}
 .vq-dataset-panels > [role="tabpanel"] > .vq-editor-fields {
     border: 0;
     padding: 0;

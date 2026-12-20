@@ -29,7 +29,7 @@
 .desktop-settings-sections {
     border-bottom: 1px solid var(--vq-border);
     padding-block: 12px;
-    margin-bottom: 18px;
+    margin-block-end: var(--vq-tab-content-gap);
 }
 .desktop-settings-sections .vq-page-guide-trigger {
     margin-left: auto;

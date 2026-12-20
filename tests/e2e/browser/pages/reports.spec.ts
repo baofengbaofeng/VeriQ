@@ -2,7 +2,7 @@ import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { test } from "../support/editor-fixture";
 import type { components } from "@veriq/contracts/openapi";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { chooseLanguage, setConsoleTheme } from "../support/console-controls";
+import { chooseLanguage, expectTabContentGap, setConsoleTheme } from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
 
 const runId = "44444444-4444-4444-8444-444444444444";
@@ -178,6 +178,7 @@ test("the first report tab combines diagnosis filters with the complete retry ch
     await expect(tabs.getByRole("tab").first()).toHaveText("Execution attempts");
     await expect(tabs.getByRole("tab", { name: "Execution diagnostics", exact: true })).toHaveCount(0);
     const attempts = page.getByRole("region", { name: "Execution attempts", exact: true });
+    await expectTabContentGap(tabs, attempts);
     await expect(attempts.getByRole("columnheader", { name: "Diagnostics", exact: true })).toBeVisible();
     await attempts.getByRole("button", { name: "Next", exact: true }).click();
     const recoveredRow = attempts.getByRole("row").filter({ hasText: "Retry recovery" });
@@ -461,6 +462,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(badges.first().locator("code")).toHaveText(caseExecutionId);
         await expect(badges.first().locator("code")).toHaveCSS("font-family", /monospace/u);
         await expect(detail.getByRole("tablist")).toHaveAttribute("aria-orientation", "horizontal");
+        await expectTabContentGap(detail.getByRole("tablist"), detail.locator(".report-event-toolbar"));
         await expect(first).toHaveAttribute("aria-selected", "true");
         await expect(retry).toHaveAttribute("aria-selected", "false");
         await expect(page.locator("main h1")).toHaveClass("vq-visually-hidden");
@@ -1733,6 +1735,7 @@ test("report chapter tabs navigate inside the report and show score limits", asy
     await page.goto(reportPath);
     await page.getByRole("tab", { name: "Report", exact: true }).click();
     await expect(page.getByRole("heading", { name: "1. Conclusion" })).toBeVisible();
+    await expectTabContentGap(page.locator(".vq-document [role=tablist]"), page.locator(".vq-doc-body"));
     await expect(page.getByText(/Total time from creation to closure · Unknown/)).toBeVisible();
     await expect(page.getByText(/RETIRED · Time from creation to closure · Unknown/)).toBeVisible();
     await expect(page.getByText(/ACKNOWLEDGED · Time from creation to closure · 42 ms/)).toBeVisible();

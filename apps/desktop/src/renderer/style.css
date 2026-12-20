@@ -392,7 +392,7 @@ body {
 
 .recording-tool-content {
     overflow: auto;
-    padding: 12px;
+    padding: var(--vq-tab-content-gap) 12px 12px;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
 }

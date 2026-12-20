@@ -5,6 +5,14 @@ import { workspaceResponse } from "./control-session";
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 
+/** Measure the rendered gap so extra spacing inside a panel cannot hide behind its outer box. */
+export async function expectTabContentGap(tabs: Locator, content: Locator) {
+    await expect(content).toBeVisible();
+    const [row, body] = await Promise.all([tabs.boundingBox(), content.boundingBox()]);
+    if (!row || !body) throw new Error("Missing tabs or panel content");
+    expect(body.y - row.y - row.height, content.toString()).toBeCloseTo(16, 1);
+}
+
 /**
  * Language switching also translates the accessible name of the workspace picker; the banner always contains
  * exactly one member-space directory for the current signed-in identity.

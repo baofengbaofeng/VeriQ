@@ -1,4 +1,5 @@
 import { tableDownload } from "../support/table-download";
+import { expectTabContentGap } from "../support/console-controls";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import type { PlatformComponents } from "@veriq/contracts";
 import { expect, test, type Page } from "@playwright/test";
@@ -570,6 +571,7 @@ test("new log connections use one tab per type and preserve inactive drafts", as
     const tabs = dialog.getByRole("tablist", { name: "连接类型" });
     await expect(tabs.getByRole("tab")).toHaveText(["本地文件", "Elasticsearch", "SSH 日志文件"]);
     const local = dialog.getByRole("tabpanel", { name: "本地文件" });
+    await expectTabContentGap(tabs, local.locator(".vq-evidence-form"));
     await local.getByRole("textbox", { name: "连接名称" }).fill("本地样例");
     await expect(local.getByRole("textbox", { name: "日志文件路径" })).toHaveAccessibleDescription(
         "每行填写一个 VeriQ 服务端可读取的文件绝对路径。",
@@ -624,6 +626,7 @@ test("new Git repository tabs persist their distinct role and draft", async ({ p
     const knowledgeTab = tabs.getByRole("tab", { name: "Knowledge repository" });
     await knowledgeTab.click();
     const knowledge = dialog.getByRole("tabpanel", { name: "Knowledge repository" });
+    await expectTabContentGap(tabs, knowledge.locator(".vq-evidence-form"));
     await expect(knowledge.getByRole("textbox", { name: "Connection name" })).toHaveValue("");
     await expect(knowledge.getByRole("textbox", { name: "Repository URL", exact: true })).toHaveAccessibleDescription(
         "Enter an HTTPS repository URL the VeriQ server can reach. Omit credentials.",

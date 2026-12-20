@@ -13,7 +13,7 @@
     margin-bottom: 12px;
 }
 .vq-document > .vq-default-tabs {
-    margin-block-end: 12px;
+    margin-block-end: var(--vq-tab-content-gap);
 }
 .vq-doc-body {
     height: 58vh;

@@ -18,7 +18,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    margin-block: 12px;
+    margin-block-end: 12px;
 }
 
 .vq-workspace-table-heading > .vq-btn {
@@ -303,8 +303,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
-    gap: 16px;
-    padding-block-start: 12px;
+    gap: var(--vq-tab-content-gap);
 }
 .vq-workspace-secondary-layout > [role="tabpanel"] {
     min-width: 0;

@@ -15,6 +15,11 @@ for (const language of ["en", "zh"]) {
             .getByRole("button", { name: language === "en" ? "Desktop settings" : "客户端设置", exact: true })
             .click();
         const origin = page.getByRole("textbox", { name: language === "en" ? "Server origin" : "服务端地址" });
+        await expect(origin).toBeVisible();
+        const tabs = await page.locator(".desktop-settings-sections").boundingBox();
+        const content = await page.locator(".desktop-settings-content:visible").boundingBox();
+        if (!tabs || !content) throw new Error("Missing desktop settings navigation or content");
+        expect(content.y - tabs.y - tabs.height).toBeCloseTo(16, 1);
         await origin.fill("https://changed.example");
         const save = page.getByRole("button", { name: language === "en" ? "Save" : "保存", exact: true });
         await save.evaluate((node) => {
@@ -178,6 +183,21 @@ for (const language of ["en", "zh"]) {
         ).toBeVisible();
     });
 }
+
+test("recording panels start 16px below the design tabs", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?recording");
+    const tabs = page.getByRole("navigation", { name: "Design panels" });
+    await expect(tabs).toBeVisible();
+    for (const tab of await tabs.getByRole("button").all()) {
+        await tab.click();
+        const content = page.locator(".recording-tool-content:visible > :visible").first();
+        await expect(content).toBeVisible();
+        const row = await tabs.boundingBox();
+        const body = await content.boundingBox();
+        if (!row || !body) throw new Error("Missing recording tabs or content");
+        expect(body.y - row.y - row.height, await tab.innerText()).toBeCloseTo(16, 1);
+    }
+});
 
 test("recording exit waits for the latest write and a conflict can be copied after a failed save", async ({ page }) => {
     await page.goto("/tests/renderer-feedback.html?recording");

@@ -2,7 +2,7 @@ import { identityFixture } from "../support/control-session";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { resizeDrawer } from "../support/resize-drawer";
 import { serveFormPages } from "../support/form-pages";
-import { chooseLanguage, chooseWorkspace, signOut } from "../support/console-controls";
+import { chooseLanguage, chooseWorkspace, expectTabContentGap, signOut } from "../support/console-controls";
 import { consoleFixture, membership, pageData, workspace } from "../support/mock-console";
 /**
  * The drawer regression is split by pointer level, nested keyboard dismissal, original focus, and long hints,
@@ -445,7 +445,9 @@ async function expectAgentPanelComposer(page: Page) {
         await expect(create.locator("svg")).toHaveCSS("width", "16px");
     }
     await picker.press("Enter");
-    await expect(drawer.getByRole("region", { name: "Session history" })).toBeFocused();
+    const sessionHistory = drawer.getByRole("region", { name: "Session history" });
+    await expect(sessionHistory).toBeFocused();
+    await expectTabContentGap(sessionHistory.getByRole("tablist"), sessionHistory.getByRole("tabpanel"));
     const option = drawer.getByRole("button", { name: session.title, exact: true });
     await option.press("Enter");
 
