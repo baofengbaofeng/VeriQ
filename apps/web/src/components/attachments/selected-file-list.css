@@ -1,0 +1,38 @@
+.vq-selected-files {
+    box-sizing: border-box;
+    inline-size: 100%;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vq-selected-filename {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.vq-selected-files > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 32px auto;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 12px;
+}
+
+.vq-selected-files > li + li {
+    border-block-start: 1px solid var(--vq-border);
+}
+
+.vq-selected-file-icon {
+    color: var(--vq-muted);
+}
+
+.vq-selected-files > li > :last-child {
+    grid-column: 4;
+    margin-inline-start: 0;
+}

@@ -18,10 +18,14 @@ export function usePrimitiveRows(initialLength: number) {
     // reuse deleted markers and needs no per-row UUID.
     const [keys, setKeys] = useState(() => Array.from({ length: initialLength }, (_, index) => String(index)));
     const nextKey = useRef(initialLength);
-    const append = () => {
+    const insert = (index?: number) => {
         const key = String(nextKey.current++);
-        setKeys((previous) => [...previous, key]);
+        setKeys((previous) => {
+            const next = [...previous];
+            next.splice(index ?? next.length, 0, key);
+            return next;
+        });
     };
     const remove = (index: number) => setKeys((previous) => previous.filter((_, position) => position !== index));
-    return { keys, append, remove };
+    return { keys, append: () => insert(), insert, remove };
 }

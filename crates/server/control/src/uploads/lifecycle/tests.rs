@@ -18,33 +18,33 @@ async fn local_reclamation_only_prunes_temporary_files_in_retired_namespace() {
 }
 
 const SEED: &str = "
-INSERT INTO workspaces(public_id,name) VALUES(UUID(),'offline recovery');
+INSERT INTO veriq_workspaces(public_id,name) VALUES(UUID(),'offline recovery');
 SET @w=LAST_INSERT_ID();
-INSERT INTO accounts(public_id,email,password_hash) VALUES(UUID(),CONCAT(UUID(),'@example.test'),'disabled');
+INSERT INTO veriq_accounts(public_id,email,password_hash) VALUES(UUID(),CONCAT(UUID(),'@example.test'),'disabled');
 SET @owner=LAST_INSERT_ID();
-INSERT INTO memberships(workspace_id,account_id,role) VALUES(@w,@owner,'OWNER');
-INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine,enrolled,owner_hash,last_seen)
+INSERT INTO veriq_memberships(workspace_id,account_id,role) VALUES(@w,@owner,'OWNER');
+INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine,enrolled,owner_hash,last_seen)
     VALUES(@w,UUID(),'offline',@token,'fixture',1,@instance,UTC_TIMESTAMP(6));
 SET @d=LAST_INSERT_ID();
-INSERT INTO device_permissions(workspace_id,runtime_id,owner_id,member_ids) VALUES(@w,@d,@owner,JSON_ARRAY());
-INSERT INTO compilations(workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
+INSERT INTO veriq_device_permissions(workspace_id,runtime_id,owner_id,member_ids) VALUES(@w,@d,@owner,JSON_ARRAY());
+INSERT INTO veriq_compilations(workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
     VALUES(@w,UUID(),'test','',JSON_ARRAY(),30000,'PUBLISHED','fixture',@owner);
-INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,
+INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,
     timeout_ms,engine) VALUES(@w,UUID(),LAST_INSERT_ID(),1,'test','',@sha,JSON_ARRAY(),JSON_ARRAY(),30000,'fixture');
 SET @pub=LAST_INSERT_ID(),@package=UUID();
-INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,proof,outcome,digest)
+INSERT INTO veriq_offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,proof,outcome,digest)
     VALUES(@w,@receipt,@d,@package,UUID(),JSON_OBJECT(),JSON_OBJECT(),'PASSED',@sha);
 SET @report=LAST_INSERT_ID();
-INSERT INTO offline_packages(workspace_id,public_id,runtime_id,publication_id,request_key,request_hash,payload_hash,
+INSERT INTO veriq_offline_packages(workspace_id,public_id,runtime_id,publication_id,request_key,request_hash,payload_hash,
     script_hash,envelope,expires_at,report_id,created_by,updated_by)
     VALUES(@w,@package,@d,@pub,UUID(),@sha,@sha,@sha,JSON_OBJECT(),UTC_TIMESTAMP(6),@report,@owner,@owner);
-INSERT INTO offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,chunks,created_by,updated_by)
+INSERT INTO veriq_offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,chunks,created_by,updated_by)
     VALUES(@w,UUID(),@report,@sha,3,JSON_ARRAY(),@d,@d);
 ";
 
 async fn advance(app: &App, w: i64) {
     query(
-        "UPDATE offline_upload_generations SET last_activity_at=UTC_TIMESTAMP(6)-INTERVAL 10 DAY,
+        "UPDATE veriq_offline_upload_generations SET last_activity_at=UTC_TIMESTAMP(6)-INTERVAL 10 DAY,
         review_at=UTC_TIMESTAMP(6)-INTERVAL 1 DAY WHERE workspace_id=?",
     )
     .bind(w)
@@ -55,11 +55,12 @@ async fn advance(app: &App, w: i64) {
 }
 
 async fn cursor(pool: &MySqlPool, w: i64) -> Upload {
-    let row = query("SELECT *,report_id AS attempt_id FROM offline_uploads WHERE workspace_id=?")
-        .bind(w)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let row =
+        query("SELECT *,report_id AS attempt_id FROM veriq_offline_uploads WHERE workspace_id=?")
+            .bind(w)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     Upload::decode(&row).unwrap()
 }
 
@@ -76,6 +77,7 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
         shutdown: shutdown::Shutdown::default(),
         inbox_signals: Default::default(),
         exporter: None,
+        settings: Default::default(),
         oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(root.clone()),
@@ -127,7 +129,7 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
     assert_eq!(app.store.get(&chunk).await.unwrap(), b"abc");
     dispatch(&request("GET"), target, &hash).await.unwrap();
     assert_eq!(cursor(&pool, w).await.offset, 3);
-    query("UPDATE runtimes SET deleted=1 WHERE workspace_id=?")
+    query("UPDATE veriq_runtimes SET deleted=1 WHERE workspace_id=?")
         .bind(w)
         .execute(&pool)
         .await
@@ -142,7 +144,7 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
     assert_ne!(next.namespace, old.namespace);
     assert_eq!(next.offset, 0);
     assert!(next.chunks.is_empty());
-    query("UPDATE runtimes SET deleted=0,last_seen=UTC_TIMESTAMP(6) WHERE workspace_id=?")
+    query("UPDATE veriq_runtimes SET deleted=0,last_seen=UTC_TIMESTAMP(6) WHERE workspace_id=?")
         .bind(w)
         .execute(&pool)
         .await
@@ -165,7 +167,7 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
     assert_eq!(app.store.get(&published).await.unwrap(), b"abc");
     assert!(cursor(&pool, w).await.sealed);
     let events: Vec<String> =
-        query_scalar("SELECT operation FROM audit_events WHERE workspace_id=? AND target=?")
+        query_scalar("SELECT operation FROM veriq_audit_events WHERE workspace_id=? AND target=?")
             .bind(w)
             .bind(&old.namespace)
             .fetch_all(&pool)
@@ -186,7 +188,7 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
         );
     }
     let states: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT generation,phase FROM offline_upload_generations
+        "SELECT generation,phase FROM veriq_offline_upload_generations
         WHERE workspace_id=? ORDER BY generation",
     )
     .bind(w)
@@ -199,17 +201,17 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
     );
     tokio::fs::remove_dir_all(root).await.unwrap();
     for table in [
-        "outbox",
-        "audit_events",
-        "offline_upload_generations",
-        "offline_uploads",
-        "offline_packages",
-        "offline_reports",
-        "publications",
-        "compilations",
-        "device_permissions",
-        "runtimes",
-        "memberships",
+        "veriq_outbox",
+        "veriq_audit_events",
+        "veriq_offline_upload_generations",
+        "veriq_offline_uploads",
+        "veriq_offline_packages",
+        "veriq_offline_reports",
+        "veriq_publications",
+        "veriq_compilations",
+        "veriq_device_permissions",
+        "veriq_runtimes",
+        "veriq_memberships",
     ] {
         query(&format!("DELETE FROM {table} WHERE workspace_id=?"))
             .bind(w)
@@ -217,8 +219,10 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
             .await
             .unwrap();
     }
-    sqlx::raw_sql("DELETE FROM accounts WHERE id=@owner; DELETE FROM workspaces WHERE id=@w;")
-        .execute(&mut *db)
-        .await
-        .unwrap();
+    sqlx::raw_sql(
+        "DELETE FROM veriq_accounts WHERE id=@owner; DELETE FROM veriq_workspaces WHERE id=@w;",
+    )
+    .execute(&mut *db)
+    .await
+    .unwrap();
 }

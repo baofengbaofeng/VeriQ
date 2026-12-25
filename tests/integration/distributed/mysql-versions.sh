@@ -1,7 +1,7 @@
 # Build the installation fixture independently of the Rust reader, checking every input
 # before touching a throwaway database. The argument is the directory for assembly.
 assemble_versions() {
-    local out=$1 version checksum primary extra file index=0
+    local out=$1 version checksum primary extra file index=0 ledger=schema_versions
     local -a dirs=(database/mysql/migrations/*) inputs
     mkdir -p "$out"
     while IFS=$'\t' read -r version checksum primary extra; do
@@ -23,7 +23,8 @@ assemble_versions() {
             cat "database/mysql/$file" >> "$out/$version"
         done
         [[ $(sha256sum < "$out/$version" | cut -d' ' -f1) == "$checksum" ]]
-        printf "INSERT INTO schema_versions(version,digest) VALUES(%d,UNHEX('%s'));\n" \
+        if ((version >= 50)); then ledger=veriq_schema_versions; fi
+        printf "INSERT INTO $ledger(version,digest) VALUES(%d,UNHEX('%s'));\n" \
             "$version" "$checksum" > "$out/$version.register"
         index=$version
     done < database/mysql/versions.tsv

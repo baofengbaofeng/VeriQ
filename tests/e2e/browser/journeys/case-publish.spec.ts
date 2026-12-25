@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { planAssets } from "../support/plan-assets";
 import { withDatasetSource } from "../support/dataset-source";
 import { createWorkspace, loginSession, currentSession } from "../support/control-session";
@@ -298,7 +300,7 @@ test("environment manager creates immutable auth and credential versions without
     const credentialTypeHint =
         "Choose HTTP_BEARER for a Bearer token. " +
         "Choose HTTP_SESSION for a username and password, including BROWSER_SSO.";
-    await expect(credentialType).toHaveCSS("border-radius", "10px");
+    await expect(credentialType).toHaveCSS("border-radius", "8px");
     await expect(credentialType).toContainText("HTTP_BEARER");
     await expect(credentialType).toHaveAccessibleDescription(credentialTypeHint);
     await expect(credentialPanel.getByText(credentialTypeHint, { exact: true })).toBeVisible();
@@ -347,7 +349,7 @@ test("environment manager creates immutable auth and credential versions without
     await credentialType.click();
     await credentialChoices.getByRole("option", { name: "HTTP_BEARER", exact: true }).click();
     await expect(token).toHaveValue("");
-    await expect(operation).toHaveCSS("border-radius", "10px");
+    await expect(operation).toHaveCSS("border-radius", "8px");
     await expectCredentialTargetHalves(operation, newRef);
     await chooseCredentialOperation(page, "New version");
     await expect(existingRef).toBeEnabled();
@@ -730,7 +732,7 @@ test("identity manager retains scope across rerenders and late credential respon
     const loginHint = "POST path that establishes a cookie session. Start with /, for example /login.";
     await expect(loginPath).toHaveCount(0);
     await expect(manager.getByText(loginHint, { exact: true })).toHaveCount(0);
-    await expect(authType).toHaveCSS("border-radius", "10px");
+    await expect(authType).toHaveCSS("border-radius", "8px");
     await authType.press("ArrowDown");
     const options = page.getByRole("listbox");
     await expect(options).toBeVisible();
@@ -849,10 +851,12 @@ test("all eight kinds expose usable typed controls and preserve literal business
     const scope = await editorScope(page, `editor-types-${randomUUID()}`);
     const compiler = await managedCompiler(page, scope);
     let pinnedId = "";
+    let catalogLabel = "";
     await withCleanup(async () => {
         await createResource(page, "ELEMENT_CATALOG", "suite-catalog");
         await saveDraft(page);
         const catalog = await compiler.publish();
+        catalogLabel = `suite-catalog · v${catalog.versionNo}`;
         await createResource(page, "CASE", "suite-case");
         await selectResourceOption(
             page.getByRole("combobox", { name: "Catalog version", exact: true }),
@@ -888,10 +892,21 @@ test("all eight kinds expose usable typed controls and preserve literal business
         const datasetPage = kind === "DATASET";
         const heading = page.getByRole("main").getByRole("heading", { name: `Typed ${kind}`, exact: true, level: 1 });
         await expect(heading).toBeVisible();
+        if (kind === "CASE") {
+            await selectResourceOption(
+                page.getByRole("combobox", { name: "Catalog version", exact: true }),
+                catalogLabel,
+            );
+        }
         if (kind === "CASE" || kind === "FLOW") {
             await page.getByRole("button", { name: "Edit step open", exact: true }).click();
             await selectResourceOption(page.getByRole("combobox", { name: "Action", exact: true }), "Fill");
-            await page.getByRole("textbox", { name: "Value (bindings allowed)", exact: true }).fill("{{data.name}}");
+            if (kind === "CASE") {
+                await selectResourceOption(page.getByRole("combobox", { name: "Element key", exact: true }), "name");
+            } else {
+                await page.getByRole("textbox", { name: "Target", exact: true }).fill("name");
+            }
+            await page.getByRole("textbox", { name: "Element value", exact: true }).fill("{{data.name}}");
             await newStepItem(page, "Observers");
             await selectResourceOption(page.getByLabel("Observer kind"), "dialog");
             await selectResourceOption(page.getByLabel("Dialog type"), "prompt");
@@ -988,8 +1003,8 @@ test("all eight kinds expose usable typed controls and preserve literal business
                 name: "Expected value Type",
                 exact: true,
             });
-            await selectResourceOption(expectedType, "null");
-            await expect(expectedType).toContainText("null");
+            await selectResourceOption(expectedType, "Null");
+            await expect(expectedType).toContainText("Null");
             await saveStepDialog(page);
         }
         if (kind === "DATASET") {
@@ -1276,7 +1291,7 @@ test("T11-R1 schema add/remove/add preserves existing property constraints", asy
     await addProperty("field_2");
     await selectResourceOption(
         section.getByRole("combobox", { name: "Input schema · field_2 · Field type", exact: true }),
-        "integer",
+        "Integer",
     );
     const initial = await saveDraft(page);
     if (initial.content.kind !== "FIXTURE") throw new Error("Expected fixture");
@@ -1370,6 +1385,7 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
         await page.getByRole("button", { name: "Edit step open", exact: true }).click();
         await selectResourceOption(page.getByRole("combobox", { name: "Action", exact: true }), "Click");
         await page.getByLabel("Action page").fill("detail");
+        await page.getByRole("textbox", { name: "Target", exact: true }).fill("name");
         const flowSource: ResourceDocumentV1 = {
             kind: "FLOW",
             document: {
@@ -1551,7 +1567,12 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             );
             await createResource(page, "ELEMENT_CATALOG", "receipt-catalog");
             const firstDraft = await saveDraft(page);
-            const j1 = await queueValidation(page);
+            const publications: string[] = [];
+            page.on("request", (request) => {
+                if (request.method() === "POST" && request.url().endsWith("/publish"))
+                    publications.push(request.postDataJSON().validationReceiptId);
+            });
+            const j1 = await queueValidation(page, true);
             heldJob = j1.id;
             await compiler.compile();
             await receipts.holding();
@@ -1564,7 +1585,7 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             await page.getByRole("button", { name: "Apply", exact: true }).click();
             const next = await saveDraft(page);
             expect(next.revision).toBe(firstDraft.revision + 1);
-            const j2 = await queueValidation(page);
+            const j2 = await queueValidation(page, true);
             expect(j2.id).not.toBe(j1.id);
             receipts.release();
             await receipts.delivered();
@@ -1578,6 +1599,7 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             ).toHaveCount(0);
             await expect(page.getByRole("dialog", { name: "Operation feedback", exact: true })).toBeVisible();
             await expect(page.getByRole("button", { name: "Publish version", includeHidden: true })).toBeDisabled();
+            expect(publications).toEqual([]);
             const received = page.waitForResponse(
                 (response) => response.url().endsWith(`/jobs/${j2.id}/validation-receipt`) && response.ok(),
                 { timeout: 120_000 },
@@ -1585,7 +1607,8 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             await compiler.compile();
             const receipt = await (await received).json();
             expect(receipt.revision).toBe(next.revision);
-            await acknowledgeOperation(page, "Compilation validated");
+            await acknowledgeOperation(page, "Version published");
+            expect(publications).toEqual([receipt.id]);
             await expect(page.getByRole("button", { name: "Publish version" })).toBeEnabled();
             if (next.content.kind !== "ELEMENT_CATALOG") throw new Error("Expected catalog");
             await applyDocument(page, {
@@ -1598,7 +1621,9 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             await expect(
                 page.getByText(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} · /),
             ).toHaveCount(0);
-            await expect(page.getByRole("button", { name: "Publish version" })).toBeDisabled();
+            await page.getByRole("button", { name: "Publish version" }).click();
+            await acknowledgeOperation(page, "Unsaved changes", "failed");
+            expect(publications).toEqual([receipt.id]);
         },
         () =>
             withCleanup(
@@ -1752,32 +1777,17 @@ test("primitive rows preserve focused survivors and persist only business values
  * can continue verifying visible controls and the saved draft.
  */
 async function publishWriterDataset(page: Page, scope: Awaited<ReturnType<typeof editorScope>>) {
-    const source = await createResource(page, "DATASET", "source-data");
+    await createResource(page, "DATASET", "source-data");
     await saveDraft(page);
-    const job = await queueValidation(page);
     const compiler = await managedCompiler(page, scope);
-    await withCleanup(async () => {
-        const status = await compiler.compileValidation(job.id);
-        expect(status.outcome).toBe("PASSED");
-    }, compiler.close);
-    const base = "/api/v1/workspaces/" + scope.workspaceId;
-    const receipt = await page.request.get(base + "/jobs/" + job.id + "/validation-receipt");
-    expect(receipt.status(), await receipt.text()).toBe(200);
-    const frozen = await receipt.json();
-    await expect(page.getByRole("dialog", { name: "Operation succeeded", exact: true })).not.toContainText(frozen.id);
-    await acknowledgeOperation(page, "Compilation validated");
-    const publication = await page.request.post(base + "/resources/" + source.id + "/publish", {
-        headers: scope.headers,
-        data: { revision: frozen.revision, validationReceiptId: frozen.id },
-    });
-    expect(publication.status(), await publication.text()).toBe(201);
-    return await publication.json();
+    try {
+        return await compiler.publish();
+    } finally {
+        await compiler.close();
+    }
 }
 
-/**
- * The already-released compilation service still executes and issues receipts; intercept the first read
- * failure of one real receipt to verify retrying the original job in the dialog.
- */
+/** A failed receipt read must stop publication. Retrying starts a new compilation. */
 test("dataset JSON actions report their results and keep compiler feedback in one dialog", async ({ page }) => {
     test.setTimeout(360_000);
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -1819,10 +1829,12 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     await save.click();
     await acknowledgeOperation(page, "Saved");
     await chooseLanguage(page, "zh");
-    const compile = page.getByRole("button", { name: "编译校验", exact: true });
-
-    // Defer when the browser receives the first receipt, to observe the already-open progress dialog first,
-    // then confirm success by retrying the current job's receipt.
+    await expect(page.getByRole("button", { name: "编译校验", exact: true })).toHaveCount(0);
+    const publications: string[] = [];
+    page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith(`/${id}/publish`))
+            publications.push(request.postDataJSON().validationReceiptId);
+    });
     const receipt = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     await page.route(
@@ -1838,11 +1850,10 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     );
     const waiting = page.getByRole("dialog", { name: "操作反馈", exact: true });
     const compilationFailed = page.getByRole("dialog", { name: "操作失败", exact: true });
-    const compiled = page.getByRole("dialog", { name: "操作成功", exact: true });
     const compiler = await managedCompiler(page, { workspaceId }, "dataset-json-feedback");
     const queuedResponse = page.waitForResponse((response) => response.url().endsWith(`/${id}/validate`));
     try {
-        await compile.click();
+        await page.getByRole("button", { name: "发布版本", exact: true }).click();
         const queued = await queuedResponse;
         expect(queued.status(), await queued.text()).toBe(202);
         await expect(waiting).toBeVisible();
@@ -1857,20 +1868,9 @@ test("dataset JSON actions report their results and keep compiler feedback in on
         await compiler.close();
     }
     await expect(compilationFailed).toHaveAttribute("data-test-original-dialog", "true");
-    await expect(compilationFailed.locator(".vq-operation-message")).toHaveText("无法读取编译校验回执");
-    await expect(compilationFailed.locator(".vq-operation-message")).toHaveCSS("text-align", "center");
-    const proved = page.waitForResponse((response) => response.url().endsWith("/validation-receipt") && response.ok());
-    await compilationFailed.getByRole("button", { name: "重试", exact: true }).click();
-    await expect(compiled).toHaveAttribute("data-test-original-dialog", "true");
-    await expect(compiled.getByText("编译校验通过", { exact: true })).toBeVisible();
-    await expect(compiled.getByText("编译已结束 · 通过", { exact: true })).toHaveCount(0);
-    const proof = await (await proved).json();
-    for (const value of [proof.id, proof.engineVersion, proof.sourceHash, proof.compiledBundleSha256]) {
-        await expect(compiled).not.toContainText(value);
-    }
-    await compiled.getByRole("button", { name: "确定", exact: true }).click();
-    await expect(compiled).toBeHidden();
-    await expect(compile).toBeFocused();
+    expect(publications).toEqual([]);
+    await compilationFailed.getByRole("button", { name: "确定", exact: true }).click();
+    await expect(page.getByRole("button", { name: "发布版本", exact: true })).toBeFocused();
     await chooseLanguage(page, "en");
     const succeeded = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     const failed = page.getByRole("dialog", { name: "Operation failed", exact: true });
@@ -1878,12 +1878,18 @@ test("dataset JSON actions report their results and keep compiler feedback in on
 
     await expect(save).toHaveClass(/\bvq-btn-secondary\b/u);
     await expect(publish).toHaveClass(/\bvq-btn-primary\b/u);
-    let requeued = 0;
-    page.on("request", (request) => {
-        if (request.method() === "POST" && request.url().endsWith(`/${id}/validate`)) requeued++;
-    });
+    const proved = page.waitForResponse((response) => response.url().endsWith("/validation-receipt") && response.ok());
     const published = page.waitForResponse((response) => response.url().endsWith(`/${id}/publish`));
-    await publish.click();
+    const retryCompiler = await managedCompiler(page, { workspaceId }, "dataset-json-retry");
+    const retryJob = await queueValidation(page, true);
+    await withCleanup(async () => {
+        await retryCompiler.compileValidation(retryJob.id);
+    }, retryCompiler.close);
+    const proof = await (await proved).json();
+    expect(proof.jobId).toBe(retryJob.id);
+    for (const value of [proof.id, proof.engineVersion, proof.sourceHash, proof.compiledBundleSha256]) {
+        await expect(succeeded).not.toContainText(value);
+    }
     const versionResponse = await published;
     expect(versionResponse.status(), await versionResponse.text()).toBe(201);
     const version = await versionResponse.json();
@@ -1896,11 +1902,11 @@ test("dataset JSON actions report their results and keep compiler feedback in on
         await expect(succeeded).not.toContainText(value);
     }
     await acknowledgeOperation(page, "Version published");
-    expect(requeued).toBe(0);
+    expect(publications).toEqual([proof.id]);
     await page.getByRole("tab", { name: "Versions", exact: true }).click();
     const versions = page.getByRole("tabpanel", { name: "Versions", exact: true });
     await expect(versions.getByRole("combobox", { name: "Base version" })).toHaveValue(
-        `v${version.versionNo} · ${version.id.slice(-12)}`,
+        `v${version.versionNo} ${version.id.slice(-12)}`,
     );
     await page.getByRole("tab", { name: "Data (JSON)", exact: true }).click();
 
@@ -1923,13 +1929,14 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     await acknowledgeOperation(page, "Saved");
     await page.getByRole("tab", { name: "Data (Form)", exact: true }).click();
     const form = page.getByRole("tabpanel", { name: "Data (Form)", exact: true });
-    const badJob = await queueValidation(page);
+    const badJob = await queueValidation(page, true);
     const badCompiler = await managedCompiler(page, { workspaceId }, "dataset-json-diagnostics");
     await withCleanup(badCompiler.compile, badCompiler.close);
     await expect(failed.getByRole("list", { name: "Compiler diagnostics" })).toContainText("DUPLICATE_ID");
     await acknowledgeOperation(page, "Compilation validation failed", "failed");
     await expect(form.getByText("DUPLICATE_ID", { exact: true })).toHaveCount(0);
-    await expect(form.getByRole("button", { name: "Publish version", exact: true })).toBeDisabled();
+    await expect(form.getByRole("button", { name: "Publish version", exact: true })).toBeEnabled();
+    expect(publications).toEqual([proof.id]);
     const status = await page.request.get(`/api/v1/workspaces/${workspaceId}/jobs/${badJob.id}`);
     expect(await status.json()).toMatchObject({ state: "FINISHED", outcome: "FAILED" });
 });
@@ -2138,10 +2145,7 @@ test("copy dataset opens an independent target draft", async ({ page }) => {
     const dialog = page.getByRole("dialog", { name: "Copy dataset" });
     await dialog.getByRole("combobox", { name: "Source workspace", exact: true }).fill(scope.key);
     await page.getByRole("option", { name: scope.key, exact: true }).click();
-    await selectResourceOption(
-        dialog.getByLabel("Published version"),
-        `source-data · SOURCE-DATA · v${version.versionNo}`,
-    );
+    await selectResourceOption(dialog.getByLabel("Published version"), `source-data SOURCE-DATA v${version.versionNo}`);
     await dialog.getByLabel("Key", { exact: true }).fill("checkout.copied-data");
     await dialog.getByLabel("Name", { exact: true }).fill("Copied data");
     const response = page.waitForResponse(
@@ -2297,7 +2301,7 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
         const sample = tree ? "root,,0,x,y" : `${row}x,y`;
         await input.fill(`${header},extra\n${sample}`);
         const previewTable = page.getByRole("table", { name: "Import preview" });
-        await expect(previewTable.getByRole("columnheader", { name: "extra (string)", exact: true })).toBeVisible();
+        await expect(previewTable.getByRole("columnheader", { name: "extra (String)", exact: true })).toBeVisible();
         await expect(previewTable.getByRole("cell", { name: "y", exact: true })).toBeVisible();
         await expect(apply).toBeEnabled();
         expect(await (await page.request.get(url)).json()).toEqual(original);
@@ -2380,7 +2384,7 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
             await page.getByRole("button", { name: "Add field", exact: true }).click();
             const price = page.getByRole("dialog", { name: "Add field", exact: true });
             await price.getByRole("textbox", { name: "Field name", exact: true }).fill("price.usd");
-            await selectResourceOption(price.getByRole("combobox", { name: "Field type", exact: true }), "number");
+            await selectResourceOption(price.getByRole("combobox", { name: "Field type", exact: true }), "Number");
             await price.getByRole("checkbox", { name: "Required", exact: true }).uncheck();
             await price.getByRole("checkbox", { name: "Nullable", exact: true }).check();
             await price.getByRole("button", { name: "Apply", exact: true }).click();
@@ -2398,7 +2402,7 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
                 mimeType: "application/json",
                 buffer: Buffer.alloc(uploadLimit + 1),
             });
-            await expect(page.getByRole("alert")).toContainText("DATASET_SIZE_LIMIT");
+            await acknowledgeOperation(page, "DATASET_SIZE_LIMIT", "failed");
             await expect(apply).toBeDisabled();
             const payload = Buffer.from(JSON.stringify(imported));
             const buffer = Buffer.alloc(uploadLimit, " ");
@@ -2613,8 +2617,27 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     await acknowledgeOperation(page, "Resource created");
     const editor = page.getByRole("article");
     await expect(editor.getByLabel("HTTP path")).toHaveValue("/items");
+    await selectResourceOption(editor.getByLabel("Pagination", { exact: true }), "Cursor");
+    const maxPages = editor.getByRole("spinbutton", { name: "Maximum pages", exact: true });
+    await expect(maxPages).not.toHaveAttribute("max", /.+/);
+    await expect(maxPages).toHaveValue("");
+    await maxPages.fill("1001");
+    const paged = await saveDraft(page);
+    expect(paged).not.toHaveProperty("httpDatasetMaxPages");
+    const draftPath = `/api/v1/workspaces/${scope.workspaceId}/resources/${paged.resourceId}/draft`;
+    for (const count of [0, 1.5, -1]) {
+        const content = JSON.parse(JSON.stringify(paged.content));
+        content.document.source.pagination.maxPages = count;
+        const result = await page.request.put(draftPath, {
+            headers: scope.headers,
+            data: { revision: paged.revision, content },
+        });
+        expect(result.status()).toBe(422);
+    }
+    expect(await (await page.request.get(draftPath)).json()).toEqual(paged);
+    await selectResourceOption(editor.getByLabel("Pagination", { exact: true }), "No pagination");
     await selectResourceOption(editor.getByLabel("HTTP method"), "POST");
-    await selectResourceOption(editor.getByLabel("Body format"), "RAW");
+    await selectResourceOption(editor.getByLabel("Body format"), "Raw text");
     await editor.getByLabel("Raw UTF-8 body").fill("雪 +");
     expect((await saveDraft(page)).content.document).toMatchObject({ source: { body: { raw: "雪 +" } } });
     const addPair = async (kind: "form" | "query", value: string) => {
@@ -2625,12 +2648,88 @@ test("edits and previews HTTP datasets", async ({ page }) => {
         await dialog.getByRole("textbox", { name: "Value", exact: true }).fill(value);
         await dialog.getByRole("button", { name: "Apply", exact: true }).click();
     };
-    await selectResourceOption(editor.getByLabel("Body format"), "FORM");
+    await selectResourceOption(editor.getByLabel("Body format"), "Form");
     await addPair("form", "雪 +");
     expect((await saveDraft(page)).content.document).toMatchObject({
         source: { body: { form: [{ name: "q", value: "雪 +" }] } },
     });
     await selectResourceOption(editor.getByLabel("HTTP method"), "GET");
+    // A visible editor alone does not prove the expression can survive schema validation or a reload.
+    await selectResourceOption(editor.getByLabel("Authentication mode"), "Signed");
+    const editSignature = editor.getByRole("button", { name: "Edit signature input" });
+    const sheet = page.getByRole("dialog", { name: "Edit signature input" });
+    await editSignature.click();
+    await sheet.getByRole("radio", { name: "Join in order", exact: true }).check();
+    await sheet.getByLabel("Separator").fill("|");
+    const steps = sheet.locator(".vq-signature-step");
+    await steps.nth(1).click();
+    await selectResourceOption(sheet.getByLabel("Part 1"), "HTTP path");
+    await steps.first().click();
+    await sheet.getByRole("button", { name: "Add part" }).click();
+    await selectResourceOption(sheet.getByLabel("Part 2"), "SHA-256");
+    await sheet.getByRole("button", { name: "Apply" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText(/SCHEMA_VIOLATION/)).toHaveCount(0);
+    await expect(editor.locator(".vq-signature-value")).toHaveText(
+        "Join in order (2) · HTTP path + SHA-256 (Query string)",
+    );
+    await expect(editor.getByRole("status").filter({ hasText: "Applied to form" })).toBeVisible();
+    const signed = (await saveDraft(page)).content;
+    expect(signed.document).toMatchObject({
+        source: {
+            auth: {
+                kind: "SIGNED",
+                input: {
+                    op: "JOIN",
+                    separator: "|",
+                    parts: [{ op: "PATH" }, { op: "SHA256", input: { op: "QUERY" } }],
+                },
+            },
+        },
+    });
+    await page.getByRole("tab", { name: "Data (JSON)", exact: true }).click();
+    for (const malformed of [[], { op: { code: "", name: "" } }]) {
+        const invalid = JSON.stringify(signed, (key, value) => (key === "input" ? malformed : value));
+        await replaceEditorJson(page, invalid);
+        await page.getByRole("button", { name: "Apply JSON", exact: true }).click();
+        await acknowledgeOperation(page, /Invalid signature expression/, "failed");
+        await expect(page.getByText(/SCHEMA_VIOLATION|must NOT have additional properties/)).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: "Discard JSON changes", exact: true }).click();
+    await acknowledgeOperation(page, "JSON changes discarded");
+    await page.getByRole("tab", { name: "Data (Form)", exact: true }).click();
+    // Observe the old registration through the service, independently of Playwright teardown cleanup.
+    const list = editor.getByRole("table", { name: "Query parameters", exact: true });
+    for (let attempt = 0; attempt < 3; attempt++) {
+        await expect(list).toHaveAttribute("aria-busy", "false");
+        const queryPage = page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+                url.pathname.includes("/table-queries/") &&
+                url.searchParams.get("rowType") === "query" &&
+                url.searchParams.get("q") === "beforeReload" &&
+                response.ok()
+            );
+        });
+        await editor.getByRole("searchbox", { name: "Query parameters", exact: true }).fill("beforeReload");
+        const previousQuery = (await queryPage).url();
+        expect((await page.request.get(previousQuery)).status()).toBe(200);
+        await page.reload();
+        await expect.poll(async () => (await page.request.get(previousQuery)).status()).toBe(404);
+        await expect(
+            editor.getByText("Join in order (2) · HTTP path + SHA-256 (Query string)", { exact: true }),
+        ).toBeVisible();
+        await expect(editor.locator(".vq-http-request-lists").getByRole("alert")).toHaveCount(0);
+    }
+    await editSignature.click();
+    await expect(sheet.getByLabel("Separator")).toHaveValue("|");
+    await expect(steps).toHaveCount(4);
+    await steps.last().click();
+    await expect(sheet.getByRole("combobox", { name: "Input for SHA-256" })).toContainText("Query string");
+    await steps.nth(2).click();
+    await expect(sheet.getByRole("combobox", { name: "Part 2", exact: true })).toContainText("SHA-256");
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await selectResourceOption(editor.getByLabel("Authentication mode"), "None");
     await addPair("query", "first");
     await addPair("query", "");
     const saved = await saveDraft(page);
@@ -2639,14 +2738,63 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     await editor.getByRole("button", { name: "Preview mapped rows" }).click();
     expect((await response).status()).toBe(422);
     await acknowledgeOperation(page, "Dataset unavailable", "failed");
-    const base = "/api/v1/workspaces/" + scope.workspaceId;
-    const { environment } = await planAssets(page, scope);
-    await editor.getByLabel("Environment version", { exact: true }).fill(environment.version.id);
-    const pub = await withDatasetSource(page, scope, environment.version.id, async (api, connection, credentialId) => {
-        await editor.getByLabel("Connection version", { exact: true }).fill(connection);
-        await selectResourceOption(editor.getByLabel("Authentication mode"), "BEARER");
-        await editor.getByLabel("Credential reference").fill("browser_catalog");
-        await editor.getByLabel("Credential version").fill(credentialId);
+    const selectVersion = async (name: string, id: string) => {
+        const input = editor.getByRole("combobox", { name, exact: true });
+        await input.click();
+        await input.fill(id);
+        await page
+            .getByRole("option")
+            .filter({ hasText: id.slice(-12) })
+            .click();
+    };
+    const direct = createServer((req, res) => {
+        if (req.url !== "/items?q=first&q=" || req.headers.authorization) return res.writeHead(403).end();
+        res.writeHead(200, { "Content-Type": "application/json" }).end(
+            JSON.stringify({ items: [{ id: "direct", name: "Direct" }] }),
+        );
+    });
+    direct.listen(0, "127.0.0.1");
+    await once(direct, "listening");
+    const environment = await (async () => {
+        try {
+            const address = direct.address();
+            if (!address || typeof address === "string") throw new Error("Expected a loopback address");
+            const { environment } = await planAssets(page, scope, "http://127.0.0.1:" + address.port);
+            await selectVersion("Environment version", environment.version.id);
+            const directDraft = await saveDraft(page);
+            expect(directDraft.content.document).toMatchObject({
+                source: { connectionRef: null, environmentVersionId: environment.version.id },
+            });
+            const result = page.waitForResponse((item) => item.url().endsWith("/http-preview"));
+            await editor.getByRole("button", { name: "Preview mapped rows" }).click();
+            const ok = await result;
+            expect(ok.status(), await ok.text()).toBe(200);
+            await acknowledgeOperation(page, "Mapped rows · 1");
+            return environment;
+        } finally {
+            direct.close();
+            direct.closeAllConnections();
+        }
+    })();
+    const pub = await withDatasetSource(page, scope, environment.version.id, async (_api, connection, credentialId) => {
+        await selectVersion("Connection version", connection);
+        await selectResourceOption(editor.getByLabel("Authentication mode"), "Bearer");
+        const version = editor.getByRole("combobox", { name: "Credential version", exact: true });
+        await expect(version).toBeDisabled();
+        const versionRequest = page.waitForRequest((request) => {
+            const url = new URL(request.url());
+            return (
+                url.pathname.endsWith("/credentials") &&
+                url.searchParams.get("secretRef") === "browser_catalog" &&
+                !url.searchParams.has("distinctRef")
+            );
+        });
+        await selectVersion("Credential reference", "browser_catalog");
+        await selectVersion("Credential version", credentialId);
+        const filters = new URL((await versionRequest).url()).searchParams;
+        expect(filters.get("identityId")).toBe("dataset:" + connection);
+        expect(filters.get("revoked")).toBe("false");
+        await expect(version).toHaveValue(credentialId.slice(-12));
         const result = page.waitForResponse((item) => item.url().endsWith("/http-preview"));
         await editor.getByRole("button", { name: "Preview mapped rows" }).click();
         const ok = await result;
@@ -2661,23 +2809,21 @@ test("edits and previews HTTP datasets", async ({ page }) => {
         expect(JSON.stringify(bound)).not.toContain("browser-only-material");
         expect(bound.content.document).toMatchObject({
             source: {
+                connectionRef: connection,
+                environmentVersionId: environment.version.id,
+                auth: { kind: "BEARER", secretRef: "browser_catalog", secretVersionId: credentialId },
                 query: [
                     { name: "q", value: "first" },
                     { name: "q", value: "" },
                 ],
             },
         });
-        const job = await queueValidation(page);
         const compiler = await managedCompiler(page, scope);
-        await withCleanup(compiler.compile, compiler.close);
-        await acknowledgeOperation(page, "Compilation validated");
-        const receipt = await (await page.request.get(base + "/jobs/" + job.id + "/validation-receipt")).json();
-        const pub = await page.request.post(api + base + "/resources/" + bound.resourceId + "/publish", {
-            headers: scope.headers,
-            data: { revision: receipt.revision, validationReceiptId: receipt.id },
-        });
-        expect(pub.status(), await pub.text()).toBe(201);
-        return pub;
+        try {
+            return await compiler.publish();
+        } finally {
+            await compiler.close();
+        }
     });
     const { workspaceId: target } = await createWorkspace(page.request, scope.headers, {
         key: `remote-copy-${randomUUID()}`,
@@ -2687,7 +2833,7 @@ test("edits and previews HTTP datasets", async ({ page }) => {
         headers: scope.headers,
         data: {
             sourceWorkspaceId: scope.workspaceId,
-            sourceDatasetVersionId: (await pub.json()).id,
+            sourceDatasetVersionId: pub.id,
             key: "COPY",
             name: "copy",
         },
@@ -2697,8 +2843,9 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     await page.reload();
     await chooseWorkspace(page, target);
     await page.getByRole("link", { name: "Manage copy (COPY)", exact: true }).click();
-    await expect(editor.getByLabel("Connection version", { exact: true })).toHaveValue("");
-    await expect(editor.getByLabel("Credential version")).toHaveValue("");
+    for (const name of ["Connection version", "Environment version"])
+        await expect(editor.getByRole("combobox", { name, exact: true })).toHaveValue("");
+    await expect(editor.getByRole("combobox", { name: "Credential version", exact: true })).toHaveValue("");
     const copiedQuery = editor.getByRole("table", { name: "Query parameters", exact: true });
     await expect(copiedQuery.getByRole("row").nth(1)).toContainText("first");
     await closeResourceEditor(page);
@@ -2707,7 +2854,7 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     await page.reload();
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", scope.workspaceId);
     const httpCase = await createResource(page, "CASE", "http-source-arguments");
-    const remoteId = (await pub.json()).id;
+    const remoteId = pub.id;
     await applyDocument(page, {
         kind: "CASE",
         document: {

@@ -29,7 +29,8 @@ export function useConversationHistory(options: Options) {
                 const params = { page: requirePresent(earliest) + index, size: 100 };
                 return {
                     queryKey: [...options.queryKey, { ...params, q: undefined }],
-                    queryFn: ({ signal }: { signal: AbortSignal }) => options.queryFn({ pageParam: params, signal }),
+                    queryFn: ({ signal }: { signal: AbortSignal }) =>
+                        options.queryFn({ pageParam: params, signal, unpaged: false }),
                 };
             },
         ),

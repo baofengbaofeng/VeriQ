@@ -16,6 +16,7 @@ test("deleted rows cannot write through stale indices and import previews query 
 import React, {useState} from "react";
 import {createRoot} from "react-dom/client";
 import {TemporaryTableScope, useTemporaryTable} from "/src/features/temporary-tables/temporary-table.tsx";
+import {OperationFeedbackProvider} from "/src/components/operation-feedback.tsx";
 import {ImportRows} from "/src/features/resources/datasets/DatasetImportRows.tsx";
 import {DatasetFields} from "/src/features/resources/datasets/DatasetFields.tsx";
 import {FormProvider,useForm} from "react-hook-form";
@@ -60,7 +61,7 @@ const dataset = {schemaVersion:"2.0",shape:"TABLE",fields:{
 const root = createRoot(document.querySelector("main"));
 const client = new QueryClient();
 const scope = child => <QueryClientProvider client={client}>
-  <TemporaryTableScope workspaceId="test" transport={transport}>{child}</TemporaryTableScope>
+  <OperationFeedbackProvider><TemporaryTableScope workspaceId="test" transport={transport}>{child}</TemporaryTableScope></OperationFeedbackProvider>
 </QueryClientProvider>;
 window.showImport = () => {hold=false; root.render(scope(<ImportRows dataset={dataset} readOnly={false}
   allowTableExport={false} apply={()=>{}}/>));};
@@ -154,7 +155,7 @@ void appI18n.changeLanguage("en").then(()=>root.render(scope(<Editing/>)));
         await page.getByRole("textbox", { name: "Import text" }).fill(JSON.stringify(rowsToImport));
         const preview = page.getByRole("table", { name: "Import preview", exact: true });
         await preview.getByRole("cell", { name: "row_0", exact: true }).waitFor();
-        await preview.getByRole("columnheader", { name: "text (string)", exact: true }).waitFor();
+        await preview.getByRole("columnheader", { name: "text (String)", exact: true }).waitFor();
         const section = page.locator(".vq-data-table").filter({ has: preview });
         await section.getByRole("button", { name: "3", exact: true }).click();
         await preview.getByRole("cell", { name: "row_20", exact: true }).waitFor();

@@ -10,7 +10,7 @@ pub(super) async fn workspace_file(
     let uid = auth::actor(&mut tx, r).await?;
     let grant = auth::access(&mut tx, uid, wid).await?;
     checked(grant.download && grant.environment, FORBIDDEN)?;
-    let hash:Vec<u8>=query_scalar("SELECT f.digest FROM artifacts f JOIN attempts a ON a.workspace_id=f.workspace_id AND a.id=f.attempt_id
+    let hash:Vec<u8>=query_scalar("SELECT f.digest FROM veriq_artifacts f JOIN veriq_attempts a ON a.workspace_id=f.workspace_id AND a.id=f.attempt_id
         WHERE f.workspace_id=? AND a.public_id=? AND f.public_id=? AND f.deleted=0 AND a.deleted=0").bind(grant.w).bind(aid).bind(artifact).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     deliver(r, aid, &hex::encode(hash), Some(wid)).await
@@ -23,7 +23,7 @@ async fn deliver(r: &Request<'_>, aid: &str, hash: &str, wid: Option<&str>) -> R
     let uid = auth::actor(&mut tx, r).await?;
     auth::report_scope(&mut tx, r, aid).await?;
     let expected = hex::decode(hash).map_err(|_| INVALID)?;
-    let key:String=query_scalar("SELECT f.object_key FROM artifacts f JOIN attempts a ON a.id=f.attempt_id JOIN effective_memberships m ON m.workspace_id=a.workspace_id JOIN workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.digest=? AND m.account_id=? AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('download')) AND w.deleted=0 AND f.deleted=0 FOR SHARE").bind(aid).bind(&expected).bind(uid).fetch_one(&mut *tx).await?;
+    let key:String=query_scalar("SELECT f.object_key FROM veriq_artifacts f JOIN veriq_attempts a ON a.id=f.attempt_id JOIN veriq_effective_memberships m ON m.workspace_id=a.workspace_id JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.digest=? AND m.account_id=? AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('download')) AND w.deleted=0 AND f.deleted=0 FOR SHARE").bind(aid).bind(&expected).bind(uid).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     let bytes = r.app.store.get(&key).await?;
     let verified =
@@ -38,7 +38,7 @@ async fn deliver(r: &Request<'_>, aid: &str, hash: &str, wid: Option<&str>) -> R
         let current = auth::access(&mut tx, uid, wid).await?;
         checked(current.environment && current.download, FORBIDDEN)?;
     }
-    let workspace:i64=query_scalar("SELECT f.workspace_id FROM artifacts f JOIN attempts a ON f.attempt_id=a.id JOIN effective_memberships m ON m.workspace_id=f.workspace_id JOIN workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.object_key=? AND f.digest=UNHEX(?) AND f.deleted=0 AND m.account_id=? AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('download')) AND w.deleted=0 FOR SHARE").bind(aid).bind(&key).bind(hash).bind(uid).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
+    let workspace:i64=query_scalar("SELECT f.workspace_id FROM veriq_artifacts f JOIN veriq_attempts a ON f.attempt_id=a.id JOIN veriq_effective_memberships m ON m.workspace_id=f.workspace_id JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE a.public_id=? AND a.evidence NOT IN ('RETIRING','RETIRED') AND f.object_key=? AND f.digest=UNHEX(?) AND f.deleted=0 AND m.account_id=? AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('download')) AND w.deleted=0 FOR SHARE").bind(aid).bind(&key).bind(hash).bind(uid).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
     audit(
         &mut tx,
         workspace,

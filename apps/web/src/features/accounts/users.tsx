@@ -3,8 +3,7 @@ import { PageLoading } from "../../components/PageLoading";
 /**
  * The user management page is owned by the current system administrator identity; the list keeps the submitted
  * filters and current page number, and operation results appear only after server confirmation.
- * One-time reset links remain in this page's component state and are discarded after sign-out, loss of
- * administrator permission, or closing the page.
+ * A reset link lives only in the current administrator's dialog and is dropped on dismissal or unmount.
  */
 
 import { TableActionCell, RowActions, TableActionHeader } from "../../components/TableActions";
@@ -17,7 +16,8 @@ import { copyForAudit, useUiAudit } from "../audit/audit-context";
 import { Avatar, Button, Field, Input, Select, SelectItem, ToggleSwitch } from "../../components";
 import { TableFilters } from "../../components/TableFilters";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useDisplayTimestamp } from "../../i18n/display-time-zone";
+import { OneTimeTokenField } from "../../components/OneTimeTokenField";
 import { defaultTablePageSize } from "../../lib/page-query";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
@@ -64,8 +64,7 @@ export function AdminUsers() {
 function UserDirectory({ userId }: { userId: string }) {
     const action = useAction();
     const recordAudit = useUiAudit();
-    const { language } = useAppLocale();
-    const timeZone = useDisplayTimeZone();
+    const displayTime = useDisplayTimestamp();
     const [users, setUsers] = useState<User[] | null>(null);
     const [listing, setListing] = useState(true);
     const [failure, setFailure] = useState<ListFailure>();
@@ -161,23 +160,19 @@ function UserDirectory({ userId }: { userId: string }) {
         );
     }
 
-    /**
-     * A link returned by the network is delivered to the inline copy area only while the current directory is
-     * alive; the operation result carries only the issued summary and must not be written back into an old filter
-     * scope.
-     */
+    /** Deliver the link directly to its dialog only while the requesting directory is still active. */
     function issueResetLink(targetId: string, trigger: HTMLButtonElement) {
         if (targetId === userId) return;
         const request = owner.current;
         void action.submit(
-            async (complete) => {
+            async () => {
                 const issued = await accountApi.resetLink(targetId);
-                if (!request.controller.signal.aborted && complete("Reset link generated.")) {
+                if (!request.controller.signal.aborted) {
                     resetTrigger.current = trigger;
                     setLink(issued);
                 }
             },
-            { waitingFrom: trigger, signal: request.controller.signal },
+            { waitingFrom: trigger, signal: request.controller.signal, dismissible: false },
         );
     }
 
@@ -216,27 +211,7 @@ function UserDirectory({ userId }: { userId: string }) {
     const pageSize = filters.size ?? defaultTablePageSize;
 
     return (
-        <Panel
-            title={tx("Users")}
-            hideTitle
-            action={
-                <Button
-                    ref={createTrigger}
-                    className="vq-admin-user-create-trigger"
-                    size="regular"
-                    aria-disabled={locked}
-                    onClick={() => {
-                        if (locked) return;
-                        setCreateOpen(true);
-                    }}
-                >
-                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                        <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
-                    {tx("Create user")}
-                </Button>
-            }
-        >
+        <Panel title={tx("Users")} hideTitle>
             <FormDialog
                 open={createOpen}
                 onOpenChange={setCreateOpen}
@@ -249,47 +224,58 @@ function UserDirectory({ userId }: { userId: string }) {
             </FormDialog>
             <Notice error={action.error} />
             {link && (
-                <aside className="vq-admin-reset-link" aria-labelledby="vq-admin-reset-title">
-                    <h2 id="vq-admin-reset-title">{tx("One-time reset link")}</h2>
-                    <p>
-                        {tx("Expires ")}
-                        {new Date(link.expiresAt).toLocaleString(language === "zh" ? "zh-CN" : "en", {
-                            timeZone,
-                        })}
-                        {tx(". Share privately with this user.")}
-                    </p>
-                    <div className="vq-admin-user-actions">
-                        <Input aria-label={tx("Reset link")} readOnly value={link.url} />
-                        <Button
-                            tone="secondary"
-                            disabled={locked}
-                            onClick={() =>
-                                void action.submit(async (complete) => {
-                                    await copyForAudit(recordAudit, "copyPasswordResetLink", link.url);
-                                    complete("Link copied.");
-                                })
-                            }
-                        >
-                            {tx("Copy link")}
-                        </Button>
-                        <Button
-                            tone="ghost"
-                            onClick={() => {
-                                setLink(undefined);
-                                const trigger = resetTrigger.current;
-                                if (trigger?.isConnected && !trigger.disabled) trigger.focus();
-                                else createTrigger.current?.focus();
-                                resetTrigger.current = null;
-                            }}
-                        >
-                            {tx("Dismiss")}
-                        </Button>
-                    </div>
-                </aside>
+                <FormDialog
+                    open
+                    size="large"
+                    title={tx("One-time reset link")}
+                    description={tx("Reset link expiry", { time: displayTime(link.expiresAt) })}
+                    onOpenChange={(open) => {
+                        if (!open) setLink(undefined);
+                    }}
+                    onAfterClose={() => {
+                        const trigger = resetTrigger.current;
+                        resetTrigger.current = null;
+                        const target = trigger?.isConnected && !trigger.disabled ? trigger : createTrigger.current;
+                        target?.focus({ preventScroll: true });
+                    }}
+                >
+                    <OneTimeTokenField
+                        token={link.url}
+                        label={tx("Reset link")}
+                        hideLabel
+                        copyLabel={tx("Copy link")}
+                        copiedLabel={tx("Reset link copied")}
+                        copyError={tx("Reset link copy failed")}
+                        copiedDurationMs={2000}
+                        copyValue={(url) => copyForAudit(recordAudit, "copyPasswordResetLink", url)}
+                    />
+                </FormDialog>
             )}
             <form aria-label={tx("User list filters")} className="vq-admin-user-list" onSubmit={submitSearch}>
                 <button type="submit" hidden />
                 <DataTable
+                    actions={
+                        <Button
+                            ref={createTrigger}
+                            className="vq-admin-user-create-trigger"
+                            size="regular"
+                            aria-disabled={locked}
+                            onClick={() => {
+                                if (locked) return;
+                                setCreateOpen(true);
+                            }}
+                        >
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                                <path
+                                    d="M8 3v10M3 8h10"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                />
+                            </svg>
+                            {tx("Create user")}
+                        </Button>
+                    }
                     label={tx("All users")}
                     searchLabel={tx("Search email or display name")}
                     searchMaxLength={254}

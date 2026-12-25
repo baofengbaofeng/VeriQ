@@ -29,6 +29,7 @@ struct Filter {
     q: String,
     sort: String,
     archived: Option<bool>,
+    suite_resource_id: Option<Uuid>,
     purpose: Option<String>,
     ids: Option<String>,
     overlap_policy: Option<String>,
@@ -69,8 +70,8 @@ fn fields(f: &Filter, matrix: bool) -> Result<(i64, i64, String)> {
     }
     Ok((page, size, sort.join(",")))
 }
-const FROM:&str=" FROM execution_plans p JOIN console_plans cp ON cp.workspace_id=p.workspace_id AND cp.plan_id=p.id
- JOIN publications v ON v.id=p.publication_id AND v.workspace_id=p.workspace_id WHERE p.workspace_id=? AND cp.deleted=0";
+const FROM:&str=" FROM veriq_execution_plans p JOIN veriq_console_plans cp ON cp.workspace_id=p.workspace_id AND cp.plan_id=p.id
+ JOIN veriq_publications v ON v.id=p.publication_id AND v.workspace_id=p.workspace_id WHERE p.workspace_id=? AND cp.deleted=0";
 const SELECT: &str = "SELECT p.*,v.public_id AS suite,v.revision AS suite_no,cp.overlap_policy,cp.retries,cp.devices";
 fn project(row: &MySqlRow, wid: &str) -> Result<Value> {
     let axes: Value = row.try_get("matrix")?;
@@ -88,6 +89,7 @@ async fn list(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
     let f: Filter = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     checked(f.revision.is_none(), INVALID)?;
     let (page, size, order) = fields(&f, false)?;
+    let suite = f.suite_resource_id.map(|id| id.to_string());
     let ids = device_access::selected_ids(f.ids.as_deref(), 50)?;
     let eligibility = match f.purpose.as_deref() {
         None => "1=1",
@@ -98,7 +100,14 @@ async fn list(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
         _ => return Err(INVALID),
     };
     let scope = format!(
-        "{FROM} AND {eligibility} AND (? IS NULL OR FIND_IN_SET(p.public_id,?)) AND LOCATE(?,p.name)>0 AND (? IS NULL OR p.deleted=?) AND (? IS NULL OR cp.overlap_policy=?)"
+        "{FROM} AND {eligibility} AND (? IS NULL OR FIND_IN_SET(p.public_id,?)) AND LOCATE(?,p.name)>0
+         AND (? IS NULL OR p.deleted=?) AND (? IS NULL OR cp.overlap_policy=?)
+         AND (? IS NULL OR EXISTS (
+            SELECT 1 FROM veriq_resource_versions rv
+            JOIN veriq_authoring_resources ar ON ar.workspace_id=rv.workspace_id AND ar.id=rv.resource_id
+            WHERE rv.workspace_id=v.workspace_id AND rv.public_id=v.public_id AND rv.deleted=0
+              AND ar.kind='SUITE' AND ar.public_id=? AND ar.deleted=0
+         ))"
     );
     let bind = |stmt| {
         query(stmt)
@@ -110,6 +119,8 @@ async fn list(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str) -> Result<Res
             .bind(f.archived)
             .bind(&f.overlap_policy)
             .bind(&f.overlap_policy)
+            .bind(&suite)
+            .bind(&suite)
     };
     let count = format!("SELECT COUNT(*) AS n {scope}");
     let rows = format!("{SELECT}{scope} ORDER BY {order} LIMIT ? OFFSET ?");
@@ -190,8 +201,8 @@ async fn write_plan(
         eligible(db, a, &devices).await?.len() == input.runtime_ids.len(),
         FORBIDDEN,
     )?;
-    let publication:i64=query_scalar("SELECT p.id FROM publications p JOIN resource_versions v ON v.public_id=p.public_id AND v.workspace_id=p.workspace_id
-        JOIN authoring_resources ar ON ar.id=v.resource_id AND ar.workspace_id=v.workspace_id
+    let publication:i64=query_scalar("SELECT p.id FROM veriq_publications p JOIN veriq_resource_versions v ON v.public_id=p.public_id AND v.workspace_id=p.workspace_id
+        JOIN veriq_authoring_resources ar ON ar.id=v.resource_id AND ar.workspace_id=v.workspace_id
         WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0 AND ar.kind='SUITE' AND ar.archived=0 AND ar.deleted=0 AND v.deleted=0 FOR SHARE")
         .bind(a.w).bind(input.suite_version_id.to_string()).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
     let matrix = json!([{"environmentVersionId":input.environment_version_id,"roleKeys":input.role_keys,"browsers":input.browsers,"variables":input.variables}]);
@@ -199,15 +210,15 @@ async fn write_plan(
     let key = pid.map_or_else(id, str::to_owned);
     veriq_assets::execution::prepare(db, a.w, publication, &key, &matrix).await?;
     if let Some(pk) = existing {
-        query("UPDATE execution_plans SET name=?,publication_id=?,matrix=?,revision=revision+1,updated_by=? WHERE id=? AND workspace_id=?")
+        query("UPDATE veriq_execution_plans SET name=?,publication_id=?,matrix=?,revision=revision+1,updated_by=? WHERE id=? AND workspace_id=?")
             .bind(input.name).bind(publication).bind(matrix).bind(a.uid).bind(pk).bind(a.w).execute(&mut *db).await?;
-        query("UPDATE console_plans SET devices=?,overlap_policy=?,retries=?,updated_by=? WHERE workspace_id=? AND plan_id=?")
+        query("UPDATE veriq_console_plans SET devices=?,overlap_policy=?,retries=?,updated_by=? WHERE workspace_id=? AND plan_id=?")
             .bind(devices).bind(input.overlap_policy).bind(input.max_case_retries).bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
     } else {
-        let pk=query("INSERT INTO execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by)
+        let pk=query("INSERT INTO veriq_execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by)
             VALUES(?,?,?,?,?,0,'UTC','00:00:00','FIRST','SKIP',NULL,?,?)")
             .bind(&key).bind(a.w).bind(publication).bind(input.name).bind(matrix).bind(a.uid).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
-        query("INSERT INTO console_plans(workspace_id,plan_id,devices,overlap_policy,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
+        query("INSERT INTO veriq_console_plans(workspace_id,plan_id,devices,overlap_policy,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
             .bind(a.w).bind(pk).bind(devices).bind(input.overlap_policy).bind(input.max_case_retries).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     }
     audit(
@@ -231,6 +242,7 @@ async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<
     let (page, size, order) = fields(&f, true)?;
     checked(
         f.ids.is_none()
+            && f.suite_resource_id.is_none()
             && f.purpose.is_none()
             && f.archived.is_none()
             && f.overlap_policy.is_none()
@@ -264,6 +276,40 @@ async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<
         "items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size}),
     ))
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Trigger {
+    #[serde(default, deserialize_with = "required_when_present")]
+    revision: Option<i64>,
+    #[serde(default)]
+    file_overrides: Vec<Replacement>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Replacement {
+    default_id: Uuid,
+    version_id: Uuid,
+}
+impl Trigger {
+    fn files(&self) -> Result<std::collections::BTreeMap<Uuid, Uuid>> {
+        checked(
+            self.revision.is_none_or(|v| v > 0)
+                && (self.file_overrides.is_empty() || self.revision.is_some())
+                && self.file_overrides.len() <= veriq_assets::execution::files::MAX_FILES,
+            INVALID,
+        )?;
+        let mut files = std::collections::BTreeMap::new();
+        for change in &self.file_overrides {
+            checked(
+                !change.default_id.is_nil()
+                    && !change.version_id.is_nil()
+                    && files.insert(change.default_id, change.version_id).is_none(),
+                INVALID,
+            )?;
+        }
+        Ok(files)
+    }
+}
 pub(super) async fn trigger(
     db: &mut Db,
     r: &Request<'_>,
@@ -273,8 +319,12 @@ pub(super) async fn trigger(
     delegation: Option<(i64, i64)>,
 ) -> Result<Response> {
     checked(a.execute, FORBIDDEN)?;
-    let input: Value = parse(r.body)?;
-    checked(input.as_object().is_some_and(|o| o.is_empty()), INVALID)?;
+    let input: Trigger = parse(r.body)?;
+    let files = input.files()?;
+    checked(
+        files.is_empty() || (delegation.is_none() && a.edit),
+        FORBIDDEN,
+    )?;
     let request = header(r.headers, "idempotency-key").ok_or(INVALID)?;
     checked(
         r.headers.get_all("idempotency-key").iter().count() == 1
@@ -282,10 +332,11 @@ pub(super) async fn trigger(
         INVALID,
     )?;
     Ok(response(
-        start_plan(db, a, wid, pid, request, delegation, None).await?,
+        start_plan(db, a, wid, pid, request, delegation, input.revision, &files).await?,
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn start_plan(
     db: &mut Db,
     a: &Access,
@@ -294,9 +345,15 @@ async fn start_plan(
     request: &str,
     delegation: Option<(i64, i64)>,
     expected: Option<i64>,
+    files: &std::collections::BTreeMap<Uuid, Uuid>,
 ) -> Result<Value> {
     checked(a.execute, FORBIDDEN)?;
-    let hash = digest(veriq_crypto::canonical_json(json!([a.uid, pid, {}])));
+    let params = if files.is_empty() && expected.is_none() {
+        json!({})
+    } else {
+        json!({"revision":expected,"files":files})
+    };
+    let hash = digest(veriq_crypto::canonical_json(json!([a.uid, pid, params])));
     let plan = one(db, a.w, pid, true).await?;
     checked(
         !plan.try_get::<bool, _>("deleted")? && plan.try_get::<bool, _>("enabled")?,
@@ -309,7 +366,7 @@ async fn start_plan(
         )?;
     }
     let receipt = |decision: &str, rid: &str| json!({"decision":decision,"runId":rid,"statusUrl":format!("/api/v1/workspaces/{wid}/runs/{rid}")});
-    let prior=query("SELECT t.request_hash,t.devices,r.public_id FROM console_triggers t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id
+    let prior=query("SELECT t.request_hash,t.devices,r.public_id FROM veriq_console_triggers t JOIN veriq_runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id
         WHERE t.workspace_id=? AND t.request_key=? FOR SHARE").bind(a.w).bind(request).fetch_optional(&mut *db).await?;
     if let Some(row) = prior {
         checked(hash == row.try_get::<Vec<u8>, _>("request_hash")?, CONFLICT)?;
@@ -326,7 +383,7 @@ async fn start_plan(
         FORBIDDEN,
     )?;
     let pk: i64 = plan.try_get("id")?;
-    let busy=query("SELECT t.id FROM console_triggers t JOIN jobs j ON j.workspace_id=t.workspace_id AND j.run_id=t.run_id
+    let busy=query("SELECT t.id FROM veriq_console_triggers t JOIN veriq_jobs j ON j.workspace_id=t.workspace_id AND j.run_id=t.run_id
         WHERE t.workspace_id=? AND t.plan_id=? AND j.state NOT IN ('CLOSED','SKIPPED') LIMIT 1 FOR SHARE")
         .bind(a.w).bind(pk).fetch_optional(&mut *db).await?.is_some();
     let overlap: &str = plan.try_get("overlap_policy")?;
@@ -339,11 +396,12 @@ async fn start_plan(
         delegation.map_or(a.uid, |(_, issuer)| issuer),
         format!("console:{request}"),
         None,
+        files,
     )
     .await
     .map_err(|e| Fault(e.status, e.code))?;
     let rid = out["runId"].as_str().ok_or(CONFLICT)?;
-    let run: i64 = query_scalar("SELECT id FROM runs WHERE workspace_id=? AND public_id=?")
+    let run: i64 = query_scalar("SELECT id FROM veriq_runs WHERE workspace_id=? AND public_id=?")
         .bind(a.w)
         .bind(rid)
         .fetch_one(&mut *db)
@@ -351,17 +409,17 @@ async fn start_plan(
     let decision = if skip { "SKIPPED" } else { "ENQUEUED" };
     if skip {
         query(
-            "UPDATE jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state='QUEUED'",
+            "UPDATE veriq_jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state='QUEUED'",
         )
         .bind(a.w)
         .bind(run)
         .execute(&mut *db)
         .await?;
     }
-    query("INSERT INTO console_triggers(workspace_id,plan_id,run_id,request_key,request_hash,decision,devices,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    query("INSERT INTO veriq_console_triggers(workspace_id,plan_id,run_id,request_key,request_hash,decision,devices,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .bind(a.w).bind(pk).bind(run).bind(request).bind(hash).bind(decision).bind(devices).bind(plan.try_get::<i32,_>("retries")?).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     if let Some((authority, _)) = delegation {
-        query("INSERT INTO execution_delegations(workspace_id,run_id,token_id,created_by,updated_by) VALUES(?,?,?,?,?)")
+        query("INSERT INTO veriq_execution_delegations(workspace_id,run_id,token_id,created_by,updated_by) VALUES(?,?,?,?,?)")
             .bind(a.w).bind(run).bind(authority).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     }
     Ok(receipt(decision, rid))
@@ -491,31 +549,43 @@ pub(crate) async fn apply_action(
         return Err(INVALID);
     };
     let pid = plan_id.to_string();
-    let receipt = start_plan(db, a, wid, &pid, &id(), None, Some(plan_revision)).await?;
+    let receipt = start_plan(
+        db,
+        a,
+        wid,
+        &pid,
+        &id(),
+        None,
+        Some(plan_revision),
+        &Default::default(),
+    )
+    .await?;
     Ok(
         json!({"type":"TRIGGER_PLAN","planId":pid,"planRevision":plan_revision,"decision":receipt["decision"],"runId":receipt["runId"]}),
     )
 }
 
 pub(super) async fn request_stop(db: &mut Db, w: i64, pk: i64, actor: i64) -> Result<bool> {
-    let jobs=query("SELECT id FROM jobs WHERE workspace_id=? AND run_id=? AND state NOT IN ('CLOSED','SKIPPED') ORDER BY id FOR UPDATE").bind(w).bind(pk).fetch_all(&mut *db).await?;
+    let jobs=query("SELECT id FROM veriq_jobs WHERE workspace_id=? AND run_id=? AND state NOT IN ('CLOSED','SKIPPED') ORDER BY id FOR UPDATE").bind(w).bind(pk).fetch_all(&mut *db).await?;
     if jobs.is_empty() {
         return Ok(false);
     }
-    query("UPDATE console_triggers SET cancelled=1,updated_by=? WHERE workspace_id=? AND run_id=?")
+    query("UPDATE veriq_console_triggers SET cancelled=1,updated_by=? WHERE workspace_id=? AND run_id=?")
         .bind(actor)
         .bind(w)
         .bind(pk)
         .execute(&mut *db)
         .await?;
-    query("UPDATE draft_trials SET cancelled=1,updated_by=? WHERE workspace_id=? AND run_id=?")
-        .bind(actor)
-        .bind(w)
-        .bind(pk)
-        .execute(&mut *db)
-        .await?;
-    query("UPDATE jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state IN ('QUEUED','WAITING')").bind(w).bind(pk).execute(&mut *db).await?;
-    query("UPDATE attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND j.fence=a.fence SET a.cancel=1 WHERE j.workspace_id=? AND j.run_id=? AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')").bind(w).bind(pk).execute(&mut *db).await?;
+    query(
+        "UPDATE veriq_draft_trials SET cancelled=1,updated_by=? WHERE workspace_id=? AND run_id=?",
+    )
+    .bind(actor)
+    .bind(w)
+    .bind(pk)
+    .execute(&mut *db)
+    .await?;
+    query("UPDATE veriq_jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state IN ('QUEUED','WAITING')").bind(w).bind(pk).execute(&mut *db).await?;
+    query("UPDATE veriq_attempts a JOIN veriq_jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND j.fence=a.fence SET a.cancel=1 WHERE j.workspace_id=? AND j.run_id=? AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')").bind(w).bind(pk).execute(&mut *db).await?;
 
     Ok(true)
 }
@@ -538,8 +608,8 @@ pub(super) async fn cancel(
         INVALID,
     )?;
     let run=query("SELECT r.id AS run_id,COALESCE(t.cancelled,tr.cancelled) AS cancelled,tr.created_by AS trial_author
-        FROM runs r LEFT JOIN console_triggers t ON r.workspace_id=t.workspace_id AND r.id=t.run_id
-        LEFT JOIN draft_trials tr ON r.workspace_id=tr.workspace_id AND r.id=tr.run_id AND tr.deleted=0
+        FROM veriq_runs r LEFT JOIN veriq_console_triggers t ON r.workspace_id=t.workspace_id AND r.id=t.run_id
+        LEFT JOIN veriq_draft_trials tr ON r.workspace_id=tr.workspace_id AND r.id=tr.run_id AND tr.deleted=0
         WHERE r.workspace_id=? AND r.public_id=? AND (t.id IS NOT NULL OR tr.id IS NOT NULL) FOR UPDATE")
         .bind(a.w).bind(rid).fetch_one(&mut *db).await?;
     checked(
@@ -574,6 +644,17 @@ pub(super) async fn handle(
         ("GET", [key]) if r.query.is_empty() => {
             Ok(response(project(&one(db, a.w, key, false).await?, wid)?))
         }
+        ("GET", [key, "step-files"]) if r.query.is_empty() => {
+            checked(a.execute, FORBIDDEN)?;
+            let plan = one(db, a.w, key, false).await?;
+            checked(!plan.try_get::<bool, _>("deleted")?, MISSING)?;
+            let files =
+                veriq_assets::execution::files::defaults(db, a.w, plan.try_get("publication_id")?)
+                    .await?;
+            Ok(response(
+                json!({"revision":plan.try_get::<i64,_>("revision")?,"files":files}),
+            ))
+        }
         ("GET", [key, "matrix-preview"]) => preview(db, r, a, key).await,
         ("POST", []) => save(db, r, a, wid, None).await,
         ("PUT", [key]) => save(db, r, a, wid, Some(key)).await,
@@ -587,7 +668,7 @@ pub(super) async fn handle(
                     && !plan.try_get::<bool, _>("deleted")?,
                 CONFLICT,
             )?;
-            query("UPDATE execution_plans SET deleted=1,enabled=0,revision=revision+1,updated_by=? WHERE workspace_id=? AND public_id=?")
+            query("UPDATE veriq_execution_plans SET deleted=1,enabled=0,revision=revision+1,updated_by=? WHERE workspace_id=? AND public_id=?")
                 .bind(a.uid).bind(a.w).bind(key).execute(&mut *db).await?;
             audit(db, a.w, &a.uid.to_string(), "plan.archive", key, r.rid).await?;
             Ok(response(project(&one(db, a.w, key, false).await?, wid)?))
@@ -599,6 +680,24 @@ pub(super) async fn handle(
 #[cfg(test)]
 mod proposal_tests {
     use super::*;
+    #[test]
+    fn trigger_files_require_revision_and_unique_matching_slots() {
+        let pair = json!({"defaultId":id(),"versionId":id()});
+        for bad in [
+            json!({"fileOverrides":[pair]}),
+            json!({"revision":0,"fileOverrides":[pair]}),
+            json!({"revision":1,"fileOverrides":[pair,pair]}),
+            json!({"revision":1,"fileOverrides":[{"defaultId":id(),"versionId":Uuid::nil()}]}),
+            json!({"revision":1,"fileOverrides":[{"defaultId":id(),"versionId":id(),"path":"other"}]}),
+        ] {
+            assert!(
+                parse::<Trigger>(&serde_json::to_vec(&bad).unwrap())
+                    .and_then(|input| input.files())
+                    .is_err()
+            );
+        }
+        assert!(parse::<Trigger>(b"{}").unwrap().files().unwrap().is_empty());
+    }
     #[test]
     fn model_cannot_forge_plan_receipts_or_unreviewed_edits() {
         let id = id();

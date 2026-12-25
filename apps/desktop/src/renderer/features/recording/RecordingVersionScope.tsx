@@ -13,7 +13,7 @@ export function RecordingVersionScope({
 }: {
     workspaceId: string;
     owner: string;
-    adapter: Pick<ResourceAdapter, "versionOptions" | "versionOption">;
+    adapter: Pick<ResourceAdapter, "versionOptions" | "versionOption" | "httpConnections">;
     children: ReactNode;
 }) {
     const [active, setActive] = useState<{ workspaceId: string; owner: string; signal: AbortSignal }>();

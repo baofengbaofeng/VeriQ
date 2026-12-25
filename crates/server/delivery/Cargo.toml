@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+veriq-settings = { version = "=0.1.0", path = "../settings" }
 anyhow.workspace = true
 base64 = "0.22"
 zeroize = "1"

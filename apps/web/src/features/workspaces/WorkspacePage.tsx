@@ -1,4 +1,5 @@
 import { workspaceRequest } from "../../lib/request-intent";
+import { AttachmentLibrary } from "./attachments/AttachmentLibrary";
 import { AgentPreferences } from "../agent/AgentPreferences";
 import { useTableSort } from "../../components/table-sort";
 import { PageLoading } from "../../components/PageLoading";
@@ -7,6 +8,7 @@ import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { IconButton } from "../../components/Button";
+import { OneTimeTokenField } from "../../components/OneTimeTokenField";
 import { Checkbox, DialogHeading, DialogCloseButton, DialogActions, DialogSurface } from "@veriq/ui";
 import { useCollectionPage } from "../../components/collection-page";
 /**
@@ -209,6 +211,9 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
                 onClearIssued={clearInvitation}
                 membersOnly={!!pinned}
             />
+        ),
+        attachments: tab === "attachments" && (
+            <AttachmentLibrary key={JSON.stringify(ws.permissions)} workspace={ws} signal={signal} />
         ),
         "auth-credentials": tab === "auth-credentials" && <WorkspaceAuthentication workspace={ws} />,
         "ai-providers": tab === "ai-providers" && renderAiProviders(ws),
@@ -655,7 +660,6 @@ function WorkspaceMembers({
     const inviteView = { ...invites.view, rows: inviteItems };
     const memberRows = deniesWorkspaceAccess(users.error) ? undefined : users.data?.items;
     const hasMemberFilters = !!(q.trim() || roleFilter.length || membership || disabled || systemAdmin);
-    const revokeWarning = tx("Revoking this invitation prevents it from being accepted.");
     return (
         <div className={canManage ? "vq-workspace-secondary-layout" : undefined}>
             {canManage && (
@@ -1038,32 +1042,17 @@ function WorkspaceMembers({
                             >
                                 <DialogCloseButton label={tx("Close")} />
                             </DialogHeading>
-                            <Input
-                                className="vq-invite-link"
-                                aria-label={tx("Invitation link")}
-                                readOnly
-                                value={link}
-                                onFocus={(e) => e.currentTarget.select()}
+                            <OneTimeTokenField
+                                token={link}
+                                label={tx("Invitation link")}
+                                hideLabel
+                                selectOnFocus
+                                copyLabel={tx("Copy invitation link")}
+                                copiedLabel={tx("Invitation link copied")}
+                                copyError={tx("Invitation link copy failed")}
+                                copiedDurationMs={2000}
+                                copyValue={(url) => copyForAudit(recordAudit, "copyInvitationLink", url, ws.id)}
                             />
-                            <DialogActions>
-                                <Dialog.Close asChild>
-                                    <Button size="regular" tone="secondary">
-                                        {tx("Close")}
-                                    </Button>
-                                </Dialog.Close>
-                                <Button
-                                    size="regular"
-                                    disabled={a.busy}
-                                    onClick={() =>
-                                        void a.submit(async (complete) => {
-                                            await copyForAudit(recordAudit, "copyInvitationLink", link, ws.id);
-                                            complete("Link copied.");
-                                        })
-                                    }
-                                >
-                                    {tx("Copy link")}
-                                </Button>
-                            </DialogActions>
                         </DialogSurface>
                     </Dialog.Root>
                     <DataTable
@@ -1218,8 +1207,7 @@ function WorkspaceMembers({
                                                                 );
                                                             }}
                                                         >
-                                                            <p>{invite.email}</p>
-                                                            <p>{revokeWarning}</p>
+                                                            {tx("Revoke invitation warning", { email: invite.email })}
                                                         </ConfirmDialog>
                                                     )}
                                                 </TableActionCell>

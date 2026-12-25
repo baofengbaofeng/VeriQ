@@ -29,6 +29,17 @@ function catalogLink(page, lang = language, appearance = theme) {
     return `?${new URLSearchParams({ page, lang, theme: appearance })}`;
 }
 
+function navigationIcon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS(svg.namespaceURI, "use");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    use.setAttribute("href", `./admin-icons.svg#${name}`);
+    svg.append(use);
+    return svg;
+}
+
 async function loadCatalog() {
     document.querySelector("#guide-title").textContent = copy.title;
     document.title = copy.title;
@@ -45,13 +56,22 @@ async function loadCatalog() {
         for (const group of groups) {
             const heading = document.createElement("h2");
             heading.textContent = group.title[language];
+            if (!desktop && group.icon) heading.prepend(navigationIcon(group.icon));
             const list = document.createElement("ul");
             for (const page of group.pages) {
                 const entry = document.createElement("li");
                 const link = document.createElement("a");
                 link.textContent = page.title[language];
                 link.href = catalogLink(page.id);
-                if (page === current) link.setAttribute("aria-current", "page");
+                if (page === current) {
+                    link.setAttribute("aria-current", "page");
+                    if (!desktop) {
+                        document.querySelector("#guide-group").textContent = group.title[language];
+                        document.querySelector("#guide-page").before(navigationIcon("chevron-right"));
+                        document.querySelector("#guide-page").textContent = page.title[language];
+                        document.querySelector(".guide-location").hidden = false;
+                    }
+                }
                 entry.append(link);
                 list.append(entry);
             }
@@ -65,8 +85,14 @@ async function loadCatalog() {
         const themeLink = document.querySelector("#guide-theme");
         themeLink.textContent = theme === "dark" ? copy.light : copy.dark;
         themeLink.href = catalogLink(current.id, language, theme === "dark" ? "light" : "dark");
+        const params = new URLSearchParams({ lang: language, theme });
+        if (!desktop) {
+            languageLink.prepend(navigationIcon("globe"));
+            themeLink.prepend(navigationIcon(theme === "dark" ? "sun" : "moon"));
+            params.set("view", "full");
+        }
         frame.title = current.title[language];
-        frame.src = `${articleDirectory}${current.id}.html?${new URLSearchParams({ lang: language, theme })}`;
+        frame.src = `${articleDirectory}${current.id}.html?${params}`;
         frame.hidden = false;
         status.hidden = true;
         contents.querySelector('[aria-current="page"]').scrollIntoView({ block: "nearest" });

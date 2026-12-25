@@ -2,7 +2,10 @@ import { UuidText } from "@veriq/ui";
 import { useState } from "react";
 import {
     tx,
+    Button,
     DataTable,
+    StatusTag,
+    TableFilters,
     Table,
     TableActionCell,
     TableActionHeader,
@@ -81,57 +84,48 @@ export function LocalHistory({
         active,
         language,
     );
+    const choices = (states: string[]): [string, string][] => [
+        ["", language === "zh" ? "全部" : "All"],
+        ...states.map((state): [string, string] => [state, desktopStateLabel(state, language)]),
+    ];
     return (
         <>
-            <h2>历史记录 / Historical runs</h2>
+            <h2>{language === "zh" ? "历史记录" : "Historical runs"}</h2>
             <DataTable
                 label={label}
                 searchLabel={language === "zh" ? "搜索历史记录" : "Search history"}
                 view={{ ...historyPage.view, rows: historyPage.data?.items ?? [] }}
                 busy={historyPage.isFetching}
                 beforeDownload={
-                    <details>
-                        <summary className="desktop-history-filter">{language === "zh" ? "筛选" : "Filter"}</summary>
-                        <label>
-                            {language === "zh" ? "运行状态" : "Run state"}
-                            <select
-                                value={historyState ?? ""}
-                                onChange={(e) =>
-                                    setHistoryState((e.target.value as HistoryQuery["state"]) || undefined)
-                                }
-                            >
-                                <option value="">{language === "zh" ? "全部" : "All"}</option>
-                                {(["RUNNING", "FINISHED", "QUARANTINED"] as const).map((value) => (
-                                    <option key={value} value={value}>
-                                        {desktopStateLabel(value)}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        <label>
-                            {language === "zh" ? "回传状态" : "Upload state"}
-                            <select
-                                value={uploadState ?? ""}
-                                onChange={(e) =>
-                                    setUploadState((e.target.value as HistoryQuery["uploadState"]) || undefined)
-                                }
-                            >
-                                <option value="">{language === "zh" ? "全部" : "All"}</option>
-                                {(["PENDING", "COMPLETE"] as const).map((value) => (
-                                    <option key={value} value={value}>
-                                        {desktopStateLabel(value)}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    </details>
+                    <TableFilters
+                        filters={[
+                            {
+                                label: language === "zh" ? "运行状态" : "Run state",
+                                value: historyState ?? "",
+                                choices: choices(["RUNNING", "FINISHED", "QUARANTINED"]),
+                                onChange: (value) => setHistoryState((value || undefined) as HistoryQuery["state"]),
+                            },
+                            {
+                                label: language === "zh" ? "回传状态" : "Upload state",
+                                value: uploadState ?? "",
+                                choices: choices(["PENDING", "COMPLETE"]),
+                                onChange: (value) =>
+                                    setUploadState((value || undefined) as HistoryQuery["uploadState"]),
+                            },
+                        ]}
+                        onReset={() => {
+                            setHistoryState(undefined);
+                            setUploadState(undefined);
+                            historyPage.view.setSearch("");
+                        }}
+                    />
                 }
             >
                 <TableViewport>
                     <Table>
                         <thead>
                             <tr>
-                                <th>Run</th>
+                                <th>{language === "zh" ? "执行" : "Run"}</th>
                                 <th>{language === "zh" ? "运行状态" : "Run state"}</th>
                                 <th>{language === "zh" ? "回传状态" : "Upload state"}</th>
                                 <TableActionHeader />
@@ -145,32 +139,66 @@ export function LocalHistory({
                                             <UuidText>{item.id}</UuidText>
                                         </button>
                                     </td>
-                                    <td>{desktopStateLabel(item.state)}</td>
                                     <td>
-                                        {desktopStateLabel(item.uploadState)}
+                                        <StatusTag
+                                            tone={
+                                                item.state === "QUARANTINED"
+                                                    ? "danger"
+                                                    : item.state === "RUNNING"
+                                                      ? "accent"
+                                                      : "neutral"
+                                            }
+                                        >
+                                            {desktopStateLabel(item.state, language)}
+                                        </StatusTag>
+                                    </td>
+                                    <td>
+                                        <StatusTag
+                                            tone={
+                                                item.uploadError
+                                                    ? "danger"
+                                                    : item.uploadState === "COMPLETE"
+                                                      ? "success"
+                                                      : "warning"
+                                            }
+                                        >
+                                            {desktopStateLabel(item.uploadState, language)}
+                                        </StatusTag>
                                         {item.uploadError && (
                                             <strong>{desktopErrorMessage(item.uploadError, language)}</strong>
                                         )}
                                     </td>
                                     <TableActionCell>
                                         {item.state === "RUNNING" && item.phaseAllowsCancel !== false && (
-                                            <button type="button" onClick={() => cancelRun(item.id)}>
+                                            <Button tone="danger" onClick={() => cancelRun(item.id)}>
                                                 {cancelLabel}
-                                            </button>
+                                            </Button>
                                         )}
                                     </TableActionCell>
                                 </tr>
                             ))}
-                            {historyPage.data && !historyPage.data.items.length && (
+                            {!historyPage.isFetching && !historyPage.data?.items.length && (
                                 <tr>
-                                    <TableStateCell colSpan={4}>{emptyLabel}</TableStateCell>
+                                    <TableStateCell colSpan={4}>
+                                        <span>
+                                            {!workspace
+                                                ? language === "zh"
+                                                    ? "尚未连接本机工作区"
+                                                    : "No local workspace connected"
+                                                : historyPage.error
+                                                  ? desktopErrorMessage(historyPage.error, language)
+                                                  : emptyLabel}
+                                        </span>
+                                    </TableStateCell>
                                 </tr>
                             )}
                         </TableBody>
                     </Table>
                 </TableViewport>
             </DataTable>
-            {historyPage.error && <p role="alert">{historyPage.error.message}</p>}
+            {historyPage.error && !!historyPage.data?.items.length && (
+                <p role="alert">{desktopErrorMessage(historyPage.error, language)}</p>
+            )}
         </>
     );
 }

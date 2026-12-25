@@ -24,6 +24,12 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     for (const changes of [
         { code: code.toLowerCase() },
         { format: "ZIP" },
+        {
+            format: "ZIP",
+            content: Buffer.from(
+                zipSync({ "SKILL.md": strToU8("Example"), "assets/icon.svg.exe": strToU8("unsupported") }),
+            ).toString("base64"),
+        },
         { name: " " },
         { path: "test" },
         { revision: -1 },
@@ -37,7 +43,8 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     const dialog = page.getByRole("dialog", { name: "Upload skill" });
     const dropzone = dialog.getByRole("button", { name: "Browse file" });
     await expect(dropzone).toHaveCSS("border-style", "dashed");
-    await expect(dropzone.locator("strong")).toHaveCSS("font-size", "20px");
+    await expect(dropzone.locator("strong")).toHaveCSS("font-size", "12px");
+    await expect(dropzone.locator("strong")).toHaveCSS("font-weight", "600");
     const nameBox = await dialog.locator('[name="name"]').boundingBox();
     const codeBox = await dialog.locator('[name="code"]').boundingBox();
     expect(nameBox?.y).toEqual(codeBox?.y);
@@ -100,6 +107,10 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
         page.request.put(skills + "/" + first.skillId, { headers, data: { action: "DELETE", revision } });
     expect((await change(1)).status()).toBe(409);
     const visible = (await (await page.request.get(path + "/skills?q=" + code)).json()).items;
+    const choices = await page.request.get(path + "/skills?all=true&q=" + code);
+    expect(choices.status()).toBe(200);
+    expect((await choices.json()).items).toEqual(visible);
+    expect((await page.request.get(path + "/skills?all=true&size=10")).status()).toBe(422);
     for (const item of visible) {
         expect(item).not.toHaveProperty("isLatest");
         expect(item).not.toHaveProperty("hasGrant");
@@ -238,9 +249,11 @@ test("script approval stays in one workspace and ends on withdrawal", async ({ p
     const other = await createWorkspace(page.request, headers, { key: "second-" + randomUUID(), name: "Other" });
     const code = "PY_" + randomUUID().replaceAll("-", "").toUpperCase();
     const script = "scripts/check.py";
+    const icon = "assets/icon.svg";
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>';
     const source = "#".repeat(8200) + "\nprint('review the end')";
     const content = Buffer.from(
-        zipSync({ "SKILL.md": strToU8("Example"), [script]: strToU8(source) }, { level: 0 }),
+        zipSync({ "SKILL.md": strToU8("Example"), [script]: strToU8(source), [icon]: strToU8(svg) }, { level: 0 }),
     ).toString("base64");
     const saved = await page.request.post("/api/v1/account/skills", {
         headers,
@@ -254,6 +267,8 @@ test("script approval stays in one workspace and ends on withdrawal", async ({ p
     expect((await execute(workspaceId)).status()).toBe(403);
     expect((await access(workspaceId, "REQUEST")).status()).toBe(200);
     expect((await (await page.request.get(url(workspaceId))).json()).files[script]).toEqual(source);
+    const image = await page.request.get(url(workspaceId) + "?file=" + encodeURIComponent(icon));
+    expect((await image.json()).base64).toBe(Buffer.from(svg).toString("base64"));
     expect((await access(workspaceId, "APPROVE")).status()).toBe(200);
     expect((await execute(other.workspaceId)).status()).toBe(403);
     expect((await access(workspaceId, "UNSHARE")).status()).toBe(200);

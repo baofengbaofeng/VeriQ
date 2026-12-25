@@ -12,15 +12,43 @@ const STATES: [&str; 6] = [
     "REJECTED",
     "CANCELLED",
 ];
-const PURPOSES: [&str; 5] = [
+const PURPOSES: [&str; 7] = [
     "CASE_DRAFT",
     "BOUNDARY_SUGGESTION",
     "CONNECTION_TEST",
     "FAILURE_ANALYSIS",
     "REQUIREMENT_PARSE",
+    "AGENT_CHAT",
+    "AGENT_TASK",
 ];
-const FROM: &str = " FROM workspace_generations g JOIN workspace_providers p ON p.workspace_id=g.workspace_id AND p.id=g.provider_id JOIN accounts a ON a.id=g.created_by LEFT JOIN account_profiles u ON u.account_id=a.id AND u.deleted=0 WHERE g.deleted=0 AND g.workspace_id=";
-const FIELDS: &str = "SELECT g.*,a.public_id actor,LEFT(COALESCE(NULLIF(u.display_name,''),a.email),160) caller,p.public_id pid,p.enabled,p.deleted retired,p.revision current_revision,p.settings";
+// Project billing metadata only. Never select an Agent prompt, answer, context hash,
+// tool results or private routing data into a generation receipt.
+const FIELDS: &str = "SELECT g.*,d.context_json,d.result,d.pricing,a.public_id actor,
+ LEFT(COALESCE(NULLIF(u.display_name,''),a.email),160) caller,
+ p.public_id pid,p.enabled,p.deleted retired,p.revision current_revision,p.settings";
+
+fn ledger(q: &mut QueryBuilder<'static, MySql>, w: i64, details: bool) {
+    q.push(" FROM (
+        SELECT id,public_id,workspace_id,created_by,created_at,provider_id,provider_revision,
+               request_key,purpose,state,reserved_micros,cost_micros,input_tokens,output_tokens,
+               0 AS agent,NULL AS error_code
+        FROM veriq_workspace_generations WHERE deleted=0 AND workspace_id=")
+        .push_bind(w)
+        .push(" UNION ALL
+        SELECT id,public_id,workspace_id,created_by,created_at,provider_id,provider_revision,
+               public_id,IF(routing->>'$.taskId' IS NULL,'AGENT_CHAT','AGENT_TASK'),
+               IF(state='COMPLETED','SUCCEEDED',state),
+               reserved_micros,cost_micros,input_tokens,output_tokens,1,error_code
+        FROM veriq_assistant_turns WHERE deleted=0 AND workspace_id=")
+        .push_bind(w)
+        .push(") g JOIN veriq_workspace_providers p ON p.workspace_id=g.workspace_id AND p.id=g.provider_id
+               JOIN veriq_accounts a ON a.id=g.created_by
+               LEFT JOIN veriq_account_profiles u ON u.account_id=a.id AND u.deleted=0");
+    if details {
+        q.push(" LEFT JOIN veriq_workspace_generations d ON g.agent=0 AND d.workspace_id=g.workspace_id AND d.id=g.id");
+    }
+    q.push(" WHERE g.workspace_id=").push_bind(w);
+}
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 struct Filter {
@@ -92,14 +120,13 @@ impl Filter {
     fn query(
         &self,
         sql: impl Into<String>,
+        details: bool,
         w: i64,
         now: PlainDateTime,
     ) -> Result<QueryBuilder<'static, MySql>> {
         let mut q = QueryBuilder::new(sql);
-        q.push(FROM)
-            .push_bind(w)
-            .push(" AND g.created_at<=")
-            .push_bind(now);
+        ledger(&mut q, w, details);
+        q.push(" AND g.created_at<=").push_bind(now);
         if self.period != "ALL" {
             let start = buckets(&self.period, now, None)?[0];
             q.push(" AND g.created_at>=").push_bind(start);
@@ -163,7 +190,7 @@ async fn usage(db: &mut Db, w: i64, f: &Filter, now: PlainDateTime) -> Result<Va
         "ALL" | "12M" => "%Y-%m-01 00:00:00",
         _ => "%Y-%m-%d 00:00:00",
     };
-    let mut q=f.query(format!("SELECT CAST(DATE_FORMAT(g.created_at,'{sql}') AS DATETIME) bucket,CAST(COALESCE(SUM(g.cost_micros),0) AS SIGNED) spent,CAST(COALESCE(SUM(g.input_tokens),0) AS SIGNED) inputs,CAST(COALESCE(SUM(g.output_tokens),0) AS SIGNED) outputs"),w,now)?;
+    let mut q=f.query(format!("SELECT CAST(DATE_FORMAT(g.created_at,'{sql}') AS DATETIME) bucket,CAST(COALESCE(SUM(g.cost_micros),0) AS SIGNED) spent,CAST(COALESCE(SUM(g.input_tokens),0) AS SIGNED) inputs,CAST(COALESCE(SUM(g.output_tokens),0) AS SIGNED) outputs"),false,w,now)?;
     q.push(" GROUP BY bucket ORDER BY bucket");
     let rows = q.build().fetch_all(db).await?;
     let first = rows.first().map(|r| r.get("bucket"));
@@ -185,7 +212,12 @@ async fn usage(db: &mut Db, w: i64, f: &Filter, now: PlainDateTime) -> Result<Va
 }
 
 fn present(row: &MySqlRow, a: &Access, wid: &str) -> Result<Value> {
-    let mut dto = calls::receipt(row, row.try_get("pid")?)?;
+    let agent = row.get::<i64, _>("agent") == 1;
+    let mut dto = if agent {
+        calls::billing(row, row.try_get("pid")?)?
+    } else {
+        calls::receipt(row, row.try_get("pid")?)?
+    };
     dto["actorId"] = json!(row.try_get::<String, _>("actor")?);
     dto["actorName"] = json!(row.try_get::<String, _>("caller")?);
     let reveal = row.get::<i64, _>("created_by") == a.uid
@@ -193,6 +225,12 @@ fn present(row: &MySqlRow, a: &Access, wid: &str) -> Result<Value> {
         && row.get::<i8, _>("retired") == 0
         && row.get::<i64, _>("current_revision") == row.get::<i64, _>("provider_revision")
         && transport::approved(wid, &row.try_get("settings")?).is_ok();
+    if agent {
+        if reveal && let Some(code) = row.try_get::<Option<String>, _>("error_code")? {
+            dto["errorCode"] = json!(code);
+        }
+        return Ok(dto);
+    }
     if !reveal {
         let fields = dto.as_object_mut().ok_or(BUSY)?;
         for field in [
@@ -212,11 +250,10 @@ fn present(row: &MySqlRow, a: &Access, wid: &str) -> Result<Value> {
     Ok(dto)
 }
 pub(super) async fn detail(db: &mut Db, a: &Access, wid: &str, gid: &str) -> Result<Value> {
-    let row = query(&format!("{FIELDS}{FROM}? AND g.public_id=?"))
-        .bind(a.w)
-        .bind(gid)
-        .fetch_one(db)
-        .await?;
+    let mut q = QueryBuilder::new(FIELDS);
+    ledger(&mut q, a.w, true);
+    q.push(" AND g.public_id=").push_bind(gid.to_owned());
+    let row = q.build().fetch_one(db).await?;
     present(&row, a, wid)
 }
 pub(super) async fn read(
@@ -263,14 +300,18 @@ pub(super) async fn read(
             ("outputTokens", "g.output_tokens"),
             ("cost", "g.cost_micros"),
         ],
-        "g.id DESC",
+        if f.sort.is_empty() {
+            "g.created_at DESC,g.agent DESC,g.id DESC"
+        } else {
+            "g.agent DESC,g.id DESC"
+        },
     )?;
     let total: i64 = f
-        .query("SELECT COUNT(*)", a.w, now)?
+        .query("SELECT COUNT(*)", false, a.w, now)?
         .build_query_scalar()
         .fetch_one(&mut *db)
         .await?;
-    let mut q = f.query(FIELDS, a.w, now)?;
+    let mut q = f.query(FIELDS, true, a.w, now)?;
     q.push(" ORDER BY ")
         .push(sort)
         .push(" LIMIT ")

@@ -18,7 +18,7 @@ struct Draft {
 async fn prepare(r: &Request<'_>, a: &Access, wid: &str, gid: &str, body: Review) -> Result<Draft> {
     let mut tx = r.app.pool.begin().await?;
     verify(&mut tx, r, a, wid, false).await?;
-    let row=query("SELECT state,purpose,result,context_json FROM workspace_generations WHERE workspace_id=? AND public_id=? AND created_by=? AND deleted=0").bind(a.w).bind(gid).bind(a.uid).fetch_one(&mut *tx).await?;
+    let row=query("SELECT state,purpose,result,context_json FROM veriq_workspace_generations WHERE workspace_id=? AND public_id=? AND created_by=? AND deleted=0").bind(a.w).bind(gid).bind(a.uid).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     checked(
         row.get::<&str, _>("state") == "SUCCEEDED",
@@ -77,13 +77,13 @@ pub(super) async fn change(
     r.recheck().await?;
     let mut tx = r.app.pool.begin().await?;
     verify(&mut tx, r, a, wid, false).await?;
-    let row=query("SELECT g.id,g.provider_revision,g.state,g.context_json,g.result,p.enabled,p.deleted,p.revision,p.settings FROM workspace_generations g JOIN workspace_providers p ON p.workspace_id=g.workspace_id AND p.id=g.provider_id WHERE g.workspace_id=? AND g.public_id=? AND g.created_by=? AND g.deleted=0 FOR UPDATE")
+    let row=query("SELECT g.id,g.provider_revision,g.state,g.context_json,g.result,p.enabled,p.deleted,p.revision,p.settings FROM veriq_workspace_generations g JOIN veriq_workspace_providers p ON p.workspace_id=g.workspace_id AND p.id=g.provider_id WHERE g.workspace_id=? AND g.public_id=? AND g.created_by=? AND g.deleted=0 FOR UPDATE")
  .bind(a.w).bind(gid).bind(a.uid).fetch_one(&mut *tx).await?;
     let state: &str = row.try_get("state")?;
     let id: i64 = row.get("id");
     if cancel {
         if state == "RUNNING" && !calls::expire_locked(&mut tx, id).await? {
-            query("UPDATE workspace_generations SET state='CANCELLED',result=JSON_OBJECT('errorCode','AI_CANCELLED_UPSTREAM_UNKNOWN') WHERE id=?").bind(id).execute(&mut *tx).await?;
+            query("UPDATE veriq_workspace_generations SET state='CANCELLED',result=JSON_OBJECT('errorCode','AI_CANCELLED_UPSTREAM_UNKNOWN') WHERE id=?").bind(id).execute(&mut *tx).await?;
             audit(&mut tx, a.w, &a.uid.to_string(), "ai.cancelled", gid, r.rid).await?;
         }
     } else {
@@ -118,7 +118,7 @@ pub(super) async fn change(
         } else {
             "REJECTED"
         };
-        query("UPDATE workspace_generations SET state=?,context_json=? WHERE id=?")
+        query("UPDATE veriq_workspace_generations SET state=?,context_json=? WHERE id=?")
             .bind(next)
             .bind(ctx)
             .bind(id)

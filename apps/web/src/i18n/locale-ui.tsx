@@ -5,7 +5,7 @@ import { useId, type ComponentProps, type ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ConfirmDialog as SharedConfirmDialog } from "@veriq/ui";
-import { appI18n, tx, useAppLocale } from "./locale";
+import { appI18n, tx, useAppLocale, type AppLanguage } from "./locale";
 import { OperationFeedbackProvider } from "../components/operation-feedback";
 import { useInlineFormValidation } from "../components/inline-form-validation";
 import adminIcons from "../styles/admin-icons.svg?no-inline";
@@ -51,12 +51,28 @@ export function LanguageControl() {
  */
 export function LanguageDropdown({ iconOnly = false }: { iconOnly?: boolean }) {
     const { language, setLanguage } = useAppLocale();
-    const active = language === "zh" ? "中文" : "English";
+    return <LanguageMenu language={language} onChange={setLanguage} iconOnly={iconOnly} />;
+}
+
+/** The desktop host also persists the choice when an account owns the window. */
+export function LanguageMenu({
+    language,
+    onChange,
+    iconOnly = false,
+    labels,
+}: {
+    language: AppLanguage;
+    onChange: (next: AppLanguage) => void;
+    iconOnly?: boolean;
+    labels?: Record<AppLanguage | "language", string>;
+}) {
+    const names = labels ?? { zh: "中文", en: "English" };
+    const active = names[language];
     return (
         <DropdownMenu.Root>
             <DropdownMenu.Trigger
                 className={iconOnly ? "vq-language-toggle" : "vq-filter-button"}
-                aria-label={iconOnly ? active : undefined}
+                aria-label={iconOnly ? active : labels?.language}
             >
                 {iconOnly ? (
                     <svg className="vq-nav-icon" aria-hidden="true" width="16" height="16">
@@ -79,9 +95,14 @@ export function LanguageDropdown({ iconOnly = false }: { iconOnly?: boolean }) {
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content className="vq-dropdown" align="start" sideOffset={4} collisionPadding={8}>
-                    <DropdownMenu.RadioGroup value={language} onValueChange={setLanguage}>
+                    <DropdownMenu.RadioGroup
+                        value={language}
+                        onValueChange={(next) => {
+                            if (next === "en" || next === "zh") onChange(next);
+                        }}
+                    >
                         <DropdownMenu.RadioItem value="zh" className="vq-dropdown-item">
-                            中文
+                            {names.zh}
                             <DropdownMenu.ItemIndicator className="vq-dropdown-check">
                                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
                                     <path
@@ -95,7 +116,7 @@ export function LanguageDropdown({ iconOnly = false }: { iconOnly?: boolean }) {
                             </DropdownMenu.ItemIndicator>
                         </DropdownMenu.RadioItem>
                         <DropdownMenu.RadioItem value="en" className="vq-dropdown-item">
-                            English
+                            {names.en}
                             <DropdownMenu.ItemIndicator className="vq-dropdown-check">
                                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
                                     <path

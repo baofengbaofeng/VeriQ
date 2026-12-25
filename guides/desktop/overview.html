@@ -22,7 +22,7 @@
                 to return here.
             </p>
             <p>
-                After browser sign-in the desktop opens in Agent mode by default. Use Web mode for the full console.
+                The desktop starts in Agent mode unless you previously turned it off for this account. In the account menu, open Agent mode and choose Turn off for the full console. Choose Enable to return to Agent mode. The selection persists after reload.
                 Choose Desktop tools in either mode for this overview, recording, local reports and diagnostics. Back to
                 workspace returns to the online view.
             </p>
@@ -68,8 +68,8 @@
                 </li>
                 <li>
                     In <strong>Overview</strong>, choose <strong>Sign in with browser</strong>. Complete employee
-                    authorization in your system browser and return to the workbench. Choose
-                    <strong>Load workspaces</strong> if needed, then select the example workspace and check your role.
+                    authorization in your system browser and return to the workbench. Open <strong>Desktop tools</strong>.
+                    Search <strong>Platform workspace</strong> for the example workspace, select it and check your role.
                 </li>
                 <li>
                     For the installed Runtime, first set <strong>Share with workspace</strong>. Leave it clear for a
@@ -93,6 +93,12 @@
             <p>Open Concurrency in device management. Check the workspace, device, last refresh and admission reason before taking action. A stale or offline view cannot confirm a stop.</p>
             <p>Find the slot by number. Open View details to check the attempt and generation. Cancel task targets this attempt only. If the slot changed, reload and check its new owner before confirming.</p>
             <p>A stopping, reconciling or quarantined slot may still own processes. Keep its directory intact. If the heartbeat stays stale, collect diagnostics before recovery.</p>
+            <h2>If registration fails</h2>
+            <p>
+                After dismissing the error, check the device name that remains in the binding form. Confirm the
+                workspace and registration status before trying again. A successful browser sign-in
+                does not register the device.
+            </p>
         </article>
         <article lang="zh-CN">
             <h1>工作台</h1>
@@ -103,8 +109,7 @@
                 离线时点击<strong>本机工具</strong>查看本机报告或设置，再点击<strong>返回登录</strong>回到登录页。
             </p>
             <p>
-                通过系统浏览器登录后默认进入 Agent
-                模式。「网页模式」展示完整管理台。两种模式都可通过「本机工具」进入此工作台，使用录制、本机报告和诊断。
+                首次登录默认进入 Agent 模式。打开左下角账号菜单，在「Agent 模式」中选择「关闭」即可查看完整管理台，选择「启用」可返回 Agent 模式。重新加载后会保留该账号的选择。两种模式都可通过「本机工具」进入此工作台，使用录制、本机报告和诊断。
                 点击「返回工作区」回到在线界面。
             </p>
             <p>
@@ -140,7 +145,7 @@
                 </li>
                 <li>
                     回到<strong>工作台</strong>，点击<strong>使用浏览器登录</strong>，在系统浏览器完成员工授权，
-                    再回到工作台。需要时点击<strong>读取工作区</strong>，选择示例工作区并核对角色。
+                    再回到工作台。进入<strong>本机工具</strong>，在<strong>平台工作区</strong>中搜索并选择示例工作区，核对角色。
                 </li>
                 <li>
                     安装了 Runtime
@@ -163,6 +168,8 @@
             <p>在设备管理中打开「并发」，先核对工作区、设备、最近刷新时间和接单受限原因。数据过期或设备离线时，无法据此确认任务已停止。</p>
             <p>按槽号找到任务，展开「查看详情」核对尝试和代次。「取消任务」只针对当前尝试。如果提示槽位已变化，刷新并重新核对后再操作。</p>
             <p>停止中、对账中或隔离的槽位可能仍有进程，保留其目录。心跳持续过期时先导出诊断，再执行恢复。</p>
+            <h2>绑定失败时</h2>
+            <p>关闭错误提示后，检查表单中保留的设备名称。再次发起绑定前，核对当前工作区和登记状态。浏览器登录成功后仍需单独完成设备绑定。</p>
         </article>
     </body>
 </html>

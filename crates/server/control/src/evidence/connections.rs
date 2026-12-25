@@ -57,7 +57,7 @@ async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
         "id DESC",
     )?;
     let (page, size) = collection::pagination(f.page, f.size, &f.q)?;
-    let filter = "FROM evidence_connections WHERE workspace_id=? AND deleted=0 AND (? IS NULL OR kind=?) AND (? IS NULL OR kind IN ('SSH','LOCAL','ELK')) AND LOCATE(LOWER(?),LOWER(name))>0";
+    let filter = "FROM veriq_evidence_connections WHERE workspace_id=? AND deleted=0 AND (? IS NULL OR kind=?) AND (? IS NULL OR kind IN ('SSH','LOCAL','ELK')) AND LOCATE(LOWER(?),LOWER(name))>0";
     let total: i64 = query_scalar(&format!("SELECT COUNT(*) {filter}"))
         .bind(w)
         .bind(&f.kind)
@@ -105,7 +105,7 @@ async fn write(
     let key = existing.map_or_else(id, str::to_owned);
     let mut previous = None;
     if existing.is_some() {
-        let old=query("SELECT kind,revision,settings,sealed_secret FROM evidence_connections WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
+        let old=query("SELECT kind,revision,settings,sealed_secret FROM veriq_evidence_connections WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(&key).fetch_one(&mut *db).await?;
         checked(edit.kind == old.get::<String, _>("kind"), INVALID)?;
         checked(
@@ -155,7 +155,6 @@ async fn write(
         }
     } else {
         let policy = DatabasePolicy::parse(&edit.settings)?;
-        policy.approved(wid)?;
         environment(db, a.w, &policy).await?;
         if let Some(value) = edit.secret {
             let secret = value.ok_or(INVALID)?;
@@ -174,10 +173,10 @@ async fn write(
         destinations::authorize(wid, &edit.kind, &edit.settings)?;
     }
     if existing.is_some() {
-        query("UPDATE evidence_connections SET name=?,enabled=?,settings=?,revision=revision+1,sealed_secret=?,updated_by=? WHERE workspace_id=? AND public_id=? AND deleted=0")
+        query("UPDATE veriq_evidence_connections SET name=?,enabled=?,settings=?,revision=revision+1,sealed_secret=?,updated_by=? WHERE workspace_id=? AND public_id=? AND deleted=0")
     .bind(name).bind(edit.enabled).bind(&edit.settings).bind(sealed).bind(a.uid).bind(a.w).bind(&key).execute(&mut *db).await?;
     } else {
-        query("INSERT INTO evidence_connections(workspace_id,public_id,kind,name,revision,enabled,settings,sealed_secret,created_by,updated_by) VALUES(?,?,?,?,1,?,?,?,?,?)")
+        query("INSERT INTO veriq_evidence_connections(workspace_id,public_id,kind,name,revision,enabled,settings,sealed_secret,created_by,updated_by) VALUES(?,?,?,?,1,?,?,?,?,?)")
     .bind(a.w).bind(&key).bind(&edit.kind).bind(name).bind(edit.enabled).bind(&edit.settings).bind(sealed).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     }
     audit(
@@ -190,7 +189,7 @@ async fn write(
     )
     .await?;
     let result = query(&format!(
-        "SELECT {PROJECTION} FROM evidence_connections WHERE workspace_id=? AND public_id=?"
+        "SELECT {PROJECTION} FROM veriq_evidence_connections WHERE workspace_id=? AND public_id=?"
     ))
     .bind(a.w)
     .bind(&key)
@@ -205,7 +204,7 @@ async fn write(
 }
 
 async fn environment(db: &mut Db, w: i64, p: &DatabasePolicy) -> Result<()> {
-    query("SELECT id FROM authoring_resources WHERE workspace_id=? AND public_id=? AND kind='ENVIRONMENT' AND archived=0 AND deleted=0 FOR SHARE")
+    query("SELECT id FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND kind='ENVIRONMENT' AND archived=0 AND deleted=0 FOR SHARE")
   .bind(w).bind(p.environment_id.to_string()).fetch_optional(db).await?.ok_or(INVALID)?;
     Ok(())
 }
@@ -217,15 +216,40 @@ pub(super) async fn refresh(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str)
 }
 async fn check_target(db: &mut Db, a: &Access, wid: &str, key: &str) -> Result<(i64, MySqlRow)> {
     checked(a.workspace, FORBIDDEN)?;
-    let row=query("SELECT kind,settings,revision,sealed_secret FROM evidence_connections WHERE workspace_id=? AND public_id=? AND enabled=1 AND deleted=0 FOR SHARE")
+    let row=query("SELECT kind,enabled,settings,revision,sealed_secret FROM veriq_evidence_connections WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
     .bind(a.w).bind(key).fetch_one(&mut *db).await?;
-    if row.get::<String, _>("kind") == "DATABASE" {
-        let p = DatabasePolicy::parse(&row.get("settings"))?;
-        p.approved(wid)?;
-        environment(db, a.w, &p).await?;
+    checked(
+        row.get::<i8, _>("enabled") == 1,
+        Fault(409, "EVIDENCE_CONNECTION_DISABLED"),
+    )?;
+    let kind: String = row.get("kind");
+    let settings: Value = row.get("settings");
+    if kind == "DATABASE" {
+        let p = DatabasePolicy::parse(&settings)?;
+        checked(
+            (settings["engine"] != "ORACLE" || cfg!(feature = "oracle"))
+                && (settings["engine"] != "MONGODB" || cfg!(feature = "mongodb")),
+            Fault(503, "EVIDENCE_DATABASE_DRIVER_MISSING"),
+        )?;
+        environment(db, a.w, &p)
+            .await
+            .map_err(|error| match error {
+                Fault(422, "INVALID_INPUT") => Fault(422, "EVIDENCE_ENVIRONMENT_UNAVAILABLE"),
+                other => other,
+            })?;
     } else {
-        destinations::authorize(wid, &row.get::<String, _>("kind"), &row.get("settings"))?;
+        destinations::authorize(wid, &kind, &settings).map_err(|error| match error {
+            Fault(403, "FORBIDDEN") | Fault(503, "UNAVAILABLE") => {
+                Fault(503, "EVIDENCE_TARGET_CONFIG_INVALID")
+            }
+            other => other,
+        })?;
     }
+    checked(
+        (kind == "DATABASE" || destinations::secret_required(&kind, &settings))
+            == row.get::<Option<&[u8]>, _>("sealed_secret").is_some(),
+        Fault(422, "EVIDENCE_CREDENTIAL_MISMATCH"),
+    )?;
     Ok((row.get("revision"), row))
 }
 pub(crate) async fn handle(
@@ -237,6 +261,7 @@ pub(crate) async fn handle(
     checked(a.workspace, FORBIDDEN)?;
     let mut tx = r.app.pool.begin().await?;
     let now = refresh(&mut tx, r, a, wid).await?;
+    checked(veriq_settings::lock_current(&mut tx).await, CONFLICT)?;
     checked(now.workspace, FORBIDDEN)?;
     let result = match (r.method, tail) {
         ("GET", []) => list(&mut tx, a.w, r.query).await?,
@@ -253,17 +278,17 @@ pub(crate) async fn handle(
                 let p = DatabasePolicy::parse(&settings)?;
                 tokio::time::timeout(
                     Duration::from_secs(6),
-                    p.read(a.w, wid, key, sealed.as_deref().ok_or(INVALID)?, None),
+                    p.read(a.w, key, sealed.as_deref().ok_or(INVALID)?, None),
                 )
                 .await
-                .map_err(|_| BUSY)??
+                .map_err(|_| CHECK_TIMEOUT)??
             } else {
                 let capture = tokio::time::timeout(
                     Duration::from_secs(20),
                     collectors::capture(a.w, wid, key, &kind, &settings, sealed.as_deref(), None),
                 )
                 .await
-                .map_err(|_| BUSY)??;
+                .map_err(|_| CHECK_TIMEOUT)??;
                 if kind == "GIT" {
                     json!({"status":"OK","commit":capture.data["commit"]})
                 } else {
@@ -273,6 +298,7 @@ pub(crate) async fn handle(
             r.recheck().await?;
             tx = r.app.pool.begin().await?;
             let now = refresh(&mut tx, r, a, wid).await?;
+            checked(veriq_settings::lock_current(&mut tx).await, CONFLICT)?;
             checked(
                 check_target(&mut tx, &now, wid, key).await?.0 == revision,
                 CONFLICT,
@@ -292,4 +318,50 @@ pub(crate) async fn handle(
     };
     tx.commit().await?;
     Ok(result)
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn connection_check_preserves_scope_and_state() -> anyhow::Result<()> {
+    let f = run_query::fixture::Fixture::open().await?;
+    let mut db = f.pool.acquire().await?;
+    let wid: String = query_scalar("SELECT public_id FROM veriq_workspaces WHERE id=?")
+        .bind(f.w)
+        .fetch_one(&mut *db)
+        .await?;
+    let mut a = auth::access(&mut db, f.uid, &wid).await.unwrap();
+    let key = id();
+    query("INSERT INTO veriq_evidence_connections(workspace_id,public_id,name,kind,revision,enabled,settings,created_by,updated_by)
+         VALUES(?,?,'Sample','LOCAL',1,0,?,?,?)")
+        .bind(f.w).bind(&key).bind(json!({"paths":["/demo/test.log"]})).bind(f.uid).bind(f.uid).execute(&mut *db).await?;
+    assert!(matches!(
+        check_target(&mut db, &a, &wid, &key).await,
+        Err(Fault(409, "EVIDENCE_CONNECTION_DISABLED"))
+    ));
+    assert!(matches!(
+        check_target(&mut db, &a, &wid, &id()).await,
+        Err(Fault(404, "NOT_FOUND"))
+    ));
+    a.workspace = false;
+    assert!(matches!(
+        check_target(&mut db, &a, &wid, &key).await,
+        Err(Fault(403, "FORBIDDEN"))
+    ));
+    a.workspace = true;
+    query("UPDATE veriq_evidence_connections SET enabled=1 WHERE public_id=?")
+        .bind(&key)
+        .execute(&mut *db)
+        .await?;
+    assert!(matches!(
+        check_target(&mut db, &a, &wid, &key).await,
+        Err(Fault(403, "EVIDENCE_TARGET_NOT_APPROVED"))
+    ));
+    let state: (i8, i64) =
+        sqlx::query_as("SELECT enabled,revision FROM veriq_evidence_connections WHERE public_id=?")
+            .bind(&key)
+            .fetch_one(&mut *db)
+            .await?;
+    assert_eq!(state, (1, 1));
+    Ok(())
 }

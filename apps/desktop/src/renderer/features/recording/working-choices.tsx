@@ -16,11 +16,13 @@ export function useWorkingChoices(items: readonly { id: string; label: string; d
 export function ChoiceControls({ state, label }: { state: ReturnType<typeof useWorkingChoices>; label: string }) {
     return (
         <>
-            <CollectionControls
-                view={{ ...state.view, filteredCount: state.view.filteredCount ?? 0 }}
-                label={label}
-                busy={state.busy}
-            />
+            {(state.view.pageCount > 1 || state.view.search) && (
+                <CollectionControls
+                    view={{ ...state.view, filteredCount: state.view.filteredCount ?? 0 }}
+                    label={label}
+                    busy={state.busy}
+                />
+            )}
             <TemporaryTableStatus
                 state={{ busy: state.busy, retry: state.retry, ...(state.error ? { error: state.error } : {}) }}
             />

@@ -173,7 +173,7 @@ fn following(p: &MySqlRow, now: PlainDateTime) -> Result<PlainDateTime> {
     )
 }
 async fn authorized(db: &mut Db, w: i64, uid: i64) -> Result<bool> {
-    Ok(query("SELECT m.id FROM effective_memberships m JOIN accounts a ON a.id=m.account_id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND w.deleted=0 FOR SHARE")
+    Ok(query("SELECT m.id FROM veriq_effective_memberships m JOIN veriq_accounts a ON a.id=m.account_id JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND w.deleted=0 FOR SHARE")
         .bind(w).bind(uid).fetch_optional(db).await?.is_some())
 }
 async fn audit(db: &mut Db, w: i64, uid: i64, op: &str, target: &str, key: &str) -> Result<()> {
@@ -189,7 +189,7 @@ async fn audit(db: &mut Db, w: i64, uid: i64, op: &str, target: &str, key: &str)
     Ok(())
 }
 async fn locked(db: &mut Db, w: i64, key: Uuid, revision: i64) -> Result<MySqlRow> {
-    let row=query("SELECT *,UTC_TIMESTAMP(6) AS utc_now FROM execution_plans WHERE workspace_id=? AND public_id=? AND next_at IS NOT NULL AND deleted=0 FOR UPDATE")
+    let row=query("SELECT *,UTC_TIMESTAMP(6) AS utc_now FROM veriq_execution_plans WHERE workspace_id=? AND public_id=? AND next_at IS NOT NULL AND deleted=0 FOR UPDATE")
         .bind(w).bind(key.to_string()).fetch_one(db).await?;
     if revision != row.get::<i64, _>("revision") {
         return Err(CONFLICT);
@@ -222,13 +222,13 @@ pub async fn dispatch(
             }
             let time = Time::parse(&p.at, time::macros::format_description!("[hour]:[minute]"))
                 .map_err(|_| INPUT)?;
-            let (publication,now):(i64,PlainDateTime)=sqlx::query_as("SELECT id,UTC_TIMESTAMP(6) FROM publications WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
+            let (publication,now):(i64,PlainDateTime)=sqlx::query_as("SELECT id,UTC_TIMESTAMP(6) FROM veriq_publications WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
                 .bind(workspace).bind(p.publication_id.to_string()).fetch_one(&mut *db).await?;
             let due = next(now, &p.time_zone, time, &p.fold)?;
             let plan = id();
             veriq_assets::execution::prepare(db, workspace, publication, &plan, &json!(p.matrix))
                 .await?;
-            query("INSERT INTO execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            query("INSERT INTO veriq_execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
                 .bind(&plan).bind(workspace).bind(publication).bind(p.name).bind(json!(p.matrix)).bind(p.sequential)
                 .bind(p.time_zone).bind(time).bind(p.fold).bind(p.missed).bind(due).bind(actor).bind(actor).execute(&mut *db).await?;
             audit(db, workspace, actor, "plan.create", &plan, &plan).await?;
@@ -238,7 +238,7 @@ pub async fn dispatch(
             let cmd: Enable = parse(input)?;
             let plan = locked(db, workspace, cmd.plan_id, cmd.revision).await?;
             let due = following(&plan, plan.get("utc_now"))?;
-            query("UPDATE execution_plans SET enabled=?,revision=revision+1,next_at=?,updated_by=? WHERE id=?")
+            query("UPDATE veriq_execution_plans SET enabled=?,revision=revision+1,next_at=?,updated_by=? WHERE id=?")
                 .bind(cmd.enabled).bind(due).bind(actor).bind(plan.get::<i64,_>("id")).execute(&mut *db).await?;
             audit(
                 db,
@@ -267,12 +267,12 @@ pub async fn dispatch(
                 return Err(INPUT);
             }
             let total: i64 = query_scalar(
-                "SELECT COUNT(*) FROM execution_plans WHERE workspace_id=? AND next_at IS NOT NULL AND deleted=0",
+                "SELECT COUNT(*) FROM veriq_execution_plans WHERE workspace_id=? AND next_at IS NOT NULL AND deleted=0",
             )
             .bind(workspace)
             .fetch_one(&mut *db)
             .await?;
-            let rows=query("SELECT p.*,v.public_id AS publication FROM execution_plans p JOIN publications v ON v.id=p.publication_id WHERE p.workspace_id=? AND p.next_at IS NOT NULL AND p.deleted=0 ORDER BY p.id DESC LIMIT ? OFFSET ?")
+            let rows=query("SELECT p.*,v.public_id AS publication FROM veriq_execution_plans p JOIN veriq_publications v ON v.id=p.publication_id WHERE p.workspace_id=? AND p.next_at IS NOT NULL AND p.deleted=0 ORDER BY p.id DESC LIMIT ? OFFSET ?")
                 .bind(workspace).bind(size).bind((page-1)*size).fetch_all(db).await?;
             let items:Vec<Value>=rows.iter().map(|r|json!({
                 "planId":r.get::<&str,_>("public_id"),"publicationId":r.get::<&str,_>("publication"),
@@ -293,7 +293,7 @@ pub async fn enqueue(
     key: String,
     scheduled: Option<PlainDateTime>,
 ) -> Result<Value> {
-    enqueue_by(db, p, uid, uid, key, scheduled).await
+    enqueue_by(db, p, uid, uid, key, scheduled, &Default::default()).await
 }
 
 // plan_runs records the accountable workspace member. Run ownership, job
@@ -305,6 +305,7 @@ pub async fn enqueue_by(
     member: i64,
     key: String,
     scheduled: Option<PlainDateTime>,
+    files: &std::collections::BTreeMap<Uuid, Uuid>,
 ) -> Result<Value> {
     let w: i64 = p.get("workspace_id");
     let version: i64 = p.get("revision");
@@ -312,33 +313,33 @@ pub async fn enqueue_by(
     let publication: i64 = p.get("publication_id");
     let matrix: Value = p.get("matrix");
     let sequential: bool = p.get("sequential");
-    query("SELECT id FROM publications WHERE id=? AND workspace_id=? AND deleted=0 FOR SHARE")
-        .bind(publication)
-        .bind(w)
-        .fetch_one(&mut *db)
-        .await?;
-    let digest = hash(json!([
-        plan,
-        version,
-        publication,
-        scheduled,
-        matrix,
-        sequential
-    ]));
+    query(
+        "SELECT id FROM veriq_publications WHERE id=? AND workspace_id=? AND deleted=0 FOR SHARE",
+    )
+    .bind(publication)
+    .bind(w)
+    .fetch_one(&mut *db)
+    .await?;
+    let mut inputs = json!([plan, version, publication, scheduled, matrix, sequential]);
+    if !files.is_empty() {
+        inputs.as_array_mut().ok_or(CONFLICT)?.push(json!(files));
+    }
+    let digest = hash(inputs);
     let run = id();
-    query("INSERT INTO runs(workspace_id,public_id,request_key,digest,publication_id,created_by) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id")
+    query("INSERT INTO veriq_runs(workspace_id,public_id,request_key,digest,publication_id,created_by) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id")
         .bind(w).bind(&run).bind(&key).bind(&digest).bind(publication).bind(uid).execute(&mut *db).await?;
-    let (pk,original,old):(i64,String,Vec<u8>)=sqlx::query_as("SELECT id,public_id,digest FROM runs WHERE workspace_id=? AND created_by=? AND request_key=? FOR UPDATE")
+    let (pk,original,old):(i64,String,Vec<u8>)=sqlx::query_as("SELECT id,public_id,digest FROM veriq_runs WHERE workspace_id=? AND created_by=? AND request_key=? FOR UPDATE")
         .bind(w).bind(uid).bind(&key).fetch_one(&mut *db).await?;
     if digest != old {
         return Err(CONFLICT);
     }
     if original == run {
-        query("INSERT INTO plan_runs(workspace_id,plan_id,plan_revision,run_id,scheduled_at,matrix_hash,sequential,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
+        query("INSERT INTO veriq_plan_runs(workspace_id,plan_id,plan_revision,run_id,scheduled_at,matrix_hash,sequential,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
             .bind(w).bind(plan).bind(version).bind(pk).bind(scheduled).bind(hash(matrix.clone())).bind(sequential).bind(member).bind(uid).execute(&mut *db).await?;
-        let rows = veriq_assets::execution::prepare(db, w, publication, &run, &matrix).await?;
+        let mut rows = veriq_assets::execution::prepare(db, w, publication, &run, &matrix).await?;
+        veriq_assets::execution::files::substitute(db, w, &mut rows, files).await?;
         for (index, job) in rows.into_iter().enumerate() {
-            let job_id=query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) VALUES(?,?,?,?,?,?,?,?)")
+            let job_id=query("INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) VALUES(?,?,?,?,?,?,?,?)")
                 .bind(w).bind(&job.id).bind(pk).bind(job.publication).bind(index as i32).bind(job.payload())
                 .bind(if sequential && index>0{"WAITING"}else{"QUEUED"}).bind(uid).execute(&mut *db).await?.last_insert_id() as i64;
             job.persist(db, w, uid, job_id).await?;
@@ -352,7 +353,7 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
     let mut tx = pool.begin().await?;
     // The plan row and clock movement share the enqueue transaction. A dropped
     // connection rolls both back, so a new scheduler never inherits an open lease.
-    let plan=query("SELECT *,UTC_TIMESTAMP(6) AS utc_now FROM execution_plans WHERE enabled=1 AND deleted=0 AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")
+    let plan=query("SELECT *,UTC_TIMESTAMP(6) AS utc_now FROM veriq_execution_plans WHERE enabled=1 AND deleted=0 AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")
         .fetch_optional(&mut *tx).await?;
     if let Some(plan) = plan {
         let uid: i64 = plan.get("created_by");
@@ -367,7 +368,7 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
         );
         let enabled = authorized(&mut tx, w, uid).await?
             && query(
-                "SELECT id FROM publications WHERE id=? AND workspace_id=? AND deleted=0 FOR SHARE",
+                "SELECT id FROM veriq_publications WHERE id=? AND workspace_id=? AND deleted=0 FOR SHARE",
             )
             .bind(plan.get::<i64, _>("publication_id"))
             .bind(w)
@@ -376,7 +377,7 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
             .is_some();
         if !enabled {
             query(
-                "UPDATE execution_plans SET enabled=0,revision=revision+1,updated_by=0 WHERE id=?",
+                "UPDATE veriq_execution_plans SET enabled=0,revision=revision+1,updated_by=0 WHERE id=?",
             )
             .bind(pk)
             .execute(&mut *tx)
@@ -395,7 +396,7 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
                     Ok(_) => nested.commit().await?,
                     Err(e) if matches!(e.status, 403 | 404 | 409 | 422) => {
                         nested.rollback().await?;
-                        query("UPDATE execution_plans SET enabled=0,revision=revision+1,updated_by=0 WHERE id=?").bind(pk).execute(&mut *tx).await?;
+                        query("UPDATE veriq_execution_plans SET enabled=0,revision=revision+1,updated_by=0 WHERE id=?").bind(pk).execute(&mut *tx).await?;
                         audit(&mut tx, w, 0, "plan.suspended", plan.get("public_id"), &key).await?;
                         tx.commit().await?;
                         return Ok(true);
@@ -405,7 +406,7 @@ pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
             } else {
                 audit(&mut tx, w, 0, "plan.missed", plan.get("public_id"), &key).await?;
             }
-            query("UPDATE execution_plans SET next_at=?,updated_by=0 WHERE id=?")
+            query("UPDATE veriq_execution_plans SET next_at=?,updated_by=0 WHERE id=?")
                 .bind(following(&plan, now)?)
                 .bind(pk)
                 .execute(&mut *tx)

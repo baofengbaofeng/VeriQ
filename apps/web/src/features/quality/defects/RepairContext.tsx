@@ -112,7 +112,7 @@ export function RepairContext({
                     {data?.runId && (
                         <Tooltip content={tx("View system logs")}>
                             <Link
-                                className="vq-btn vq-btn-secondary"
+                                className="vq-btn vq-btn-ghost"
                                 to={`/reports?${new URLSearchParams({ workspaceId, runId: data.runId })}#system-logs`}
                             >
                                 <span>{tx("View system logs")}</span>

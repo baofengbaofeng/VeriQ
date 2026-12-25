@@ -104,7 +104,7 @@ async fn list(db: &mut Db, w: i64, wid: &str, adapter: bool, f: Filter) -> Resul
     let vid = f.version_id.map(|id| id.to_string());
     let rows=query(&format!("WITH matches AS (
         SELECT id,asset_key,public_id,created_at,deleted,body,body->>'$.kind' AS adapter_kind,
-        ROW_NUMBER() OVER(PARTITION BY asset_key ORDER BY revision DESC) AS rn FROM asset_versions
+        ROW_NUMBER() OVER(PARTITION BY asset_key ORDER BY revision DESC) AS rn FROM veriq_asset_versions
         WHERE workspace_id=? AND kind=? AND (? IS NULL OR deleted=?) AND (? IS NULL OR public_id=?)
         AND (? IS NULL OR asset_key=?) AND (? IS NULL OR body->>'$.kind'=?)
         AND (? IS NULL OR JSON_CONTAINS(body,JSON_QUOTE(?),'$.allowedIdentities'))
@@ -155,7 +155,7 @@ async fn rotate(db: &mut Db, a: &Access, input: Secret, path: Option<&str>) -> R
         INVALID,
     )?;
     let rev = if path.is_some() {
-        query_scalar::<_,i64>("SELECT revision FROM asset_versions WHERE workspace_id=? AND asset_key=? AND kind='CREDENTIAL' ORDER BY revision DESC LIMIT 1 FOR UPDATE").bind(a.w).bind(key).fetch_one(&mut *db).await?
+        query_scalar::<_,i64>("SELECT revision FROM veriq_asset_versions WHERE workspace_id=? AND asset_key=? AND kind='CREDENTIAL' ORDER BY revision DESC LIMIT 1 FOR UPDATE").bind(a.w).bind(key).fetch_one(&mut *db).await?
     } else {
         0
     };
@@ -196,7 +196,7 @@ pub(super) async fn handle(
             let hash = digest(veriq_crypto::canonical_json(
                 json!({"kind":ADAPTER,"body":configuration,"dependencies":[]}),
             ));
-            query("INSERT INTO asset_versions(workspace_id,public_id,asset_key,title,kind,revision,body,digest,created_by,updated_by) VALUES(?,?,?,?,?,1,?,?,?,?)")
+            query("INSERT INTO veriq_asset_versions(workspace_id,public_id,asset_key,title,kind,revision,body,digest,created_by,updated_by) VALUES(?,?,?,?,?,1,?,?,?,?)")
             .bind(a.w).bind(&public).bind(format!("adapter_{public}")).bind(configuration["kind"].as_str().ok_or(INVALID)?).bind(ADAPTER).bind(&configuration).bind(hash).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
             (public, "adapter.create", true)
         }
@@ -214,7 +214,7 @@ pub(super) async fn handle(
             checked(parse::<Value>(r.body)? == json!({}), INVALID)?;
             let public = Uuid::parse_str(vid).map_err(|_| INVALID)?.to_string();
             let key = if adapter { None } else { Some(tail[0]) };
-            let result=query("UPDATE asset_versions SET deleted=1,updated_by=? WHERE workspace_id=? AND public_id=? AND kind=? AND (? IS NULL OR asset_key=?) AND deleted=0")
+            let result=query("UPDATE veriq_asset_versions SET deleted=1,updated_by=? WHERE workspace_id=? AND public_id=? AND kind=? AND (? IS NULL OR asset_key=?) AND deleted=0")
             .bind(a.uid).bind(a.w).bind(&public).bind(if adapter{ADAPTER}else{CREDENTIAL}).bind(key).bind(key).execute(&mut *db).await?;
             checked(result.rows_affected() == 1, MISSING)?;
             (
@@ -229,7 +229,7 @@ pub(super) async fn handle(
         }
         _ => return Err(MISSING),
     };
-    let row=query("SELECT asset_key,public_id,body,deleted,created_at FROM asset_versions WHERE workspace_id=? AND public_id=? FOR SHARE").bind(a.w).bind(&public).fetch_one(&mut *db).await?;
+    let row=query("SELECT asset_key,public_id,body,deleted,created_at FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? FOR SHARE").bind(a.w).bind(&public).fetch_one(&mut *db).await?;
     audit(db, a.w, &a.uid.to_string(), action, &public, r.rid).await?;
     let mut result = response(project(&row, wid, adapter)?);
     if created {

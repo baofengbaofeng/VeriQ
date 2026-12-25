@@ -1,3 +1,4 @@
+import { versionSummary } from "../../../components/OptionSummary";
 import { validateSchema, type SuiteV1, type Browser } from "@veriq/contracts";
 import { DialogActions } from "@veriq/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -109,10 +110,13 @@ function SuiteVersionPicker({
                     signal={signal}
                     rowId={(row) => row.id}
                     rowLabel={(row) => `v${row.versionNo}`}
+                    columnHeaders={[tx("Version"), tx("Version ID")]}
+                    selectionSummary={versionSummary}
                     rowColumns={(row) => [`v${row.versionNo}`, row.id]}
                     rowTooltip={(row) => `${row.resourceName} · v${row.versionNo} · ${row.id}`}
                     onChange={(versionId) => onChange({ resourceId: resource, versionId })}
                     toggleLabel={versionLabel}
+                    fallbackColumns={pinned.data ? [`v${pinned.data.versionNo}`, value.versionId] : undefined}
                     fallbackLabel={pinned.data ? `v${pinned.data.versionNo}` : value.versionId}
                     placeholder={tx("Select version")}
                     emptyLabel={tx("No published versions available.")}
@@ -179,7 +183,7 @@ export function SuiteCaseDialog({
 
     return (
         <FormDialog
-            size="medium"
+            size="large"
             description={tx("Choose the fixed case version and its execution settings.")}
             open={open}
             onOpenChange={setOpen}
@@ -251,9 +255,19 @@ export function SuiteCaseDialog({
                                     key={`${role}:${occurrence}`}
                                     tone="secondary"
                                     aria-label={tx("Remove {{name}}", { name: role })}
+                                    tooltip={tx("Remove {{name}}", { name: role })}
                                     onClick={() => setRoles(roles.filter((_, item) => item !== index))}
                                 >
-                                    {role} ×
+                                    <span>{role}</span>
+                                    <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
+                                        <path
+                                            d="M4 4l8 8m0-8-8 8"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="1.5"
+                                            strokeLinecap="round"
+                                        />
+                                    </svg>
                                 </Button>
                             );
                         })}

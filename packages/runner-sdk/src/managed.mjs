@@ -25,6 +25,7 @@ registerHooks({
         return next(url, context);
     },
 });
+const { stepFiles } = await import("./step-files.ts");
 const { executeCase } = await import("./register-case.ts");
 const { createHttpLifecycle } = await import("./fixtures/client.ts");
 const { validateSchema, assetSourceBytes } = await import("@veriq/contracts");
@@ -50,6 +51,7 @@ export async function run(page, artifact, message, readHttpDataset, capture) {
         datasetProtected: true,
         capture,
         readHttpDataset,
+        ...(message.context.stepFiles ? { files: stepFiles(message.context.stepFiles, readHttpDataset) } : {}),
         finalizeExecution: (context) => context.close(),
         lifecycle: {
             ...lifecycle,

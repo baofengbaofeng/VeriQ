@@ -30,10 +30,6 @@
     flex: 1;
     min-width: 160px;
 }
-.vq-dataset-import-column-editor input {
-    min-inline-size: 0;
-    padding: 4px 6px;
-}
 .vq-value label,
 .vq-value input,
 .vq-value select {
@@ -86,8 +82,7 @@
 .vq-dataset-panels .vq-editor-fields > .vq-monaco-field > .vq-monaco {
     margin-block-start: 0;
 }
-.vq-section.vq-dataset-field-section,
-.vq-dataset-import-fields > .vq-section {
+.vq-section.vq-dataset-field-section {
     border-block-start: 0;
     margin-block-start: 0;
     padding-block-start: 0;
@@ -104,6 +99,7 @@ fieldset.vq-dataset-control-lock {
  * * oversized content scrolls horizontally only within its own table.
  */
 .vq-dataset-table-scroll {
+    position: relative;
     min-width: 0;
     margin-block: 8px;
     border: 1px solid var(--vq-border);
@@ -138,6 +134,9 @@ fieldset.vq-dataset-control-lock {
     min-inline-size: 0;
     border: 0;
 }
+.vq-dataset-field-section > .vq-dataset-field-grid {
+    background-color: var(--vq-surface);
+}
 .vq-dataset-field-card {
     min-width: 0;
     padding: 8px 10px;
@@ -152,48 +151,362 @@ fieldset.vq-dataset-control-lock {
     white-space: nowrap;
     color: var(--vq-muted);
 }
-.vq-http-dataset-configuration,
-.vq-http-preview-parameters,
-.vq-http-dataset-signature {
+.vq-editor-fields fieldset.vq-http-dataset-configuration,
+.vq-http-dataset-preview fieldset.vq-http-preview-parameters,
+.vq-http-dataset-preview fieldset.vq-http-dataset-signature {
     min-inline-size: 0;
     margin: 0;
     padding: 0;
     border: 0;
+    background: transparent;
 }
-.vq-http-dataset-configuration {
+.vq-editor-fields:has(> .vq-http-dataset-configuration) {
+    row-gap: 16px;
+}
+.vq-editor-fields fieldset.vq-http-dataset-configuration,
+.vq-http-dataset-preview {
+    container-type: inline-size;
+}
+.vq-editor-fields fieldset.vq-http-dataset-configuration {
     display: grid;
-    gap: 16px;
+    row-gap: inherit;
 }
-.vq-http-dataset-configuration > .vq-section {
-    margin: 0;
-    padding: 0;
+/* The HTTP editor groups field definitions, request settings, mapping and preview in matching panels. */
+.vq-dataset-field-section:has(+ .vq-http-dataset-configuration) > .vq-dataset-field-grid {
     border: 0;
+    padding: 0;
+}
+.vq-dataset-field-section:has(+ .vq-http-dataset-configuration),
+.vq-http-dataset-configuration > .vq-section,
+.vq-section.vq-http-dataset-preview {
+    margin: 0;
+    padding: 16px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+.vq-dataset-field-section:has(+ .vq-http-dataset-configuration) > .vq-dataset-field-header,
+.vq-http-dataset-configuration > .vq-section > h3,
+.vq-http-dataset-preview > .vq-dataset-row-header {
+    margin: -16px -16px 14px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--vq-border);
+}
+.vq-dataset-field-section:has(+ .vq-http-dataset-configuration) > .vq-dataset-field-header,
+.vq-http-dataset-preview > .vq-dataset-row-header {
+    padding-block: 6px;
 }
 .vq-http-dataset-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: start;
     gap: 12px;
 }
-.vq-http-dataset-grid > :is(.vq-section, .vq-value) {
-    grid-column: 1 / -1;
-    margin: 0;
+.vq-http-endpoint {
+    grid-template-columns: minmax(140px, 0.65fr) minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
 }
-.vq-http-dataset-grid > label {
+.vq-http-pagination,
+.vq-http-credentials[data-auth="API_KEY"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.vq-http-credentials:is([data-auth="BASIC"], [data-auth="BEARER"]),
+.vq-http-versions,
+.vq-http-dataset-grid[data-shape="TABLE"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.vq-http-dataset-grid + .vq-http-dataset-grid,
+.vq-http-body,
+.vq-http-request-lists {
+    margin-block-start: 16px;
+}
+.vq-http-dataset-grid > .vq-resource-draft-field[data-resource-field-group],
+.vq-http-dataset-grid > .vq-section {
+    display: block;
     min-width: 0;
-    margin: 0;
+    grid-column: 1 / -1;
 }
-.vq-http-dataset-grid > label > :is(input, textarea) {
+.vq-signature-summary {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+@container (min-width: 861px) {
+    .vq-signature-summary[data-complex="false"] {
+        grid-column: span 2;
+    }
+}
+.vq-signature-summary [role="status"]:not(:empty) {
+    margin-inline-start: 8px;
+}
+.vq-signature-summary .vq-signature-trigger {
     width: 100%;
     min-width: 0;
+    gap: 8px;
+    justify-content: start;
+    text-align: start;
+}
+.vq-signature-trigger[aria-expanded="true"] {
+    border-color: var(--vq-brand);
+}
+.vq-signature-edit,
+.vq-signature-trigger > svg {
+    color: var(--vq-brand);
+    flex: none;
+}
+.vq-signature-edit {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+}
+.vq-signature-value {
+    color: var(--vq-brand-text);
+    font-weight: 400;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vq-sheet-body:has(> .vq-signature-form) {
+    padding: 0;
+    overflow: hidden;
+    scrollbar-gutter: auto;
+}
+.vq-sheet-body > .vq-signature-form {
+    height: 100%;
+    margin: 0;
+    gap: 0;
+    align-items: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+}
+.vq-signature-editor {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+}
+.vq-signature-options {
+    display: grid;
+    gap: 16px;
+}
+.vq-signature-options:not(:only-child) {
+    padding-block-end: 16px;
+    border-bottom: 1px solid var(--vq-border);
+}
+.vq-signature-options strong,
+.vq-signature-preview strong {
+    font-weight: 600;
+    color: var(--vq-brand-text);
+}
+.vq-signature-choices {
+    margin-block-start: 6px;
+    display: grid;
+    gap: 2px 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.vq-signature-choices label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding-inline: 10px;
+    border-radius: 8px;
+    color: var(--vq-secondary);
+    font-weight: 400;
+    cursor: pointer;
+}
+.vq-signature-choices label:hover {
+    background: var(--vq-hover);
+}
+.vq-signature-choices label:has(:checked) {
+    background: var(--vq-brand-soft);
+    color: var(--vq-nav-selected);
+    font-weight: 600;
+}
+.vq-signature-choices label:has(:focus-visible) {
+    outline: 2px solid var(--vq-brand);
+}
+.vq-signature-footer {
+    padding: 14px 16px 16px;
+    border-top: 1px solid var(--vq-border);
+}
+.vq-signature-preview {
+    display: grid;
+    gap: 6px;
+    overflow-wrap: anywhere;
+}
+.vq-signature-preview span {
+    color: var(--vq-secondary);
+    max-height: 18dvh;
+    overflow: auto;
+}
+.vq-signature-footer .vq-workspace-form-actions {
+    align-items: center;
+}
+.vq-signature-footer .vq-field-hint {
+    margin-inline-end: auto;
+}
+.vq-signature-operand {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+}
+.vq-signature-steps {
+    min-width: 0;
+    max-height: min(30dvh, 260px);
+    overflow: auto;
+    margin: 0 0 16px;
+    padding: 0 0 8px;
+    border: 0;
+    border-bottom: 1px solid var(--vq-border);
+}
+.vq-signature-line {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.vq-signature-line .vq-signature-step {
+    display: grid;
+    grid-template-columns: 2ch auto minmax(0, 1fr);
+    justify-items: start;
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
+    text-align: start;
+    color: var(--vq-secondary);
+}
+.vq-signature-step[aria-pressed="true"] {
+    background: var(--vq-brand-soft);
+    color: var(--vq-nav-selected);
+}
+.vq-signature-step strong {
+    justify-self: end;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+.vq-signature-operand > button {
+    justify-self: start;
+}
+.vq-signature-form textarea {
+    width: 100%;
+    min-height: 36px;
+    resize: vertical;
+}
+.vq-signature-form [role="alert"] {
+    color: var(--vq-field-error-color);
+    margin: 0;
+}
+.vq-http-body[data-body="RAW"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2fr);
+}
+.vq-http-body[data-body="JSON_PARAMETER"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+}
+.vq-http-body textarea {
+    resize: vertical;
+}
+.vq-value.vq-compact-json {
+    --vq-json-type-width: max(160px, 25cqi - 18px);
+    grid-template-columns: minmax(0, var(--vq-json-type-width)) minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+}
+.vq-compact-json > .vq-field > label {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.vq-compact-json > label:not(.vq-check),
+.vq-json-add > label {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    font-weight: 600;
+}
+.vq-compact-json > label > input:not(.vq-choice),
+.vq-json-add input {
+    width: 100%;
+    font-weight: 400;
+}
+.vq-json-member,
+.vq-json-add {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: start;
+}
+.vq-json-member .vq-json-member,
+.vq-json-property .vq-json-property {
+    padding-inline-start: 12px;
+}
+.vq-json-property {
+    display: grid;
+    min-width: 0;
+    gap: 8px;
+    justify-items: start;
+}
+.vq-json-property > .vq-value {
+    justify-self: stretch;
+}
+.vq-json-add {
+    grid-area: 1 / 2;
+}
+.vq-json-member > .vq-icon-button,
+.vq-json-add > .vq-icon-button {
+    margin-block-start: 24px;
+}
+.vq-compact-json > .vq-icon-button {
+    grid-area: 1 / 2;
+    margin-block-start: 24px;
+    justify-self: start;
+}
+.vq-http-request-lists {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+.vq-section.vq-http-request-entries {
+    padding: 12px 0 0;
+    margin: 0;
+    border-top: 1px solid var(--vq-border);
+}
+.vq-section.vq-http-request-entries > h3 {
+    margin-block-end: 12px;
 }
 .vq-http-dataset-preview-hint {
     margin: 0 0 12px;
     color: var(--vq-muted);
 }
-.vq-http-preview-parameters,
+.vq-http-dataset-preview fieldset.vq-http-preview-parameters,
+.vq-http-dataset-preview fieldset.vq-http-dataset-signature {
+    margin-block: 12px 0;
+}
+.vq-http-preview-parameters > .vq-compact-json {
+    margin-block-start: 12px;
+}
+.vq-http-preview-parameters > legend {
+    padding: 0;
+    margin-block-end: 8px;
+}
+.vq-http-preview-parameters > div:has(> .vq-pagination) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.vq-http-preview-parameters .vq-pagination {
+    margin: 0;
+}
 .vq-http-dataset-signature {
-    margin-block: 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+}
+.vq-http-dataset-signature > button {
+    margin-block-start: 22px;
 }
 .vq-http-preview-empty {
     display: grid;
@@ -202,16 +515,29 @@ fieldset.vq-dataset-control-lock {
     margin: 0;
     text-align: center;
 }
-.vq-http-request-entries .vq-dataset-field-header h3 {
-    margin: 0;
+@container (max-width: 860px) {
+    .vq-http-dataset-configuration .vq-http-dataset-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .vq-http-body[data-body="RAW"] > :last-child {
+        grid-column: 1 / -1;
+    }
 }
-.vq-http-entries-empty {
-    display: grid;
-    place-items: center;
-    min-height: var(--vq-table-row-height);
-    margin: 0;
-    color: var(--vq-muted);
-    text-align: center;
+@container (max-width: 520px) {
+    .vq-value.vq-compact-json {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .vq-json-add {
+        grid-area: auto;
+        grid-column: 1 / -1;
+    }
+    .vq-compact-json > .vq-icon-button {
+        grid-area: auto;
+        margin: 0;
+    }
+    .vq-http-dataset-configuration .vq-http-dataset-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 .vq-http-entries-table {
     min-width: 480px;
@@ -271,9 +597,13 @@ fieldset.vq-dataset-control-lock {
 }
 .vq-dataset-field-options {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 16px;
+}
+.vq-dataset-field-options > div {
+    display: grid;
+    row-gap: 4px;
 }
 .vq-dataset-field-actions .vq-icon-button {
     width: 28px;
@@ -287,9 +617,6 @@ fieldset.vq-dataset-control-lock {
     min-height: var(--vq-table-row-height);
     place-items: center;
 }
-.vq-dataset-add-icon {
-    margin-inline-end: 6px;
-}
 /*
  * * The import form reuses the panel hierarchy and margins of the table above; format and upload share a
  * * row, and a narrow workspace keeps room for the file drop target via proportional column widths.
@@ -302,10 +629,8 @@ fieldset.vq-dataset-control-lock {
     background: var(--vq-surface, var(--vq-text-input-background));
 }
 .vq-dataset-import-fields .vq-dataset-import-body {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
+    padding: 16px;
+    border-radius: 8px;
 }
 .vq-dataset-import-guidance {
     margin: 0 0 12px;
@@ -482,9 +807,9 @@ fieldset.vq-dataset-control-lock {
 .vq-dataset-import-preview :is(th, td:where(:not(.vq-table-empty))) {
     min-inline-size: 7.5rem;
 }
-.vq-dataset-import-preview thead tr + tr th {
+.vq-dataset-import-preview thead th:not(.vq-table-row-number) {
+    text-align: start;
     font-weight: 400;
-    color: var(--vq-muted);
 }
 .vq-dataset-import-field-heading {
     display: inline-flex;
@@ -493,11 +818,12 @@ fieldset.vq-dataset-control-lock {
     gap: 4px;
 }
 .vq-dataset-import-column-name {
+    --vq-current-control-inline-padding: 0px;
     min-block-size: 0;
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--vq-brand);
+    color: inherit;
     font: inherit;
     font-weight: 600;
     text-align: start;
@@ -508,9 +834,24 @@ fieldset.vq-dataset-control-lock {
     text-decoration: underline;
 }
 .vq-dataset-import-preview .vq-dataset-import-field-heading > .vq-dataset-import-column-editor.vq-field {
-    grid-template-columns: 10rem 24px 24px;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    grid-template-columns: max-content 24px 24px;
     align-items: center;
     inline-size: max-content;
+}
+.vq-dataset-import-preview .vq-dataset-import-column-editor.vq-field > input {
+    field-sizing: content;
+    inline-size: auto;
+    min-inline-size: 4rem;
+    max-inline-size: 10rem;
+    padding: 4px 6px;
+}
+.vq-dataset-import-column-editor > [role="alert"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    white-space: normal;
 }
 .vq-dataset-import-column-editor [data-vq-icon-only] {
     inline-size: 24px;
@@ -559,14 +900,15 @@ fieldset.vq-dataset-control-lock {
     block-size: 32px;
     padding: 0;
 }
-.vq-dataset-key-column {
+/* Leave a flexible column so a short dataset cannot stretch the pinned row numbers. */
+.vq-dataset-key-column:has(~ .vq-dataset-field-column) {
     width: 9rem;
 }
 .vq-dataset-order-column {
     width: 7rem;
 }
-.vq-dataset-field-column {
-    width: 16rem;
+.vq-dataset-record-table th.vq-dataset-value-heading {
+    min-inline-size: 16rem;
 }
 .vq-dataset-action-column {
     width: 4rem;
@@ -597,14 +939,11 @@ fieldset.vq-dataset-control-lock {
     gap: 4px;
     min-width: 0;
 }
-.vq-dataset-cell > :is(.vq-value, details, .vq-dataset-cell-state) {
+.vq-dataset-cell > :is(.vq-value, .vq-select-trigger, details, .vq-dataset-cell-state) {
     flex: 1;
     min-width: 0;
 }
 .vq-value {
-    padding: 14px;
-    border: 1px solid var(--vq-border);
-    border-radius: 6px;
     display: grid;
     gap: 10px;
     min-width: 0;
@@ -613,8 +952,12 @@ fieldset.vq-dataset-control-lock {
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 4px;
-    padding: 0;
-    border: 0;
+}
+.vq-dataset-cell > .vq-value:has(> label > textarea) {
+    min-inline-size: 150px;
+}
+.vq-dataset-cell > .vq-value:has(> label > input[type="number"]) {
+    min-inline-size: 96px;
 }
 .vq-dataset-cell-state {
     display: grid;
@@ -644,12 +987,10 @@ fieldset.vq-dataset-control-lock {
     width: 100%;
     min-width: 0;
 }
-.vq-dataset-cell > .vq-value > label > .vq-choice {
-    margin-block: 8px;
-}
 .vq-dataset-cell > .vq-value > label > textarea {
     display: block;
-    height: 34px;
+    height: var(--vq-control-height, 36px);
+    padding-block: calc((var(--vq-control-height, 36px) - 1lh - 2px) / 2);
     min-height: 0;
     resize: vertical;
 }
@@ -689,15 +1030,29 @@ fieldset.vq-dataset-control-lock {
     margin-top: 12px;
 }
 .vq-item {
-    padding: 16px;
-    background: var(--vq-field);
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    margin: 12px 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    margin-block: 12px;
     min-width: 0;
 }
-.vq-item .vq-item {
-    background: var(--vq-surface);
+.vq-item + .vq-item {
+    padding-block-start: 12px;
+    border-block-start: 1px solid var(--vq-border);
+}
+.vq-item > .vq-actions {
+    grid-column: 2;
+    justify-content: flex-end;
+    margin: 0;
+}
+.vq-item > .vq-actions > span:first-child {
+    margin-inline-end: auto;
+}
+.vq-item > .vq-fields {
+    grid-column: 1 / -1;
+    margin: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 .vq-check {
     display: flex;
@@ -743,18 +1098,7 @@ fieldset.vq-dataset-control-lock {
     text-align: center;
 }
 .vq-dataset-row-flags {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    margin-block-start: 6px;
-}
-
-.vq-workspace-form input.vq-dataset-row-boolean {
-    width: 16px;
-    height: 16px;
-    min-height: 0;
-    padding: 0;
+    margin-block-start: 12px;
 }
 
 .vq-dataset-row-header,

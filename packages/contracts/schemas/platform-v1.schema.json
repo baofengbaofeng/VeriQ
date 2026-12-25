@@ -3816,11 +3816,10 @@
                         },
                         "maxPages": {
                             "type": "integer",
-                            "minimum": 1,
-                            "maximum": 32
+                            "minimum": 1
                         }
                     },
-                    "required": ["kind", "parameter", "next", "maxPages"],
+                    "required": ["kind", "parameter", "next"],
                     "additionalProperties": false
                 }
             },
@@ -7410,6 +7409,17 @@
                     "type": "integer",
                     "minimum": 0
                 },
+                "referenceCount": { "type": "integer", "minimum": 0 },
+                "latestVersionNo": { "type": "integer", "minimum": 1 },
+                "lastModifiedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "$ref": "#/$defs/Id" },
+                        "displayName": { "type": "string", "minLength": 1, "maxLength": 160 }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                },
                 "lastSavedAt": {
                     "$ref": "#/$defs/Timestamp"
                 },
@@ -7417,7 +7427,14 @@
                     "type": "boolean"
                 }
             },
-            "required": ["format", "fieldCount", "lastSavedAt", "hasUnpublishedChanges"],
+            "required": [
+                "format",
+                "fieldCount",
+                "referenceCount",
+                "lastModifiedBy",
+                "lastSavedAt",
+                "hasUnpublishedChanges"
+            ],
             "if": {
                 "properties": {
                     "format": { "enum": ["STATIC_TABLE", "STATIC_TREE"] }
@@ -7425,6 +7442,97 @@
             },
             "then": { "properties": { "entryCount": true }, "required": ["entryCount"] },
             "else": { "properties": { "entryCount": false } },
+            "additionalProperties": false
+        },
+        "FixtureSummary": {
+            "type": "object",
+            "description": "Current draft lifetime and top-level schema property counts. References count distinct consuming resources across published versions in this workspace.",
+            "properties": {
+                "ttlSeconds": { "type": "integer", "minimum": 1, "maximum": 604800 },
+                "inputParameterCount": { "type": "integer", "minimum": 0 },
+                "outputParameterCount": { "type": "integer", "minimum": 0 },
+                "referenceCount": { "type": "integer", "minimum": 0 },
+                "latestVersionNo": { "type": "integer", "minimum": 1 },
+                "hasUnpublishedChanges": { "type": "boolean" },
+                "lastSavedAt": { "$ref": "#/$defs/Timestamp" },
+                "lastModifiedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "$ref": "#/$defs/Id" },
+                        "displayName": { "type": "string", "minLength": 1, "maxLength": 160 }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                }
+            },
+            "required": [
+                "ttlSeconds",
+                "inputParameterCount",
+                "outputParameterCount",
+                "referenceCount",
+                "hasUnpublishedChanges",
+                "lastSavedAt",
+                "lastModifiedBy"
+            ],
+            "additionalProperties": false
+        },
+        "AssertionSummary": {
+            "type": "object",
+            "description": "Counts and distinct types and severities in the current draft. References count distinct consuming resources across published versions in this workspace.",
+            "properties": {
+                "assertionCount": { "type": "integer", "minimum": 1 },
+                "parameterCount": { "type": "integer", "minimum": 0 },
+                "assertionTypes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "ui",
+                            "url",
+                            "request",
+                            "httpStatus",
+                            "requestField",
+                            "responseField",
+                            "responseSchema",
+                            "eventually",
+                            "duration",
+                            "requestCount",
+                            "template"
+                        ]
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
+                "severities": {
+                    "type": "array",
+                    "items": { "type": "string", "enum": ["BLOCK", "CONTINUE_FAIL", "WARN"] },
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
+                "referenceCount": { "type": "integer", "minimum": 0 },
+                "latestVersionNo": { "type": "integer", "minimum": 1 },
+                "hasUnpublishedChanges": { "type": "boolean" },
+                "lastSavedAt": { "$ref": "#/$defs/Timestamp" },
+                "lastModifiedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "$ref": "#/$defs/Id" },
+                        "displayName": { "type": "string", "minLength": 1, "maxLength": 160 }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                }
+            },
+            "required": [
+                "assertionCount",
+                "parameterCount",
+                "assertionTypes",
+                "severities",
+                "referenceCount",
+                "hasUnpublishedChanges",
+                "lastSavedAt",
+                "lastModifiedBy"
+            ],
             "additionalProperties": false
         },
         "ElementCatalogSummary": {
@@ -7534,6 +7642,8 @@
                     "$ref": "#/$defs/DatasetSummary"
                 },
                 "catalogSummary": { "$ref": "#/$defs/ElementCatalogSummary" },
+                "fixtureSummary": { "$ref": "#/$defs/FixtureSummary" },
+                "assertionSummary": { "$ref": "#/$defs/AssertionSummary" },
                 "caseSummary": { "$ref": "#/$defs/CaseSummary" },
                 "suiteSummary": { "$ref": "#/$defs/SuiteSummary" }
             },
@@ -8441,7 +8551,7 @@
             "properties": {
                 "purpose": {
                     "type": "string",
-                    "enum": ["ASSISTANT", "DEFECT", "REQUIREMENT"]
+                    "enum": ["ASSISTANT", "DEFECT", "REQUIREMENT", "STEP_FILE"]
                 },
                 "sizeBytes": {
                     "type": "integer",
@@ -8928,6 +9038,7 @@
             "additionalProperties": false,
             "required": ["connectionId", "attemptId", "object", "connectionRevision", "rules", "allowExploration"],
             "properties": {
+                "connectionName": { "type": "string", "minLength": 1, "maxLength": 200 },
                 "connectionId": {
                     "$ref": "#/$defs/Id"
                 },
@@ -8975,6 +9086,7 @@
                 "createdAt"
             ],
             "properties": {
+                "connectionName": { "type": "string", "minLength": 1, "maxLength": 200 },
                 "connectionId": {
                     "$ref": "#/$defs/Id"
                 },
@@ -9043,13 +9155,22 @@
         "DatabaseEvidencePage": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["items", "plans"],
+            "required": ["items", "plans", "page", "size", "total", "totalPages"],
             "properties": {
+                "page": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+                "size": { "type": "integer", "minimum": 1, "maximum": 100 },
+                "total": { "type": "integer", "minimum": 0 },
+                "totalPages": { "type": "integer", "minimum": 0 },
                 "items": {
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/DatabaseEvidenceSnapshot"
                     }
+                },
+                "objectOptions": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$" }
                 },
                 "plans": {
                     "type": "array",

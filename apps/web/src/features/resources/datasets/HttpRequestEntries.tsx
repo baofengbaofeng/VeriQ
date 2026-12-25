@@ -9,7 +9,8 @@ import { RowActions, TableActionCell, TableActionHeader } from "../../../compone
 import { DialogActions } from "@veriq/ui";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { DatasetHttpSource } from "@veriq/contracts";
-import { IconButton, Button } from "../../../components/Button";
+import { datasetTypeLabel } from "./field-type";
+import { IconButton, Button, AddIcon } from "../../../components/Button";
 import { Field } from "../../../components/Field";
 import { FormDialog } from "../../../components/FormDialog";
 import { Select, SelectItem } from "../../../components/Select";
@@ -17,8 +18,8 @@ import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../.
 import { TemporaryTableStatus, useTemporaryTable } from "../../temporary-tables/temporary-table";
 import { tx } from "../../../i18n/locale";
 import icons from "../../../styles/admin-icons.svg?no-inline";
-import { types, useSet, useValue } from "../fields";
-import { EditorChoiceSelect } from "../editor-choices";
+import { types, useSet } from "../fields";
+import { RequestParameterSelect } from "../editor-choices";
 
 type Mode = "parameters" | "query" | "headers" | "form";
 type Pair = DatasetHttpSource["query"][number];
@@ -29,27 +30,16 @@ const titles: Record<Mode, string> = {
     headers: "Request headers",
     form: "Form parameters",
 };
-const rowId = (row: { index: number }) => String(row.index);
-const removeIconPath = "M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4";
+type EntryRow = { type: Mode; index: number; terms: string[] };
+type EntryTable = ReturnType<typeof useTemporaryTable<EntryRow>>;
+const rowId = (row: EntryRow) => row.type + ":" + row.index;
 
-export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mode: Mode; readOnly: boolean }) {
-    const value = useValue<Record<string, string> | Pair[]>(name);
-    const set = useSet();
-    const ordered = mode === "query" || mode === "form";
-    const pairs = useMemo<Pair[]>(
-        () => (ordered ? (value as Pair[]) : Object.entries(value).map(([name, value]) => ({ name, value }))),
-        [ordered, value],
-    );
-    const projected = useMemo(
-        () =>
-            pairs.map((pair, index) => ({
-                index,
-                terms: [pair.name, typeof pair.value === "string" ? pair.value : pair.value.parameter],
-            })),
-        [pairs],
-    );
-    const table = useTemporaryTable(projected, {
+function useEntries(mode: Mode, rows: EntryRow[], shared?: EntryTable["shared"], enabled = true) {
+    return useTemporaryTable(rows, {
         kind: "FORM_ROWS",
+        shared,
+        enabled,
+        rowType: mode,
         sorting: {
             table: (
                 { parameters: "httpParameters", headers: "httpHeaders", query: "httpQuery", form: "httpForm" } as const
@@ -57,8 +47,52 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
             fields: { position: tx("Original order") },
         },
         rowId,
-        enabled: pairs.length > 0,
     });
+}
+
+// One working copy per request. Each table has its own server-side filter, sorting and page, even when empty.
+export function useHttpRequestTables(source: DatasetHttpSource) {
+    const form = source.body && "form" in source.body ? source.body.form : undefined;
+    const { rows, pairs } = useMemo(() => {
+        const record = (values: Record<string, string>) =>
+            Object.entries(values).map(([name, value]) => ({ name, value }));
+        const pairs: Record<Mode, Pair[]> = {
+            parameters: record(source.parameters),
+            query: source.query,
+            headers: record(source.headers),
+            form: form ?? [],
+        };
+        const rows = (Object.keys(pairs) as Mode[]).flatMap((type) =>
+            pairs[type].map(({ name, value }, index) => ({
+                type,
+                index,
+                terms: [name, typeof value === "string" ? value : value.parameter],
+            })),
+        );
+        return { rows, pairs };
+    }, [source.parameters, source.query, source.headers, form]);
+    const parameters = useEntries("parameters", rows);
+    const query = useEntries("query", rows, parameters.shared);
+    const headers = useEntries("headers", rows, parameters.shared);
+    const body = useEntries("form", rows, parameters.shared, !!form);
+    return { pairs, parameters, query, headers, form: body };
+}
+
+export function HttpRequestEntries({
+    name,
+    mode,
+    readOnly,
+    tables,
+}: {
+    name: string;
+    mode: Mode;
+    readOnly: boolean;
+    tables: ReturnType<typeof useHttpRequestTables>;
+}) {
+    const set = useSet();
+    const ordered = mode === "query" || mode === "form";
+    const table = tables[mode];
+    const pairs = tables.pairs[mode];
     const [editing, setEditing] = useState<Edit>();
     const [removing, setRemoving] = useState<number>();
     useEffect(() => {
@@ -80,158 +114,126 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                 : "Add query parameter",
     );
     const title = tx(titles[mode]);
+    const openAdd = () => setEditing({ pair: { name: "", value: mode === "parameters" ? "string" : "" } });
+    const addAction = (
+        <IconButton tone="ghost" aria-label={addLabel} tooltip={addLabel} disabled={readOnly} onClick={openAdd}>
+            <AddIcon />
+        </IconButton>
+    );
     return (
         <section className="vq-section vq-http-request-entries">
-            <div className="vq-dataset-field-header">
-                <h3>{title}</h3>
-                <Button
-                    disabled={readOnly}
-                    onClick={() => setEditing({ pair: { name: "", value: mode === "parameters" ? "string" : "" } })}
-                >
-                    <span aria-hidden="true">+ </span>
-                    {addLabel}
-                </Button>
-            </div>
-            {pairs.length === 0 ? (
-                <p className="vq-http-entries-empty">{tx("No request entries.")}</p>
-            ) : (
-                <>
-                    {table.error && <TemporaryTableStatus state={table} />}
-                    <DataTable
-                        label={title}
-                        view={table.view}
-                        busy={table.busy}
-                        searchLabel={title}
-                        exportAllowed={false}
-                    >
-                        <TableViewport className="vq-dataset-table-scroll">
-                            <Table
-                                className="vq-dataset-table vq-http-entries-table"
-                                aria-label={title}
-                                aria-busy={table.busy}
-                            >
-                                <colgroup>
-                                    <col />
-                                    <col />
-                                    <col className={ordered ? "vq-http-ordered-actions" : "vq-http-entry-actions"} />
-                                </colgroup>
-                                <thead>
-                                    <tr>
-                                        <th scope="col">{tx("Name")}</th>
-                                        <th scope="col">{tx(mode === "parameters" ? "Type" : "Value")}</th>
-                                        <TableActionHeader className="vq-http-entry-action-cell" />
-                                    </tr>
-                                </thead>
-                                <TableBody columns={3} loading={table.busy && !table.error && !table.view.rows.length}>
-                                    {table.view.rows.length === 0 && (
-                                        <tr>
-                                            <TableStateCell colSpan={3}>{tx("No matching entries.")}</TableStateCell>
-                                        </tr>
-                                    )}
-                                    {table.view.rows.map(({ index }) => {
-                                        const pair = pairs[index];
-                                        if (!pair) return null;
-                                        const move = (offset: number) => {
-                                            if (
-                                                readOnly ||
-                                                table.busy ||
-                                                index + offset < 0 ||
-                                                index + offset >= pairs.length
-                                            )
-                                                return;
-                                            const next = [...pairs];
-                                            [next[index], next[index + offset]] = [next[index + offset], next[index]];
-                                            write(next);
-                                        };
-                                        return (
-                                            <tr key={index}>
-                                                <Tooltip content={pair.name}>
-                                                    <td>{pair.name}</td>
-                                                </Tooltip>
-                                                <Tooltip
-                                                    content={
-                                                        typeof pair.value === "string"
-                                                            ? pair.value
-                                                            : pair.value.parameter
-                                                    }
-                                                >
-                                                    <td>
-                                                        {typeof pair.value === "string"
-                                                            ? pair.value
-                                                            : `${tx("Parameter")}: ${pair.value.parameter}`}
-                                                    </td>
-                                                </Tooltip>
-                                                <TableActionCell className="vq-http-entry-action-cell">
-                                                    <RowActions className="vq-http-entry-actions">
-                                                        {ordered && (
-                                                            <>
-                                                                <IconButton
-                                                                    tone="secondary"
-                                                                    aria-label={tx("Move up")}
-                                                                    tooltip={tx("Move up")}
-                                                                    disabled={readOnly || table.busy || index === 0}
-                                                                    onClick={() => move(-1)}
-                                                                >
-                                                                    <span aria-hidden="true">↑</span>
-                                                                </IconButton>
-                                                                <IconButton
-                                                                    tone="secondary"
-                                                                    aria-label={tx("Move down")}
-                                                                    tooltip={tx("Move down")}
-                                                                    disabled={
-                                                                        readOnly ||
-                                                                        table.busy ||
-                                                                        index === pairs.length - 1
-                                                                    }
-                                                                    onClick={() => move(1)}
-                                                                >
-                                                                    <span aria-hidden="true">↓</span>
-                                                                </IconButton>
-                                                            </>
-                                                        )}
+            <h3>{title}</h3>
+            <DataTable
+                label={title}
+                view={table.view}
+                busy={table.busy}
+                searchLabel={title}
+                exportAllowed={false}
+                actions={addAction}
+            >
+                <TableViewport className="vq-dataset-table-scroll">
+                    <Table className="vq-dataset-table vq-http-entries-table" aria-label={title} aria-busy={table.busy}>
+                        <colgroup>
+                            <col />
+                            <col />
+                            <col className={ordered ? "vq-http-ordered-actions" : "vq-http-entry-actions"} />
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th scope="col">{tx("Name")}</th>
+                                <th scope="col">{tx(mode === "parameters" ? "类型 / Type" : "Value")}</th>
+                                <TableActionHeader className="vq-http-entry-action-cell" />
+                            </tr>
+                        </thead>
+                        <TableBody columns={3} loading={table.busy && !table.error && !table.view.rows.length}>
+                            {table.view.rows.length === 0 && (
+                                <tr>
+                                    <TableStateCell colSpan={3}>
+                                        {table.error && <TemporaryTableStatus state={table} />}
+                                    </TableStateCell>
+                                </tr>
+                            )}
+                            {table.view.rows.map(({ index }) => {
+                                const pair = pairs[index];
+                                if (!pair) return null;
+                                const move = (offset: number) => {
+                                    if (readOnly || table.busy || index + offset < 0 || index + offset >= pairs.length)
+                                        return;
+                                    const next = [...pairs];
+                                    [next[index], next[index + offset]] = [next[index + offset], next[index]];
+                                    write(next);
+                                };
+                                const displayValue =
+                                    typeof pair.value === "string"
+                                        ? mode === "parameters"
+                                            ? datasetTypeLabel(pair.value)
+                                            : pair.value
+                                        : `${tx("Parameter")}: ${pair.value.parameter}`;
+                                return (
+                                    <tr key={index}>
+                                        <Tooltip content={pair.name}>
+                                            <td>{pair.name}</td>
+                                        </Tooltip>
+                                        <Tooltip content={displayValue}>
+                                            <td>{displayValue}</td>
+                                        </Tooltip>
+                                        <TableActionCell className="vq-http-entry-action-cell">
+                                            <RowActions className="vq-http-entry-actions">
+                                                {ordered && (
+                                                    <>
                                                         <IconButton
                                                             tone="secondary"
-                                                            aria-label={tx("Edit entry")}
-                                                            tooltip={tx("Edit entry")}
-                                                            disabled={readOnly || table.busy}
-                                                            onClick={() =>
-                                                                setEditing({ original: index, pair: { ...pair } })
-                                                            }
+                                                            aria-label={tx("Move up")}
+                                                            tooltip={tx("Move up")}
+                                                            disabled={readOnly || table.busy || index === 0}
+                                                            onClick={() => move(-1)}
                                                         >
-                                                            <svg aria-hidden="true" width="16" height="16">
-                                                                <use href={`${icons}#edit`} />
-                                                            </svg>
+                                                            <span aria-hidden="true">↑</span>
                                                         </IconButton>
                                                         <IconButton
-                                                            tone="danger"
-                                                            aria-label={tx("Remove entry")}
-                                                            tooltip={tx("Remove entry")}
-                                                            disabled={readOnly || table.busy}
-                                                            onClick={() => setRemoving(index)}
+                                                            tone="secondary"
+                                                            aria-label={tx("Move down")}
+                                                            tooltip={tx("Move down")}
+                                                            disabled={
+                                                                readOnly || table.busy || index === pairs.length - 1
+                                                            }
+                                                            onClick={() => move(1)}
                                                         >
-                                                            <svg
-                                                                aria-hidden="true"
-                                                                width="16"
-                                                                height="16"
-                                                                viewBox="0 0 16 16"
-                                                                fill="none"
-                                                                stroke="currentColor"
-                                                                strokeWidth="1.5"
-                                                            >
-                                                                <path d={removeIconPath} />
-                                                            </svg>
+                                                            <span aria-hidden="true">↓</span>
                                                         </IconButton>
-                                                    </RowActions>
-                                                </TableActionCell>
-                                            </tr>
-                                        );
-                                    })}
-                                </TableBody>
-                            </Table>
-                        </TableViewport>
-                    </DataTable>
-                </>
-            )}
+                                                    </>
+                                                )}
+                                                <IconButton
+                                                    tone="secondary"
+                                                    aria-label={tx("Edit entry")}
+                                                    tooltip={tx("Edit entry")}
+                                                    disabled={readOnly || table.busy}
+                                                    onClick={() => setEditing({ original: index, pair: { ...pair } })}
+                                                >
+                                                    <svg aria-hidden="true" width="16" height="16">
+                                                        <use href={`${icons}#edit`} />
+                                                    </svg>
+                                                </IconButton>
+                                                <IconButton
+                                                    tone="danger"
+                                                    aria-label={tx("Remove entry")}
+                                                    tooltip={tx("Remove entry")}
+                                                    disabled={readOnly || table.busy}
+                                                    onClick={() => setRemoving(index)}
+                                                >
+                                                    <svg aria-hidden="true" width="16" height="16">
+                                                        <use href={`${icons}#trash`} />
+                                                    </svg>
+                                                </IconButton>
+                                            </RowActions>
+                                        </TableActionCell>
+                                    </tr>
+                                );
+                            })}
+                        </TableBody>
+                    </Table>
+                </TableViewport>
+            </DataTable>
             {editing && !readOnly && (
                 <RequestEntryDialog
                     editing={editing}
@@ -259,17 +261,7 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                     if (!open) setRemoving(undefined);
                 }}
                 title={tx("Remove entry")}
-                description={
-                    <>
-                        {tx("Remove request entry prompt")}
-                        {removing !== undefined && (
-                            <>
-                                <br />
-                                <code>{pairs[removing]?.name}</code>
-                            </>
-                        )}
-                    </>
-                }
+                description={tx("Remove request entry prompt")}
             >
                 <DialogActions>
                     <Button tone="secondary" onClick={() => setRemoving(undefined)}>
@@ -313,6 +305,7 @@ function RequestEntryDialog({
     const record = mode === "parameters" || mode === "headers";
     const namePattern = mode === "parameters" ? "[A-Za-z_][A-Za-z0-9_]*" : record ? String.raw`.*\S.*` : undefined;
     const nameTaken = duplicate(pair.name);
+    const cannotApply = nameTaken || (typeof pair.value !== "string" && !pair.value.parameter);
     return (
         <FormDialog
             open
@@ -327,13 +320,21 @@ function RequestEntryDialog({
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (!nameTaken) apply(pair);
+                    if (!cannotApply) apply(pair);
                 }}
             >
                 <Field
                     label={tx("Name")}
                     htmlFor={`${id}-name`}
-                    hint={mode === "parameters" ? tx("Request parameter name format") : undefined}
+                    hint={tx(
+                        mode === "parameters"
+                            ? "Request parameter name format"
+                            : mode === "headers"
+                              ? "HTTP header name hint"
+                              : mode === "form"
+                                ? "HTTP form name hint"
+                                : "HTTP query name hint",
+                    )}
                     required={record}
                 >
                     <input
@@ -345,7 +346,12 @@ function RequestEntryDialog({
                     />
                 </Field>
                 {mode === "parameters" ? (
-                    <Field label={tx("Type")} htmlFor={`${id}-type`} required>
+                    <Field
+                        label={tx("类型 / Type")}
+                        hint={tx("HTTP parameter type hint")}
+                        htmlFor={`${id}-type`}
+                        required
+                    >
                         <Select
                             id={`${id}-type`}
                             value={pair.value as string}
@@ -355,7 +361,7 @@ function RequestEntryDialog({
                         >
                             {types.map((type) => (
                                 <SelectItem key={type} value={type}>
-                                    {type}
+                                    {datasetTypeLabel(type)}
                                 </SelectItem>
                             ))}
                         </Select>
@@ -363,7 +369,11 @@ function RequestEntryDialog({
                 ) : (
                     <>
                         {!record && (
-                            <Field label={tx("Query input")} htmlFor={`${id}-input`}>
+                            <Field
+                                label={tx(mode === "form" ? "Form input" : "Query input")}
+                                hint={tx("Raw input hint")}
+                                htmlFor={`${id}-input`}
+                            >
                                 <Select
                                     id={`${id}-input`}
                                     value={literal ? "literal" : "parameter"}
@@ -381,6 +391,13 @@ function RequestEntryDialog({
                         <Field
                             label={tx(literal ? "Value" : "Parameter name")}
                             htmlFor={`${id}-value`}
+                            hint={tx(
+                                !literal
+                                    ? "HTTP parameter choice hint"
+                                    : mode === "headers"
+                                      ? "HTTP header value hint"
+                                      : "HTTP entry value hint",
+                            )}
                             required={!literal}
                         >
                             {literal ? (
@@ -390,10 +407,8 @@ function RequestEntryDialog({
                                     onChange={(event) => setPair({ ...pair, value: event.target.value })}
                                 />
                             ) : (
-                                <EditorChoiceSelect
+                                <RequestParameterSelect
                                     id={`${id}-value`}
-                                    field="parameters"
-                                    label={tx("Parameter name")}
                                     value={(pair.value as { parameter: string }).parameter}
                                     onChange={(parameter) => setPair({ ...pair, value: { parameter } })}
                                 />
@@ -406,7 +421,7 @@ function RequestEntryDialog({
                     <Button tone="secondary" onClick={close}>
                         {tx("Cancel")}
                     </Button>
-                    <Button type="submit" disabled={nameTaken}>
+                    <Button type="submit" disabled={cannotApply}>
                         {tx("Apply")}
                     </Button>
                 </DialogActions>

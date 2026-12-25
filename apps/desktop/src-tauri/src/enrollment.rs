@@ -442,11 +442,24 @@ pub(super) async fn drained(profile: &Path) -> Result<()> {
     let mut db = SqliteConnection::connect_with(&opts)
         .await
         .map_err(|_| STORAGE)?;
-    let clean: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS(SELECT 1 FROM pending_claim)
+    // The Agent owns migrations. Unbinding also runs before its first upgraded launch.
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut db)
+        .await
+        .map_err(|_| STORAGE)?;
+    let clean: bool = sqlx::query_scalar(match version {
+        1..=7 => {
+            "SELECT NOT EXISTS(SELECT 1 FROM pending_claim)
         AND NOT EXISTS(SELECT 1 FROM attempt_journal WHERE phase!='CLOSED')
-        AND NOT EXISTS(SELECT 1 FROM offline_queue WHERE receipt IS NULL AND deleted=0)",
-    )
+        AND NOT EXISTS(SELECT 1 FROM offline_queue WHERE receipt IS NULL AND deleted=0)"
+        }
+        8 => {
+            "SELECT NOT EXISTS(SELECT 1 FROM veriq_pending_claim)
+        AND NOT EXISTS(SELECT 1 FROM veriq_attempt_journal WHERE phase!='CLOSED')
+        AND NOT EXISTS(SELECT 1 FROM veriq_offline_queue WHERE receipt IS NULL AND deleted=0)"
+        }
+        _ => return Err(STORAGE),
+    })
     .fetch_one(&mut db)
     .await
     .map_err(|_| STORAGE)?;
@@ -610,10 +623,16 @@ mod tests {
         assert!(host.load_device().is_err());
         assert!(directory(root.path(), "../outside").is_err());
     }
+}
+
+#[cfg(test)]
+mod journal_tests {
+    use super::*;
+
     #[tokio::test]
     async fn unbind_requires_no_unconfirmed_attempts_or_pending_transfers() {
         use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
-        let (root, _, _) = fixture();
+        let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("database");
         fs::create_dir(&dir).unwrap();
         let mut db = SqliteConnection::connect_with(
@@ -624,20 +643,31 @@ mod tests {
         .await
         .unwrap();
         assert!(drained(root.path()).await.is_err());
-        sqlx::raw_sql("CREATE TABLE pending_claim(id INTEGER); CREATE TABLE attempt_journal(phase TEXT); CREATE TABLE offline_queue(receipt TEXT,deleted INTEGER)").execute(&mut db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE pending_claim(id INTEGER); CREATE TABLE attempt_journal(phase TEXT); CREATE TABLE offline_queue(receipt TEXT,deleted INTEGER); PRAGMA user_version=7; INSERT INTO pending_claim VALUES(1)").execute(&mut db).await.unwrap();
+        assert_eq!(drained(root.path()).await, Err("AGENT_BUSY"));
+        sqlx::raw_sql(
+            "DELETE FROM pending_claim;
+            ALTER TABLE pending_claim RENAME TO veriq_pending_claim;
+            ALTER TABLE attempt_journal RENAME TO veriq_attempt_journal;
+            ALTER TABLE offline_queue RENAME TO veriq_offline_queue;
+            PRAGMA user_version=8",
+        )
+        .execute(&mut db)
+        .await
+        .unwrap();
         assert!(drained(root.path()).await.is_ok());
         for (insert, clear) in [
             (
-                "INSERT INTO pending_claim VALUES(1)",
-                "DELETE FROM pending_claim",
+                "INSERT INTO veriq_pending_claim VALUES(1)",
+                "DELETE FROM veriq_pending_claim",
             ),
             (
-                "INSERT INTO attempt_journal VALUES('QUARANTINED')",
-                "UPDATE attempt_journal SET phase='CLOSED'",
+                "INSERT INTO veriq_attempt_journal VALUES('QUARANTINED')",
+                "UPDATE veriq_attempt_journal SET phase='CLOSED'",
             ),
             (
-                "INSERT INTO offline_queue VALUES(NULL,0)",
-                "UPDATE offline_queue SET receipt='synced'",
+                "INSERT INTO veriq_offline_queue VALUES(NULL,0)",
+                "UPDATE veriq_offline_queue SET receipt='synced'",
             ),
         ] {
             sqlx::query(insert).execute(&mut db).await.unwrap();

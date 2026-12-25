@@ -91,6 +91,16 @@ assert.equal(doc.source.lines[1].line, 3);
 assert.equal(doc.source.lines[1].text, "Orders require approval");
 assert.equal(doc.sha256, createHash("sha256").update(content).digest("hex"));
 assert.equal((await list("&parseStatuses=PARSED&submitterIds=" + doc.importedBy.id + "&sort=revision:desc")).total, 1);
+for (const filter of ["parsedOnly=true", "parseStatuses=PARSED"]) {
+    const choices = await call(a, route + "?page=1&size=100&" + filter, token);
+    assert.equal(choices.total, 1);
+    assert.equal(choices.items[0].documentId, doc.documentId);
+}
+assert.equal((await list("&parsedOnly=false")).total, 1);
+assert.equal((await list("&parsedOnly=true&parseStatuses=PENDING,FAILED")).total, 0);
+await call(a, path + "/case-links?parsedOnly=false", token, undefined, 422);
+for (const flag of ["", "bad", "true&parsedOnly=false"])
+    await call(a, route + "?parsedOnly=" + flag, token, undefined, 422);
 assert.equal((await list("&parseStatuses=PENDING,FAILED")).total, 0);
 assert.equal((await list("&submitterIds=" + randomUUID())).total, 0);
 for (const q of ["&parseStatuses=bad", "&sort=revision:asc,revision:desc", "&size=0", "&extra=true"])
@@ -335,10 +345,10 @@ if (process.env.VERIQ_TEST_RETENTION_DEFAULTS) {
     const id = batch.originals[1].attachmentId;
     const parentId = batch.documentId;
     for (const value of [id, parentId, ws]) assert.match(value, /^[a-f0-9-]{36}$/);
-    const scope = `workspace_id=(SELECT id FROM workspaces WHERE public_id='${ws}') AND public_id='${id}'`;
+    const scope = `workspace_id=(SELECT id FROM veriq_workspaces WHERE public_id='${ws}') AND public_id='${id}'`;
     const download = route + "/" + parentId + "/original?attachmentId=" + id;
     const audits = () =>
-        sql(`SELECT COUNT(*) FROM audit_events WHERE operation='requirement.download' AND target='${id}'`);
+        sql(`SELECT COUNT(*) FROM veriq_audit_events WHERE operation='requirement.download' AND target='${id}'`);
     const original = await fetch(b + "/api/v1/" + download, { headers: { authorization: "Bearer " + token } });
     assert.equal(await original.text(), "y");
     assert.equal(audits(), "1");
@@ -348,7 +358,7 @@ if (process.env.VERIQ_TEST_RETENTION_DEFAULTS) {
             "content='y',filename='wrong.md'",
             `filename='${names[1]}',position_index=4`,
         ]) {
-            sql(`UPDATE requirement_sources SET ${change} WHERE ${scope}`);
+            sql(`UPDATE veriq_requirement_sources SET ${change} WHERE ${scope}`);
             await call(a, download, token, undefined, 410);
             await call(b, root + "assets/get-source", token, { id, parentId }, 410);
             await call(
@@ -366,7 +376,7 @@ if (process.env.VERIQ_TEST_RETENTION_DEFAULTS) {
             assert.equal(audits(), "1");
         }
     } finally {
-        sql(`UPDATE requirement_sources SET content='y',filename='${names[1]}',position_index=1 WHERE ${scope}`);
+        sql(`UPDATE veriq_requirement_sources SET content='y',filename='${names[1]}',position_index=1 WHERE ${scope}`);
     }
 }
 console.log(

@@ -11,16 +11,19 @@ import {
     Send,
     Share2,
     Trash2,
+    Undo2,
     Unlink,
     Upload,
     type LucideIcon,
 } from "lucide-react";
 import { DialogActions } from "@veriq/ui";
 import { TableFilters } from "../../components/TableFilters";
+import { StatusTag } from "../../components/StatusTag";
 import { TableActionCell, TableActionHeader, RowActions, RowActionSlot } from "../../components/TableActions";
 import { useCollectionPage } from "../../components/collection-page";
 import { pageQueryString, type Page } from "../../lib/page-query";
 import { Button, Field, IconButton, Input } from "../../components";
+import { ActionDialog } from "../../components/ActionDialog";
 import { FormDialog } from "../../components/FormDialog";
 import { DataTable, Table, TableViewport, TableBody, TableStateCell } from "../../components/table-view";
 import { useAction, Notice } from "../../components/ui";
@@ -28,7 +31,10 @@ import { useAppLocale } from "../../i18n/locale";
 import { request } from "../../transport/api";
 import { SettingsTabList, SettingsPanel } from "../../components/SettingsTabs";
 import { useWorkspaceDirectory } from "../workspaces/WorkspaceDirectory";
+import { SkillPreview, type Preview } from "./SkillPreview";
 import "./skills.css";
+
+export const maxSelectedSkills = 8;
 
 type Skill = {
     skillId: string;
@@ -48,8 +54,6 @@ type Skill = {
     hasGrant?: boolean;
     reviewRequested?: boolean;
 };
-type Preview = { files: Record<string, string>; manifest: { files: { path: string; script: boolean }[] } };
-
 export function useWords() {
     const zh = useAppLocale().language === "zh";
     return (cn: string, en: string) => (zh ? cn : en);
@@ -141,10 +145,14 @@ export function SkillLibrary({
     const [kinds, setKinds] = useState<string[]>([]),
         [upload, setUpload] = useState<Skill | null | undefined>(),
         [preview, show] = useState<{ skill: Skill; preview: Preview }>(),
-        [removal, remove] = useState<Skill>(),
-        [output, setOutput] = useState("");
+        [removal, remove] = useState<Skill>();
+    const picker = !personal && !manage;
     const base = personal ? "/account/skills" : path(workspace);
     const label = personal ? t("我的技能", "My skills") : t("工作区技能", "Workspace skills");
+    const columnCount = manage ? 7 : 6;
+    const selectionLabel = t("选中状态", "Selection");
+    const isSelected = (item: Skill) => selected?.includes(item.versionId) ?? false;
+    const selectionText = (active: boolean) => (active ? t("已选中", "Selected") : t("未选中", "Not selected"));
     const kindLabel = (item: Skill) =>
         (item.scripted ? t("脚本", "Script") : t("文档", "Document")) +
         (!item.enabled || !item.permitted
@@ -156,17 +164,25 @@ export function SkillLibrary({
                 : "");
     const listing = useCollectionPage({
         queryKey: ["skills", workspace, base, manage, kinds],
+        unpaged: !personal,
         initial: { page: 1, pageSize: 10, search: initial },
-        sorting: {
-            table: personal ? "personalSkills" : "workspaceSkills",
-            fields: { createdAt: t("创建时间", "Created"), revision: t("版本", "Version"), kind: t("类型", "Type") },
-        },
+        sorting: picker
+            ? undefined
+            : {
+                  table: personal ? "personalSkills" : "workspaceSkills",
+                  fields: {
+                      createdAt: t("创建时间", "Created"),
+                      revision: t("版本", "Version"),
+                      kind: t("类型", "Type"),
+                  },
+              },
         gcTime: 0,
-        queryFn: ({ signal, pageParam }) =>
+        queryFn: ({ signal, pageParam, unpaged }) =>
             request<Page<Skill>>(
                 base +
                     pageQueryString({
                         ...pageParam,
+                        ...(unpaged && { all: true, page: undefined, size: undefined }),
                         kinds: kinds.join(","),
                         manage: manage || undefined,
                         workspace: personal && workspace ? workspace : undefined,
@@ -176,6 +192,12 @@ export function SkillLibrary({
                 signal,
             ),
     });
+    // A revoked or deleted version can still be an Agent default. Only the
+    // complete, unfiltered list can distinguish it from a hidden search result.
+    const unavailable =
+        manage && listing.isSuccess && !listing.params.q && !kinds.length
+            ? selected?.filter((id) => !listing.data.items.some((row) => row.versionId === id))
+            : undefined;
     function mutate(item: Skill, action: string, account = false) {
         void a.submit(async () => {
             await request(
@@ -190,6 +212,20 @@ export function SkillLibrary({
     return (
         <div className="vq-skills">
             <Notice error={a.error} />
+            {selected &&
+                unavailable?.map((id) => (
+                    <div key={id} className="vq-skills-line">
+                        {t("默认版本已不可用", "Default version unavailable")} <code>{id}</code>
+                        <Button
+                            type="button"
+                            tone="secondary"
+                            aria-label={t("移除默认版本 ", "Remove default ") + id}
+                            onClick={() => onSelect?.(selected.filter((key) => key !== id))}
+                        >
+                            {t("移除", "Remove")}
+                        </Button>
+                    </div>
+                ))}
             {listing.data?.items.some((item) =>
                 personal ? typeof item.isLatest !== "boolean" : manage && typeof item.hasGrant !== "boolean",
             ) && <p role="alert">{t("请刷新以获取管理权限信息", "Refresh to load management permissions")}</p>}
@@ -198,47 +234,67 @@ export function SkillLibrary({
                 view={{ ...listing.view, rows: listing.data?.items ?? [] }}
                 busy={listing.isFetching}
                 exportAllowed={listing.isSuccess && (personal || exportAllowed)}
-                exportColumns={[
-                    { label: t("名称", "Name"), value: (item) => item.name },
-                    { label: t("编码", "Code"), value: (item) => item.code },
-                    { label: t("版本", "Version"), value: (item) => "V" + item.revision },
-                    { label: t("类型", "Type"), value: kindLabel },
-                    { label: t("使用次数", "Uses"), value: (item) => item.uses },
-                ]}
+                exportColumns={
+                    picker
+                        ? undefined
+                        : [
+                              { label: t("名称", "Name"), value: (item) => item.name },
+                              { label: t("编码", "Code"), value: (item) => item.code },
+                              { label: t("版本", "Version"), value: (item) => "V" + item.revision },
+                              { label: t("类型", "Type"), value: kindLabel },
+                              { label: t("使用次数", "Uses"), value: (item) => item.uses },
+                              ...(manage
+                                  ? [{ label: selectionLabel, value: (item: Skill) => selectionText(isSelected(item)) }]
+                                  : []),
+                          ]
+                }
                 searchLabel={t("搜索名称或编码", "Search by name or code")}
                 searchMaxLength={200}
                 beforeDownload={
-                    <TableFilters
-                        filters={[
-                            {
-                                multiple: true,
-                                label: t("类型", "Type"),
-                                value: kinds,
-                                choices: [
-                                    ["document", t("文档", "Document")],
-                                    ["script", t("脚本", "Script")],
-                                ],
-                                onChange: setKinds,
-                            },
-                        ]}
-                        onReset={() => {
-                            setKinds([]);
-                            listing.view.setSearch("");
-                        }}
-                    />
+                    picker ? undefined : (
+                        <TableFilters
+                            filters={[
+                                {
+                                    multiple: true,
+                                    label: t("类型", "Type"),
+                                    value: kinds,
+                                    choices: [
+                                        ["document", t("文档", "Document")],
+                                        ["script", t("脚本", "Script")],
+                                    ],
+                                    onChange: setKinds,
+                                },
+                            ]}
+                            onReset={() => {
+                                setKinds([]);
+                                listing.view.setSearch("");
+                            }}
+                        />
+                    )
                 }
                 actions={
-                    personal && (
+                    manage ? (
                         <Button
                             type="button"
-                            onClick={() => {
-                                setSelectedFile(undefined);
-                                setUpload(null);
-                            }}
+                            tone="secondary"
+                            disabled={!selected?.length}
+                            onClick={() => onSelect?.([])}
                         >
-                            <Upload size={16} aria-hidden="true" />
-                            {t("上传技能", "Upload skill")}
+                            {t("清空默认版本", "Clear default skills")}
                         </Button>
+                    ) : (
+                        personal && (
+                            <Button
+                                type="button"
+                                onClick={() => {
+                                    setSelectedFile(undefined);
+                                    setUpload(null);
+                                }}
+                            >
+                                <Upload size={16} aria-hidden="true" />
+                                {t("上传技能", "Upload skill")}
+                            </Button>
+                        )
                     )
                 }
             >
@@ -251,13 +307,15 @@ export function SkillLibrary({
                                 <th className="vq-table-compact vq-table-center">{t("版本", "Version")}</th>
                                 <th className="vq-table-compact vq-table-center">{t("类型", "Type")}</th>
                                 <th className="vq-table-compact vq-table-center">{t("使用次数", "Uses")}</th>
+                                {manage && <th className="vq-table-compact vq-table-center">{selectionLabel}</th>}
                                 <TableActionHeader />
                             </tr>
                         </thead>
-                        <TableBody columns={6} loading={listing.isPending}>
+                        <TableBody columns={columnCount} loading={listing.isPending}>
                             {listing.data?.items.map((item) => {
-                                const active = selected?.includes(item.versionId);
+                                const active = isSelected(item);
                                 const enabled = personal ? item.enabled : item.permitted;
+                                const canRevokeReview = item.reviewRequested && !item.shared;
                                 return (
                                     <tr key={item.versionId}>
                                         <td>{item.name}</td>
@@ -267,6 +325,13 @@ export function SkillLibrary({
                                         <td>V{item.revision}</td>
                                         <td>{kindLabel(item)}</td>
                                         <td>{item.uses}</td>
+                                        {manage && (
+                                            <td className="vq-table-center">
+                                                <StatusTag tone={active ? "success" : "neutral"}>
+                                                    {selectionText(active)}
+                                                </StatusTag>
+                                            </td>
+                                        )}
                                         <TableActionCell>
                                             <RowActions>
                                                 <SkillAction
@@ -275,7 +340,6 @@ export function SkillLibrary({
                                                     disabled={!workspace || a.busy}
                                                     onClick={() =>
                                                         void a.submit(async () => {
-                                                            setOutput("");
                                                             show({
                                                                 skill: item,
                                                                 preview: await request<Preview>(
@@ -315,18 +379,16 @@ export function SkillLibrary({
                                                             {item.scripted && (
                                                                 <SkillAction
                                                                     label={
-                                                                        item.reviewRequested && !item.shared
+                                                                        canRevokeReview
                                                                             ? t("撤回审核授权", "Revoke review access")
                                                                             : t("申请审批", "Request approval")
                                                                     }
-                                                                    icon={Send}
+                                                                    icon={canRevokeReview ? Undo2 : Send}
                                                                     disabled={a.busy || !workspace || !item.enabled}
                                                                     onClick={() =>
                                                                         mutate(
                                                                             item,
-                                                                            item.reviewRequested && !item.shared
-                                                                                ? "UNSHARE"
-                                                                                : "REQUEST",
+                                                                            canRevokeReview ? "UNSHARE" : "REQUEST",
                                                                         )
                                                                     }
                                                                 />
@@ -385,11 +447,12 @@ export function SkillLibrary({
                                                     <SkillAction
                                                         label={active ? t("移除", "Remove") : t("选择", "Select")}
                                                         icon={active ? CircleMinus : CirclePlus}
+                                                        danger={active}
                                                         disabled={
                                                             !active &&
                                                             (!item.permitted ||
                                                                 !item.enabled ||
-                                                                selected.length >= 8 ||
+                                                                selected.length >= maxSelectedSkills ||
                                                                 !!(item.scripted && !item.approved) ||
                                                                 !!(manage && !item.shared))
                                                         }
@@ -409,7 +472,7 @@ export function SkillLibrary({
                             })}
                             {!listing.data?.items.length && (
                                 <tr>
-                                    <TableStateCell colSpan={6}>
+                                    <TableStateCell colSpan={columnCount}>
                                         {listing.isError && (
                                             <span role="alert">{t("无法读取技能", "Could not load skills")}</span>
                                         )}
@@ -522,16 +585,18 @@ export function SkillLibrary({
                     </form>
                 )}
             </FormDialog>
-            <FormDialog
-                description={t("删除后工作区将无法继续使用。", "Workspaces will lose access.")}
-                confirmation
-                open={!!removal}
-                title={t("删除该技能的全部版本？", "Delete all versions of this skill?")}
-                onOpenChange={() => remove(undefined)}
-            >
-                {removal && (
-                    <>
-                        <p>{removal.name}</p>
+            {removal && (
+                <ActionDialog
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) remove(undefined);
+                    }}
+                    title={t("删除该技能的全部版本？", "Delete all versions of this skill?")}
+                    description={t(
+                        `删除“${removal.name}”后工作区将无法继续使用。`,
+                        `Workspaces will no longer be able to use “${removal.name}” after deletion.`,
+                    )}
+                    action={
                         <Button
                             tone="danger"
                             type="button"
@@ -540,60 +605,27 @@ export function SkillLibrary({
                         >
                             {t("确认删除", "Delete")}
                         </Button>
-                    </>
-                )}
-            </FormDialog>
+                    }
+                />
+            )}
             <FormDialog
-                description={t("使用前请检查文件内容和权限。", "Review files and permissions before use.")}
+                description={<span className="vq-visually-hidden">{t("技能文件预览", "Skill file preview")}</span>}
                 open={!!preview}
                 title={preview?.skill.name ?? t("技能", "Skill")}
-                size="large"
+                size={preview && preview.preview.manifest.files.length > 1 ? "extra-wide" : "wide"}
+                className="vq-dialog-fixed-size vq-skill-preview-dialog"
                 onOpenChange={() => show(undefined)}
             >
                 {preview && (
-                    <>
-                        <p>{preview.skill.description}</p>
-                        {preview.preview.manifest.files.map((f) => (
-                            <details key={f.path}>
-                                <summary>{f.path}</summary>
-                                <pre>{preview.preview.files[f.path]}</pre>
-                                {f.script && onOutput && (
-                                    <form
-                                        onSubmit={(e) => {
-                                            e.preventDefault();
-                                            const input = new FormData(e.currentTarget).get("input");
-                                            void a.submit(async () => {
-                                                const res = await request<{ output: string }>(
-                                                    path(workspace) + "/" + preview.skill.versionId + "/execute",
-                                                    "POST",
-                                                    { script: f.path, input },
-                                                );
-                                                setOutput(res.output);
-                                            });
-                                        }}
-                                    >
-                                        <textarea
-                                            name="input"
-                                            rows={3}
-                                            maxLength={16384}
-                                            aria-label={t("脚本输入", "Script input")}
-                                        />
-                                        <Button disabled={a.busy} type="submit">
-                                            {t("隔离运行", "Run in sandbox")}
-                                        </Button>
-                                    </form>
-                                )}
-                            </details>
-                        ))}
-                        {output && (
-                            <>
-                                <pre>{output}</pre>
-                                <Button type="button" onClick={() => onOutput?.(output)}>
-                                    {t("插入对话草稿", "Insert into draft")}
-                                </Button>
-                            </>
-                        )}
-                    </>
+                    <SkillPreview
+                        key={preview.skill.versionId}
+                        data={preview.preview}
+                        close={() => show(undefined)}
+                        url={path(workspace) + "/" + preview.skill.versionId}
+                        description={preview.skill.description}
+                        onOutput={onOutput}
+                        t={t}
+                    />
                 )}
             </FormDialog>
         </div>

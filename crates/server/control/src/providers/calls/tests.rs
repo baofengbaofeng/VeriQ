@@ -14,7 +14,7 @@ async fn generation_deadline_and_cancellation_keep_billing_consistent() {
         .await
         .unwrap();
     query(
-        "CREATE TEMPORARY TABLE workspace_generations(
+        "CREATE TEMPORARY TABLE veriq_workspace_generations(
         id BIGINT PRIMARY KEY,workspace_id BIGINT,public_id VARCHAR(45),created_by BIGINT,
         state VARCHAR(16),deadline DATETIME(6),result JSON,cost_micros BIGINT,
         input_tokens BIGINT,output_tokens BIGINT)",
@@ -25,7 +25,7 @@ async fn generation_deadline_and_cancellation_keep_billing_consistent() {
     for delta in [-1, 0, 1] {
         for cleanup_first in [false, true] {
             query(
-                "INSERT INTO workspace_generations VALUES
+                "INSERT INTO veriq_workspace_generations VALUES
               (1,1,'gid',2,'RUNNING',UTC_TIMESTAMP(6)+INTERVAL ? MICROSECOND,NULL,NULL,NULL,NULL)",
             )
             .bind(delta)
@@ -49,7 +49,7 @@ async fn generation_deadline_and_cancellation_keep_billing_consistent() {
             assert_eq!(won, delta > 0);
             expire_locked(&mut tx, 1).await.unwrap();
             let (state, result, cost): (String, Value, Option<i64>) =
-                sqlx::query_as("SELECT state,result,cost_micros FROM workspace_generations")
+                sqlx::query_as("SELECT state,result,cost_micros FROM veriq_workspace_generations")
                     .fetch_one(&mut *tx)
                     .await
                     .unwrap();
@@ -62,14 +62,14 @@ async fn generation_deadline_and_cancellation_keep_billing_consistent() {
                 assert_eq!(result, json!({"errorCode":"AI_GENERATION_EXPIRED"}));
                 assert!(cost.is_none());
             }
-            query("DELETE FROM workspace_generations")
+            query("DELETE FROM veriq_workspace_generations")
                 .execute(&mut *tx)
                 .await
                 .unwrap();
         }
     }
     query(
-        "INSERT INTO workspace_generations VALUES
+        "INSERT INTO veriq_workspace_generations VALUES
          (1,1,'gid',2,'CANCELLED',UTC_TIMESTAMP(6),NULL,NULL,NULL,NULL)",
     )
     .execute(&mut *tx)
@@ -91,7 +91,7 @@ async fn generation_deadline_and_cancellation_keep_billing_consistent() {
         );
     }
     let actual: (String, Option<Value>, Option<i64>) =
-        sqlx::query_as("SELECT state,result,cost_micros FROM workspace_generations")
+        sqlx::query_as("SELECT state,result,cost_micros FROM veriq_workspace_generations")
             .fetch_one(&mut *tx)
             .await
             .unwrap();
@@ -105,21 +105,21 @@ async fn a_committed_cancel_suppresses_concurrent_settlement_and_only_cost_repla
     let f = crate::run_query::fixture::Fixture::open().await?;
     let (w, u) = (f.w, f.uid);
     let provider = query(
-        "INSERT INTO workspace_providers(workspace_id,public_id,revision,enabled,settings,sealed_key,created_by,updated_by)
+        "INSERT INTO veriq_workspace_providers(workspace_id,public_id,revision,enabled,settings,sealed_key,created_by,updated_by)
         VALUES(?,UUID(),1,1,JSON_OBJECT(),'fixture',?,?)"
     ).bind(w).bind(u).bind(u).execute(&f.pool).await?.last_insert_id() as i64;
     let cancelled = id();
     let expired = id();
     for (gid, seconds) in [(&cancelled, 90), (&expired, -1)] {
         query(
-            "INSERT INTO workspace_generations(workspace_id,public_id,provider_id,provider_revision,request_key,request_hash,
+            "INSERT INTO veriq_workspace_generations(workspace_id,public_id,provider_id,provider_revision,request_key,request_hash,
             purpose,state,budget_month,reserved_micros,deadline,pricing,context_json,created_by,updated_by)
             VALUES(?,?,?,1,UUID(),UNHEX(SHA2(UUID(),256)),'CONNECTION_TEST','RUNNING',
             DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m'),100,UTC_TIMESTAMP(6)+INTERVAL ? SECOND,JSON_OBJECT(),JSON_OBJECT(),?,?)"
         ).bind(w).bind(gid).bind(provider).bind(seconds).bind(u).bind(u).execute(&f.pool).await?;
     }
     let mut cancel = f.pool.begin().await?;
-    query("UPDATE workspace_generations SET state='CANCELLED' WHERE public_id=?")
+    query("UPDATE veriq_workspace_generations SET state='CANCELLED' WHERE public_id=?")
         .bind(&cancelled)
         .execute(&mut *cancel)
         .await?;
@@ -159,11 +159,53 @@ async fn a_committed_cancel_suppresses_concurrent_settlement_and_only_cost_repla
     let usage = budget(&mut tx, w, provider).await.unwrap();
     assert_eq!((usage.used, usage.held), (5, 100));
     let (state, result): (String, Option<Value>) =
-        sqlx::query_as("SELECT state,result FROM workspace_generations WHERE public_id=?")
+        sqlx::query_as("SELECT state,result FROM veriq_workspace_generations WHERE public_id=?")
             .bind(&cancelled)
             .fetch_one(&mut *tx)
             .await?;
     assert_eq!((state, result), ("CANCELLED".to_owned(), None));
     tx.commit().await?;
     Ok(())
+}
+
+#[test]
+fn generation_diagnostics_preserve_delivery_uncertainty() {
+    for code in [
+        "AI_PROVIDER_TIMEOUT",
+        "AI_PROVIDER_RATE_LIMIT",
+        "AI_PROVIDER_AUTH",
+        "AI_INVALID_JSON",
+    ] {
+        let (reply, failure) = classify_reply(Err(code), 100, 50);
+        assert!(reply.is_none());
+        assert_eq!(failure, code);
+        assert!(!transport::unsent(failure));
+    }
+    let (_, failure) = classify_reply(Err("AI_PROVIDER_CONNECT_TIMEOUT"), 100, 50);
+    assert!(transport::unsent(failure));
+    let reply = transport::Reply {
+        text: "not JSON".into(),
+        input: 20,
+        output: 51,
+    };
+    let (reply, failure) = classify_reply(Ok(reply), 100, 50);
+    assert!(reply.is_none());
+    assert_eq!(failure, "AI_PROVIDER_USAGE");
+    assert!(!transport::unsent(failure));
+}
+
+#[tokio::test]
+async fn case_example_is_a_valid_draft_without_selected_versions() {
+    let record = json!({"provenance":[]});
+    let result = parse_output(CASE_EXAMPLE, "CASE_DRAFT", &record, "test-only-key")
+        .await
+        .unwrap();
+    assert_eq!(result["output"]["document"]["steps"][0]["action"], "goto");
+    let mut invalid: Value = serde_json::from_str(CASE_EXAMPLE).unwrap();
+    invalid["document"]["catalogVersionId"] = json!("12345678-1234-4234-8234-123456789abc");
+    assert!(
+        parse_output(&invalid.to_string(), "CASE_DRAFT", &record, "test-only-key")
+            .await
+            .is_err()
+    );
 }

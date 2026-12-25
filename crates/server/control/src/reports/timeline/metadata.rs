@@ -125,12 +125,12 @@ pub(crate) async fn project(
 ) -> Result<Option<Value>> {
     let row=query("SELECT j.payload,b.context_hash,COALESCE(p.public_id,t.public_id) AS version_id,
         COALESCE(p.title,t.title) AS title,COALESCE(p.script,t.script) AS script,COALESCE(p.digest,t.digest) AS digest,
-        w.public_id AS wid FROM jobs j
-        JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0
-        JOIN workspaces w ON w.id=j.workspace_id AND w.deleted=0
-        LEFT JOIN resource_versions v ON v.workspace_id=j.workspace_id AND v.id=b.case_version AND v.deleted=0
-        LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id AND p.public_id=v.public_id AND p.deleted=0
-        LEFT JOIN draft_trials t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id AND t.deleted=0
+        w.public_id AS wid FROM veriq_jobs j
+        JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0
+        JOIN veriq_workspaces w ON w.id=j.workspace_id AND w.deleted=0
+        LEFT JOIN veriq_resource_versions v ON v.workspace_id=j.workspace_id AND v.id=b.case_version AND v.deleted=0
+        LEFT JOIN veriq_publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id AND p.public_id=v.public_id AND p.deleted=0
+        LEFT JOIN veriq_draft_trials t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id AND t.deleted=0
             AND j.debug=1 AND j.publication_id IS NULL AND b.case_version IS NULL
         WHERE j.workspace_id=? AND j.id=? AND j.deleted=0 AND (p.id IS NOT NULL OR t.id IS NOT NULL)")
         .bind(w).bind(job).fetch_optional(&mut *db).await?;

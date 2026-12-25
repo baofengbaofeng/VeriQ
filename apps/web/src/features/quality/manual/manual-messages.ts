@@ -2,7 +2,7 @@ export const manualMessages: Record<string, readonly [string, string]> = {
     "Manual tests": ["人工测试", "Manual tests"],
     "Search manual tests": ["搜索人工测试", "Search manual tests"],
     "Filter manual tests": ["筛选人工测试", "Filter manual tests"],
-    "Manual test date range (UTC)": ["分派日期（UTC）", "Assignment dates (UTC)"],
+    "Manual test date range": ["分派日期", "Assignment dates"],
     "Assigned at": ["分派时间", "Assigned at"],
     "View manual test": ["查看人工测试", "View manual test"],
     "Search workspace members": ["搜索工作区成员", "Search workspace members"],

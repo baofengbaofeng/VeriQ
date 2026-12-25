@@ -39,6 +39,145 @@ test("initial manual tests loading is centered in the main pane below the breadc
     await expect(page.locator("main .vq-page-loading")).toHaveCount(0);
 });
 
+test.describe("calendar in a different browser time zone", () => {
+    test.use({ timezoneId: "UTC" });
+    test("manual calendar today follows the account even when the browser is on the previous day", async ({ page }) => {
+        await consoleFixture(page);
+        await page.clock.setFixedTime(new Date("2026-01-31T18:00:00Z"));
+        await page.route("**/api/v1/account/preferences", (route) =>
+            route.fulfill({ json: { sorts: {}, timeZone: "Asia/Shanghai" } }),
+        );
+        await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
+        await page.getByRole("button", { name: "Filter", exact: true }).click();
+        const filter = page.getByRole("dialog", { name: "Filter manual tests" });
+        await filter.getByRole("button", { name: /^Select start date/ }).click();
+        const today = page.locator(".vq-audit-calendar [data-today]");
+        await expect(today).toHaveText("1");
+        await today.click();
+        const submitted = page.waitForRequest(
+            (request) => request.url().includes("/manual-tests?") && request.url().includes("fromAt="),
+        );
+        await filter.getByRole("button", { name: "Apply filters" }).click();
+        const params = new URL((await submitted).url()).searchParams;
+        expect(params.get("fromAt")).toBe("2026-01-31T16:00:00.000Z");
+        expect(params.has("toAt")).toBe(false);
+    });
+});
+
+test("manual assignment dates follow the account time zone across daylight saving changes", async ({ page }) => {
+    await consoleFixture(page);
+    await page.route("**/api/v1/account/preferences", (route) =>
+        route.fulfill({ json: { sorts: {}, timeZone: "America/New_York" } }),
+    );
+    const path = `/api/v1/workspaces/${workspace.id}/manual-tests`;
+    await page.route(`**${path}?*`, (route) => route.fulfill({ json: pageData() }));
+    await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
+    const dialog = page.getByRole("dialog", { name: "Filter manual tests" });
+    for (const [month, day, fromAt, toAt] of [
+        ["03", "08", "2026-03-08T05:00:00.000Z", "2026-03-09T04:00:00.000Z"],
+        ["11", "01", "2026-11-01T04:00:00.000Z", "2026-11-02T05:00:00.000Z"],
+    ] as const) {
+        await page.getByRole("button", { name: "Filter", exact: true }).click();
+        await expect(dialog.getByRole("group", { name: "Assignment dates", exact: true })).toBeVisible();
+        for (const name of ["Start date", "End date"]) {
+            const control = dialog.getByRole("group", { name, exact: true });
+            for (const [part, value] of Object.entries({ year: "2026", month, day })) {
+                const segment = control.locator(`[role="spinbutton"][data-type="${part}"]`);
+                await segment.focus();
+                await segment.pressSequentially(value);
+            }
+        }
+        const submitted = page.waitForRequest((request) => {
+            const url = new URL(request.url());
+            return url.pathname === path && url.searchParams.has("fromAt");
+        });
+        await dialog.getByRole("button", { name: "Apply filters" }).click();
+        const params = new URL((await submitted).url()).searchParams;
+        expect(params.get("fromAt")).toBe(fromAt);
+        expect(params.get("toAt")).toBe(toAt);
+        expect(params.has("from") || params.has("to")).toBe(false);
+    }
+});
+
+test("manual requirement revision searches only parsed documents and source selectors separate table columns from compact selections", async ({
+    page,
+}) => {
+    await consoleFixture(page, "zh");
+    const document = { documentId: randomUUID(), key: "REFUND", revision: 2, title: "退款规则", parseStatus: "PARSED" };
+    const version = { id: randomUUID(), resourceName: "退款成功", versionNo: 12, kind: "CASE" };
+    const longVersion = { ...version, id: randomUUID(), resourceName: "报表·报表导出全链路".repeat(8), versionNo: 123 };
+    const queries: URLSearchParams[] = [];
+    await page.route(`**/api/v1/workspaces/${workspace.id}/requirement-documents?*`, (route) => {
+        queries.push(new URL(route.request().url()).searchParams);
+        return route.fulfill({ json: pageData([document]) });
+    });
+    await page.route(`**/api/v1/workspaces/${workspace.id}/resource-version-options?*`, (route) =>
+        route.fulfill({ json: pageData([version, longVersion]) }),
+    );
+    await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
+    await page.getByRole("button", { name: "分派人工测试", exact: true }).click();
+    const revision = page.getByRole("combobox", { name: "需求修订", exact: true });
+    const revisionFrame = revision.locator("..");
+    const restingBorder = await revisionFrame.evaluate((element) => getComputedStyle(element).borderColor);
+    await revision.click();
+    const option = page.getByRole("option", { name: /REFUND/ });
+    const fields = ["REFUND", "V2", "退款规则"];
+    await expect(option.locator(":scope > span")).toHaveText(fields);
+    const headers = page.getByRole("listbox").locator(".vq-option-header > span");
+    await expect(headers).toHaveText(["编码", "版本", "标题", ""]);
+    await expect(headers.last()).toHaveCSS("width", "50px");
+    const starts = await headers.evaluateAll((cells) => cells.slice(0, -1).map((c) => c.getBoundingClientRect().left));
+    expect(
+        await option.locator(":scope > span").evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().left)),
+    ).toEqual(starts);
+    await revision.fill("退款");
+    await expect.poll(() => queries.at(-1)?.get("q")).toBe("退款");
+    await option.click();
+    await expect(revision).toHaveValue(fields.join(" "));
+    const summary = revisionFrame.locator(".vq-option-summary");
+    await expect(summary).toHaveText("退款规则（REFUND） · V2");
+    await expect(revisionFrame).toHaveCSS("height", "36px");
+    const gaps = await summary.evaluate((node) => {
+        const [name, code, dot, version] = Array.from(node.children, (item) => item.getBoundingClientRect());
+        return version ? [code.left - name.right, dot.left - code.right, version.left - dot.right] : [];
+    });
+    expect(gaps).toEqual([0, 6, 6]);
+    await expect(revision).toBeFocused();
+    await expect(revisionFrame).toHaveCSS("outline-style", "none");
+    await expect(revisionFrame).toHaveCSS("border-color", restingBorder);
+    for (const query of queries) {
+        expect(query.get("parseStatuses")).toBe("PARSED");
+        expect(query.has("parsedOnly")).toBe(false);
+        expect(query.get("page")).toBe("1");
+        expect(query.get("size")).toBe("100");
+    }
+    const published = page.getByRole("combobox", { name: "已发布用例版本", exact: true });
+    await published.click();
+    const publishedOption = page.getByRole("option", { name: /退款成功/ });
+    const caseFields = ["退款成功", "V12"];
+    await expect(publishedOption.locator(":scope > span")).toHaveText(caseFields);
+    await expect(headers).toHaveText(["用例名称", "版本", ""]);
+    await expect(headers.last()).toHaveCSS("width", "50px");
+    await publishedOption.click();
+    await expect(published).toHaveValue(caseFields.join(" "));
+    await expect(published.locator("..").locator(".vq-option-summary")).toHaveText("退款成功 · V12");
+    await expect(published).toBeFocused();
+    await expect(published.locator("..")).toHaveCSS("outline-style", "none");
+    await published.click();
+    await page.getByRole("option", { name: /报表导出/ }).waitFor();
+    await published.press("ArrowUp");
+    await published.press("Enter");
+    const selected = published.locator("..").locator(".vq-option-summary");
+    await expect(selected.locator(".vq-option-version")).toHaveText("V123");
+    const name = selected.locator(".vq-option-name");
+    expect(await name.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+    expect(await selected.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    // The pointer is still over the trigger after the keyboard selection. Re-enter it to request a hint.
+    await page.mouse.move(20, 20);
+    await published.hover();
+    await expect(page.getByRole("tooltip")).toContainText(longVersion.resourceName);
+});
+
 test("manual assignment validates required steps and persists after reload", async ({ page }) => {
     await installed(page);
     const title = `Manual assignment ${randomUUID()}`;
@@ -183,7 +322,7 @@ test("manual assignment validates required steps and persists after reload", asy
         filter.locator(".vq-workspace-picker").filter({ has: page.getByRole("combobox", { name, exact: true }) });
     const assigneeBox = await picker("Assignee").boundingBox();
     const stateBox = await picker("Status").boundingBox();
-    const datesBox = await filter.getByRole("group", { name: "Assignment dates (UTC)" }).boundingBox();
+    const datesBox = await filter.getByRole("group", { name: "Assignment dates", exact: true }).boundingBox();
     const cancel = filter.getByRole("button", { name: "Cancel", exact: true });
     const apply = filter.getByRole("button", { name: "Apply filters" });
     const cancelBox = await cancel.boundingBox();
@@ -234,6 +373,58 @@ for (const [theme, language] of [
     ["light", "zh"],
     ["dark", "en"],
 ]) {
+    test(`manual retest links directly to the original test in ${theme} theme`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await consoleFixture(page, language);
+        await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);
+        const original = {
+            id: randomUUID(),
+            title: "Original checkout",
+            state: "FAILED",
+            assigneeId: randomUUID(),
+            revision: 1,
+            createdAt: "2026-12-07T01:00:00Z",
+            steps: [{ number: 1, instruction: "Checkout", expected: "Order created", outcome: "FAILED" }],
+        };
+        const retest = {
+            ...original,
+            id: randomUUID(),
+            title: "Checkout retest",
+            assigneeId: randomUUID(),
+            assigneeName: "林晓",
+            state: "PASSED",
+            retestOfId: original.id,
+            steps: [{ ...original.steps[0], outcome: "PASSED" }],
+        };
+        const root = `**/api/v1/workspaces/${workspace.id}/manual-tests`;
+        await page.route(`${root}?*`, (route) => route.fulfill({ json: pageData([retest, original]) }));
+        for (const record of [original, retest]) {
+            await page.route(`${root}/${record.id}`, (route) => route.fulfill({ json: record }));
+        }
+        const path = `/quality/manual-tests?workspaceId=${workspace.id}&manualExecutionId=`;
+        await page.goto(path + retest.id);
+        const drawer = page.getByRole("dialog", { name: retest.title });
+        await expect(drawer.getByRole("cell", { name: retest.assigneeName, exact: true })).toBeVisible();
+        await expect(drawer).not.toContainText(retest.assigneeId);
+        const link = drawer.getByRole("link", { name: original.id, exact: true });
+        await expect(link).toHaveAttribute("href", path + original.id);
+        await expect(link).toHaveCSS("text-decoration-line", "none");
+        await link.hover();
+        await expect(link).toHaveCSS("text-decoration-line", "none");
+        const id = drawer.getByText(retest.id, { exact: true });
+        const left = await id.evaluate((el) => el.getBoundingClientRect().left);
+        expect(Math.abs((await link.evaluate((el) => el.getBoundingClientRect().left)) - left)).toBeLessThan(2);
+        const cell = drawer.getByRole("cell").filter({ has: page.getByRole("link", { name: original.id }) });
+        expect(await cell.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await link.press("Enter");
+        const originalDrawer = page.getByRole("dialog", { name: original.title });
+        const unavailable = language === "zh" ? "名称不可用" : "Name unavailable";
+        await expect(originalDrawer.getByRole("cell", { name: unavailable, exact: true })).toBeVisible();
+        await expect(originalDrawer).not.toContainText(original.assigneeId);
+        await page.goBack();
+        await expect(link).toBeVisible();
+    });
+
     test(`manual test titles keep regular weight on hover in ${theme} theme`, async ({ page }) => {
         await consoleFixture(page, language);
         await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);

@@ -35,6 +35,7 @@ export async function checkReports(workspace, runId) {
             .click();
         const snapshot = await (await header).json();
         assert.equal(snapshot.statistics.retryPassCount, 1);
+        await page.getByRole("tab", { name: /^(?:执行尝试|Execution attempts)$/ }).click();
         const links = page.locator(".report-attempt-capsule");
         await expect(links).toHaveCount(4, { timeout: 15000 });
         const attempt = await links.first().getAttribute("href");

@@ -166,9 +166,10 @@ pub(super) async fn extract(text: &str, secret: &str) -> Result<Option<(String, 
     let before = raw.clone();
     context::sanitize(&mut raw, secret);
     checked(
-        before == raw && text.len() <= 65536 && !text.contains("[WITHHELD]"),
-        INVALID,
+        before == raw && !text.contains("[WITHHELD]"),
+        Fault(422, "AI_OUTPUT_PROTECTED"),
     )?;
+    checked(text.len() <= 65536, INVALID)?;
     let output: Output = serde_json::from_value(raw).map_err(|_| INVALID)?;
     if !crate::console_plans::plan_proposal(&output.proposal) {
         prepare(&output.proposal).await?;
@@ -245,7 +246,7 @@ pub(super) async fn confirm(
         session.get::<i64, _>("id") == c && session.get::<i8, _>("archived") == 0,
         Fault(409, "AGENT_SESSION_ARCHIVED"),
     )?;
-    let row=query("SELECT id,routing,provider_id,provider_revision,settings_revision FROM assistant_turns
+    let row=query("SELECT id,routing,provider_id,provider_revision,settings_revision FROM veriq_assistant_turns
         WHERE workspace_id=? AND conversation_id=? AND public_id=? AND created_by=? AND state='COMPLETED' AND deleted=0 FOR UPDATE")
         .bind(w).bind(c).bind(tid).bind(u).fetch_one(&mut *tx).await?;
     let pk: i64 = row.get("id");
@@ -253,7 +254,7 @@ pub(super) async fn confirm(
     checked(routing["proposal"] == preview["proposal"], STALE)?;
     if let Some((key, body)) = &phrase {
         checked(
-            query("SELECT id FROM assistant_turns WHERE conversation_id=? AND request_key=?")
+            query("SELECT id FROM veriq_assistant_turns WHERE conversation_id=? AND request_key=?")
                 .bind(c)
                 .bind(key)
                 .fetch_optional(&mut *tx)
@@ -261,20 +262,20 @@ pub(super) async fn confirm(
                 .is_none(),
             COLLISION,
         )?;
-        if let Some(other)=query("SELECT turn_id,request_hash FROM assistant_approvals WHERE conversation_id=? AND request_key=?").bind(c).bind(key).fetch_optional(&mut *tx).await?{
+        if let Some(other)=query("SELECT turn_id,request_hash FROM veriq_assistant_approvals WHERE conversation_id=? AND request_key=?").bind(c).bind(key).fetch_optional(&mut *tx).await?{
             checked(other.get::<i64,_>("turn_id")==pk && other.get::<Vec<u8>,_>("request_hash")==*body,COLLISION)?;
         }
     }
-    let existing=query("SELECT proposal_hash FROM assistant_approvals WHERE workspace_id=? AND turn_id=? AND conversation_id=? AND created_by=? AND deleted=0 FOR UPDATE")
+    let existing=query("SELECT proposal_hash FROM veriq_assistant_approvals WHERE workspace_id=? AND turn_id=? AND conversation_id=? AND created_by=? AND deleted=0 FOR UPDATE")
         .bind(w).bind(pk).bind(c).bind(u).fetch_optional(&mut *tx).await?;
     if let Some(record) = existing {
         checked(record.get::<Vec<u8>, _>("proposal_hash") == hash, STALE)?;
     } else {
         checked(plan || !batch.is_empty(), STALE)?;
-        let last:i64=query_scalar("SELECT id FROM assistant_turns WHERE workspace_id=? AND conversation_id=? AND deleted=0 AND routing->'$.taskId' IS NULL ORDER BY id DESC LIMIT 1")
+        let last:i64=query_scalar("SELECT id FROM veriq_assistant_turns WHERE workspace_id=? AND conversation_id=? AND deleted=0 AND routing->'$.taskId' IS NULL ORDER BY id DESC LIMIT 1")
             .bind(w).bind(c).fetch_one(&mut *tx).await?;
         checked(pk == last, STALE)?;
-        let settings:Value=query_scalar("SELECT p.settings FROM assistant_settings s JOIN workspace_providers p
+        let settings:Value=query_scalar("SELECT p.settings FROM veriq_assistant_settings s JOIN veriq_workspace_providers p
             ON p.workspace_id=s.workspace_id AND p.public_id=COALESCE(s.agent_provider,s.default_provider)
             WHERE s.workspace_id=? AND s.deleted=0 AND s.revision=? AND p.id=? AND p.revision=? AND p.enabled=1 AND p.deleted=0 FOR SHARE")
             .bind(w).bind(row.get::<i64,_>("settings_revision")).bind(row.get::<i64,_>("provider_id")).bind(row.get::<i64,_>("provider_revision"))
@@ -287,7 +288,7 @@ pub(super) async fn confirm(
             apply(&mut tx, &current, wid, r.rid, batch).await?
         };
         let (key, body) = phrase.unzip();
-        query("INSERT INTO assistant_approvals(workspace_id,conversation_id,turn_id,request_key,request_hash,proposal_hash,receipt,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
+        query("INSERT INTO veriq_assistant_approvals(workspace_id,conversation_id,turn_id,request_key,request_hash,proposal_hash,receipt,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
             .bind(w).bind(c).bind(pk).bind(key).bind(body).bind(hash).bind(receipt).bind(u).bind(u).execute(&mut *tx).await?;
         audit(
             &mut tx,

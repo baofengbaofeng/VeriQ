@@ -1,4 +1,3 @@
-import { trustLocalModel } from "../support/model-endpoint";
 /**
  * Use attachments, titles, and resource confirmations from a real browser; only the provider is replaced
  * with a local protocol service, and all business state is saved by the control service.
@@ -14,6 +13,7 @@ const notes = "Checkout configuration input: coverage-only-example";
 
 type ModelRequest = {
     stream?: boolean;
+    stream_options?: { include_usage?: boolean };
     tools?: { function: { name: string } }[];
     messages: { role: string; content: unknown }[];
 };
@@ -53,7 +53,7 @@ async function startModel(port: number) {
         const body = JSON.parse(Buffer.concat(buffers).toString()) as ModelRequest;
         const delta = replies[requests.length];
         requests.push(body);
-        if (body.stream || !delta) {
+        if (body.stream !== true || body.stream_options?.include_usage !== true || !delta) {
             response.writeHead(500).end();
             return;
         }
@@ -83,7 +83,6 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
         await installed(page, baseURL);
         const { workspaceId, headers } = await editorScope(page, "agent-workflow-" + crypto.randomUUID());
         const base = `/api/v1/workspaces/${workspaceId}`;
-        trustLocalModel(workspaceId);
         const provider = await page.request.post(`${base}/ai/providers`, {
             headers,
             data: {

@@ -282,7 +282,7 @@ test("dataset JSON editor tracks viewport height and keeps draft actions visible
     const editor = panel.getByRole("textbox", { name: "JSON source", exact: true });
     const editorHost = panel.locator(".vq-monaco");
     const editorWidget = editorHost.locator(".monaco-editor");
-    const actions = ["Discard JSON changes", "Apply JSON", "Save draft", "Compile and validate", "Publish version"];
+    const actions = ["Discard JSON changes", "Apply JSON", "Save draft", "Publish version"];
     await expect(editor).toBeVisible();
     await replaceEditorJson(page, '{"retained":"Viewport draft sentinel"}');
     await expect(panel.getByText(/Unapplied JSON changes/u)).toBeVisible();
@@ -315,19 +315,19 @@ test("dataset JSON editor tracks viewport height and keeps draft actions visible
     await replaceEditorJson(page, JSON.stringify(longSource, null, 2));
     const sourceText = editorWidget.locator(".view-lines");
     await expect(sourceText).toContainText("Scroll sample 99");
-    const compile = panel.getByRole("button", { name: "Compile and validate", exact: true });
-    const anchored = await compile.boundingBox();
+    const apply = panel.getByRole("button", { name: "Apply JSON", exact: true });
+    const anchored = await apply.boundingBox();
     expect(anchored).not.toBeNull();
     const mac = await page.evaluate(() => navigator.userAgent.includes("Macintosh"));
     await page.keyboard.press(mac ? "Meta+ArrowUp" : "Control+Home");
     await expect(sourceText).toContainText("Scroll sample 0");
-    expect(await compile.boundingBox()).toEqual(anchored);
+    expect(await apply.boundingBox()).toEqual(anchored);
 
-    // After switching to Chinese, locate the editor area's five action buttons one by one by translated name,
+    // After switching to Chinese, locate the editor area's four action buttons one by one by translated name,
     // confirming each button's full boundary stays within the current viewport.
     await chooseLanguage(page, "zh");
     const translated = page.getByRole("tabpanel", { name: "数据（JSON）", exact: true });
-    for (const name of ["放弃 JSON 更改", "应用 JSON", "保存草稿", "编译校验", "发布版本"]) {
+    for (const name of ["放弃 JSON 更改", "应用 JSON", "保存草稿", "发布版本"]) {
         await expect(translated.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
     }
     await expect(translated.locator(".vq-monaco .view-lines")).toContainText("Viewport draft sentinel");
@@ -812,6 +812,15 @@ test("header creates and retains an authorized workspace across navigation", asy
     await expect(page).toHaveURL(/\/resources\/requirements\?view=details#revisions$/);
     await expect(page.getByRole("table", { name: "Requirement documents", exact: true })).toBeVisible();
     await expect(selector).toHaveAttribute("data-workspace-id", ids[1]);
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const requirements = page.getByRole("region", { name: "Requirement documents", exact: true });
+    await expect(requirements).toHaveAttribute("tabindex", "0");
+    await requirements.focus();
+    await expect(requirements).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => requirements.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    if (viewport) await page.setViewportSize(viewport);
     const profile = profileButton(page);
     await profile.press("Enter");
     const menu = page.getByRole("menu");
@@ -871,6 +880,10 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await expect(resourceName).toHaveValue("/unsubmitted-resource");
     await expect(resourceName).toHaveCSS("background-color", "rgb(16, 24, 40)");
     await expect(page.getByRole("button", { name: "Save draft", exact: true })).toHaveCSS(
+        "background-color",
+        "rgb(29, 41, 57)",
+    );
+    await expect(page.getByRole("button", { name: "Publish version", exact: true })).toHaveCSS(
         "background-color",
         "rgb(70, 95, 255)",
     );

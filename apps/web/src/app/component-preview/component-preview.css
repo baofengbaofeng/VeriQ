@@ -342,6 +342,3 @@
     min-width: 0;
     gap: 8px;
 }
-.vq-preview-demo .vq-agent-thread > .vq-agent-composer-attachments {
-    flex: none;
-}

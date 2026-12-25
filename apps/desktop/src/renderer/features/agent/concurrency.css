@@ -15,6 +15,19 @@
 .agent-slot > header > strong {
     font-weight: 600;
 }
+.agent-report-details {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+.agent-report-details > div:nth-child(-n + 2) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    align-items: baseline;
+}
+.agent-report-details > div:nth-child(-n + 2) dd {
+    margin: 0;
+}
 .agent-metrics dd {
     margin: 4px 0 0;
 }
@@ -22,13 +35,10 @@
 .agent-slots {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 }
-.agent-slot,
-.agent-options {
-    border: 1px solid var(--desktop-border, #d5dce7);
+.agent-slot {
+    border: 1px solid var(--vq-border);
     padding: 16px;
     border-radius: 8px;
-}
-.agent-slot {
     overflow-wrap: anywhere;
     display: grid;
     align-content: start;
@@ -41,14 +51,27 @@
     gap: 8px;
     justify-content: space-between;
 }
+.agent-slot details[open] > :is(code, time) {
+    display: block;
+}
+.agent-slot details[open] > * + * {
+    margin-top: 8px;
+}
 .agent-slot summary {
     cursor: pointer;
 }
-.agent-slot[data-state="quarantined"] header {
-    color: var(--color-error-600, #cf3737);
+.desktop-settings-content .agent-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
 }
-.agent-slot[data-state="running"] header {
-    color: var(--color-success-600, #00835c);
+.agent-options small {
+    color: var(--vq-secondary);
+}
+.agent-slot header {
+    align-items: center;
+}
+.agent-slot > button {
+    justify-self: end;
 }
 .agent-options input[type="number"] {
     display: block;

@@ -55,7 +55,7 @@ function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize
                 panelRef={panel}
                 defaultSize={initialWidth}
                 groupResizeBehavior="preserve-pixel-size"
-                minSize={375}
+                minSize={425}
                 onResize={({ inPixels }, _id, previous) => {
                     if (!previous || !dragged.current) return;
                     onResize(inPixels);
@@ -66,7 +66,7 @@ function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize
 }
 
 /**
- * The caller provides the initial width and accessible title. Closing the drawer clears the session's width adjustment.
+ * The caller provides the accessible title. Closing the drawer restores the shared initial width.
  * The after-close callback is used to open subsequent result dialogs after focus is restored to the entry; a drawer
  * that has unmounted or reopened does not move focus.
  */
@@ -79,7 +79,6 @@ export function Sheet({
     onAfterClose,
     headerAction,
     children,
-    size = "default",
     resizable = false,
 }: {
     open: boolean;
@@ -90,7 +89,6 @@ export function Sheet({
     onAfterClose?: () => void;
     headerAction?: ReactNode;
     children: ReactNode;
-    size?: "default" | "wide" | "narrow";
     resizable?: boolean;
 }) {
     useAppLocale();
@@ -106,8 +104,6 @@ export function Sheet({
         if (open && !wasOpen.current) {
             opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         }
-        // On close, clear only this session's width adjustment; when the caller reopens, show the width best suited to
-        // that form or editor and return focus to the original entry.
         if (!open && wasOpen.current) {
             setWidth(null);
         }
@@ -125,9 +121,7 @@ export function Sheet({
                 onPointerDownOutside={(event) => {
                     if (event.detail.originalEvent.isTrusted) onDismiss();
                 }}
-                className={[size !== "default" && `vq-sheet-${size}`, push && "vq-sheet-push"]
-                    .filter(Boolean)
-                    .join(" ")}
+                className={push ? "vq-sheet-push" : undefined}
                 overlayClassName={push ? "vq-sheet-push-overlay" : undefined}
                 style={{ width: resizable ? (width ?? undefined) : undefined }}
                 onCloseAutoFocus={(event) => {
@@ -145,7 +139,7 @@ export function Sheet({
                     onAfterClose?.();
                 }}
             >
-                {resizable && content && <SheetResizer key={size} content={content} onResize={setWidth} />}
+                {resizable && content && <SheetResizer content={content} onResize={setWidth} />}
                 <div className="vq-sheet-header">
                     <div className="vq-sheet-heading">
                         <Tooltip content={title}>

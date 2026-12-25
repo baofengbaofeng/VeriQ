@@ -6,11 +6,12 @@
  */
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { DialogActions } from "@veriq/ui";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useFieldArray, useForm, useFormContext, type Control, type FieldValues } from "react-hook-form";
 import { validateSchema, type CatalogElementV1 } from "@veriq/contracts";
-import { IconButton, Button } from "../../../components/Button";
+import { AddIcon, IconButton, Button } from "../../../components/Button";
 import { FormDialog } from "../../../components/FormDialog";
+import { Sheet } from "../../../components/Sheet";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
@@ -49,11 +50,11 @@ type Edit = { id?: string; element: CatalogElementV1 };
 export function CatalogElements({
     readOnly = false,
     allowTableExport = false,
-    actions,
+    showTitle = true,
 }: {
     readOnly?: boolean;
     allowTableExport?: boolean;
-    actions?: ReactNode;
+    showTitle?: boolean;
 }) {
     const { language } = useAppLocale();
     const values = useValue<CatalogElementV1[]>(path) ?? [];
@@ -108,9 +109,9 @@ export function CatalogElements({
     const title = tx("页面元素 / Elements");
     return (
         <section className="vq-section vq-catalog-elements">
-            <div className="vq-catalog-elements-heading">
-                <h3>{title}</h3>
-                <div className="vq-catalog-heading-actions">
+            {showTitle && <h3>{title}</h3>}
+            <DataTable
+                actions={
                     <Button
                         ref={addElementButton}
                         disabled={readOnly}
@@ -125,21 +126,10 @@ export function CatalogElements({
                             })
                         }
                     >
-                        <svg aria-hidden="true" width="16" height="16">
-                            <path
-                                d="M8 3v10M3 8h10"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
-                                strokeLinecap="round"
-                            />
-                        </svg>
+                        <AddIcon />
                         {title}
                     </Button>
-                    {actions}
-                </div>
-            </div>
-            <DataTable
+                }
                 label={title}
                 view={table.view}
                 busy={table.busy}
@@ -236,14 +226,7 @@ export function CatalogElements({
                                                     onClick={() => setRemoval({ id, key: element.key })}
                                                 >
                                                     <svg aria-hidden="true" width="16" height="16">
-                                                        <path
-                                                            d="M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4"
-                                                            fill="none"
-                                                            stroke="currentColor"
-                                                            strokeWidth="1.5"
-                                                            strokeLinecap="round"
-                                                            strokeLinejoin="round"
-                                                        />
+                                                        <use href={`${icons}#trash`} />
                                                     </svg>
                                                 </IconButton>
                                             </RowActions>
@@ -297,35 +280,46 @@ export function CatalogElements({
                     </Button>
                 </DialogActions>
             </FormDialog>
-            {editing && !readOnly && (
-                <ElementDialog
-                    editing={editing}
-                    close={() => setEditing(undefined)}
-                    apply={(element) => {
-                        if (readOnly) return;
-                        if (editing.id) {
-                            const index = array.fields.findIndex((item) => item._formId === editing.id);
-                            if (index < 0) return;
-                            array.update(index, element);
-                        } else {
-                            array.append(element);
-                            setLocatorType("");
-                            table.view.revealPage(Math.floor(values.length / table.view.pageSize) + 1);
+            <Sheet
+                open={!!editing && !readOnly}
+                onOpenChange={(open) => {
+                    if (!open) setEditing(undefined);
+                }}
+                title={tx(editing?.id ? "Edit element" : "Add element")}
+                description={tx("Set the element key and how the test should locate the element.")}
+                fallbackFocus={addElementButton}
+                resizable
+            >
+                {editing && !readOnly && (
+                    <ElementForm
+                        editing={editing}
+                        close={() => setEditing(undefined)}
+                        apply={(element) => {
+                            if (readOnly) return;
+                            if (editing.id) {
+                                const index = array.fields.findIndex((item) => item._formId === editing.id);
+                                if (index < 0) return;
+                                array.update(index, element);
+                            } else {
+                                array.append(element);
+                                setLocatorType("");
+                                table.view.revealPage(Math.floor(values.length / table.view.pageSize) + 1);
+                            }
+                            setEditing(undefined);
+                        }}
+                        duplicate={(key) =>
+                            values.some(
+                                (element, index) => element.key === key && array.fields[index]?._formId !== editing.id,
+                            )
                         }
-                        setEditing(undefined);
-                    }}
-                    duplicate={(key) =>
-                        values.some(
-                            (element, index) => element.key === key && array.fields[index]?._formId !== editing.id,
-                        )
-                    }
-                />
-            )}
+                    />
+                )}
+            </Sheet>
         </section>
     );
 }
 
-function ElementDialog({
+function ElementForm({
     editing,
     close,
     apply,
@@ -341,62 +335,46 @@ function ElementDialog({
     });
     const [error, setError] = useState("");
     return (
-        <FormDialog
-            open
-            onOpenChange={(open) => {
-                if (!open) close();
-            }}
-            title={tx(editing.id ? "Edit element" : "Add element")}
-            description={tx("Set the element key and how the test should locate the element.")}
-        >
-            <FormProvider {...form}>
-                <form
-                    className="stack vq-catalog-element-form"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        form.clearErrors();
-                        setError("");
-                        void form.handleSubmit((data) => {
-                            const element = formJson(data.content.document.elements[0]);
-                            const issues = validateSchema("CatalogElementV1", element, true);
-                            if (issues.length) {
-                                const fields = [
-                                    "/key",
-                                    "/scope",
-                                    "/recordKey",
-                                    element.locator.by === "role" ? "/locator/name" : "/locator/value",
-                                ];
-                                for (const { path: pointer } of issues) {
-                                    if (!fields.includes(pointer)) continue;
-                                    const field = `${path}.0${pointer.replaceAll("/", ".")}`;
-                                    form.setError(field as Parameters<typeof form.setError>[0], { type: "validate" });
-                                }
-                                return;
+        <FormProvider {...form}>
+            <form
+                className="stack vq-catalog-element-form"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    form.clearErrors();
+                    setError("");
+                    void form.handleSubmit((data) => {
+                        const element = formJson(data.content.document.elements[0]);
+                        const issues = validateSchema("CatalogElementV1", element, true);
+                        if (issues.length) {
+                            const fields = [
+                                "/key",
+                                "/scope",
+                                "/recordKey",
+                                element.locator.by === "role" ? "/locator/name" : "/locator/value",
+                            ];
+                            for (const { path: pointer } of issues) {
+                                if (!fields.includes(pointer)) continue;
+                                const field = `${path}.0${pointer.replaceAll("/", ".")}`;
+                                form.setError(field as Parameters<typeof form.setError>[0], { type: "validate" });
                             }
-                            if (duplicate(element.key)) {
-                                setError(tx("Element key already exists."));
-                                return;
-                            }
-                            apply(element);
-                        })(event);
-                    }}
-                >
-                    <ElementFields path={`${path}.0`} />
-                    {error && <p role="alert">{error}</p>}
-                    <DialogActions>
-                        <Button tone="secondary" onClick={close}>
-                            {tx("Cancel")}
-                        </Button>
-                        <Button type="submit">{tx("Apply")}</Button>
-                    </DialogActions>
-                </form>
-            </FormProvider>
-        </FormDialog>
+                            return;
+                        }
+                        if (duplicate(element.key)) {
+                            setError(tx("Element key already exists."));
+                            return;
+                        }
+                        apply(element);
+                    })(event);
+                }}
+            >
+                <ElementFields path={`${path}.0`} error={error} close={close} />
+            </form>
+        </FormProvider>
     );
 }
 
-function ElementFields({ path }: { path: string }) {
+function ElementFields({ path, error, close }: { path: string; error: string; close(): void }) {
     const element = useValue<CatalogElementV1>(path),
         set = useSet();
     const locator = element?.locator;
@@ -453,46 +431,43 @@ function ElementFields({ path }: { path: string }) {
                         hint={tx("Accessible name guidance")}
                         optional
                     />
+                </>
+            ) : (
+                <Field
+                    name={`${path}.locator.value`}
+                    label={
+                        by === "text"
+                            ? tx("Text")
+                            : by === "label"
+                              ? tx("Label text")
+                              : by === "placeholder"
+                                ? tx("Placeholder text")
+                                : by === "css"
+                                  ? "CSS"
+                                  : by === "xpath"
+                                    ? "XPath"
+                                    : "VeriQ-ID"
+                    }
+                    hint={by === "css" || by === "xpath" ? tx("Catalog selector hint") : tx("Locator value guidance")}
+                />
+            )}
+            {error && <p role="alert">{error}</p>}
+            <DialogActions>
+                {(textLocator || locator?.by === "role") && (
                     <Field
                         name={`${path}.locator.exact`}
                         label={tx("精确匹配 / Exact")}
                         check
-                        disabled={!locator.name}
-                        hint={tx("Catalog role exact hint")}
+                        defaultChecked={textLocator}
+                        disabled={locator?.by === "role" && !locator.name}
+                        hint={tx(textLocator ? "Locator exact guidance" : "Catalog role exact hint")}
                     />
-                </>
-            ) : (
-                <>
-                    <Field
-                        name={`${path}.locator.value`}
-                        label={
-                            by === "text"
-                                ? tx("Text")
-                                : by === "label"
-                                  ? tx("Label text")
-                                  : by === "placeholder"
-                                    ? tx("Placeholder text")
-                                    : by === "css"
-                                      ? "CSS"
-                                      : by === "xpath"
-                                        ? "XPath"
-                                        : "VeriQ-ID"
-                        }
-                        hint={
-                            by === "css" || by === "xpath" ? tx("Catalog selector hint") : tx("Locator value guidance")
-                        }
-                    />
-                    {textLocator && (
-                        <Field
-                            name={`${path}.locator.exact`}
-                            label={tx("精确匹配 / Exact")}
-                            check
-                            defaultChecked
-                            hint={tx("Locator exact guidance")}
-                        />
-                    )}
-                </>
-            )}
+                )}
+                <Button tone="secondary" onClick={close}>
+                    {tx("Cancel")}
+                </Button>
+                <Button type="submit">{tx("Apply")}</Button>
+            </DialogActions>
         </>
     );
 }

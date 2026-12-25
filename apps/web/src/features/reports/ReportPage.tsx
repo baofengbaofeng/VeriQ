@@ -1,5 +1,6 @@
 import { requirePresent } from "@veriq/contracts/required";
-import { UuidText } from "@veriq/ui";
+import { Checkbox, UuidText } from "@veriq/ui";
+import { pageSelection } from "../../lib/page-selection";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { PagedSearchCombobox } from "../../components/PagedSearchCombobox";
@@ -13,7 +14,8 @@ import { useCollectionPage, CollectionControls } from "../../components/collecti
  * Uses CloudReportAdapter(selected); subscriptions abort along with the Workspace signal.
  */
 
-import { Checkbox } from "@veriq/ui";
+import { CreateDefectDrawer } from "../quality/defects/CreateDefectDrawer";
+import { RunStepFiles } from "./RunStepFiles";
 import { RunDocument, ArchiveButton } from "./RunDocument";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useCallback, useContext, useEffect, useMemo, useId, useRef, useState, type ReactNode } from "react";
@@ -317,6 +319,13 @@ function RunHistory({
             adapter.list({ ...pageParam, ...query }, signal ? AbortSignal.any([signal, querySignal]) : querySignal),
     });
     const runView = { ...runs.view, rows: runs.isError ? [] : (runs.data?.items ?? []) };
+    const selection =
+        manage && cloud
+            ? pageSelection(
+                  chosen,
+                  runView.rows.map(({ id }) => id),
+              )
+            : undefined;
     const reset = () => {
         choose([]);
         setFilters(emptyReportFilters);
@@ -375,7 +384,22 @@ function RunHistory({
                     <Table className="report-history-table" aria-label={t("history")}>
                         <thead>
                             <tr>
-                                <th scope="col">{t("runId")}</th>
+                                <th scope="col">
+                                    <span className="report-history-id">
+                                        {selection && (
+                                            <Checkbox
+                                                aria-label={t("selectPageRuns")}
+                                                ref={(input) => {
+                                                    if (input) input.indeterminate = selection.partial;
+                                                }}
+                                                checked={selection.checked}
+                                                disabled={runs.isFetching || !runView.rows.length}
+                                                onChange={() => choose(selection.next)}
+                                            />
+                                        )}
+                                        {t("runId")}
+                                    </span>
+                                </th>
                                 <th scope="col" className="vq-table-compact">
                                     {tx("Created")}
                                 </th>
@@ -406,20 +430,22 @@ function RunHistory({
                             {runView.rows.map((run) => (
                                 <tr key={run.id}>
                                     <td data-vq-identifier>
-                                        {manage && cloud && (
-                                            <Checkbox
-                                                aria-label={(zh ? "选择任务 " : "Select run ") + run.id}
-                                                checked={chosen.includes(run.id)}
-                                                onChange={() =>
-                                                    choose((old) =>
-                                                        old.includes(run.id)
-                                                            ? old.filter((i) => i !== run.id)
-                                                            : [...old, run.id],
-                                                    )
-                                                }
-                                            />
-                                        )}{" "}
-                                        <UuidText>{run.id}</UuidText>
+                                        <span className="report-history-id">
+                                            {selection && (
+                                                <Checkbox
+                                                    aria-label={(zh ? "选择任务 " : "Select run ") + run.id}
+                                                    checked={chosen.includes(run.id)}
+                                                    onChange={() =>
+                                                        choose((old) =>
+                                                            old.includes(run.id)
+                                                                ? old.filter((i) => i !== run.id)
+                                                                : [...old, run.id],
+                                                        )
+                                                    }
+                                                />
+                                            )}
+                                            <UuidText>{run.id}</UuidText>
+                                        </span>
                                     </td>
                                     <td>
                                         <time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>
@@ -769,21 +795,20 @@ function ReportEvidenceTabs({
 }) {
     const t = useLabels();
     const prefix = useId();
-    const [active, setActive] = useState<EvidenceTab>(workspaceId && showSystemLogs ? "system-logs" : "attempts");
+    const [active, setActive] = useState<EvidenceTab>(showSystemLogs && workspaceId ? "system-logs" : "document");
     const [hasLogPanel, setHasLogPanel] = useState(false);
     const [selection, setSelection] = useState<AttemptSelection>();
     useEffect(() => {
         if (workspaceId && showSystemLogs) setActive("system-logs");
     }, [workspaceId, showSystemLogs]);
-    const tabs: { id: EvidenceTab; label: string; icon: string }[] = [
-        { id: "attempts", label: t("attemptsTitle"), icon: "execution" },
-    ];
+    const tabs: { id: EvidenceTab; label: string; icon: string }[] = [];
     const zh = useAppLocale().language === "zh";
     if (workspaceId) tabs.push({ id: "document", label: zh ? "报告" : "Report", icon: "nav-document" });
-    if (workspaceId && hasLogPanel) tabs.push({ id: "system-logs", label: tx("System logs"), icon: "nav-audit" });
+    tabs.push({ id: "attempts", label: t("attemptsTitle"), icon: "execution" });
     if (scope.adapter.runArtifacts) tabs.push({ id: "evidence", label: t("fileEvidence"), icon: "archive" });
     if (databaseAccess) tabs.push({ id: "data-evidence", label: t("dataEvidence"), icon: "nav-database" });
-    const selected = tabs.some((tab) => tab.id === active) ? active : "attempts";
+    if (workspaceId && hasLogPanel) tabs.push({ id: "system-logs", label: tx("System logs"), icon: "nav-audit" });
+    const selected = tabs.some((tab) => tab.id === active) ? active : (tabs[0]?.id ?? "attempts");
     const logScope = { runId: scope.runId, signal: scope.signal };
     return (
         <section className="report-diagnostic-tables" aria-label={t("diagnosticTables")}>
@@ -825,6 +850,9 @@ function ReportEvidenceTabs({
             )}
             {scope.adapter.runArtifacts && (
                 <SettingsPanel tab="evidence" prefix={prefix} selected={selected}>
+                    {workspaceId && selected === "evidence" && (
+                        <RunStepFiles workspace={workspaceId} run={scope.runId} />
+                    )}
                     <ReportArtifactsTable
                         {...scope}
                         readArtifacts={scope.adapter.runArtifacts}
@@ -880,6 +908,79 @@ function SelectedAttempt({ selection, ...scope }: ReportAttemptScope & { selecti
     return <AttemptDetails {...scope} attemptId={attempt.id} presentation={{ kind: "drawer", entry, attempt }} />;
 }
 
+function useEvidenceFilters() {
+    const t = useLabels();
+    const [states, setStates] = useState<string[]>([]);
+    const [kinds, setKinds] = useState<string[]>([]);
+    return {
+        query: { states: states.join(",") || undefined, kinds: kinds.join(",") || undefined },
+        controls: (setPage: (page: number) => void, clearCase?: () => void) => (
+            <TableFilters
+                filters={[
+                    {
+                        label: tx("Status"),
+                        multiple: true,
+                        choices: [
+                            ["AVAILABLE", t("status.AVAILABLE")],
+                            ["EXPIRED", t("status.EXPIRED")],
+                        ],
+                        value: states,
+                        onChange: (values) => {
+                            setStates(values);
+                            setPage(1);
+                        },
+                    },
+                    {
+                        label: t("evidenceKind"),
+                        multiple: true,
+                        choices: (
+                            [
+                                "SCREENSHOT",
+                                "TRACE",
+                                "VIDEO",
+                                "HTML",
+                                "JUNIT",
+                                "LOG",
+                                "SOURCE",
+                                "MANIFEST",
+                                "DOWNLOAD",
+                                "BINARY",
+                            ] as const
+                        ).map((kind) => [kind, t(`artifactKind.${kind}`)] as const),
+                        value: kinds,
+                        onChange: (values) => {
+                            setKinds(values);
+                            setPage(1);
+                        },
+                    },
+                ]}
+                onReset={() => {
+                    clearCase?.();
+                    setStates([]);
+                    setKinds([]);
+                    setPage(1);
+                }}
+            />
+        ),
+    };
+}
+
+function EvidenceNameCell({ artifact }: { artifact: ReportArtifact }) {
+    return (
+        <td>
+            <Tooltip focusable content={artifact.id} disableHoverableContent>
+                <span>
+                    {artifact.filename?.trim() ? (
+                        artifact.filename
+                    ) : (
+                        <UuidText withTooltip={false}>{artifact.id}</UuidText>
+                    )}
+                </span>
+            </Tooltip>
+        </td>
+    );
+}
+
 function ReportArtifactsTable({
     adapter,
     runId,
@@ -895,8 +996,7 @@ function ReportArtifactsTable({
     const t = useLabels();
     const searchId = useId();
     const [caseExecutionId, setCaseExecutionId] = useState("");
-    const [states, setStates] = useState<string[]>([]);
-    const [kinds, setKinds] = useState<string[]>([]);
+    const filters = useEvidenceFilters();
     const access = useReportEvidenceActions(adapter, runId, enabled && rawEvidenceAllowed, signal);
     const evidence = useCollectionPage({
         sorting: {
@@ -908,7 +1008,7 @@ function ReportArtifactsTable({
                 createdAt: tx("Created"),
             },
         },
-        queryKey: ["workspace", "run-report-artifacts", adapter, runId, caseExecutionId, states, kinds],
+        queryKey: ["workspace", "run-report-artifacts", adapter, runId, caseExecutionId, filters.query],
         enabled,
         queryFn: ({ pageParam, signal: current }) =>
             readArtifacts(
@@ -917,8 +1017,7 @@ function ReportArtifactsTable({
                     ...pageParam,
                     includeLabels: true,
                     caseExecutionId: caseExecutionId || undefined,
-                    states: states.join(",") || undefined,
-                    kinds: kinds.join(",") || undefined,
+                    ...filters.query,
                 },
                 signal ? AbortSignal.any([signal, current]) : current,
             ),
@@ -969,7 +1068,10 @@ function ReportArtifactsTable({
                                 }
                                 rowId={(row) => row.id}
                                 rowLabel={(row) => row.title?.trim() || t("unnamedCase")}
-                                rowPrefix={(row) => row.id}
+                                singleLineOptions
+                                columnHeaders={[tx("Execution ID"), tx("Case name")]}
+                                rowColumns={(row) => [row.id, row.title?.trim() || t("unnamedCase")]}
+                                selectionSummary={([id, primary]) => ({ primary, details: [id] })}
                                 rowTooltip={(row) => `${row.id} · ${row.title?.trim() || t("unnamedCase")}`}
                                 onChange={(id) => {
                                     setCaseExecutionId(id);
@@ -980,50 +1082,7 @@ function ReportArtifactsTable({
                                 portal
                             />
                         </div>
-                        <TableFilters
-                            filters={[
-                                {
-                                    label: tx("Status"),
-                                    multiple: true,
-                                    choices: [
-                                        ["AVAILABLE", t("status.AVAILABLE")],
-                                        ["EXPIRED", t("status.EXPIRED")],
-                                    ],
-                                    value: states,
-                                    onChange: (values) => {
-                                        setStates(values);
-                                        view.setPage(1);
-                                    },
-                                },
-                                {
-                                    label: t("evidenceKind"),
-                                    multiple: true,
-                                    choices: (
-                                        [
-                                            "SCREENSHOT",
-                                            "TRACE",
-                                            "HTML",
-                                            "JUNIT",
-                                            "LOG",
-                                            "SOURCE",
-                                            "MANIFEST",
-                                            "DOWNLOAD",
-                                        ] as const
-                                    ).map((kind) => [kind, t(`artifactKind.${kind}`)] as const),
-                                    value: kinds,
-                                    onChange: (values) => {
-                                        setKinds(values);
-                                        view.setPage(1);
-                                    },
-                                },
-                            ]}
-                            onReset={() => {
-                                setCaseExecutionId("");
-                                setStates([]);
-                                setKinds([]);
-                                view.setPage(1);
-                            }}
-                        />
+                        {filters.controls(view.setPage, () => setCaseExecutionId(""))}
                     </div>
                 }
             >
@@ -1051,14 +1110,7 @@ function ReportArtifactsTable({
                         <TableBody columns={columns} loading={evidence.isFetching && !rows.length}>
                             {rows.map((artifact) => (
                                 <tr key={artifact.id}>
-                                    <td>
-                                        <Tooltip focusable content={artifact.id} disableHoverableContent>
-                                            <span>
-                                                {artifact.filename ||
-                                                    reportCode(t, "artifactKind", artifact.kind, t("evidence"))}
-                                            </span>
-                                        </Tooltip>
-                                    </td>
+                                    <EvidenceNameCell artifact={artifact} />
                                     <td>
                                         <Tooltip focusable content={artifact.caseExecutionId} disableHoverableContent>
                                             <span>{artifact.caseTitle?.trim() || t("unnamedCase")}</span>
@@ -1235,6 +1287,8 @@ function ReportAttempts({
     onSelect: (attempt: AttemptSelection) => void;
 }) {
     const t = useLabels();
+    const defectTrigger = useRef<HTMLButtonElement | null>(null);
+    const [defect, setDefect] = useState<{ executionId: string; open: boolean }>();
     const [status, setStatus] = useState<ReportCaseStatus>();
     const [diagnosticKinds, setDiagnosticKinds] = useState<string[]>([]);
     const [failureCodes, setFailureCodes] = useState<string[]>([]);
@@ -1371,7 +1425,7 @@ function ReportAttempts({
                                 <th scope="col">{t("environment")}</th>
                                 <th scope="col">{label}</th>
                                 {workspaceId && (
-                                    <th scope="col" className="vq-table-center">
+                                    <th scope="col" className="vq-table-start">
                                         {t("diagnostics.column")}
                                     </th>
                                 )}
@@ -1471,19 +1525,18 @@ function ReportAttempts({
                                                 {showDefectSlot && (
                                                     <RowActionSlot>
                                                         {defectWorkspaceId && canReportDefect(entry) && (
-                                                            <Tooltip content={tx("Report defect")}>
-                                                                <IconLink
-                                                                    aria-label={tx("Report defect")}
-                                                                    to={`/quality/test-defects?${new URLSearchParams({
-                                                                        workspaceId: defectWorkspaceId,
-                                                                        caseExecutionId: entry.id,
-                                                                    })}`}
-                                                                >
-                                                                    <svg width="16" height="16" aria-hidden="true">
-                                                                        <use href={`${icons}#nav-bug`} />
-                                                                    </svg>
-                                                                </IconLink>
-                                                            </Tooltip>
+                                                            <IconButton
+                                                                aria-label={tx("Report defect")}
+                                                                tooltip={tx("Report defect")}
+                                                                onClick={(event) => {
+                                                                    defectTrigger.current = event.currentTarget;
+                                                                    setDefect({ executionId: entry.id, open: true });
+                                                                }}
+                                                            >
+                                                                <svg width="16" height="16" aria-hidden="true">
+                                                                    <use href={`${icons}#nav-bug`} />
+                                                                </svg>
+                                                            </IconButton>
                                                         )}
                                                     </RowActionSlot>
                                                 )}
@@ -1512,6 +1565,18 @@ function ReportAttempts({
                     </Table>
                 </TableViewport>
             </DataTable>
+            {defectWorkspaceId && defect && (
+                <CreateDefectDrawer
+                    key={defect.executionId}
+                    open={defect.open}
+                    fallbackFocus={defectTrigger}
+                    workspaceId={defectWorkspaceId}
+                    signal={signal}
+                    sourceDraft={{ type: "automated", executionId: defect.executionId }}
+                    close={() => setDefect({ ...defect, open: false })}
+                    afterClose={() => setDefect(undefined)}
+                />
+            )}
         </section>
     );
 }
@@ -1665,6 +1730,7 @@ function ScopedAttemptDetails({
         [historyBusy, setHistoryBusy] = useState(true),
         [drawer, setDrawer] = useState<"technical" | "evidence">();
     const summary = presentation.kind === "drawer" ? presentation : presentation.summary;
+    const filters = useEvidenceFilters();
     const readArtifacts = !diagnostic || drawer === "evidence";
     const artifacts = useCollectionPage({
         sorting: {
@@ -1675,10 +1741,14 @@ function ScopedAttemptDetails({
                 ...(!adapter.readOnly && { createdAt: tx("Created") }),
             },
         },
-        queryKey: ["workspace", "report-artifacts", adapter, runId, attemptId],
+        queryKey: ["workspace", "report-artifacts", adapter, runId, attemptId, filters.query],
         enabled: readArtifacts,
         queryFn: ({ pageParam, signal }) =>
-            adapter.artifacts({ runId, attemptId }, pageParam, AbortSignal.any([signal, active])),
+            adapter.artifacts(
+                { runId, attemptId },
+                { ...pageParam, ...(diagnostic && filters.query), includeLabels: true },
+                AbortSignal.any([signal, active]),
+            ),
     });
     const refreshArtifacts = artifacts.refetch;
     const artifactGeneration = useRef(generation);
@@ -1756,6 +1826,7 @@ function ScopedAttemptDetails({
                 />
             )}
             <AttemptEvidenceTable
+                filters={diagnostic ? filters.controls(artifacts.view.setPage) : undefined}
                 view={{ ...artifacts.view, rows: evidenceRows }}
                 loading={artifacts.isFetching}
                 error={artifacts.error}
@@ -1830,7 +1901,6 @@ function ScopedAttemptDetails({
                 <>
                     <Sheet
                         title={t("technical")}
-                        size="narrow"
                         resizable
                         open={drawer === "technical"}
                         onOpenChange={(open) => {
@@ -1850,7 +1920,6 @@ function ScopedAttemptDetails({
                     </Sheet>
                     <Sheet
                         title={t("evidence")}
-                        size="narrow"
                         resizable
                         open={drawer === "evidence"}
                         onOpenChange={(open) => {
@@ -1962,11 +2031,13 @@ function AttemptSources({
 }
 
 function AttemptEvidenceTable({
+    filters,
     view,
     loading,
     error,
     actions,
 }: {
+    filters?: ReactNode;
     view: TableDataView<ReportArtifact>;
     loading: boolean;
     error: Error | null;
@@ -1978,7 +2049,14 @@ function AttemptEvidenceTable({
         <>
             <p>{t("rawHelp")}</p>
             {error && <p role="alert">{error.message}</p>}
-            <DataTable label={t("evidence")} view={view} searchLabel={t("searchEvidence")} busy={loading}>
+            <DataTable
+                label={t("evidence")}
+                view={view}
+                compactControls
+                searchLabel={filters ? undefined : t("searchEvidence")}
+                beforeDownload={filters}
+                busy={loading}
+            >
                 <TableViewport>
                     <Table appearance="standard" aria-label={t("evidence")} numberRows={false}>
                         <thead>
@@ -1986,6 +2064,7 @@ function AttemptEvidenceTable({
                                 <th scope="col" className="vq-table-sequence" aria-label={tx("Line number")}>
                                     #
                                 </th>
+                                <th scope="col">{t("evidenceName")}</th>
                                 <th scope="col" className="vq-table-compact">
                                     {t("evidenceKind")}
                                 </th>
@@ -1998,10 +2077,11 @@ function AttemptEvidenceTable({
                                 <TableActionHeader />
                             </tr>
                         </thead>
-                        <TableBody columns={5} loading={loading && !view.rows.length}>
+                        <TableBody columns={6} loading={loading && !view.rows.length}>
                             {view.rows.map((artifact, index) => (
                                 <tr key={artifact.id}>
                                     <EvidenceNumber id={artifact.id} number={index + 1} />
+                                    <EvidenceNameCell artifact={artifact} />
                                     <td>{reportCode(t, "artifactKind", artifact.kind, t("unknown"))}</td>
                                     <td>{formatEvidenceSize(artifact.sizeBytes, language)}</td>
                                     <td>
@@ -2014,7 +2094,7 @@ function AttemptEvidenceTable({
                             ))}
                             {!view.rows.length && !error && (
                                 <tr>
-                                    <TableStateCell colSpan={5}>{t("noEvidence")}</TableStateCell>
+                                    <TableStateCell colSpan={6}>{t("noEvidence")}</TableStateCell>
                                 </tr>
                             )}
                         </TableBody>

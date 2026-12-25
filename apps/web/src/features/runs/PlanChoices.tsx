@@ -1,21 +1,14 @@
 import { readPlanPage } from "./plan-queries";
-import { pageSelection } from "./plan-access";
+import { pageSelection } from "../../lib/page-selection";
 import { UuidText, Checkbox } from "@veriq/ui";
+import type { PlatformComponents } from "@veriq/contracts";
 import { Button } from "../../components/Button";
 import type { Page, PageQuery } from "../../lib/page-query";
-import { useCollectionPage } from "../../components/collection-page";
 import { tx } from "../../i18n/locale";
 import { useId, type ReactNode } from "react";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { runtimeApi, type Runtime } from "../runtimes/adapters";
-import {
-    type TableDataView,
-    TableViewport,
-    Table,
-    TableStateCell,
-    DataTable,
-    TableBody,
-} from "../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 
 const maxPlanDevices = 20;
 const maxTokenPlans = 50;
@@ -75,7 +68,8 @@ type Props = {
     disabled: boolean;
 };
 
-type Choice = Pick<Runtime, "id" | "name"> & { trustStatus?: Runtime["trustStatus"] };
+type PlanChoice = Pick<PlatformComponents["schemas"]["ExecutionPlanDTO"], "id" | "name" | "overlapPolicy" | "revision">;
+type Choice = Pick<Runtime, "id" | "name"> & Partial<Pick<Runtime, "trustStatus"> & PlanChoice>;
 type Read = (params: PageQuery & { ids?: string }, signal: AbortSignal) => Promise<Page<Choice>>;
 
 export function PlanDeviceTable(props: Props) {
@@ -83,7 +77,6 @@ export function PlanDeviceTable(props: Props) {
     const queryKey = ["workspace", workspace, "plan-runtimes", "choices"];
     const read: Read = (params, current) =>
         runtimeApi.list(workspace, { ...params, purpose: "PLAN" }, AbortSignal.any([signal, current]));
-    // Keep selected devices in place. Fetch another authorized batch only on explicit demand.
     const list = useInfiniteQuery({
         queryKey,
         initialPageParam: 1,
@@ -98,11 +91,13 @@ export function PlanDeviceTable(props: Props) {
                 {...props}
                 devices
                 queryKey={queryKey}
-                read={read}
                 rows={rows}
                 loading={list.isPending}
                 error={list.error}
                 more={list.hasNextPage}
+                readSelected={(params, current) =>
+                    runtimeApi.list(workspace, { ...params, includeRevoked: true }, AbortSignal.any([signal, current]))
+                }
             />
             {list.hasNextPage && (
                 <Button
@@ -119,27 +114,48 @@ export function PlanDeviceTable(props: Props) {
     );
 }
 
+function planChoice({ id, name, overlapPolicy, revision }: PlanChoice): PlanChoice {
+    return { id, name, overlapPolicy, revision };
+}
+
 export function AuthorizedPlanTable(props: Props) {
     const { workspace, signal } = props;
     const queryKey = ["workspace", workspace, "plans", "choices"];
-    const read: Read = (params, current) =>
-        readPlanPage(workspace, { ...params, purpose: "TOKEN", archived: false }, AbortSignal.any([signal, current]));
-    const choices = useCollectionPage({
+    const read: Read = async (params, current) => {
+        const batch = await readPlanPage(
+            workspace,
+            { ...params, purpose: "TOKEN", archived: false },
+            AbortSignal.any([signal, current]),
+        );
+        return { ...batch, items: batch.items.map(planChoice) };
+    };
+    const choices = useQuery({
         queryKey,
-        queryFn: ({ pageParam, signal }) => read(pageParam, signal),
+        queryFn: async ({ signal }) => {
+            // Keep the server's eligibility and order. Show only a complete set of choices.
+            const first = await read({ page: 1, size: 100 }, signal);
+            const rows = [...first.items];
+            for (let page = 2; page <= first.totalPages; page++) {
+                const batch = await read({ page, size: 100 }, signal);
+                if (batch.total !== first.total || batch.page !== page) throw new Error("PLAN_REVISION_CONFLICT");
+                rows.push(...batch.items);
+            }
+            if (new Set(rows.map(({ id }) => id)).size !== first.total || rows.length !== first.total) {
+                throw new Error("PLAN_REVISION_CONFLICT");
+            }
+            return rows;
+        },
         gcTime: 0,
     });
-    const rows = choices.isSuccess && !choices.isFetching ? choices.data.items : [];
     return (
         <Choices
             {...props}
             devices={false}
             queryKey={queryKey}
-            read={read}
-            rows={rows}
-            loading={choices.isFetching}
+            rows={choices.data ?? []}
+            loading={choices.isPending}
             error={choices.error}
-            view={{ ...choices.view, rows }}
+            readSelected={read}
         />
     );
 }
@@ -150,21 +166,19 @@ function Choices({
     disabled,
     devices,
     queryKey,
-    read,
     rows,
     loading,
     error,
-    view,
-    more,
+    more = false,
+    readSelected,
 }: Props & {
     devices: boolean;
     queryKey: string[];
-    read: Read;
     rows: Choice[];
     loading: boolean;
     error: Error | null;
-    view?: TableDataView<Choice>;
     more?: boolean;
+    readSelected: Read;
 }) {
     const limit = devices ? maxPlanDevices : maxTokenPlans;
     const label = tx(devices ? "执行设备 / Runtimes" : "授权计划 / Allowed plans");
@@ -173,29 +187,31 @@ function Choices({
     const details = useQuery({
         queryKey: [...queryKey, "selected", missing],
         enabled: !loading && missing.length > 0,
-        queryFn: ({ signal }) => read({ ids: missing.join(","), size: missing.length }, signal),
+        queryFn: ({ signal }) => readSelected({ ids: missing.join(","), size: missing.length }, signal),
         retry: false,
         gcTime: 0,
     });
-    const names = new Map(
-        details.isSuccess && !details.isFetching ? details.data.items.map((row) => [row.id, row.name]) : [],
+    const byId = new Map(details.data?.items.map((row) => [row.id, row]));
+    // Keep saved choices removable inside the table if they are no longer in the eligible batch.
+    const visibleRows: (Pick<Choice, "id"> & Partial<Choice>)[] = [
+        ...rows,
+        ...missing.map((id) => byId.get(id) ?? { id }),
+    ];
+    const selection = pageSelection(
+        selected,
+        visibleRows.map((row) => row.id),
+        limit,
     );
-    const selection = pageSelection(selected, ids, limit);
     const limitHintId = useId();
-    const columns = devices ? 3 : 2;
+    const columns = devices ? 3 : 4;
     return (
         <>
-            <DataTable
-                label={label}
-                view={view}
-                busy={disabled || loading}
-                searchLabel={devices ? undefined : tx("Search execution plans")}
-            >
+            <DataTable label={label} busy={disabled || loading}>
                 <TableViewport as="section" aria-label={label} tabIndex={0} pinEdges={false}>
                     <Table aria-label={label} numberRows={false}>
                         <thead>
                             <tr>
-                                <th scope="col" className="vq-plan-choice-selection">
+                                <th scope="col" className="vq-table-selection-column">
                                     <Checkbox
                                         ref={(input) => {
                                             if (input) input.indeterminate = selection.partial;
@@ -210,10 +226,19 @@ function Choices({
                                     />
                                 </th>
                                 <th scope="col">{tx(devices ? "Execution device name" : "Plan name")}</th>
-                                {devices && (
+                                {devices ? (
                                     <th scope="col" className="vq-table-center">
                                         {tx("Device trust")}
                                     </th>
+                                ) : (
+                                    <>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Overlap policy")}
+                                        </th>
+                                        <th scope="col" className="vq-table-center vq-table-compact">
+                                            {tx("Revision")}
+                                        </th>
+                                    </>
                                 )}
                             </tr>
                         </thead>
@@ -225,22 +250,25 @@ function Choices({
                                     </TableStateCell>
                                 </tr>
                             )}
-                            {!error && !rows.length && (
+                            {!error && !visibleRows.length && (
                                 <tr>
                                     <TableStateCell colSpan={columns}>
                                         {tx(devices ? "No eligible execution devices." : "No active execution plans.")}
                                     </TableStateCell>
                                 </tr>
                             )}
-                            {rows.map(({ id, name, trustStatus }) => {
+                            {visibleRows.map(({ id, name, trustStatus, overlapPolicy, revision }) => {
                                 const checked = selected.includes(id);
+                                const choiceLabel = missing.includes(id)
+                                    ? tx("Remove {{name}}", { name: name ?? id })
+                                    : devices
+                                      ? tx("Select execution device {{name}}", { name: name ?? id })
+                                      : name;
                                 return (
                                     <tr key={id}>
-                                        <td className="vq-plan-choice-selection">
+                                        <td className="vq-table-selection-column">
                                             <Checkbox
-                                                aria-label={
-                                                    devices ? tx("Select execution device {{name}}", { name }) : name
-                                                }
+                                                aria-label={choiceLabel}
                                                 checked={checked}
                                                 disabled={disabled || (!checked && selected.length >= limit)}
                                                 onChange={(event) =>
@@ -252,8 +280,21 @@ function Choices({
                                                 }
                                             />
                                         </td>
-                                        <td>{devices ? name.split(/\s*·\s*/).join(" · ") : name}</td>
-                                        {devices && <td className="vq-table-center">{tx(`Trust: ${trustStatus}`)}</td>}
+                                        <td>
+                                            {(devices ? name?.split(/\s*·\s*/).join(" · ") : name) ?? (
+                                                <UuidText>{id}</UuidText>
+                                            )}
+                                        </td>
+                                        {devices ? (
+                                            <td className="vq-table-center">
+                                                {trustStatus && tx(`Trust: ${trustStatus}`)}
+                                            </td>
+                                        ) : (
+                                            <>
+                                                <td>{overlapPolicy && tx(`Overlap: ${overlapPolicy}`)}</td>
+                                                <td className="vq-table-center vq-plan-numeric">{revision}</td>
+                                            </>
+                                        )}
                                     </tr>
                                 );
                             })}
@@ -271,18 +312,6 @@ function Choices({
                     )}
                 </small>
             )}
-            {!loading &&
-                missing.map((id) => (
-                    <div key={id}>
-                        <Checkbox
-                            checked
-                            disabled={disabled}
-                            aria-label={tx("Remove {{name}}", { name: names.get(id) ?? id })}
-                            onChange={() => onChange(selected.filter((value) => value !== id))}
-                        />
-                        {names.get(id) ?? <UuidText>{id}</UuidText>}
-                    </div>
-                ))}
         </>
     );
 }

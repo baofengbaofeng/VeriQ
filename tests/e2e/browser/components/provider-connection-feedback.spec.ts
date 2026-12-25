@@ -43,8 +43,13 @@ const provider = {
  * The test independently controls when the connection POST responds while other queries provide fixed
  * summaries; the workspace, permissions, and route still initialize through the actual admin console.
  */
-async function providerSettings(page: Page, edit = true, providers: (typeof provider)[] = [provider]) {
-    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+async function providerSettings(
+    page: Page,
+    edit = true,
+    providers: (typeof provider)[] = [provider],
+    language: "zh" | "en" = "en",
+) {
+    await page.addInitScript((locale) => localStorage.setItem("veriq.language", locale), language);
     let releasePost: (route: Route) => void = () => {};
     const posted = new Promise<Route>((resolve) => {
         releasePost = resolve;
@@ -100,8 +105,14 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
     });
     await acknowledgeBrowserAudit(page);
     await page.goto(`/workspaces?tab=ai-providers&workspaceId=${workspaceId}`);
-    if (edit) await page.getByRole("button", { name: "Edit · Synthetic provider", exact: true }).click();
-    const trigger = page.getByRole("button", { name: "Test connection", exact: true });
+    if (edit)
+        await page
+            .getByRole("button", {
+                name: language === "zh" ? "编辑 · Synthetic provider" : "Edit · Synthetic provider",
+                exact: true,
+            })
+            .click();
+    const trigger = page.getByRole("button", { name: language === "zh" ? "测试连接" : "Test connection", exact: true });
     const table = page.getByRole("table", { name: "Provider", exact: true, includeHidden: true });
     return { trigger, table, posted, posts: () => posts };
 }
@@ -343,8 +354,8 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
         const message = success
             ? "Connection test succeeded"
             : outcome === "network"
-              ? "Failed to fetch"
-              : "Connection test failed";
+              ? "Check your network"
+              : "Check the call history";
         await expect(result).toContainText(message);
         expect(await result.evaluate((element, previous) => element === previous, original)).toBe(true);
         expect(await table.boundingBox()).toEqual(location);
@@ -352,6 +363,34 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
         await result.getByRole("button", { name: "OK", exact: true }).press("Enter");
         await expect(result).toBeHidden();
         await expect(trigger).toBeFocused();
+    });
+}
+
+// Both a failed receipt and an error before reservation must give a safe recovery step.
+for (const [language, code, status, reason, remedy] of [
+    ["zh", "AI_DNS_BENCHMARK", 200, "198.18.0.0/15", "Fake-IP"],
+    ["en", "AI_DNS_BENCHMARK", 200, "198.18.0.0/15", "Fake-IP"],
+    ["en", "AI_PROVIDER_AUTH", 200, "401", "API key"],
+    ["zh", "AI_PROVIDER_MODEL", 200, "找不到指定模型", "模型 ID"],
+    ["en", "AI_PROVIDER_QUOTA", 200, "quota is exhausted", "billing settings"],
+    ["zh", "AI_BUDGET_EXCEEDED", 409, "预算不足", "月度预算"],
+    ["en", "AI_ENDPOINT_DENIED", 403, "blocked", "base URL"],
+] as const) {
+    test(`connection feedback explains ${code} in ${language}`, async ({ page }) => {
+        const { trigger, posted, posts } = await providerSettings(page, true, [provider], language);
+        await trigger.click();
+        const route = await posted;
+        const message = "private upstream response";
+        const json = status === 200 ? { ...generation("FAILED"), errorCode: code, message } : { code, message };
+        await route.fulfill({ status, json });
+        const result = page.locator('.vq-operation-result[data-result="failure"]');
+        await expect(result).toContainText(reason);
+        await expect(result).toContainText(remedy);
+        await expect(result).not.toContainText(message);
+        await expect(result).not.toContainText(code);
+        const body = result.locator(".vq-operation-body");
+        await expect.poll(() => body.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
+        expect(posts()).toBe(1);
     });
 }
 

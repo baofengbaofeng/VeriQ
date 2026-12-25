@@ -10,6 +10,7 @@ import { latestTask } from "../../lib/latest-task";
 import type { CollectionQuery } from "../../lib/page-query";
 import type { DatasetV2, DataFieldV2, DataRowV2 } from "@veriq/contracts";
 import { Button } from "../../components/Button";
+import { requestErrorMessage } from "../../components/ErrorState";
 import { Spinner } from "../../components/Spinner";
 import { tx } from "../../i18n/locale";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
@@ -488,7 +489,7 @@ export function TemporaryTableStatus({
 }) {
     return state.error ? (
         <div role="alert">
-            <p>{state.error.message}</p>
+            <p>{requestErrorMessage(state.error)}</p>
             <Button tone={retryTone} disabled={state.busy} onClick={state.retry}>
                 {tx("Retry")}
             </Button>

@@ -33,7 +33,7 @@ pub(crate) async fn catalog(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
     let term = f.q.trim().to_lowercase();
     let entries=query("WITH visible AS (
         SELECT ar.public_id AS resource_id,ar.resource_key,ar.name,v.public_id,v.version_no
-        FROM authoring_resources ar JOIN resource_versions v ON ar.workspace_id=v.workspace_id AND ar.id=v.resource_id
+        FROM veriq_authoring_resources ar JOIN veriq_resource_versions v ON ar.workspace_id=v.workspace_id AND ar.id=v.resource_id
         WHERE ar.workspace_id=? AND ar.kind='DATASET' AND ar.deleted=0 AND v.deleted=0
         AND (LOCATE(?,LOWER(ar.resource_key))>0 OR LOCATE(?,LOWER(ar.name))>0
         OR LOCATE(?,v.public_id)>0 OR LOCATE(?,CAST(v.version_no AS CHAR))>0))
@@ -66,10 +66,10 @@ fn detach(content: &mut Value) {
     }
 }
 
-const PUBLISHED:&str=" FROM resource_versions v
-    JOIN authoring_resources ar ON ar.workspace_id=v.workspace_id AND ar.id=v.resource_id
-    JOIN draft_validations q ON v.workspace_id=q.workspace_id AND q.id=v.validation_id AND q.resource_id=v.resource_id
-    JOIN authoring_drafts d ON d.workspace_id=q.workspace_id AND d.id=q.draft_id AND d.resource_id=v.resource_id
+const PUBLISHED:&str=" FROM veriq_resource_versions v
+    JOIN veriq_authoring_resources ar ON ar.workspace_id=v.workspace_id AND ar.id=v.resource_id
+    JOIN veriq_draft_validations q ON v.workspace_id=q.workspace_id AND q.id=v.validation_id AND q.resource_id=v.resource_id
+    JOIN veriq_authoring_drafts d ON d.workspace_id=q.workspace_id AND d.id=q.draft_id AND d.resource_id=v.resource_id
     WHERE v.workspace_id=? AND v.public_id=? AND ar.kind='DATASET' AND ar.deleted=0 AND v.deleted=0 AND d.deleted=0 AND q.deleted=0 FOR SHARE";
 
 pub(crate) async fn copy(r: &Request<'_>, prior: &Access, wid: &str) -> Result<Response> {
@@ -119,6 +119,9 @@ pub(crate) async fn copy(r: &Request<'_>, prior: &Access, wid: &str) -> Result<R
         .await?
         .ok_or(MISSING)?;
     checked(current == sum, CONFLICT)?;
+    if content["document"]["source"]["kind"] == "HTTP" {
+        checked(veriq_settings::lock_current(&mut tx).await, CONFLICT)?;
+    }
     let header = Header {
         key: input.key,
         name: input.name,
@@ -127,7 +130,7 @@ pub(crate) async fn copy(r: &Request<'_>, prior: &Access, wid: &str) -> Result<R
     let (pk, rid, _) = create(&mut tx, &a, header, "DATASET", &hash).await?;
     environment_identity::pins(&mut tx, a.w, wid, &content, true).await?;
     snapshot::dependencies(&mut tx, a.w, pk, &content, true).await?;
-    query("INSERT INTO authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,1,?,?,?,?)")
+    query("INSERT INTO veriq_authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,1,?,?,?,?)")
         .bind(a.w).bind(pk).bind(content).bind(hash).bind(uid).bind(uid).execute(&mut *tx).await?;
     audit(
         &mut tx,

@@ -6,7 +6,7 @@
     margin-inline-start: auto;
 }
 
-.vq-defect-filter-form > .vq-field .vq-field-label,
+.vq-defect-filter-form .vq-collection-filter-row .vq-field-label,
 .vq-defect-filter-form .vq-workspace-combobox :is(.vq-workspace-picker, .vq-workspace-combobox-option) {
     font-weight: 400;
 }
@@ -62,14 +62,8 @@
 
 .vq-defect-attachment-field {
     display: grid;
-    gap: 6px;
-}
-
-.vq-defect-selected-files {
-    margin: 0;
-    padding-inline-start: 20px;
-    list-style: disc;
-    overflow-wrap: anywhere;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
 }
 
 .vq-defect-attachments {
@@ -102,5 +96,5 @@
     color: white;
     background: var(--vq-button-fill, var(--vq-brand));
     clip-path: polygon(0 0, 100% 0, 100% 100%);
-    font-size: 12px;
+    font-size: var(--vq-text-size);
 }

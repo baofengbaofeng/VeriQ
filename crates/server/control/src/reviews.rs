@@ -119,13 +119,13 @@ pub(super) async fn submit(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<R
     } else {
         "PENDING_REVIEW"
     };
-    query("INSERT INTO compilations(workspace_id,public_id,title,source,dependencies,resource_key,timeout_ms,state,engine,created_by)
+    query("INSERT INTO veriq_compilations(workspace_id,public_id,title,source,dependencies,resource_key,timeout_ms,state,engine,created_by)
         VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id")
         .bind(a.w).bind(&cid).bind(data.title).bind(data.source).bind(json!(data.dependencies))
         .bind(data.resource_key).bind(timeout).bind(state).bind(engine).bind(a.uid).execute(&mut *db).await?;
-    let pk:i64=query_scalar("SELECT id FROM compilations WHERE workspace_id=? AND public_id=? AND created_by=? AND deleted=0 FOR UPDATE")
+    let pk:i64=query_scalar("SELECT id FROM veriq_compilations WHERE workspace_id=? AND public_id=? AND created_by=? AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(&cid).bind(a.uid).fetch_one(&mut *db).await?;
-    let existing=query("SELECT input_hash,request_key,created_by FROM publication_reviews WHERE workspace_id=? AND compilation_id=? FOR SHARE")
+    let existing=query("SELECT input_hash,request_key,created_by FROM veriq_publication_reviews WHERE workspace_id=? AND compilation_id=? FOR SHARE")
         .bind(a.w).bind(pk).fetch_optional(&mut *db).await?;
     if let Some(old) = existing {
         checked(
@@ -136,7 +136,7 @@ pub(super) async fn submit(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<R
         )?;
     } else {
         veriq_assets::validate_dependencies(db, a.w, a.uid, &data.dependencies).await?;
-        query("INSERT INTO publication_reviews(workspace_id,compilation_id,request_key,input_hash,decision,reviewer_id,decision_key,created_by,updated_by)
+        query("INSERT INTO veriq_publication_reviews(workspace_id,compilation_id,request_key,input_hash,decision,reviewer_id,decision_key,created_by,updated_by)
             VALUES(?,?,?,?,?,?,?,?,?)")
             .bind(a.w).bind(pk).bind(&key).bind(hash).bind(if a.publish {"APPROVED"} else {"PENDING"})
             .bind(a.publish.then_some(a.uid)).bind(a.publish.then_some(&key)).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
@@ -160,9 +160,9 @@ pub(super) async fn submit(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<R
 pub(super) async fn pending(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<Response> {
     checked(a.publish, FORBIDDEN)?;
     let (page, size) = r.page()?;
-    let total:i64=query_scalar("SELECT COUNT(*) FROM publication_reviews WHERE workspace_id=? AND decision='PENDING' AND deleted=0").bind(a.w).fetch_one(&mut *db).await?;
+    let total:i64=query_scalar("SELECT COUNT(*) FROM veriq_publication_reviews WHERE workspace_id=? AND decision='PENDING' AND deleted=0").bind(a.w).fetch_one(&mut *db).await?;
     let items:Vec<Value>=query_scalar("SELECT JSON_OBJECT('compilationId',c.public_id,'title',c.title,'authorId',u.public_id,'inputSha256',LOWER(HEX(r.input_hash)))
-        FROM publication_reviews r JOIN compilations c ON c.workspace_id=r.workspace_id AND c.id=r.compilation_id JOIN accounts u ON u.id=r.created_by
+        FROM veriq_publication_reviews r JOIN veriq_compilations c ON c.workspace_id=r.workspace_id AND c.id=r.compilation_id JOIN veriq_accounts u ON u.id=r.created_by
         WHERE r.workspace_id=? AND r.decision='PENDING' AND r.deleted=0 ORDER BY r.id LIMIT ? OFFSET ?")
         .bind(a.w).bind(size).bind((page-1)*size).fetch_all(db).await?;
     Ok(response(
@@ -172,10 +172,10 @@ pub(super) async fn pending(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
 
 pub(super) async fn detail(db: &mut Db, a: &Access, cid: &str) -> Result<Response> {
     let row=query("SELECT c.*,p.public_id AS publication,p.digest,p.inventory,r.decision,r.input_hash,author.public_id AS author,reviewer.public_id AS reviewer
-        FROM compilations c JOIN accounts author ON author.id=c.created_by
-        LEFT JOIN publications p ON p.compilation_id=c.id
-        LEFT JOIN publication_reviews r ON r.workspace_id=c.workspace_id AND r.compilation_id=c.id
-        LEFT JOIN accounts reviewer ON reviewer.id=r.reviewer_id
+        FROM veriq_compilations c JOIN veriq_accounts author ON author.id=c.created_by
+        LEFT JOIN veriq_publications p ON p.compilation_id=c.id
+        LEFT JOIN veriq_publication_reviews r ON r.workspace_id=c.workspace_id AND r.compilation_id=c.id
+        LEFT JOIN veriq_accounts reviewer ON reviewer.id=r.reviewer_id
         WHERE c.workspace_id=? AND c.public_id=? AND c.deleted=0").bind(a.w).bind(cid).fetch_one(db).await?;
     let mut body = json!({"state":row.get::<String,_>("state"),"diagnostics":row.get::<Option<String>,_>("diagnostics"),
         "publicationId":row.get::<Option<String>,_>("publication"),"sha256":row.get::<Option<Vec<u8>>,_>("digest").map(hex::encode),
@@ -209,7 +209,7 @@ pub(super) async fn decide(
     )?;
     let key = d.request_id.to_string();
     let row=query("SELECT c.*,r.input_hash,r.decision,r.reviewer_id,r.decision_key
-        FROM compilations c JOIN publication_reviews r ON r.workspace_id=c.workspace_id AND r.compilation_id=c.id AND r.created_by=c.created_by
+        FROM veriq_compilations c JOIN veriq_publication_reviews r ON r.workspace_id=c.workspace_id AND r.compilation_id=c.id AND r.created_by=c.created_by
         WHERE c.workspace_id=? AND c.public_id=? AND c.deleted=0 AND r.deleted=0 FOR UPDATE")
         .bind(a.w).bind(cid).fetch_one(&mut *db).await?;
     let author: i64 = row.get("created_by");
@@ -223,17 +223,17 @@ pub(super) async fn decide(
         checked(row.get::<String, _>("state") == "PENDING_REVIEW", CONFLICT)?;
         let state = if d.decision == "APPROVED" {
             checked(author != a.uid, FORBIDDEN)?;
-            checked(query("SELECT m.id FROM effective_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=? AND m.account_id=?
-                AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
+            checked(query("SELECT m.id FROM veriq_effective_memberships m JOIN veriq_accounts a ON a.id=m.account_id WHERE m.workspace_id=? AND m.account_id=?
+                AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
                 .bind(a.w).bind(author).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
             "QUEUED"
         } else {
             "REJECTED"
         };
         let pk: i64 = row.get("id");
-        query("UPDATE publication_reviews SET decision=?,reviewer_id=?,decision_key=?,updated_by=? WHERE workspace_id=? AND compilation_id=?")
+        query("UPDATE veriq_publication_reviews SET decision=?,reviewer_id=?,decision_key=?,updated_by=? WHERE workspace_id=? AND compilation_id=?")
             .bind(&d.decision).bind(a.uid).bind(&key).bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
-        query("UPDATE compilations SET state=?,updated_by=? WHERE id=?")
+        query("UPDATE veriq_compilations SET state=?,updated_by=? WHERE id=?")
             .bind(state)
             .bind(a.uid)
             .bind(pk)
@@ -273,11 +273,11 @@ pub(super) async fn verified_digest(
     let w = current.get::<i64, _>("workspace_id");
     let uid = current.get::<i64, _>("created_by");
     let approved: Option<Vec<u8>> = query_scalar(
-        "SELECT r.input_hash FROM publication_reviews r
-        JOIN effective_memberships m ON m.workspace_id=r.workspace_id AND m.account_id=r.reviewer_id
-        JOIN accounts a ON a.id=r.reviewer_id
+        "SELECT r.input_hash FROM veriq_publication_reviews r
+        JOIN veriq_effective_memberships m ON m.workspace_id=r.workspace_id AND m.account_id=r.reviewer_id
+        JOIN veriq_accounts a ON a.id=r.reviewer_id
         WHERE r.workspace_id=? AND r.compilation_id=? AND r.created_by=? AND r.decision='APPROVED'
-        AND JSON_CONTAINS(m.permissions,JSON_QUOTE('publish')) AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND r.deleted=0 FOR SHARE",
+        AND JSON_CONTAINS(m.permissions,JSON_QUOTE('publish')) AND m.deleted=0 AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND r.deleted=0 FOR SHARE",
     )
     .bind(w)
     .bind(current.get::<i64, _>("id"))

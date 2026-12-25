@@ -1,6 +1,7 @@
 import { createContext, useContext, useId, useState, type ReactNode, type ComponentProps } from "react";
 import { type JsonValue, validateSchema } from "@veriq/contracts";
 import { Radio } from "@veriq/ui";
+import { AddIcon } from "../../components/Button";
 import { Field as FormField, IconButton } from "../../components";
 import { DataTable, Table, TableStateCell, TableViewport } from "../../components/table-view";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
@@ -37,8 +38,11 @@ function TypedField({ name, label, allowBinding, hint }: ComponentProps<typeof J
     const change = (next: JsonValue) => set(name, next);
     return (
         <DraftFieldTarget name={name} group>
-            <div className="vq-value vq-case-fixture-bindings vq-typed-field">
-                <JsonTypeSelect label={label} value={value} onChange={change} hint={hint} />
+            <div
+                className="vq-value vq-case-fixture-bindings vq-typed-field"
+                data-scalar={typeof value !== "object" || undefined}
+            >
+                <JsonTypeSelect label={label} compactLabel={label} value={value} onChange={change} hint={hint} />
                 <BindingMode.Provider value={!!allowBinding}>
                     <FixtureBindingValue label={label} value={value} onChange={change} />
                 </BindingMode.Provider>
@@ -71,9 +75,7 @@ function AddDeclarationButton({
                 onClick();
             }}
         >
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            <AddIcon />
         </IconButton>
     );
 }
@@ -85,6 +87,7 @@ export function CaseDeclarationTable<Value>({
     removeLabel,
     emptyLabel,
     entries,
+    rowKey,
     renderName,
     renderValue,
     onRemove,
@@ -97,6 +100,7 @@ export function CaseDeclarationTable<Value>({
     removeLabel: string;
     emptyLabel: string;
     entries: Record<string, Value>;
+    rowKey?: (name: string) => string;
     renderName?: (name: string) => ReactNode;
     renderValue: (name: string, value: Value) => ReactNode;
     onRemove: (name: string) => void;
@@ -129,7 +133,7 @@ export function CaseDeclarationTable<Value>({
                             </tr>
                         )}
                         {rows.map(([name, value]) => (
-                            <tr key={name}>
+                            <tr key={rowKey?.(name) ?? name}>
                                 <td>
                                     {renderName ? (
                                         renderName(name)
@@ -176,17 +180,20 @@ function FixtureBooleanInput({
     label,
     value,
     onChange,
+    hideHint,
 }: {
     label: string;
     value: boolean;
     onChange: (value: boolean) => void;
+    hideHint: boolean;
 }) {
     const id = useId();
+    const hintId = hideHint ? undefined : `${id}-hint`;
     return (
         <div className="vq-case-fixture-boolean" role="radiogroup" aria-label={label}>
             <label htmlFor={id + "-true"}>
                 <Radio
-                    aria-describedby={id + "-hint"}
+                    aria-describedby={hintId}
                     id={id + "-true"}
                     name={id}
                     value="true"
@@ -197,7 +204,7 @@ function FixtureBooleanInput({
             </label>
             <label htmlFor={id + "-false"}>
                 <Radio
-                    aria-describedby={id + "-hint"}
+                    aria-describedby={hintId}
                     id={id + "-false"}
                     name={id}
                     value="false"
@@ -206,9 +213,11 @@ function FixtureBooleanInput({
                 />
                 False
             </label>
-            <small id={id + "-hint"} className="vq-field-hint">
-                {tx("Case fixture value hint boolean")}
-            </small>
+            {hintId && (
+                <small id={hintId} className="vq-field-hint">
+                    {tx("Case fixture value hint boolean")}
+                </small>
+            )}
         </div>
     );
 }
@@ -217,10 +226,12 @@ export function FixtureBindingValue({
     label,
     value,
     onChange,
+    hideHint = false,
 }: {
     label: string;
     value: JsonValue;
     onChange: (value: JsonValue) => void;
+    hideHint?: boolean;
 }) {
     const bindings = useContext(BindingMode);
     return (
@@ -230,14 +241,17 @@ export function FixtureBindingValue({
             onChange={onChange}
             hideLabel
             hideType
+            hint={hideHint ? undefined : tx("Binding number hint")}
             declaredType={typeof value === "number" ? "number" : undefined}
             renderString={
                 bindings
-                    ? (label, value, change) => <EditorBindingCombobox label={label} value={value} onChange={change} />
+                    ? (label, value, change) => (
+                          <EditorBindingCombobox label={label} value={value} onChange={change} hideHint={hideHint} />
+                      )
                     : undefined
             }
             renderBoolean={(label, value, change) => (
-                <FixtureBooleanInput label={label} value={value} onChange={change} />
+                <FixtureBooleanInput label={label} value={value} onChange={change} hideHint={hideHint} />
             )}
             renderArray={(label, value, change) => <FixtureArrayEditor label={label} value={value} onChange={change} />}
             renderObject={(label, value, change) => (
@@ -265,11 +279,13 @@ function FixtureMemberValue({
 
 export function InlineJsonInput({
     label,
+    showLabel = false,
     value,
     onChange,
     schema,
 }: {
     label: string;
+    showLabel?: boolean;
     value: JsonValue;
     onChange: (value: JsonValue) => void;
     schema?: "JsonSchema" | "JsonValue";
@@ -297,7 +313,7 @@ export function InlineJsonInput({
         <FormField
             htmlFor={id}
             label={label}
-            hideLabel
+            hideLabel={!showLabel}
             invalid={draft?.invalid}
             hint={
                 draft?.invalid
@@ -343,14 +359,12 @@ function FixtureMemberTable({
                     <col className="vq-fixture-member-name" />
                     <col className="vq-fixture-member-type" />
                     <col />
-                    <col className="vq-fixture-member-action" />
                 </colgroup>
                 <thead className="vq-visually-hidden">
                     <tr>
                         <th scope="col">{nameHeading}</th>
                         <th scope="col">{tx("字段类型 / Field type")}</th>
                         <th scope="col">{tx("字段值 / Field value")}</th>
-                        <TableActionHeader />
                     </tr>
                 </thead>
                 <tbody>{children}</tbody>
@@ -387,9 +401,11 @@ function FixtureMemberRow({
                 />
             </td>
             <td>
-                <FixtureMemberValue label={label} value={value} onChange={onChange} />
+                <div className="vq-fixture-member-entry">
+                    <FixtureMemberValue label={label} value={value} onChange={onChange} />
+                    {action}
+                </div>
             </td>
-            <TableActionCell>{action}</TableActionCell>
         </tr>
     );
 }

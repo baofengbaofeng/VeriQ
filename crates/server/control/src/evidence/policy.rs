@@ -11,7 +11,7 @@ struct Update {
 
 pub(crate) async fn sensitive(db: &mut Db, w: i64) -> Result<bool> {
     let value: Option<i8> = query_scalar(
-        "SELECT is_sensitive FROM workspace_evidence_policies WHERE workspace_id=? FOR SHARE",
+        "SELECT is_sensitive FROM veriq_workspace_evidence_policies WHERE workspace_id=? FOR SHARE",
     )
     .bind(w)
     .fetch_optional(db)
@@ -34,11 +34,11 @@ pub(crate) async fn handle(
             INVALID,
         )?;
         let changed = if update.revision == 0 {
-            query("INSERT INTO workspace_evidence_policies(workspace_id,is_sensitive,created_by,updated_by) VALUES(?,?,?,?)")
+            query("INSERT INTO veriq_workspace_evidence_policies(workspace_id,is_sensitive,created_by,updated_by) VALUES(?,?,?,?)")
                 .bind(a.w).bind(update.sensitive).bind(a.uid).bind(a.uid).execute(&mut *db).await
                 .map_err(|e| if e.as_database_error().is_some_and(|e| e.is_unique_violation()) { CONFLICT } else { e.into() })?
         } else {
-            query("UPDATE workspace_evidence_policies SET is_sensitive=?,revision=revision+1,updated_by=? WHERE workspace_id=? AND revision=?")
+            query("UPDATE veriq_workspace_evidence_policies SET is_sensitive=?,revision=revision+1,updated_by=? WHERE workspace_id=? AND revision=?")
                 .bind(update.sensitive).bind(a.uid).bind(a.w).bind(update.revision).execute(&mut *db).await?
         };
         checked(changed.rows_affected() == 1, CONFLICT)?;
@@ -55,7 +55,7 @@ pub(crate) async fn handle(
     } else {
         checked(r.body.is_empty(), INVALID)?;
         let (flag, rev) = sqlx::query_as::<_, (i8, i64)>(
-            "SELECT is_sensitive,revision FROM workspace_evidence_policies WHERE workspace_id=?",
+            "SELECT is_sensitive,revision FROM veriq_workspace_evidence_policies WHERE workspace_id=?",
         )
         .bind(a.w)
         .fetch_optional(db)

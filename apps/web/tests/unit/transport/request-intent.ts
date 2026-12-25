@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { clearRequestIntents, pendingRequest, startRequest, workspaceRequest } from "../../../src/lib/request-intent";
-import { planAccess, pageSelection } from "../../../src/features/runs/plan-access";
+import { pageSelection } from "../../../src/lib/page-selection";
+import { planAccess } from "../../../src/features/runs/plan-access";
 
 test("lost receipt survives other plans, refresh, and revision changes until acknowledged", async (t) => {
     const saved = new Map<string, string>();
@@ -12,9 +13,11 @@ test("lost receipt survives other plans, refresh, and revision changes until ack
     };
     Object.defineProperty(globalThis, "sessionStorage", { value: storage, configurable: true });
     t.after(() => Reflect.deleteProperty(globalThis, "sessionStorage"));
-    const a = startRequest("employee", "ws/A", 1);
+    const replacements = [{ defaultId: crypto.randomUUID(), versionId: crypto.randomUUID() }];
+    const a = startRequest("employee", "ws/A", 1, replacements);
     startRequest("employee", "ws/B", 1).finish();
     const refreshed = await import("../../../src/lib/request-intent.ts?reload");
+    assert.deepEqual(refreshed.startRequest("employee", "ws/A", 2, []).fileOverrides, replacements);
     assert.equal(refreshed.pendingRequest("employee", "ws/A").revision, 1);
     assert.equal(refreshed.startRequest("employee", "ws/A", 2).key, a.key);
     assert.equal(pendingRequest("other", "ws/A"), undefined);

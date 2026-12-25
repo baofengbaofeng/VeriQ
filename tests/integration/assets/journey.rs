@@ -118,33 +118,36 @@ async fn one_bad_file_rejects_the_entire_import() {
 
 async fn fixture(tx: &mut MySqlConnection) -> (i64, i64, String, i64, String) {
     let uid = Uuid::new_v4().to_string();
-    let actor =
-        sqlx::query("INSERT INTO accounts(public_id,email,password_hash) VALUES (?,?,'disabled')")
-            .bind(&uid)
-            .bind(format!("{uid}@example.invalid"))
-            .execute(&mut *tx)
-            .await
-            .unwrap()
-            .last_insert_id() as i64;
+    let actor = sqlx::query(
+        "INSERT INTO veriq_accounts(public_id,email,password_hash) VALUES (?,?,'disabled')",
+    )
+    .bind(&uid)
+    .bind(format!("{uid}@example.invalid"))
+    .execute(&mut *tx)
+    .await
+    .unwrap()
+    .last_insert_id() as i64;
     let workspace =
-        sqlx::query("INSERT INTO workspaces(public_id,name) VALUES (UUID(),'Asset journey')")
+        sqlx::query("INSERT INTO veriq_workspaces(public_id,name) VALUES (UUID(),'Asset journey')")
             .execute(&mut *tx)
             .await
             .unwrap()
             .last_insert_id() as i64;
-    sqlx::query("INSERT INTO memberships(workspace_id,account_id,role) VALUES (?,?,'EDITOR')")
-        .bind(workspace)
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO veriq_memberships(workspace_id,account_id,role) VALUES (?,?,'EDITOR')",
+    )
+    .bind(workspace)
+    .bind(actor)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let (publication, public) = publication(tx, workspace, actor).await;
     (workspace, actor, uid, publication, public)
 }
 
 async fn publication(tx: &mut MySqlConnection, workspace: i64, actor: i64) -> (i64, String) {
     let compilation = sqlx::query(
-        "INSERT INTO compilations
+        "INSERT INTO veriq_compilations
         (workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
         VALUES (?,UUID(),'checkout','source',JSON_ARRAY(),1000,'PUBLISHED','test',?)",
     )
@@ -155,7 +158,7 @@ async fn publication(tx: &mut MySqlConnection, workspace: i64, actor: i64) -> (i
     .unwrap()
     .last_insert_id();
     let public = Uuid::new_v4().to_string();
-    let publication=sqlx::query("INSERT INTO publications
+    let publication=sqlx::query("INSERT INTO veriq_publications
         (workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,timeout_ms,engine)
         VALUES (?,?,?,1,'checkout','script',UNHEX(SHA2('script',256)),JSON_OBJECT(),JSON_ARRAY(),1000,'test')")
         .bind(workspace).bind(&public).bind(compilation).execute(&mut *tx).await.unwrap().last_insert_id() as i64;
@@ -284,7 +287,7 @@ async fn immutable_versions_editor_isolation_and_manual_retests() {
     assert_eq!(original["dataBase64"], STANDARD.encode("original"));
     let source = json!({"id":first["sources"][0]["id"],"parentId":old});
     sqlx::query(
-        "UPDATE requirement_sources SET content='tampered' WHERE workspace_id=? AND public_id=?",
+        "UPDATE veriq_requirement_sources SET content='tampered' WHERE workspace_id=? AND public_id=?",
     )
     .bind(w)
     .bind(source["id"].as_str().unwrap())
@@ -461,7 +464,7 @@ async fn credential_requires_live_sealed_attempt_and_matching_identity() {
     let rotated: Uuid = serde_json::from_value(next["id"].clone()).unwrap();
 
     let device = sqlx::query(
-        "INSERT INTO runtimes(workspace_id,public_id,name,engine,token_hash)
+        "INSERT INTO veriq_runtimes(workspace_id,public_id,name,engine,token_hash)
         VALUES (?,UUID(),'test','test',UNHEX(SHA2(UUID(),256)))",
     )
     .bind(w)
@@ -470,7 +473,7 @@ async fn credential_requires_live_sealed_attempt_and_matching_identity() {
     .unwrap()
     .last_insert_id();
     let run = sqlx::query(
-        "INSERT INTO runs(workspace_id,public_id,request_key,digest,publication_id)
+        "INSERT INTO veriq_runs(workspace_id,public_id,request_key,digest,publication_id)
         VALUES (?,UUID(),UUID(),UNHEX(SHA2('run',256)),?)",
     )
     .bind(w)
@@ -479,10 +482,10 @@ async fn credential_requires_live_sealed_attempt_and_matching_identity() {
     .await
     .unwrap()
     .last_insert_id();
-    let job=sqlx::query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,fence)
+    let job=sqlx::query("INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,fence)
         VALUES (?,UUID(),?,?,0,JSON_OBJECT('identity','buyer'),'RUNNING',1)")
         .bind(w).bind(run).bind(pid).execute(&mut *tx).await.unwrap().last_insert_id();
-    let attempt=sqlx::query("INSERT INTO attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,
+    let attempt=sqlx::query("INSERT INTO veriq_attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,
         lease_hash,nonce,expires_at,phase,capacity,evidence) VALUES (?,UUID(),?,?,1,1,UNHEX(SHA2('lease',256)),
         UUID(),UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'ACTIVATED','HELD','PENDING')")
         .bind(w).bind(device).bind(job).execute(&mut *tx).await.unwrap().last_insert_id() as i64;
@@ -502,7 +505,7 @@ async fn credential_requires_live_sealed_attempt_and_matching_identity() {
             .unwrap(),
         request["secret"]
     );
-    sqlx::query("UPDATE attempts SET cancel=1 WHERE id=?")
+    sqlx::query("UPDATE veriq_attempts SET cancel=1 WHERE id=?")
         .bind(attempt)
         .execute(&mut *tx)
         .await

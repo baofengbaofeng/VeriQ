@@ -6,16 +6,25 @@ import catalog from "../../guides/browser/catalog.json";
 
 const root = fileURLToPath(new URL("../../guides/", import.meta.url));
 const articles = catalog.flatMap((group) => group.pages.map((page) => page.id));
+const artwork = new Map([
+    ["veriq-logo.svg", new URL("../../assets/branding/veriq-logo.svg", import.meta.url)],
+    ["admin-icons.svg", new URL("./src/styles/admin-icons.svg", import.meta.url)],
+]);
 const assets = new Map([
     ["index.html", "text/html; charset=utf-8"],
     ["guide.css", "text/css; charset=utf-8"],
     ["guide.js", "text/javascript; charset=utf-8"],
     ["index.js", "text/javascript; charset=utf-8"],
     ["browser/catalog.json", "application/json; charset=utf-8"],
+    ...Array.from(artwork.keys(), (file): [string, string] => [file, "image/svg+xml"]),
     ...articles.map((id): [string, string] => [`browser/${id}.html`, "text/html; charset=utf-8"]),
 ]);
 
-function serveGuides(middlewares: Connect.Server, directory: string) {
+function guideSource(file: string) {
+    return artwork.get(file) ?? resolve(root, file);
+}
+
+function serveGuides(middlewares: Connect.Server, sourcePath: (file: string) => string | URL) {
     middlewares.use("/guides", (request, response, next) => {
         const file = request.url?.split("?", 1)[0]?.slice(1);
         const type = file ? assets.get(file) : undefined;
@@ -30,7 +39,7 @@ function serveGuides(middlewares: Connect.Server, directory: string) {
             response.end();
             return;
         }
-        void readFile(resolve(directory, file))
+        void readFile(sourcePath(file))
             .then((source) => {
                 response.setHeader("Content-Type", type);
                 response.setHeader("Content-Length", source.byteLength);
@@ -48,10 +57,10 @@ export function guideAssets(): Plugin {
     return {
         name: "veriq-guide-assets",
         configureServer({ middlewares }) {
-            serveGuides(middlewares, root);
+            serveGuides(middlewares, guideSource);
         },
         configurePreviewServer({ middlewares, config }) {
-            serveGuides(middlewares, resolve(config.root, config.build.outDir, "guides"));
+            serveGuides(middlewares, (file) => resolve(config.root, config.build.outDir, "guides", file));
         },
         async generateBundle() {
             await Promise.all(
@@ -59,7 +68,7 @@ export function guideAssets(): Plugin {
                     this.emitFile({
                         type: "asset",
                         fileName: `guides/${file}`,
-                        source: await readFile(resolve(root, file)),
+                        source: await readFile(guideSource(file)),
                     });
                 }),
             );

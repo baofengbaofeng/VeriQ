@@ -50,10 +50,10 @@ pub(crate) async fn finish(
     let staged = stage(app, &output, &input).await;
     let mut tx = app.pool.begin().await?;
     let Some(current)=query("SELECT c.source,c.engine,v.source_hash,v.candidate_id,d.document_hash,d.revision,r.kind,r.public_id,w.public_id AS wid,r.archived
-        FROM compilations c JOIN draft_validations v ON v.workspace_id=c.workspace_id AND v.compilation_id=c.id
-        JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
-        JOIN authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=v.draft_id
-        JOIN workspaces w ON w.id=v.workspace_id
+        FROM veriq_compilations c JOIN veriq_draft_validations v ON v.workspace_id=c.workspace_id AND v.compilation_id=c.id
+        JOIN veriq_authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
+        JOIN veriq_authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=v.draft_id
+        JOIN veriq_workspaces w ON w.id=v.workspace_id
         WHERE c.workspace_id=? AND c.id=? AND c.created_by=? AND c.fence=? AND c.state='COMPILING' AND c.deadline>UTC_TIMESTAMP(6)
         AND c.deleted=0 AND v.deleted=0 AND v.receipt_id IS NULL FOR UPDATE")
         .bind(w).bind(pk).bind(uid).bind(fence).fetch_optional(&mut *tx).await? else{return Ok(false)};
@@ -61,7 +61,7 @@ pub(crate) async fn finish(
     let rid: &str = current.try_get("public_id")?;
     let kind: &str = current.try_get("kind")?;
     let allowed=auth::access(&mut tx,uid,wid).await.and_then(|a|may_edit(&a,kind)).is_ok()
-        &&query("SELECT a.id FROM accounts a LEFT JOIN account_security s ON s.account_id=a.id WHERE a.id=? AND a.deleted=0 AND COALESCE(s.disabled,0)=0 FOR SHARE").bind(uid).fetch_optional(&mut *tx).await?.is_some();
+        &&query("SELECT a.id FROM veriq_accounts a LEFT JOIN veriq_account_security s ON s.account_id=a.id WHERE a.id=? AND a.deleted=0 AND COALESCE(s.disabled,0)=0 FOR SHARE").bind(uid).fetch_optional(&mut *tx).await?.is_some();
     let valid = allowed
         && !current.try_get::<bool, _>("archived")?
         && current.try_get::<&str, _>("engine")? == editor_engine()
@@ -74,7 +74,7 @@ pub(crate) async fn finish(
     let (state, diagnostics) = if let Ok(hash) = staged
         && valid
     {
-        let changed=query("UPDATE draft_validations SET receipt_id=?,bundle_hash=?,validated_at=UTC_TIMESTAMP(6) WHERE workspace_id=? AND compilation_id=? AND receipt_id IS NULL")
+        let changed=query("UPDATE veriq_draft_validations SET receipt_id=?,bundle_hash=?,validated_at=UTC_TIMESTAMP(6) WHERE workspace_id=? AND compilation_id=? AND receipt_id IS NULL")
         .bind(id()).bind(hash).bind(w).bind(pk).execute(&mut *tx).await?;
         ensure!(changed.rows_affected() == 1, "Duplicate validation proof");
         ("VALIDATED", json!([]))
@@ -89,7 +89,7 @@ pub(crate) async fn finish(
         };
         ("FAILED", issues)
     };
-    let changed=query("UPDATE compilations SET state=?,diagnostics=? WHERE workspace_id=? AND id=? AND fence=? AND deadline>UTC_TIMESTAMP(6) AND state='COMPILING'")
+    let changed=query("UPDATE veriq_compilations SET state=?,diagnostics=? WHERE workspace_id=? AND id=? AND fence=? AND deadline>UTC_TIMESTAMP(6) AND state='COMPILING'")
         .bind(state).bind(diagnostics.to_string()).bind(w).bind(pk).bind(fence).execute(&mut *tx).await?;
     ensure!(changed.rows_affected() == 1, "Expired compiler lease");
     audit(

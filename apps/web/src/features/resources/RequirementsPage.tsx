@@ -1,10 +1,11 @@
+import { AttachmentFileRow, SelectedFileList } from "../../components/attachments/SelectedFileList";
+import { PreviewButton } from "../../components/attachments/PreviewButton";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { useContext, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button as HoverTrigger, Tooltip as HoverPanel, TooltipTrigger } from "react-aria-components";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import type { components } from "@veriq/contracts/openapi";
 import { DialogActions } from "@veriq/ui";
 import { attachmentBatchCount, attachmentFileBytes, attachmentNameCharacters } from "@veriq/contracts";
@@ -12,6 +13,7 @@ import { Button, Field, FileInput, Input, Tooltip } from "../../components";
 import { FormDialog } from "../../components/FormDialog";
 import { IconButton } from "../../components/Button";
 import { Sheet } from "../../components/Sheet";
+import { StatusTag } from "../../components/StatusTag";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useCollectionPage } from "../../components/collection-page";
 import { useOperationFeedback } from "../../components/operation-feedback";
@@ -30,27 +32,25 @@ import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/w
 import { RequirementBody } from "./RequirementBody";
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import { TableFilters } from "../../components/TableFilters";
-import { RequirementSubmitterOptions } from "./RequirementSubmitterOptions";
 import { RequirementLinks } from "./RequirementLinks";
 import { useAgentWindow } from "../agent/agent-window";
 import "./requirements.css";
 
 type Schemas = components["schemas"];
 type Revision = Schemas["RequirementDocumentDTO"];
-type FileType = { mediaType: Schemas["RequirementUpload"]["mediaType"]; icon: string };
-const markdown: FileType = { mediaType: "text/markdown", icon: "code" };
-const fileTypes = new Map<string, FileType>([
-    [".md", markdown],
-    [".markdown", markdown],
-    [".xlsx", { mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", icon: "table" }],
-    [
-        ".docx",
-        { mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", icon: "nav-document" },
-    ],
-    [".xmind", { mediaType: "application/x-xmind", icon: "nav-workflow" }],
+const fileTypes = new Map<string, Schemas["RequirementUpload"]["mediaType"]>([
+    [".md", "text/markdown"],
+    [".markdown", "text/markdown"],
+    [".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    [".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    [".xmind", "application/x-xmind"],
 ]);
 const accept = Array.from(fileTypes.keys()).join(",");
-const parseLabels = { PENDING: "Pending parsing", PARSED: "Parsed", FAILED: "Parsing failed" } as const;
+const parseStates = {
+    PENDING: { label: "Pending parsing", tone: "warning" },
+    PARSED: { label: "Parsed", tone: "success" },
+    FAILED: { label: "Parsing failed", tone: "danger" },
+} as const;
 
 /**
  * Present authorized requirement source revisions separately from executable resources.
@@ -91,13 +91,28 @@ function RequirementDocuments({
     const writable = !workspace.archived && hasWorkspacePermission(workspace, "edit");
     const root = `/workspaces/${workspace.id}/requirement-documents`;
     const [statuses, setStatuses] = useState<string[]>([]);
-    const [submitters, setSubmitters] = useState<string[]>([]);
     const filterParams = {
         parseStatuses: statuses.join(","),
-        submitterIds: submitters.join(","),
     };
     const [importing, setImporting] = useState(false);
-    const [selected, setSelected] = useState<Revision>();
+    const [params, setParams] = useSearchParams();
+    const linked = params.get("documentId");
+    const [chosen, setSelected] = useState<Revision>();
+    const selected =
+        chosen ??
+        (linked &&
+        params.get("workspaceId") === workspace.id &&
+        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(linked)
+            ? { documentId: linked, title: undefined, sourceName: undefined }
+            : undefined);
+    function closeDetails() {
+        setSelected(undefined);
+        if (linked) {
+            const next = new URLSearchParams(params);
+            next.delete("documentId");
+            setParams(next, { replace: true });
+        }
+    }
     const viewTrigger = useRef<HTMLButtonElement | null>(null);
     const agentWindow = useAgentWindow();
     const pendingRequirement = useRef<Revision>();
@@ -151,46 +166,30 @@ function RequirementDocuments({
                     { label: tx("Key"), value: (row) => row.key },
                     { label: tx("Requirement title"), value: (row) => row.title ?? row.sourceName },
                     { label: tx("Revision"), value: (row) => row.revision },
-                    { label: tx("Parsing status"), value: (row) => tx(parseLabels[row.parseStatus ?? "PARSED"]) },
+                    { label: tx("Parsing status"), value: (row) => tx(parseStates[row.parseStatus ?? "PARSED"].label) },
                     { label: tx("Attachment count"), value: (row) => row.attachmentCount },
                     { label: tx("Linked case count"), value: (row) => row.linkedCaseCount },
                     { label: tx("Requirement submitter"), value: (row) => row.importedBy?.displayName },
                     { label: tx("Audit time"), value: (row) => timestamp(row.createdAt) },
                 ]}
                 beforeDownload={
-                    <>
-                        <TableFilters
-                            filters={[
-                                {
-                                    label: tx("Parsing status"),
-                                    multiple: true,
-                                    choices: Object.entries(parseLabels).map(
-                                        ([value, label]) => [value, tx(label)] as const,
-                                    ),
-                                    value: statuses,
-                                    onChange: setStatuses,
-                                },
-                                {
-                                    label: tx("Requirement submitter"),
-                                    multiple: true,
-                                    value: submitters,
-                                    options: (
-                                        <RequirementSubmitterOptions
-                                            workspaceId={workspace.id}
-                                            signal={signal}
-                                            selected={submitters}
-                                            onChange={setSubmitters}
-                                        />
-                                    ),
-                                },
-                            ]}
-                            onReset={() => {
-                                setStatuses([]);
-                                setSubmitters([]);
-                                list.view.setSearch("");
-                            }}
-                        />
-                    </>
+                    <TableFilters
+                        filters={[
+                            {
+                                label: tx("Parsing status"),
+                                multiple: true,
+                                choices: Object.entries(parseStates).map(
+                                    ([value, { label }]) => [value, tx(label)] as const,
+                                ),
+                                value: statuses,
+                                onChange: setStatuses,
+                            },
+                        ]}
+                        onReset={() => {
+                            setStatuses([]);
+                            list.view.setSearch("");
+                        }}
+                    />
                 }
                 actions={
                     writable && (
@@ -209,7 +208,7 @@ function RequirementDocuments({
                 }
             >
                 {list.error && <Notice error={list.error.message} />}
-                <TableViewport>
+                <TableViewport as="section" aria-label={title} tabIndex={0}>
                     <Table appearance="standard" aria-label={title}>
                         <thead>
                             <tr>
@@ -246,20 +245,10 @@ function RequirementDocuments({
                                     <td>{row.key}</td>
                                     <td>{row.title ?? row.sourceName}</td>
                                     <td className="vq-requirement-count">{row.revision}</td>
-                                    <td>{tx(parseLabels[row.parseStatus ?? "PARSED"])}</td>
-                                    <td className="vq-requirement-count">
-                                        {row.attachmentCount ? (
-                                            <AttachmentCount
-                                                count={row.attachmentCount}
-                                                owner={owner}
-                                                workspaceId={workspace.id}
-                                                documentId={row.documentId}
-                                                signal={signal}
-                                            />
-                                        ) : (
-                                            (row.attachmentCount ?? "—")
-                                        )}
+                                    <td className="vq-table-center">
+                                        <ParsingStatus status={row.parseStatus} />
                                     </td>
+                                    <td className="vq-requirement-count">{row.attachmentCount}</td>
                                     <td className="vq-requirement-count">{row.linkedCaseCount ?? "—"}</td>
                                     <td>
                                         {row.importedBy ? (
@@ -309,11 +298,12 @@ function RequirementDocuments({
             )}
             <Sheet
                 open={Boolean(selected)}
-                size="narrow"
                 resizable
                 fallbackFocus={viewTrigger}
                 onOpenChange={(open) => {
-                    if (!open) setSelected(undefined);
+                    if (!open) {
+                        closeDetails();
+                    }
                 }}
                 onAfterClose={() => {
                     const requirement = pendingRequirement.current;
@@ -401,7 +391,7 @@ function RequirementDocuments({
                                     <Button
                                         onClick={() => {
                                             pendingRequirement.current = revision;
-                                            setSelected(undefined);
+                                            closeDetails();
                                         }}
                                     >
                                         {tx("Design tests with Agent")}
@@ -411,7 +401,6 @@ function RequirementDocuments({
                         )}
                         {parsed && (
                             <RequirementLinks
-                                allowTableExport={canExportWorkspaceTable(workspace)}
                                 key={revision.documentId}
                                 revision={revision}
                                 workspaceId={workspace.id}
@@ -428,56 +417,9 @@ function RequirementDocuments({
     );
 }
 
-function AttachmentCount({
-    count,
-    owner,
-    workspaceId,
-    documentId,
-    signal,
-}: {
-    count: number;
-    owner: string;
-    workspaceId: string;
-    documentId: string;
-    signal?: AbortSignal;
-}) {
-    const [open, setOpen] = useState(false);
-    const detail = useQuery({
-        queryKey: ["requirement-document", owner, workspaceId, documentId],
-        enabled: open,
-        queryFn: ({ signal: current }) =>
-            request<Revision>(
-                `/workspaces/${workspaceId}/requirement-documents/${documentId}`,
-                "GET",
-                undefined,
-                signal ? AbortSignal.any([current, signal]) : current,
-            ),
-    });
-    return (
-        <TooltipTrigger delay={200} closeDelay={150} isOpen={open} onOpenChange={setOpen}>
-            <HoverTrigger className="vq-requirement-count-trigger" onPress={() => setOpen(true)}>
-                {count}
-            </HoverTrigger>
-            <HoverPanel placement="left" offset={6} className="vq-requirement-originals-popover">
-                {detail.isError ? (
-                    <Notice error={detail.error.message} />
-                ) : !detail.data ? (
-                    <Spinner label={tx("Loading VeriQ…")} />
-                ) : (
-                    <ul className="vq-requirement-files">
-                        {detail.data.originals?.map(({ attachmentId, name }) => (
-                            <li key={attachmentId}>{name}</li>
-                        ))}
-                        {!detail.data.originals?.length && (
-                            <li>
-                                {detail.data.originalAvailable ? detail.data.sourceName : tx("Original unavailable")}
-                            </li>
-                        )}
-                    </ul>
-                )}
-            </HoverPanel>
-        </TooltipTrigger>
-    );
+function ParsingStatus({ status = "PARSED" }: { status: Revision["parseStatus"] }) {
+    const { label, tone } = parseStates[status];
+    return <StatusTag tone={tone}>{tx(label)}</StatusTag>;
 }
 
 function OriginalDownloads({ root, revision }: { root: string; revision: Revision }) {
@@ -491,13 +433,18 @@ function OriginalDownloads({ root, revision }: { root: string; revision: Revisio
         <section>
             <h3>{tx("Original files")}</h3>
             {files.length ? (
-                <ul className="vq-requirement-files vq-requirement-selection vq-requirement-downloads">
+                <ul className="vq-selected-files vq-requirement-downloads">
                     {files.map(({ attachmentId, name }) => (
-                        <li key={attachmentId ?? name}>
-                            <svg aria-hidden="true" width="18" height="18" className="vq-requirement-file-icon">
-                                <use href={`${icons}#${fileType(name)?.icon ?? "nav-document"}`} />
-                            </svg>
-                            <span className="vq-requirement-filename">{name}</span>
+                        <AttachmentFileRow
+                            key={attachmentId ?? name}
+                            name={name}
+                            preview={
+                                <PreviewButton
+                                    name={name}
+                                    path={attachmentId ? url + "?" + new URLSearchParams({ attachmentId }) : url}
+                                />
+                            }
+                        >
                             <Tooltip content={tx("Download {{name}}", { name })}>
                                 <a
                                     className="vq-btn vq-btn-secondary vq-icon-button"
@@ -520,7 +467,7 @@ function OriginalDownloads({ root, revision }: { root: string; revision: Revisio
                                     </svg>
                                 </a>
                             </Tooltip>
-                        </li>
+                        </AttachmentFileRow>
                     ))}
                 </ul>
             ) : (
@@ -634,7 +581,7 @@ function RequirementImportDialog({
                 replay.current = { key, title, files, id: crypto.randomUUID() };
             const uploads: AttachmentReference<Schemas["RequirementUpload"]>[] = [];
             for (const { file } of files) {
-                const mediaType = fileType(file.name)?.mediaType;
+                const mediaType = fileType(file.name);
                 if (!mediaType) throw new Error(tx("Select Markdown, Excel, Word or XMind files."));
                 uploads.push({ ...(await uploadAttachment(workspaceId, "REQUIREMENT", file, signal)), mediaType });
             }
@@ -737,41 +684,16 @@ function RequirementImportDialog({
                         }}
                     />
                 </Field>
-                {files.length > 0 && (
-                    <ul className="vq-requirement-files vq-requirement-selection" aria-label={tx("Selected files")}>
-                        {files.map(({ file, id }) => (
-                            <li key={id}>
-                                <svg aria-hidden="true" width="18" height="18" className="vq-requirement-file-icon">
-                                    <use href={`${icons}#${fileType(file.name)?.icon}`} />
-                                </svg>
-                                <Tooltip focusable content={file.name} disableHoverableContent>
-                                    <span className="vq-requirement-filename">{file.name}</span>
-                                </Tooltip>
-                                <IconButton
-                                    tone="danger"
-                                    aria-label={tx("Remove {{name}}", { name: file.name })}
-                                    tooltip={tx("Remove")}
-                                    disabled={busy}
-                                    onClick={() => removeFile(id)}
-                                >
-                                    <svg
-                                        aria-hidden="true"
-                                        width="16"
-                                        height="16"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.6"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                    >
-                                        <path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5" />
-                                    </svg>
-                                </IconButton>
-                            </li>
-                        ))}
-                    </ul>
-                )}
+                <SelectedFileList
+                    files={files.map(({ file, id }) => ({
+                        id,
+                        name: file.name,
+                        preview: <PreviewButton name={file.name} file={file} />,
+                        removeLabel: tx("Remove {{name}}", { name: file.name }),
+                    }))}
+                    disabled={busy}
+                    onRemove={(index) => removeFile(files[index].id)}
+                />
                 <DialogActions>
                     <Button tone="secondary" disabled={busy} onClick={close}>
                         {tx("Cancel")}

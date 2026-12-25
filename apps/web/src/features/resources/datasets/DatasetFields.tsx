@@ -16,7 +16,7 @@ import {
     type JsonValue,
 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../../components/Select";
-import { Button as ActionButton, IconButton } from "../../../components/Button";
+import { Button as ActionButton, AddIcon, IconButton } from "../../../components/Button";
 import { Field } from "../../../components/Field";
 import { FormDialog } from "../../../components/FormDialog";
 import icons from "../../../styles/admin-icons.svg?no-inline";
@@ -37,9 +37,11 @@ import {
 import { JsonValueControl, useSet } from "../fields";
 import { usePrimitiveRows } from "./row-identity";
 import { formJson } from "./dataset-import";
+import { datasetTypeLabel } from "./field-type";
 import { ImportRows } from "./DatasetImportRows";
 import { ParentNodeCombobox } from "../catalog/ParentNodeCombobox";
 import { DatasetRowDrawer } from "./DatasetRowDrawer";
+import { DatasetBooleanSelect } from "./DatasetBooleanSelect";
 
 const initialValues: Record<DataFieldV2["type"], JsonValue> = {
     string: "",
@@ -134,7 +136,7 @@ function DatasetFieldDialog({
                     >
                         {Object.keys(initialValues).map((type) => (
                             <SelectItem key={type} value={type}>
-                                {type}
+                                {datasetTypeLabel(type)}
                             </SelectItem>
                         ))}
                     </Select>
@@ -226,7 +228,7 @@ function editedString(previous: string, next: string, caret: number) {
 function multiline(label: string, value: string, change: (value: string) => void) {
     return (
         <label>
-            {label}
+            <span className="vq-visually-hidden">{label}</span>
             <Tooltip content={value}>
                 <textarea
                     aria-label={label}
@@ -268,14 +270,12 @@ export function DatasetFields({
     readOnly = false,
     allowTableExport = true,
     externalImportGeneration,
-    actions,
     draftSource,
 }: {
     dataset: DatasetV2;
     readOnly?: boolean;
     allowTableExport?: boolean;
     externalImportGeneration?: number;
-    actions?: ReactNode;
     draftSource?: DatasetDraftSource;
 }) {
     useAppLocale();
@@ -318,7 +318,7 @@ export function DatasetFields({
             <section className="vq-section vq-dataset-field-section">
                 <div className="vq-dataset-field-header">
                     <h3>{tx("Dataset fields")}</h3>
-                    <Button
+                    <ActionButton
                         ref={addFieldButton}
                         className="vq-dataset-add-action"
                         disabled={readOnly}
@@ -329,11 +329,9 @@ export function DatasetFields({
                             setEditing({ key, field: { ...defaultField }, ...(http ? { pointer: `/${key}` } : {}) });
                         }}
                     >
-                        <span className="vq-dataset-add-icon" aria-hidden="true">
-                            +
-                        </span>
+                        <AddIcon />
                         {tx("Add field")}
-                    </Button>
+                    </ActionButton>
                 </div>
                 <fieldset className="vq-dataset-field-grid" aria-label={tx("Dataset fields")}>
                     {entries.length === 0 && (
@@ -371,22 +369,14 @@ export function DatasetFields({
                                         disabled={readOnly}
                                         onClick={() => setRemoval(key)}
                                     >
-                                        <svg
-                                            aria-hidden="true"
-                                            width="16"
-                                            height="16"
-                                            viewBox="0 0 16 16"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth="1.5"
-                                        >
-                                            <path d="M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4" />
+                                        <svg aria-hidden="true" width="16" height="16">
+                                            <use href={`${icons}#trash`} />
                                         </svg>
                                     </IconButton>
                                 </RowActions>
                             </div>
                             <div className="vq-dataset-field-metadata">
-                                <code>{field.type}</code>
+                                <span>{datasetTypeLabel(field.type)}</span>
                                 <div className="vq-dataset-field-constraints">
                                     <span>{tx(field.required ? "Required" : "Optional field")}</span>
                                     <span>{tx(field.nullable ? "Nullable" : "Not nullable")}</span>
@@ -410,17 +400,7 @@ export function DatasetFields({
                     if (!open) setRemoval(undefined);
                 }}
                 title={tx("Remove field")}
-                description={
-                    <>
-                        {tx(http ? "Remove HTTP dataset field prompt" : "Remove dataset field prompt")}
-                        {removal && (
-                            <>
-                                <br />
-                                <code>{removal}</code>
-                            </>
-                        )}
-                    </>
-                }
+                description={tx(http ? "Remove HTTP dataset field prompt" : "Remove dataset field prompt")}
                 onAfterClose={() => {
                     if (document.activeElement === document.body)
                         addFieldButton.current?.focus({ preventScroll: true });
@@ -504,11 +484,11 @@ export function DatasetFields({
             {dataset.source.kind === "STATIC" && (
                 <DatasetRows
                     key={externalImportGeneration ?? generation}
+                    standalone={externalImportGeneration !== undefined}
                     dataset={dataset as Extract<DatasetV2, { source: { kind: "STATIC" } }>}
                     visibleFields={entries}
                     readOnly={readOnly}
                     allowTableExport={allowTableExport}
-                    actions={actions}
                     draftSource={draftSource}
                     update={(next) => update(dataset.fields, next)}
                 />
@@ -537,23 +517,23 @@ export function DatasetFields({
  */
 function DatasetRows({
     dataset,
+    standalone,
     update,
     visibleFields,
     readOnly,
     allowTableExport,
-    actions,
     draftSource,
 }: {
     dataset: Extract<DatasetV2, { source: { kind: "STATIC" } }>;
     update: (rows: DataRowV2[]) => void;
     visibleFields: readonly [string, DataFieldV2][];
+    standalone: boolean;
     readOnly: boolean;
     allowTableExport: boolean;
-    actions?: ReactNode;
     draftSource?: DatasetDraftSource;
 }) {
     const [adding, setAdding] = useState<"open" | "closing">();
-    const [removal, setRemoval] = useState<{ id: string; key: string }>();
+    const [removal, setRemoval] = useState<string>();
     const addButton = useRef<HTMLButtonElement>(null);
     const viewport = useRef<HTMLDivElement>(null);
     const [viewportWidth, setViewportWidth] = useState(0);
@@ -572,7 +552,7 @@ function DatasetRows({
     }, []);
     const rows = dataset.source.rows,
         ids = usePrimitiveRows(rows.length);
-    const removalIndex = removal ? ids.keys.indexOf(removal.id) : -1;
+    const removalIndex = removal ? ids.keys.indexOf(removal) : -1;
     // Paging and filtering only change visible positions; edit, delete, and tree-node rename must still use the
     // original array index and persistent component identity.
     const indexedRows = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
@@ -611,9 +591,7 @@ function DatasetRows({
             disabled={readOnly || state.busy}
             onClick={() => setAdding("open")}
         >
-            <span className="vq-dataset-add-icon" aria-hidden="true">
-                +
-            </span>
+            <AddIcon />
             {tx("Add row")}
         </ActionButton>
     );
@@ -621,13 +599,11 @@ function DatasetRows({
         <section className="vq-section vq-dataset-row-section">
             <div className="vq-dataset-row-header">
                 <h3>{title}</h3>
-                <div className="vq-dataset-row-actions">
-                    {addRow}
-                    {actions}
-                </div>
+                {!standalone && addRow}
             </div>
             {state.error && <TemporaryTableStatus state={state} />}
             <DataTable
+                actions={standalone ? addRow : undefined}
                 label={title}
                 view={view}
                 busy={state.busy}
@@ -669,7 +645,9 @@ function DatasetRows({
                                 )}
                                 {visibleFields.map(([key]) => (
                                     <Tooltip content={key} key={key}>
-                                        <th scope="col">{key}</th>
+                                        <th scope="col" className="vq-dataset-value-heading">
+                                            {key}
+                                        </th>
                                     </Tooltip>
                                 ))}
                                 <TableActionHeader scope="col" className="vq-dataset-actions-column" />
@@ -793,18 +771,10 @@ function DatasetRows({
                                                 aria-label={tx("Remove row")}
                                                 tooltip={tx("Remove row")}
                                                 disabled={readOnly || state.busy}
-                                                onClick={() => setRemoval({ id: ids.keys[index], key: row.key })}
+                                                onClick={() => setRemoval(ids.keys[index])}
                                             >
-                                                <svg
-                                                    aria-hidden="true"
-                                                    width="16"
-                                                    height="16"
-                                                    viewBox="0 0 16 16"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    strokeWidth="1.5"
-                                                >
-                                                    <path d="M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4" />
+                                                <svg aria-hidden="true" width="16" height="16">
+                                                    <use href={`${icons}#trash`} />
                                                 </svg>
                                             </IconButton>
                                         </TableActionCell>
@@ -822,17 +792,7 @@ function DatasetRows({
                     if (!open) setRemoval(undefined);
                 }}
                 title={tx("Remove row")}
-                description={
-                    <>
-                        {tx("Remove dataset row prompt")}
-                        {removal && (
-                            <>
-                                <br />
-                                <code>{removal.key}</code>
-                            </>
-                        )}
-                    </>
-                }
+                description={tx("Remove dataset row prompt")}
                 onAfterClose={() => {
                     if (document.activeElement === document.body) addButton.current?.focus({ preventScroll: true });
                 }}
@@ -911,7 +871,9 @@ function DatasetValueCell({
         editingNull.current = false;
         // After replacing a focused null-value control, hand focus to the new input control in the same cell, avoiding
         // focus falling back or a popup following the scroll.
-        cellRef.current?.querySelector<HTMLElement>("input, textarea, summary")?.focus({ preventScroll: true });
+        cellRef.current
+            ?.querySelector<HTMLElement>('input, textarea, summary, [role="combobox"]')
+            ?.focus({ preventScroll: true });
     }, [actual]);
     const assignDefault = () => onChange(initialValues[field.type]);
     let editor: ReactNode;
@@ -935,16 +897,22 @@ function DatasetValueCell({
         editor = (
             <div className="vq-dataset-cell-state">
                 <small>
-                    {tx("Expected {{expected}}. Current type is {{actual}}.", { expected: field.type, actual })}
+                    {tx("Expected {{expected}}. Current type is {{actual}}.", {
+                        expected: datasetTypeLabel(field.type),
+                        actual: datasetTypeLabel(actual),
+                    })}
                 </small>
                 <Button tone="secondary" onClick={assignDefault}>
                     {tx("Reset value")}
                 </Button>
             </div>
         );
+    } else if (typeof value === "boolean") {
+        editor = <DatasetBooleanSelect label={label} value={value} disabled={readOnly} onChange={onChange} />;
     } else {
         editor = (
             <JsonValueControl
+                hideLabel
                 declaredType={field.type}
                 label={label}
                 value={value}

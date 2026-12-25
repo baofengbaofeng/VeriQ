@@ -80,8 +80,6 @@
     .vq-hint-icon,
     .vq-sheet-close,
     .vq-operation-close,
-    .vq-agent-send,
-    .vq-agent-attach,
     .vq-agent-rename
 ) {
     border: 0 !important;
@@ -93,6 +91,6 @@
     --vq-icon-tone: var(--vq-icon-danger);
 }
 
-:where(.vq-primary, .vq-btn-primary, .vq-agent-send) {
+:where(.vq-primary, .vq-btn-primary) {
     --vq-icon-tone: #fff;
 }

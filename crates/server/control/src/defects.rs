@@ -91,12 +91,12 @@ pub(super) async fn create(r: &Request<'_>, prior: &Access, wid: &str) -> Result
     let a = auth::access(&mut tx, uid, wid).await?;
     checked(a.edit && a.w == prior.w && uid == prior.uid, FORBIDDEN)?;
     let request = input.request_id.to_string();
-    query("INSERT INTO defect_details(workspace_id,request_id,input_hash,description,issue_key,created_by,updated_by)
+    query("INSERT INTO veriq_defect_details(workspace_id,request_id,input_hash,description,issue_key,created_by,updated_by)
         VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id")
         .bind(a.w).bind(&request).bind(&hash).bind(input.description).bind(input.issue_key).bind(uid).bind(uid)
         .execute(&mut *tx).await?;
-    let receipt=query("SELECT s.id,s.input_hash,d.public_id FROM defect_details s
-        LEFT JOIN defects d ON d.workspace_id=s.workspace_id AND d.id=s.defect_id
+    let receipt=query("SELECT s.id,s.input_hash,d.public_id FROM veriq_defect_details s
+        LEFT JOIN veriq_defects d ON d.workspace_id=s.workspace_id AND d.id=s.defect_id
         WHERE s.workspace_id=? AND s.created_by=? AND s.request_id=? AND s.deleted=0 FOR UPDATE OF s")
         .bind(a.w).bind(uid).bind(&request).fetch_one(&mut *tx).await?;
     checked(
@@ -118,7 +118,7 @@ pub(super) async fn create(r: &Request<'_>, prior: &Access, wid: &str) -> Result
         )
         .await?;
         let did = created["id"].as_str().ok_or(BUSY)?;
-        let updated=query("UPDATE defect_details s JOIN defects d ON d.workspace_id=s.workspace_id AND d.public_id=?
+        let updated=query("UPDATE veriq_defect_details s JOIN veriq_defects d ON d.workspace_id=s.workspace_id AND d.public_id=?
             SET s.defect_id=d.id WHERE s.id=? AND s.workspace_id=? AND s.defect_id IS NULL")
             .bind(did).bind(receipt.try_get::<i64,_>("id")?).bind(a.w).execute(&mut *tx).await?;
         checked(updated.rows_affected() == 1, BUSY)?;
@@ -165,7 +165,7 @@ async fn update(db: &mut Db, a: &Access, r: &Request<'_>, id: &str) -> Result<()
             && (data.issue_key.is_some() || data.state.is_some() || has_result),
         INVALID,
     )?;
-    let row=query("SELECT id,revision,state FROM defects WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
+    let row=query("SELECT id,revision,state FROM veriq_defects WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(id).fetch_one(&mut *db).await?;
     checked(
         row.try_get::<i64, _>("revision")? == data.revision,
@@ -194,18 +194,18 @@ async fn update(db: &mut Db, a: &Access, r: &Request<'_>, id: &str) -> Result<()
         None
     };
     // Defects from the Agent or the command API can predate the console receipt.
-    query("INSERT INTO defect_details(workspace_id,request_id,input_hash,defect_id,description,issue_key,
+    query("INSERT INTO veriq_defect_details(workspace_id,request_id,input_hash,defect_id,description,issue_key,
         selected_retest,created_by,updated_by)
-        VALUES(?,?,?,?,'','',(SELECT MAX(id) FROM retests WHERE workspace_id=? AND defect_id=? AND deleted=0),?,?)
+        VALUES(?,?,?,?,'','',(SELECT MAX(id) FROM veriq_retests WHERE workspace_id=? AND defect_id=? AND deleted=0),?,?)
         ON DUPLICATE KEY UPDATE id=id")
         .bind(a.w).bind(format!("initial-{id}")).bind(digest(id)).bind(pk)
         .bind(a.w).bind(pk).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
-    query("UPDATE defect_details SET issue_key=COALESCE(?,issue_key),selected_retest=IF(?,NULL,COALESCE(?,selected_retest)),updated_by=?
+    query("UPDATE veriq_defect_details SET issue_key=COALESCE(?,issue_key),selected_retest=IF(?,NULL,COALESCE(?,selected_retest)),updated_by=?
         WHERE workspace_id=? AND defect_id=?")
         .bind(data.issue_key).bind(next!=current&&matches!(next,"OPEN"|"IN_PROGRESS")).bind(selected)
         .bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
     query(
-        "UPDATE defects SET state=?,revision=revision+1,updated_by=? WHERE workspace_id=? AND id=?",
+        "UPDATE veriq_defects SET state=?,revision=revision+1,updated_by=? WHERE workspace_id=? AND id=?",
     )
     .bind(next)
     .bind(a.uid)

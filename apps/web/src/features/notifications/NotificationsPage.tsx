@@ -57,7 +57,7 @@ function ReplyContent({ row }: { row: Extract<InboxNotification, { kind: "AGENT_
             <div>
                 {reply.workspaceName} · {reply.sessionTitle}
             </div>
-            <Markdown staticTables>{reply.preview}</Markdown>
+            <Markdown>{reply.preview}</Markdown>
         </>
     );
 }

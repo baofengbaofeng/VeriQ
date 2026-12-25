@@ -47,12 +47,24 @@
     border-radius: 8px;
 }
 
+.vq-audit-date-picker > .react-aria-Label {
+    display: block;
+    margin-block-end: 4px;
+    font-weight: 600;
+}
+
 .vq-audit-date-picker[data-invalid] .vq-audit-date-control {
     border-color: var(--vq-field-error-color);
 }
 
 .vq-audit-date-control .react-aria-DateInput {
     flex: 1;
+    white-space: pre;
+    font-variant-numeric: tabular-nums;
+}
+
+.vq-audit-date-control [data-placeholder] {
+    color: var(--vq-secondary);
 }
 
 .vq-audit-date-control > .vq-icon-button {

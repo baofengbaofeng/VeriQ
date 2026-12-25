@@ -23,12 +23,17 @@
             <p>
                 Search the plan list or filter by status and overlap policy. Use the View plan icon to inspect saved
                 selections and initial variables. Create plan and Edit open a drawer on the right. From the list or plan
-                details, choose Discuss with Agent. The details dialog closes and a private conversation opens with an
+                details, choose Discuss with Agent. The details drawer closes and a private conversation opens with an
                 editable draft. Review the plan context and send the message when ready. The Service accounts tab lets
                 workspace managers filter by status and see creation, issuance and device counts. In Service tokens,
-                select an account from the vertical tabs, then filter its tokens by purpose or status. After
+                search the account dropdown. Check the account name and status badge, select the account, then filter its tokens by purpose or status. If there are no accounts, create one in Service accounts first. After
                 acknowledging successful issuance, copy the token in the one-time dialog. Closing the dialog discards
                 the displayed token.
+            </p>
+            <h2>Check saved references</h2>
+            <p>
+                Open the plan details and hover over or focus the plan name to read its full ID. Check the suite and
+                environment versions before discussing the plan or triggering a run.
             </p>
             <h2>Plan fields</h2>
             <dl>
@@ -45,8 +50,8 @@
                 </dd>
                 <dt>Browsers and Runtimes</dt>
                 <dd>
-                    Select one or more browsers from the dropdown. The device table shows name, description, and trust.
-                    Check individual devices or use the header checkbox to select or clear all. A plan supports up to 20
+                    Select one or more browsers from the dropdown. The device table shows the device name and trust status.
+                    Check individual devices or use the header checkbox to select or clear the displayed devices. A plan supports up to 20
                     devices.
                 </dd>
                 <dt>Overlap policy and Case retries</dt>
@@ -85,6 +90,12 @@
                 HTTP. Authorized users can issue a plan execution token scoped to the selected plans and operations in
                 the service-token settings.
             </p>
+            <h2>When an execution needs files</h2>
+            <p>
+                If the run opens Execution input files, review the default file names and version IDs. With permission,
+                choose replacements for this run. Leave a file unchanged to use its default version.
+                Confirm the selection to continue or cancel to return to the plan.
+            </p>
         </article>
         <article lang="zh-CN">
             <h1>执行计划</h1>
@@ -97,11 +108,13 @@
             <p>
                 在计划列表中按名称搜索，也可按状态和重叠策略筛选。点击查看图标可检查已保存的执行选项和初始变量。
                 创建和编辑计划使用右侧推窗。在列表或计划详情中点击「与 Agent 讨论」，
-                详情弹窗会关闭，私有会话中会打开包含计划信息的草稿。核对或编辑内容后，点击发送。
-                工作区管理者可以在「服务账号」中按状态筛选并查看创建、签发和设备统计。
-                在「服务令牌」中从纵向页签选择账号，再按用途或状态筛选其令牌。
+                详情抽屉会关闭，私有会话中会打开包含计划信息的草稿。核对或编辑内容后，点击发送。
+                工作区管理者可以在「服务账号与受限令牌」中按状态筛选并查看创建、签发和设备统计。
+                在「服务令牌」的下拉框搜索账号，核对账号名称和状态徽章后选中，再按用途或状态筛选令牌。尚无账号时，先到「服务账号与受限令牌」创建。
                 确认签发成功后，在一次性弹窗复制令牌。关闭弹窗后清除已展示的令牌。
             </p>
+            <h2>核对计划引用</h2>
+            <p>打开计划详情，悬停或聚焦计划名称可查看完整 ID。讨论计划或触发运行前，先检查套件和环境的版本。</p>
             <h2>计划字段</h2>
             <dl>
                 <dt>计划名称、套件版本与环境版本</dt>
@@ -116,8 +129,8 @@
                 </dd>
                 <dt>浏览器与执行设备</dt>
                 <dd>
-                    从下拉框选择至少一种浏览器。执行设备表格分列显示设备名称、设备说明和信任状态，可逐项勾选，
-                    也可用表头复选框全选或取消全选。每个计划最多可选择 20 台设备。
+                    从下拉框选择至少一种浏览器。执行设备表格分列显示设备名称和信任状态，可逐项勾选，
+                    也可用表头复选框选择或取消选择已显示的设备。每个计划最多可选择 20 台设备。
                 </dd>
                 <dt>重叠策略与整用例重试</dt>
                 <dd>
@@ -148,6 +161,8 @@
                 保存会记录计划配置。触发会提交运行请求并显示决定，例如「已入队」。定时执行由外部调度器通过 HTTP
                 触发。有权限的成员可在服务令牌设置中签发计划执行令牌，并限定授权计划和操作。
             </p>
+            <h2>执行需要文件时</h2>
+            <p>若启动执行后出现「执行输入文件」，请核对默认文件名和版本 ID。有权限时，可为本次执行选择替换文件，未替换的文件仍使用默认版本。确认后继续执行，取消则返回计划。</p>
         </article>
     </body>
 </html>

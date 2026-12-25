@@ -61,7 +61,6 @@ export function TokenIssueDialog({
         <Sheet
             title={tx("签发令牌 / Issue token")}
             open={open}
-            size="narrow"
             resizable
             fallbackFocus={issueTokenTrigger}
             onOpenChange={(open) => !busy && setIssueOpen(open)}

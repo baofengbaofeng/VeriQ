@@ -13,6 +13,15 @@ enum Operation {
         email: String,
     },
     Doctor,
+    /// Validate and compare an operator-supplied configuration. Import never publishes.
+    ConfigImport {
+        #[arg(long)]
+        group: String,
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        apply: bool,
+    },
     /// Preview the retirement of a specific receipt. Use --apply to remove its objects.
     RetireEvidence {
         #[arg(long)]
@@ -42,6 +51,14 @@ async fn main() -> anyhow::Result<()> {
         } => println!(
             "{}",
             retire_evidence(&App::connect().await?, &attempt, &receipt, days, apply).await?
+        ),
+        Operation::ConfigImport {
+            group,
+            label,
+            apply,
+        } => println!(
+            "{}",
+            import_configuration(&database_pool().await?, &group, &label, apply).await?
         ),
         Operation::Doctor => doctor(&App::connect().await?).await?,
     }

@@ -104,18 +104,26 @@ type ComboboxPresentation = Pick<
     | "aria-describedby"
     | "aria-invalid"
     | "onFocus"
+    | "selectionSummary"
     | "multiple"
 >;
 type PagedComboboxProps<Row> = ComboboxPresentation &
-    OptionsSource<Row> & {
-        rowLabel: (row: Row) => string;
-        rowColumns?: (row: Row) => readonly string[];
-        rowPrefix?: (row: Row) => string;
+    OptionsSource<Row> &
+    (
+        | { rowLabel: (row: Row) => string; rowColumns?: never; columnHeaders?: never }
+        | {
+              rowLabel?: (row: Row) => string;
+              columnHeaders: readonly string[];
+              rowColumns: (row: Row) => readonly string[];
+          }
+    ) & {
         rowTooltip?: (row: Row) => string;
+        renderColumn?: (row: Row, column: number) => ReactNode;
         onChange: (id: string, row?: Row) => void;
         readSelected?: (id: string, signal: AbortSignal) => Promise<Row | undefined>;
         isOptionDisabled?: (row: Row) => boolean;
         fallbackLabel: string;
+        fallbackColumns?: readonly string[];
         emptyLabel: string | ((term: string) => string);
         emptyOption?: { label: string; when: "always" | "unfiltered" | "unfiltered-with-results" };
         eager?: boolean;
@@ -134,7 +142,7 @@ export function PagedSearchCombobox<Row>({
     rowId,
     rowLabel,
     rowColumns,
-    rowPrefix,
+    renderColumn,
     rowTooltip,
     readSelected,
     isOptionDisabled,
@@ -145,6 +153,7 @@ export function PagedSearchCombobox<Row>({
     staleTime,
     gcTime,
     fallbackLabel,
+    fallbackColumns,
     emptyLabel,
     emptyOption,
     eager = false,
@@ -175,19 +184,25 @@ export function PagedSearchCombobox<Row>({
         (id, request) =>
             readSelected?.(id, signal ? AbortSignal.any([signal, request]) : request) ?? Promise.resolve(undefined),
     );
+    // A searchable input needs a plain value even when its options are split into columns.
+    const labelFor = (row: Row, columns = rowColumns?.(row)) =>
+        rowLabel ? rowLabel(row) : (columns ?? []).filter(Boolean).join(" ");
     const selected = available.find((row) => rowId(row) === presentation.value);
     const busy = sourceLoading || page.busy;
     const options: ComponentProps<typeof SearchCombobox>["options"] =
         !enabled || page.searching
             ? []
-            : page.rows.map((row) => ({
-                  id: rowId(row),
-                  label: rowLabel(row),
-                  columns: rowColumns?.(row),
-                  prefix: rowPrefix?.(row),
-                  tooltip: rowTooltip?.(row),
-                  disabled: isOptionDisabled?.(row),
-              }));
+            : page.rows.map((row) => {
+                  const columns = rowColumns?.(row);
+                  return {
+                      id: rowId(row),
+                      label: labelFor(row, columns),
+                      columns,
+                      renderColumn: renderColumn && ((column) => renderColumn(row, column)),
+                      tooltip: rowTooltip?.(row),
+                      disabled: isOptionDisabled?.(row),
+                  };
+              });
     if (
         emptyOption &&
         (!busy || options.length > 0) &&
@@ -205,7 +220,7 @@ export function PagedSearchCombobox<Row>({
                     ...presentation.multiple,
                     selected: presentation.multiple.selected.map((option) => {
                         const row = available.find((candidate) => rowId(candidate) === option.id);
-                        return row ? { ...option, label: rowLabel(row) } : option;
+                        return row ? { ...option, label: labelFor(row) } : option;
                     }),
                 }
             }
@@ -215,7 +230,8 @@ export function PagedSearchCombobox<Row>({
                     available.find((row) => rowId(row) === id),
                 )
             }
-            label={selected ? rowLabel(selected) : fallbackLabel}
+            label={selected ? labelFor(selected) : fallbackLabel}
+            selectedColumns={selected ? rowColumns?.(selected) : fallbackColumns}
             labelTooltip={selected ? rowTooltip?.(selected) : undefined}
             options={options}
             search={page.search}

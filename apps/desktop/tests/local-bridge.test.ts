@@ -50,3 +50,39 @@ test("local operations use only registered host commands and preserve their busi
     );
     assert.equal(calls.length, 0);
 });
+
+test("attachment preview uses the named native read and rejects other channels and invalid replies", async () => {
+    const input = await readFile(new URL("../src/renderer/ipc/tauri.ts", import.meta.url), "utf8");
+    const catalog = JSON.parse(
+        await readFile(new URL("../src/shared/operations.generated.json", import.meta.url), "utf8"),
+    );
+    const code = ts.transpileModule(input, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 },
+    });
+    const window = {} as { veriq: DesktopBridge };
+    const command = {
+        operation: "downloadLibraryFile" as const,
+        params: { workspaceId: crypto.randomUUID(), versionId: crypto.randomUUID() },
+    };
+    const calls: string[] = [];
+    let reply: unknown = new Uint8Array([3, 1, 4]).buffer;
+    const invoke = async (name: string, args: { command: unknown }) => {
+        calls.push(name);
+        assert.equal(args.command, command);
+        return reply;
+    };
+    runInNewContext(code.outputText, {
+        window,
+        exports: {},
+        ArrayBuffer,
+        require: (path: string) => (path.endsWith("operations.generated.json") ? { default: catalog } : { invoke }),
+    });
+    assert.deepEqual(Array.from(await window.veriq.previewDownload(command)), [3, 1, 4]);
+    await assert.rejects(
+        window.veriq.previewDownload({ ...command, operation: "invalid" } as never),
+        /HOST_OPERATION_UNAVAILABLE/,
+    );
+    assert.deepEqual(calls, ["preview_download"]);
+    reply = { path: "unexpected" };
+    await assert.rejects(window.veriq.previewDownload(command), /HOST_OPERATION_UNAVAILABLE/);
+});

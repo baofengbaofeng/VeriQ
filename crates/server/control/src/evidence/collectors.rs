@@ -211,7 +211,11 @@ impl Drop for Group {
     }
 }
 pub(crate) async fn run(cmd: &mut Command) -> Result<Vec<u8>> {
-    let mut child = cmd.spawn().map_err(|_| FAILED)?;
+    let ssh = cmd.as_std().get_program() == "ssh";
+    let mut child = cmd.spawn().map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound if ssh => Fault(502, "EVIDENCE_SSH_MISSING"),
+        _ => FAILED,
+    })?;
     #[cfg(unix)]
     let group = Group(child.id().ok_or(FAILED)? as i32);
     let mut bytes = Vec::new();
@@ -227,6 +231,14 @@ pub(crate) async fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let status = child.wait().await.map_err(|_| FAILED)?;
     #[cfg(unix)]
     std::mem::forget(group);
+    // SSH reports transport errors as 255 and otherwise returns the remote
+    // command's status. Do not capture stderr or reveal the remote path.
+    if ssh && !status.success() {
+        return Err(match status.code() {
+            Some(255) | None => Fault(502, "EVIDENCE_SSH_CONNECT_FAILED"),
+            Some(_) => Fault(502, "EVIDENCE_SSH_READ_FAILED"),
+        });
+    }
     checked(status.success(), FAILED)?;
     Ok(bytes)
 }
@@ -331,6 +343,14 @@ async fn clone_repo(s: &Value, grant: &Grant, secret: &str) -> Result<Capture> {
     })
 }
 
+fn local_read_error(error: std::io::Error) -> Fault {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => Fault(502, "EVIDENCE_LOG_NOT_FOUND"),
+        std::io::ErrorKind::PermissionDenied => Fault(502, "EVIDENCE_LOG_ACCESS_DENIED"),
+        _ => FAILED,
+    }
+}
+
 async fn tail(kind: &str, s: &Value, path: &str, secret: &str, g: &Grant) -> Result<Vec<u8>> {
     if kind == "SSH" {
         let dir = temporary()?;
@@ -356,21 +376,28 @@ async fn tail(kind: &str, s: &Value, path: &str, secret: &str, g: &Grant) -> Res
             ]))
         .await;
     }
-    let target = tokio::fs::canonicalize(path).await.map_err(|_| FAILED)?;
+    let target = tokio::fs::canonicalize(path)
+        .await
+        .map_err(local_read_error)?;
+    let invalid_file = Fault(403, "EVIDENCE_LOG_INVALID_FILE");
     checked(
         target == Path::new(path)
             && tokio::fs::metadata(&target)
                 .await
-                .map_err(|_| FAILED)?
+                .map_err(local_read_error)?
                 .is_file(),
-        FORBIDDEN,
+        invalid_file,
     )?;
     let mut open = tokio::fs::OpenOptions::new();
     #[cfg(unix)]
     open.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    let mut f = open.read(true).open(target).await.map_err(|_| FAILED)?;
-    let meta = f.metadata().await.map_err(|_| FAILED)?;
-    checked(meta.is_file(), FORBIDDEN)?;
+    let mut f = open
+        .read(true)
+        .open(target)
+        .await
+        .map_err(local_read_error)?;
+    let meta = f.metadata().await.map_err(local_read_error)?;
+    checked(meta.is_file(), invalid_file)?;
     f.seek(std::io::SeekFrom::Start(meta.len().saturating_sub(MAX)))
         .await
         .map_err(|_| FAILED)?;
@@ -382,15 +409,29 @@ async fn tail(kind: &str, s: &Value, path: &str, secret: &str, g: &Grant) -> Res
     Ok(data)
 }
 
+// Classify responses locally. Never forward an upstream body, URL or credential.
+fn search_status(status: reqwest::StatusCode) -> Result<()> {
+    match status.as_u16() {
+        200..=299 => Ok(()),
+        401 => Err(Fault(502, "EVIDENCE_SEARCH_AUTH_FAILED")),
+        403 => Err(Fault(502, "EVIDENCE_SEARCH_ACCESS_DENIED")),
+        404 => Err(Fault(502, "EVIDENCE_SEARCH_NOT_FOUND")),
+        429 => Err(Fault(502, "EVIDENCE_SEARCH_RATE_LIMITED")),
+        500..=599 => Err(Fault(502, "EVIDENCE_SEARCH_SERVER_ERROR")),
+        _ => Err(FAILED),
+    }
+}
+
 async fn search(s: &Value, g: &Grant, secret: &str, wid: &str, aid: &str) -> Result<Vec<Value>> {
     let mut builder = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .https_only(true);
     if let Some(ca) = &g.ca_file {
-        let bytes = tokio::fs::read(ca).await.map_err(|_| FAILED)?;
+        let invalid_ca = Fault(502, "EVIDENCE_SEARCH_CA_INVALID");
+        let bytes = tokio::fs::read(ca).await.map_err(|_| invalid_ca)?;
         builder = builder
-            .add_root_certificate(reqwest::Certificate::from_pem(&bytes).map_err(|_| FAILED)?);
+            .add_root_certificate(reqwest::Certificate::from_pem(&bytes).map_err(|_| invalid_ca)?);
     }
     let base = s["url"].as_str().ok_or(INVALID)?.trim_end_matches('/');
     let indices = s["indices"]
@@ -410,17 +451,33 @@ async fn search(s: &Value, g: &Grant, secret: &str, wid: &str, aid: &str) -> Res
     if s["auth"] == "API_KEY" {
         req = req.header("authorization", format!("ApiKey {secret}"));
     }
-    let mut response=req.json(&json!({"size":if aid.is_empty(){0}else{101},"query":{"bool":{"filter":[{"term":{"workspaceId":wid}},{"term":{"attemptId":aid}}]}}})).send().await.map_err(|_|FAILED)?;
-    checked(response.status().is_success(), FAILED)?;
+    let mut response = req
+        .json(&json!({
+            "size": if aid.is_empty() { 0 } else { 101 },
+            "query": {"bool":{"filter":[{"term":{"workspaceId":wid}},{"term":{"attemptId":aid}}]}}
+        }))
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                CHECK_TIMEOUT
+            } else if error.is_connect() {
+                Fault(502, "EVIDENCE_SEARCH_CONNECT_FAILED")
+            } else {
+                FAILED
+            }
+        })?;
+    search_status(response.status())?;
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| FAILED)? {
         checked(bytes.len() + chunk.len() <= MAX as usize, LIMIT)?;
         bytes.extend_from_slice(&chunk);
     }
     let body: Value = serde_json::from_slice(&bytes).map_err(|_| FAILED)?;
+    checked(body["timed_out"] != true, CHECK_TIMEOUT)?;
     checked(
-        body["timed_out"] != true && body["_shards"]["failed"].as_u64().unwrap_or_default() == 0,
-        FAILED,
+        body["_shards"]["failed"].as_u64().unwrap_or_default() == 0,
+        Fault(502, "EVIDENCE_SEARCH_SHARD_FAILED"),
     )?;
     body["hits"]["hits"]
         .as_array()
@@ -483,6 +540,7 @@ pub(super) async fn capture(
     sealed: Option<&[u8]>,
     scope: Option<(&str, bool)>,
 ) -> Result<Capture> {
+    checked(veriq_settings::current().await, FORBIDDEN)?;
     let grant = destinations::authorize(wid, kind, s)?;
     let _slot = READERS.acquire().await.map_err(|_| BUSY)?;
     let decoded = sealed

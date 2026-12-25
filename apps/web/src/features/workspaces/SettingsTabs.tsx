@@ -8,6 +8,7 @@ import { tx } from "../../i18n/locale";
 export const settingsTabs = [
     { id: "basic", label: "Basic information", icon: "settings" },
     { id: "members", label: "Members", icon: "admin" },
+    { id: "attachments", label: "Attachment library", icon: "nav-document" },
     { id: "auth-credentials", label: "Authentication and credentials", icon: "account" },
     { id: "ai-providers", label: "AI providers", icon: "ai-settings" },
     { id: "agent-settings", label: "Agent settings", icon: "ai-settings" },

@@ -30,7 +30,7 @@ test("a newly created workspace exposes an empty persisted AI history", async ({
     await chooseWorkspace(page, workspaceId);
     const history = page.getByRole("table", { name: "Call history" });
     await expect(history).toBeVisible();
-    await expect(history.locator("tbody")).toContainText(/no (matching|model|calls|records)/i);
+    await expect(history.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     const filter = page.getByRole("dialog", { name: "Filter model calls" });
     await filter.getByRole("combobox", { name: "Purpose", exact: true }).click();

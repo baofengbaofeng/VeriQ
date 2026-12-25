@@ -23,7 +23,7 @@ pub(super) struct Selection {
 
 #[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Source {
+pub(crate) struct Source {
     workspace_id: Uuid,
     target: String,
     kind: String,
@@ -46,7 +46,7 @@ fn object_id(s: &str) -> bool {
 
 pub(super) fn registered(workspace: Uuid, selection: &Selection) -> Result<Source> {
     checked(label(&selection.source), INVALID)?;
-    let config = std::env::var("VERIQ_EVIDENCE_SOURCES").map_err(|_| FORBIDDEN)?;
+    let config = veriq_settings::read("VERIQ_EVIDENCE_SOURCES").map_err(|_| FORBIDDEN)?;
     let mut sources: HashMap<String, Source> =
         serde_json::from_str(&config).map_err(|_| UNAVAILABLE)?;
     let source = sources

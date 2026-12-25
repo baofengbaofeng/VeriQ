@@ -25,7 +25,7 @@ import { TableFilters } from "../../components/TableFilters";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { CloudAiAdapter, type AiAdapter, type Generation, type Provider } from "./adapters";
-import { aiI18n } from "./i18n";
+import { aiI18n, connectionFailure } from "./i18n";
 import "./ai.css";
 
 type S = PlatformComponents["schemas"];
@@ -245,17 +245,14 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                 unresolved = generation.status === "RUNNING";
                 if (unresolved) return;
                 if (generation.status === "SUCCEEDED") feedback.complete("success", t("connectionSucceeded"));
-                else
-                    feedback.complete(
-                        "failure",
-                        generation.errorCode
-                            ? t(`generationErrors.${generation.errorCode}`, { defaultValue: t("connectionFailed") })
-                            : t("connectionFailed"),
-                    );
+                else feedback.complete("failure", connectionFailure(generation.errorCode));
                 void refreshProviders();
             } catch (error) {
                 if (!requestSignal.aborted) {
-                    feedback.complete("failure", error instanceof Error ? error.message : t("connectionFailed"));
+                    feedback.complete(
+                        "failure",
+                        error instanceof ApiError ? connectionFailure(error.code) : t("connectionNetwork"),
+                    );
                 }
             } finally {
                 if (!unresolved) release();
@@ -305,9 +302,14 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
             {!manage && <p>{tx("Provider configuration is read-only.")}</p>}
             {(error || providers.error) && <p role="alert">{tx(error || providers.error?.message || "")}</p>}
             {providers.error && (
-                <button type="button" onClick={() => void refreshProviders()}>
+                <Button
+                    tone="secondary"
+                    type="button"
+                    disabled={providers.isFetching}
+                    onClick={() => void refreshProviders()}
+                >
                     {tx("Retry")}
-                </button>
+                </Button>
             )}
 
             {manage && (

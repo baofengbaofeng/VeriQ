@@ -1,4 +1,5 @@
 // Generate a closed protocol DTO from the published schema. Fail on an unhandled shape.
+import { profiles } from "./controlled-profiles.mjs";
 import { generateEngines } from "./engines.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -448,6 +449,168 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
             ...(name === "kinds" ? { style: "form", explode: false } : {}),
         });
     }
+}
+{
+    const config = api + "admin/config";
+    const str = { type: "string" },
+        bool = { type: "boolean" },
+        id = { type: "string", format: "uuid" },
+        stamp = { type: "string", format: "date-time" };
+    const counter = { type: "string", pattern: "^(0|[1-9][0-9]{0,18})$" },
+        positive = { type: "string", pattern: "^[1-9][0-9]{0,18}$" };
+    const group = {
+        type: "string",
+        enum: Object.keys(profiles),
+    };
+    const fields = {
+        group,
+        requestId: id,
+        expectedRevision: counter,
+        reason: { type: "string", minLength: 1, maxLength: 320, pattern: "^(?=.*\\S)[^\\p{Cc}]+$" },
+    };
+    const schema = (properties) => ({
+        type: "object",
+        additionalProperties: false,
+        properties,
+        required: Object.keys(properties),
+    });
+    const action = (values, more = {}) => schema({ ...fields, action: { type: "string", enum: values }, ...more });
+    const change = {
+        oneOf: [
+            action(["draft"], {
+                candidate: {
+                    type: "string",
+                    pattern: "^(disabled|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                },
+            }),
+            action(["submit", "cancel", "approve", "reject", "publish"], {
+                proposalId: id,
+                proposalRevision: positive,
+            }),
+            action(["rollback"], { version: positive }),
+            action(["revoke"]),
+        ],
+    };
+    const restricted = { type: "string", enum: Object.keys(profiles) };
+    const label = { type: "string", maxLength: 80, pattern: "\\S" };
+    const inspect = { group: restricted, expectedRevision: counter };
+    const inspectAction = { type: "string", enum: ["inspect"] };
+    change.oneOf.push(
+        schema({ ...inspect, action: inspectAction }),
+        schema({ ...inspect, action: inspectAction, reference: id }),
+        schema({ ...inspect, action: { type: "string", enum: ["probe"] }, entry: { type: "integer", const: 0 } }),
+        action(["migrate"], { group: restricted, label }),
+    );
+    for (const [key, profile] of Object.entries(profiles)) {
+        const data = { group: { type: "string", const: key }, profile: { ...profile, writeOnly: true } };
+        change.oneOf.push(action(["configure"], { ...data, label }), action(["validate"], data));
+    }
+    writeFileSync("packages/contracts/schemas/controlled-profiles.json", JSON.stringify(profiles, null, 2) + "\n");
+    path("get", config);
+    path("post", config, "session", change);
+    const entry = paths[config];
+    entry.get.security = [{ cookie: [] }];
+    entry.post.security = [{ cookie: [], csrf: [] }];
+    entry.get.description =
+        "Installation administrators. Current values never include configuration payloads or credentials.";
+    entry.post.description =
+        "First-party administrators only. Draft a shared SMTP relay or employee OAuth profile. Configure creates a sealed profile and draft atomically. Migrate uses deployment settings. Inspect returns redacted fields. Validate writes nothing. Probe checks TCP only on the active target. Submit before approval. Publishing checks generation, grants, expiry and approval. Rollback creates a new draft. Revoke immediately disables a restricted group.";
+    for (const [name, schema] of Object.entries({
+        view: { type: "string", enum: ["groups", "proposals", "history", "consumers", "profiles"] },
+        group,
+        q: { type: "string", maxLength: 512 },
+        risk: { type: "string", enum: ["restricted"] },
+        source: { type: "string", enum: ["database", "deployment"] },
+        sort: { type: "string", enum: ["createdAt:asc", "createdAt:desc"] },
+        page: { type: "integer", minimum: 1, maximum: 1000000, default: 1 },
+        size: { type: "integer", minimum: 1, maximum: 100, default: 25 },
+    }))
+        entry.get.parameters.push({ in: "query", name, schema });
+    for (const [name, values] of Object.entries({
+        roles: ["api", "worker", "scheduler"],
+        statuses: ["applied", "syncing", "failed", "offline"],
+    })) {
+        entry.get.parameters.push({
+            in: "query",
+            name,
+            description: "Only for view=consumers. Match any selected value in this category before paging.",
+            style: "form",
+            explode: false,
+            schema: {
+                type: "array",
+                minItems: 1,
+                maxItems: values.length,
+                uniqueItems: true,
+                items: { type: "string", enum: values },
+            },
+        });
+    }
+    const row = {
+        type: "object",
+        additionalProperties: false,
+        required: ["createdAt"],
+        properties: {
+            createdAt: stamp,
+            updatedAt: stamp,
+            expiresAt: stamp,
+            heartbeat: stamp,
+            group,
+            id,
+            actor: str,
+            risk: str,
+            source: str,
+            revision: counter,
+            value: str,
+            candidate: str,
+            proposalRevision: positive,
+            version: positive,
+            generation: counter,
+            mine: bool,
+            reviewRequired: bool,
+            status: str,
+            label: str,
+            instance: str,
+            role: str,
+            error: str,
+            checked: str,
+            applied: str,
+            reason: str,
+        },
+    };
+    const count = { type: "integer", minimum: 0 };
+    entry.get.responses[200].content = {
+        "application/json": {
+            schema: schema({
+                items: { type: "array", items: row },
+                page: count,
+                size: count,
+                total: count,
+                totalPages: count,
+                generation: counter,
+                rights: { type: "array", items: str },
+            }),
+        },
+    };
+    entry.post.responses[200].content = {
+        "application/json": {
+            schema: schema({
+                group,
+                proposalId: { type: ["string", "null"] },
+                revision: counter,
+                generation: counter,
+                state: str,
+            }),
+        },
+    };
+    const reply = entry.post.responses[200].content["application/json"];
+    reply.schema = {
+        oneOf: [
+            reply.schema,
+            schema({ valid: bool }),
+            schema({ connected: bool }),
+            schema({ profile: { type: ["object", "array"] } }),
+        ],
+    };
 }
 {
     const directory = api + "admin/users";
@@ -1247,6 +1410,14 @@ function attachmentInput(object, fields) {
         },
     }))
         paths[route].get.parameters.push({ name: field, in: "query", required: false, schema });
+    // Both API descriptions share the same comma-separated, unique resource filters.
+    const platform = JSON.parse(readFileSync("packages/contracts/openapi/platform.yaml", "utf8"));
+    const directory = platform.paths["/api/v1/workspaces/{workspaceId}/resources"].get;
+    paths[route].get.parameters.push(
+        ...directory.parameters.filter(({ name }) => ["datasetFormats", "assertionTypes", "severities"].includes(name)),
+    );
+    paths[route].get.description =
+        "With kind DATASET, match any selected draft format. With kind ASSERTION, match any selected type and any selected severity in the same draft before paging. Omit empty filters. Invalid filters return 422.";
     path("get", item);
     path("get", draft);
     path(
@@ -1517,10 +1688,7 @@ path(
             source: { ...source, maxLength: 262144, description: "UTF-8, maximum 262144 bytes" },
             engineId: {
                 type: ["string", "null"],
-                enum: [
-                    null,
-                    ...engineIds,
-                ],
+                enum: [null, ...engineIds],
             },
             timeoutMs: { type: ["integer", "null"], minimum: 1000, maximum: 3600000 },
             resourceKey: { type: ["string", "null"], minLength: 1, maxLength: 200, pattern: "^\\S(?:[\\s\\S]*\\S)?$" },
@@ -1621,6 +1789,7 @@ function choiceIds(limit) {
                 ...paging,
                 archived: { type: "boolean" },
                 q: { type: "string", maxLength: 512 },
+                suiteResourceId: uuid,
                 overlapPolicy,
                 purpose: { type: "string", enum: ["TOKEN"] },
                 ids: choiceIds(50),
@@ -1631,7 +1800,135 @@ function choiceIds(limit) {
         for (const [name, schema] of Object.entries(params))
             paths[url].get.parameters.push({ name, in: "query", schema, required: name === "revision" });
     }
-    path("post", trigger, "session", object({}));
+    const stepFile = object({
+        versionId: uuid,
+        name: { type: "string", minLength: 1, maxLength: 200 },
+        mediaType: { type: "string", minLength: 3, maxLength: 127 },
+        sizeBytes: { type: "integer", minimum: 1, maximum: 10485760 },
+        sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+    });
+    const files = { type: "object", additionalProperties: stepFile };
+    const upload = ws + "step-files";
+    path(
+        "post",
+        upload,
+        "session",
+        object({
+            name: { ...stepFile.properties.name, pattern: "^[^/\\\\:\\x00-\\x1f]+$" },
+            mediaType: { ...stepFile.properties.mediaType, pattern: "^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$" },
+            uploadId: uuid,
+            sha256: stepFile.properties.sha256,
+        }),
+    );
+    const library = ws + "attachment-library";
+    const history = library + "/{id}/versions";
+    const refs = library + "/{id}/references";
+    const content = library + "/{id}/content";
+    const jsonResponse = (op, schema) => {
+        op.responses[200].content = { "application/json": { schema } };
+    };
+    for (const route of [library, history]) {
+        path("post", route, "session", paths[upload].post.requestBody.content["application/json"].schema);
+        jsonResponse(paths[route].post, stepFile);
+    }
+    const text = { type: "string" };
+    const count = { type: "integer", minimum: 0 };
+    const source = ["LIBRARY", "STEP_FILE", "REQUIREMENT", "DEFECT", "ASSISTANT"];
+    const types = ["text", "image", "document", "archive", "other"];
+    const fields = {
+        id: uuid,
+        name: text,
+        version: revision,
+        sizeBytes: count,
+        uploader: text,
+        createdAt: { type: "string", format: "date-time" },
+        source: { type: "string", enum: source },
+        references: count,
+    };
+    const optionalText = { type: ["string", "null"] };
+    const file = object({
+        ...fields,
+        type: { type: "string", enum: types },
+        parentId: optionalText,
+        parentName: optionalText,
+        turnId: optionalText,
+    });
+    const ref = object({
+        id: uuid,
+        name: text,
+        version: revision,
+        kind: { type: "string", enum: ["CASE", "FLOW", "RUN"] },
+        targetId: uuid,
+        revision: count,
+    });
+    for (const [route, items] of [
+        [library, file],
+        [history, object(fields)],
+        [refs, ref],
+    ]) {
+        path("get", route);
+        const op = paths[route].get;
+        op.description =
+            "Workspace-scoped results. Pages beyond the end are empty. Invalid filters or page bounds return 400.";
+        for (const [name, schema] of Object.entries({
+            page: { ...paging.page, default: 1 },
+            size: { ...paging.size, default: 25 },
+        }))
+            op.parameters.push({ name, in: "query", schema });
+        jsonResponse(
+            op,
+            object({
+                items: { type: "array", items },
+                total: count,
+                page: paging.page,
+                size: paging.size,
+                totalPages: count,
+            }),
+        );
+    }
+    const choices = (values) => ({
+        type: "string",
+        pattern: "^(?:" + values.join("|") + ")(?:,(?:" + values.join("|") + "))*$",
+    });
+    for (const [name, schema] of Object.entries({
+        q: { type: "string", maxLength: 512 },
+        uploader: { type: "string", maxLength: 254 },
+        source: choices(source),
+        fileType: choices(types),
+        reusable: { type: "boolean" },
+        unused: { type: "boolean" },
+        sort: choices(["createdAt:asc", "createdAt:desc", "sizeBytes:asc", "sizeBytes:desc"]),
+    }))
+        paths[library].get.parameters.push({ name, in: "query", schema });
+    path("get", content);
+    paths[content].get.responses[200].content = {
+        "application/octet-stream": { schema: { type: "string", format: "binary" } },
+    };
+    path("delete", library + "/{id}");
+    paths[library + "/{id}"].delete.description =
+        "Retire all versions of an unused input by its current version ID. Requires edit and manage_workspace.";
+    jsonResponse(paths[library + "/{id}"].delete, object({ retired: { type: "boolean" } }));
+    path("get", upload + "/{id}");
+    path("get", detail + "/step-files");
+    path("get", ws + "runs/{id}/step-files");
+    for (const [op, schema] of [
+        [paths[upload].post, stepFile],
+        [paths[upload + "/{id}"].get, stepFile],
+        [paths[detail + "/step-files"].get, object({ revision, files })],
+        [paths[ws + "runs/{id}/step-files"].get, object({ files })],
+    ]) {
+        op.responses[200].content = { "application/json": { schema } };
+    }
+    path("post", trigger, "session", {
+        ...object(
+            {
+                revision,
+                fileOverrides: { type: "array", maxItems: 10, items: object({ defaultId: uuid, versionId: uuid }) },
+            },
+            [],
+        ),
+        dependentRequired: { fileOverrides: ["revision"] },
+    });
     paths[trigger].post.parameters.push({ name: "Idempotency-Key", in: "header", schema: uuid, required: true });
     paths[trigger].post.responses["200"].content = {
         "application/json": {
@@ -1824,7 +2121,17 @@ for (const op of [
     const manual = "manual-tests";
     const outcomes = ["PASSED", "FAILED", "BLOCKED"];
     const statuses = ["PENDING", "IN_PROGRESS", ...outcomes];
-    const calendarDate = { type: "string", format: "date", description: "Inclusive UTC date." };
+    const calendarDate = {
+        type: "string",
+        format: "date",
+        description: "Legacy inclusive UTC date. Do not mix with fromAt or toAt.",
+    };
+    const dateRange = {
+        from: calendarDate,
+        to: calendarDate,
+        fromAt: { ...date, description: "Inclusive instant. Must precede toAt. Do not mix with from or to." },
+        toAt: { ...date, description: "Exclusive instant. Do not mix with from or to." },
+    };
     read(manual, {
         ...table("state|createdAt"),
         state: { type: "string", enum: statuses },
@@ -1835,8 +2142,7 @@ for (const op of [
             pattern: "^[0-9a-fA-F-]{36}(,[0-9a-fA-F-]{36}){0,99}$",
             description: "Comma-separated unique employee UUIDs.",
         },
-        from: calendarDate,
-        to: calendarDate,
+        ...dateRange,
     }).description = "Filter before pagination. Use either the singular or plural form of each filter.";
     read(manual + "/{id}");
     const revision = { type: "integer", minimum: 1 };
@@ -1877,6 +2183,7 @@ for (const op of [
             observation: { type: "string", maxLength: 8000 },
         }),
         if: { properties: { outcome: { const: "PASSED" } } },
+        // biome-ignore lint/suspicious/noThenProperty: JSON Schema conditional keyword.
         then: { properties: { observation: { anyOf: [{ const: "" }, { pattern: "\\S" }] } } },
         else: { properties: { observation: { pattern: "\\S" } } },
     });
@@ -1894,8 +2201,7 @@ for (const op of [
         ...table("state|createdAt"),
         state: stages,
         source: channels,
-        from: calendarDate,
-        to: calendarDate,
+        ...dateRange,
     });
     read(defects + "/execution-options", {
         ...paging,
@@ -1997,8 +2303,23 @@ for (const op of [
         q: { type: "string", maxLength: 200 },
         kinds: { type: "string", pattern: "^(script|document|script,document|document,script)$" },
     };
-    read("skills", { ...skillQuery, manage: flag });
-    read(skillVersion);
+    read("skills", {
+        ...skillQuery,
+        manage: flag,
+        all: {
+            ...flag,
+            description:
+                "Return all matching versions visible to the caller without page or size. By default only usable skills are returned. The management view still requires workspace management permission.",
+        },
+    });
+    read(skillVersion, {
+        file: {
+            type: "string",
+            minLength: 1,
+            maxLength: 255,
+            description: "Exact package-relative manifest path (up to 255 UTF-8 bytes). Returns base64 file content.",
+        },
+    });
     path(
         "post",
         ws + skillVersion + "/access",
@@ -2127,8 +2448,24 @@ for (const op of [
     path("post", probeConnection, "session", closed({}));
     paths[probeConnection].post.responses[200].content = evidenceJson("EvidenceConnectionCheckDTO");
     const evidenceRoute = "runs/{id}/database-evidence";
-    read(evidenceRoute, { includeObservedAt: flag, attemptId: uuid, caseExecutionId: uuid }).responses[200].content =
-        evidenceJson("DatabaseEvidencePage");
+    const databaseHistory = read(evidenceRoute, {
+        page: paging.page,
+        size: { ...paging.size, default: 25 },
+        sort: table("createdAt|outcome").sort,
+        includeObservedAt: flag,
+        attemptId: uuid,
+        caseExecutionId: uuid,
+        includeLabels: flag,
+        objects: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]{0,62}(,[A-Za-z_][A-Za-z0-9_]{0,62}){0,63}$" },
+        outcomes: {
+            type: "string",
+            pattern:
+                "^(SUPPORTED|INCONSISTENT|UNVERIFIABLE|OBSERVATION)(,(SUPPORTED|INCONSISTENT|UNVERIFIABLE|OBSERVATION)){0,3}$",
+        },
+    });
+    databaseHistory.description =
+        "Filter authorized history by unique comma-separated objects and outcomes before sorting and paging. Default to newest observation first, using request time when unavailable. Out-of-range pages retain totals and return no items. Include labels for connection names and unfiltered object options.";
+    databaseHistory.responses[200].content = evidenceJson("DatabaseEvidencePage");
     const verifyDatabase = ws + evidenceRoute + "/verify-v2";
     path("post", verifyDatabase, "session", evidenceRef("DatabaseEvidenceVerifyV2"));
     paths[verifyDatabase].post.responses[200].content = evidenceJson("DatabaseEvidenceSnapshot");
@@ -2172,7 +2509,15 @@ for (const op of [
     const statesAi = ["RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "REVIEWED", "REJECTED"];
     const periods = ["ALL", "24H", "7D", "30D", "12M"];
     const filtersAi = {
-        purpose: ["CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS", "CONNECTION_TEST", "REQUIREMENT_PARSE"],
+        purpose: [
+            "CASE_DRAFT",
+            "BOUNDARY_SUGGESTION",
+            "FAILURE_ANALYSIS",
+            "CONNECTION_TEST",
+            "REQUIREMENT_PARSE",
+            "AGENT_CHAT",
+            "AGENT_TASK",
+        ],
         status: { enum: statesAi },
         statuses: statesAi,
         actorId: uuid,
@@ -2300,6 +2645,30 @@ for (const op of [
                     }),
                 ],
             },
+        },
+    };
+    const connectionSize = { ...paging.size, default: 25 };
+    const httpConnections = read("resources/http-connections", {
+        page: paging.page,
+        size: connectionSize,
+        q: { type: "string", maxLength: 512, description: "Connection UUID fragment, maximum 512 UTF-8 bytes." },
+    });
+    httpConnections.description =
+        "Current editor's authorized HTTP connection IDs and environment bindings only. Sorted by ID. Out-of-range pages are empty.";
+    const countConnections = { type: "integer", minimum: 0 };
+    httpConnections.responses[200].content = {
+        "application/json": {
+            schema: closed({
+                items: {
+                    type: "array",
+                    maxItems: 100,
+                    items: closed({ id: uuid, environmentVersionId: { anyOf: [uuid, { type: "null" }] } }),
+                },
+                page: paging.page,
+                size: connectionSize,
+                total: countConnections,
+                totalPages: countConnections,
+            }),
         },
     };
     const copies = "resources/dataset-copies";
@@ -2557,6 +2926,31 @@ path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.sc
 for (const name of ["activate", "heartbeat", "events", "stop", "complete", "reconcile", "credentials"])
     path("post", at + name, "device");
 const positive = { type: "string", pattern: "^[1-9][0-9]{0,18}$" };
+path("post", at + "step-files", "device", {
+    type: "object",
+    additionalProperties: false,
+    required: ["sessionEpoch", "leaseToken", "fencingToken", "versionId", "part"],
+    properties: {
+        sessionEpoch: positive,
+        fencingToken: positive,
+        leaseToken: { type: "string", minLength: 1 },
+        versionId: { type: "string", format: "uuid" },
+        part: { type: "integer", minimum: 0, maximum: 26 },
+    },
+});
+paths[at + "step-files"].post.responses[200].content = {
+    "application/json": {
+        schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["part", "dataBase64"],
+            properties: {
+                part: { type: "integer", minimum: 0, maximum: 26 },
+                dataBase64: { type: "string", format: "byte", maxLength: 524288 },
+            },
+        },
+    },
+};
 path("post", at + "datasets", "device", {
     type: "object",
     additionalProperties: false,
@@ -2766,20 +3160,67 @@ writeFileSync(
 const domainActions = {
     plans: ["create", "list", "setEnabled", "trigger"],
     identity: [
-        "invite", "issue-reset", "list-members", "list-services", "update-member", "remove-member",
-        "create-service", "revoke-service", "revoke-link",
+        "invite",
+        "issue-reset",
+        "list-members",
+        "list-services",
+        "update-member",
+        "remove-member",
+        "create-service",
+        "revoke-service",
+        "revoke-link",
     ],
     assets: [
-        "import-requirement", "link-case", "unlink-case", "get-trace", "get-source", "get-attachment",
-        "save-version", "get-version", "list-versions", "rotate-credential", "check-dataset", "preview-dataset",
-        "import-dataset", "get-precheck", "copy-table", "replace-table", "get-table", "freeze-table",
-        "assign-manual", "record-step", "complete-manual", "get-manual", "list-manual", "list-defects",
-        "open-defect", "record-retest", "get-defect", "get-dashboard", "check-evidence", "capture-evidence",
+        "import-requirement",
+        "link-case",
+        "unlink-case",
+        "get-trace",
+        "get-source",
+        "get-attachment",
+        "save-version",
+        "get-version",
+        "list-versions",
+        "rotate-credential",
+        "check-dataset",
+        "preview-dataset",
+        "import-dataset",
+        "get-precheck",
+        "copy-table",
+        "replace-table",
+        "get-table",
+        "freeze-table",
+        "assign-manual",
+        "record-step",
+        "complete-manual",
+        "get-manual",
+        "list-manual",
+        "list-defects",
+        "open-defect",
+        "record-retest",
+        "get-defect",
+        "get-dashboard",
+        "check-evidence",
+        "capture-evidence",
     ],
     ai: [
-        "grant-mcp", "revoke-mcp", "approval", "decide", "propose", "apply", "save-generated-case",
-        "providers", "configure", "create-conversation", "conversation", "rename-conversation",
-        "archive-conversation", "history", "conversations", "events", "preview", "send",
+        "grant-mcp",
+        "revoke-mcp",
+        "approval",
+        "decide",
+        "propose",
+        "apply",
+        "save-generated-case",
+        "providers",
+        "configure",
+        "create-conversation",
+        "conversation",
+        "rename-conversation",
+        "archive-conversation",
+        "history",
+        "conversations",
+        "events",
+        "preview",
+        "send",
     ],
 };
 const employeeTemplate = (p) =>

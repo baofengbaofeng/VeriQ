@@ -35,9 +35,12 @@ import {
 import type { DataFieldV2, JsonValue, ResourceKind, ResourceDocumentV1 } from "@veriq/contracts";
 import { Checkbox, Button, Section } from "@veriq/ui";
 import { useTranslation } from "react-i18next";
+import icons from "../../styles/admin-icons.svg?no-inline";
+import { AddIcon, IconButton } from "../../components/Button";
 import { Field as FormField } from "../../components";
 import { useEditorTranslationOptions } from "./i18n";
 import { usePrimitiveRows } from "./datasets/row-identity";
+import { datasetTypeLabel } from "./datasets/field-type";
 /**
  * Root form value type for the editor, wrapping the resource draft document and UI helper fields for the useForm
  * generic. Helper fields are not submitted to DraftWrite. The part aligned with the server's Draft.content is
@@ -118,7 +121,9 @@ export function Field({
     name,
     label,
     options,
+    optionLabel,
     number,
+    limits,
     optional,
     hint,
     longHint,
@@ -127,14 +132,15 @@ export function Field({
     disabled,
     password,
     choice,
-    selectContentClassName,
     uppercase = false,
     showUnlistedValue = false,
 }: {
     name: string;
     label: string;
     options?: readonly string[];
+    optionLabel?: (option: string) => string;
     number?: boolean;
+    limits?: { min: number; max?: number };
     optional?: boolean;
     hint?: string;
     longHint?: string;
@@ -143,7 +149,6 @@ export function Field({
     disabled?: boolean;
     password?: boolean;
     choice?: EditorChoiceField;
-    selectContentClassName?: string;
     uppercase?: boolean;
     showUnlistedValue?: boolean;
 }) {
@@ -207,7 +212,6 @@ export function Field({
                         ) : options ? (
                             <ResourceSelect
                                 id={id}
-                                contentClassName={selectContentClassName}
                                 required={!optional}
                                 disabled={!optional && options.length === 0 && !field.value}
                                 placeholder={optional ? undefined : tx("选择 / Select")}
@@ -227,7 +231,7 @@ export function Field({
                                     )}
                                 {options.map((o) => (
                                     <ResourceSelectItem key={o} value={o}>
-                                        {o}
+                                        {optionLabel?.(o) ?? o}
                                     </ResourceSelectItem>
                                 ))}
                             </ResourceSelect>
@@ -242,6 +246,7 @@ export function Field({
                                 }
                                 aria-required={!optional || undefined}
                                 type={password ? "password" : number ? "number" : "text"}
+                                {...limits}
                                 value={
                                     uppercase && typeof field.value === "string"
                                         ? field.value.toUpperCase()
@@ -363,12 +368,6 @@ export function ResourceRowAction({
     disabled?: boolean;
     onClick: () => void;
 }) {
-    const path =
-        icon === "remove"
-            ? "M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"
-            : icon === "up"
-              ? "m6 14 6-6 6 6"
-              : "m6 10 6 6 6-6";
     return (
         <Button
             className="vq-resource-row-action"
@@ -378,14 +377,34 @@ export function ResourceRowAction({
             tooltip={label}
             onClick={onClick}
         >
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path d={path} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            {icon === "remove" ? (
+                <svg aria-hidden="true" width="16" height="16">
+                    <use href={`${icons}#trash`} />
+                </svg>
+            ) : (
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <path
+                        d={icon === "up" ? "m6 14 6-6 6 6" : "m6 10 6 6 6-6"}
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </svg>
+            )}
         </Button>
     );
 }
 type PrepareRow = (append: (value: unknown) => void) => void;
-function ResourceListSection({ title, action, children }: { title: string; action: ReactNode; children?: ReactNode }) {
+export function ResourceListSection({
+    title,
+    action,
+    children,
+}: {
+    title: string;
+    action: ReactNode;
+    children?: ReactNode;
+}) {
     const heading = useId();
     return (
         <section className="vq-section" aria-labelledby={heading}>
@@ -610,6 +629,7 @@ export function JsonTypeSelect({
     hideLabel,
     hint,
     nestedJson = false,
+    compactLabel,
 }: {
     label: string;
     value: JsonValue;
@@ -617,6 +637,7 @@ export function JsonTypeSelect({
     hideLabel?: boolean;
     hint?: string;
     nestedJson?: boolean;
+    compactLabel?: string;
 }) {
     const type = jsonValueType(value);
     const options = nestedJson
@@ -624,7 +645,11 @@ export function JsonTypeSelect({
         : types.filter((item) => item !== "integer");
     return (
         <ResourceSelectField
-            label={`${label} ${tx(" · 类型 / Type")}`}
+            label={
+                compactLabel === undefined
+                    ? tx("{{label}} · 类型 / Type", { label })
+                    : tx("{{value0}} 类型 / Type", { value0: compactLabel })
+            }
             aria-label={tx("{{value0}} 类型 / Type", { value0: label })}
             hideLabel={hideLabel}
             hint={hint}
@@ -633,7 +658,7 @@ export function JsonTypeSelect({
         >
             {options.map((type) => (
                 <ResourceSelectItem value={type} key={type}>
-                    {type}
+                    {type === "json" ? "JSON" : hideLabel || compactLabel !== undefined ? datasetTypeLabel(type) : type}
                 </ResourceSelectItem>
             ))}
         </ResourceSelectField>
@@ -651,12 +676,14 @@ function DeclaredNumberInput({
     value,
     integer,
     hideLabel,
+    hint,
     onChange,
 }: {
     label: string;
     value: number;
     integer: boolean;
     hideLabel?: boolean;
+    hint?: string;
     onChange: (value: number) => void;
 }) {
     const [draft, setDraft] = useState<string>();
@@ -667,7 +694,7 @@ function DeclaredNumberInput({
             <input
                 aria-label={label}
                 type="number"
-                aria-describedby={hideLabel ? hintId : undefined}
+                aria-describedby={hint ? hintId : undefined}
                 step={integer ? 1 : "any"}
                 value={draft ?? value}
                 onChange={(e) => setDraft(e.currentTarget.value)}
@@ -677,9 +704,9 @@ function DeclaredNumberInput({
                     if (Number.isFinite(next) && (!integer || Number.isInteger(next)) && next !== value) onChange(next);
                 }}
             />
-            {hideLabel && (
+            {hint && (
                 <small id={hintId} className="vq-field-hint">
-                    {tx("Binding number hint")}
+                    {hint}
                 </small>
             )}
         </label>
@@ -706,6 +733,8 @@ export function JsonValueControl({
     declaredType,
     hideLabel = false,
     hideType = false,
+    compact = false,
+    member,
 }: {
     value: JsonValue;
     onChange: (value: JsonValue) => void;
@@ -723,6 +752,8 @@ export function JsonValueControl({
     declaredType?: DataFieldV2["type"];
     hideLabel?: boolean;
     hideType?: boolean;
+    compact?: boolean;
+    member?: string;
     hint?: string;
 }) {
     useAppLocale();
@@ -735,6 +766,7 @@ export function JsonValueControl({
                     label={label}
                     value={value as number}
                     integer={declaredType === "integer"}
+                    hint={hint}
                     hideLabel={hideLabel}
                     onChange={onChange}
                 />
@@ -743,11 +775,48 @@ export function JsonValueControl({
     }
     const type = declaredType ?? jsonValueType(value);
     const objectValue = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
-    const caption = hideLabel ? <span className="vq-visually-hidden">{label}</span> : label;
+    const addField = type === "object" && !renderObject && (
+        <div className={compact ? "vq-json-add" : "vq-actions"}>
+            <label>
+                {tx("字段名 / Field name")}
+                <input
+                    aria-label={tx("{{value0}} 字段名 / Field name", { value0: label })}
+                    placeholder={compact ? tx("Binding name hint") : undefined}
+                    value={key}
+                    onChange={(e) => setKey(e.target.value)}
+                />
+            </label>
+            <JsonAction
+                compact={compact}
+                label={tx("添加字段 / Add field")}
+                disabled={
+                    !key || Object.hasOwn(objectValue, key) || ["__proto__", "constructor", "prototype"].includes(key)
+                }
+                onClick={() => {
+                    onChange({ ...objectValue, [key]: "" });
+                    setKey("");
+                }}
+            />
+        </div>
+    );
+    const caption = hideLabel ? (
+        <span className="vq-visually-hidden">{label}</span>
+    ) : compact ? (
+        tx("字段值 / Field value")
+    ) : (
+        label
+    );
     return (
-        <div className="vq-value">
+        <div className={compact ? "vq-value vq-compact-json" : "vq-value"}>
             {!declaredType && !hideType && (
-                <JsonTypeSelect label={label} value={value} onChange={onChange} hideLabel={hideLabel} hint={hint} />
+                <JsonTypeSelect
+                    compactLabel={compact ? (member ?? label) : undefined}
+                    label={label}
+                    value={value}
+                    onChange={onChange}
+                    hideLabel={hideLabel}
+                    hint={hint}
+                />
             )}
             {type === "string" &&
                 (renderString ? (
@@ -795,6 +864,16 @@ export function JsonValueControl({
             {type === "boolean" &&
                 (renderBoolean ? (
                     renderBoolean(label, value as boolean, onChange)
+                ) : compact ? (
+                    <ResourceSelectField
+                        label={caption}
+                        aria-label={label}
+                        value={String(value)}
+                        onValueChange={(next) => onChange(next === "true")}
+                    >
+                        <ResourceSelectItem value="true">True</ResourceSelectItem>
+                        <ResourceSelectItem value="false">False</ResourceSelectItem>
+                    </ResourceSelectField>
                 ) : (
                     <label className="vq-check">
                         {caption}
@@ -810,6 +889,7 @@ export function JsonValueControl({
                     renderArray(label, value, onChange)
                 ) : (
                     <JsonArrayControl
+                        compact={compact}
                         value={value}
                         label={label}
                         onChange={onChange}
@@ -826,13 +906,16 @@ export function JsonValueControl({
                     renderObject(label, objectValue, onChange)
                 ) : (
                     <>
+                        {compact && addField}
                         {Object.entries(objectValue).map(([k, v]) => {
                             const memberLabel = `${label}.${k}`;
                             const change = (next: JsonValue) => onChange({ ...objectValue, [k]: next });
                             return (
-                                <div className="vq-item" key={k}>
+                                <div className={compact ? "vq-json-member" : "vq-json-property"} key={k}>
                                     <JsonValueControl
                                         value={v}
+                                        compact={compact}
+                                        member={k}
                                         label={memberLabel}
                                         allowBinding={allowBinding}
                                         bindings={bindings}
@@ -841,8 +924,10 @@ export function JsonValueControl({
                                         renderArray={renderArray}
                                         onChange={change}
                                     />
-                                    <Button
-                                        tone="danger"
+                                    <JsonAction
+                                        compact={compact}
+                                        remove
+                                        label={tx("删除 / Remove ") + k}
                                         onClick={() =>
                                             onChange(
                                                 Object.fromEntries(
@@ -850,43 +935,56 @@ export function JsonValueControl({
                                                 ),
                                             )
                                         }
-                                    >
-                                        {tx("删除 / Remove ")}
-                                        {k}
-                                    </Button>
+                                    />
                                 </div>
                             );
                         })}
-                        <div className="vq-actions">
-                            <label>
-                                {tx("字段名 / Field name")}
-                                <input
-                                    aria-label={tx("{{value0}} 字段名 / Field name", { value0: label })}
-                                    value={key}
-                                    onChange={(e) => setKey(e.target.value)}
-                                />
-                            </label>
-                            <Button
-                                tone="secondary"
-                                disabled={
-                                    !key ||
-                                    Object.hasOwn(objectValue, key) ||
-                                    ["__proto__", "constructor", "prototype"].includes(key)
-                                }
-                                onClick={() => {
-                                    onChange({ ...objectValue, [key]: "" });
-                                    setKey("");
-                                }}
-                            >
-                                {tx("添加字段 / Add field")}
-                            </Button>
-                        </div>
+                        {!compact && addField}
                     </>
                 ))}
         </div>
     );
 }
+function JsonAction({
+    compact,
+    remove,
+    label,
+    disabled,
+    onClick,
+}: {
+    compact: boolean;
+    remove?: boolean;
+    label: string;
+    disabled?: boolean;
+    onClick: () => void;
+}) {
+    if (!compact)
+        return (
+            <Button tone={remove ? "danger" : "secondary"} disabled={disabled} onClick={onClick}>
+                {label}
+            </Button>
+        );
+    return (
+        <IconButton
+            tone={remove ? "danger" : "ghost"}
+            aria-label={label}
+            tooltip={label}
+            disabled={disabled}
+            onClick={onClick}
+        >
+            {remove ? (
+                <svg aria-hidden="true" width="16" height="16">
+                    <use href={`${icons}#trash`} />
+                </svg>
+            ) : (
+                <AddIcon />
+            )}
+        </IconButton>
+    );
+}
+
 function JsonArrayControl({
+    compact,
     value,
     onChange,
     label,
@@ -895,6 +993,7 @@ function JsonArrayControl({
     renderString,
     renderBoolean,
 }: {
+    compact: boolean;
     value: JsonValue[];
     onChange: (value: JsonValue) => void;
     label: string;
@@ -905,14 +1004,27 @@ function JsonArrayControl({
 }) {
     useAppLocale();
     const rows = usePrimitiveRows(value.length);
+    const addValue = (
+        <JsonAction
+            compact={compact}
+            label={tx("添加值 / Add value")}
+            onClick={() => {
+                rows.append();
+                onChange([...value, ""]);
+            }}
+        />
+    );
     // Array children are created and destroyed with the type branch; when the parent array deletes a row, surviving
     // subtrees are kept by their private keys. The index only determines the current business write position and
     // must not become the React identity at any array level.
     return (
         <>
+            {compact && addValue}
             {value.map((item, index) => (
-                <div key={rows.keys[index]}>
+                <div key={rows.keys[index]} className={compact ? "vq-json-member" : undefined}>
                     <JsonValueControl
+                        compact={compact}
+                        member={`[${index}]`}
                         value={item}
                         label={`${label}[${index}]`}
                         allowBinding={allowBinding}
@@ -923,27 +1035,18 @@ function JsonArrayControl({
                             onChange(value.map((entry, position) => (position === index ? next : entry)))
                         }
                     />
-                    <Button
-                        tone="danger"
+                    <JsonAction
+                        compact={compact}
+                        remove
+                        label={tx("删除 / Remove ") + index}
                         onClick={() => {
                             rows.remove(index);
                             onChange(value.filter((_, position) => position !== index));
                         }}
-                    >
-                        {tx("删除 / Remove ")}
-                        {index}
-                    </Button>
+                    />
                 </div>
             ))}
-            <Button
-                tone="secondary"
-                onClick={() => {
-                    rows.append();
-                    onChange([...value, ""]);
-                }}
-            >
-                {tx("添加值 / Add value")}
-            </Button>
+            {!compact && addValue}
         </>
     );
 }
@@ -953,12 +1056,14 @@ function JsonArrayControl({
  * No eval during input; contract validation runs only at Apply/save.
  */
 export function JsonField({
+    compact,
     hint,
     name,
     label,
     allowBinding = false,
     bindings,
 }: {
+    compact?: boolean;
     hint?: string;
     name: string;
     label: string;
@@ -974,6 +1079,7 @@ export function JsonField({
             render={({ field }) => (
                 <DraftFieldTarget name={field.name} group>
                     <JsonValueControl
+                        compact={compact}
                         hint={hint}
                         label={label}
                         value={(field.value === undefined ? {} : field.value) as JsonValue}

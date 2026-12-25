@@ -37,7 +37,9 @@ export function ProviderCombobox({
             read={(params, request) => providers.providers(params, request)}
             readSelected={(selected, request) => providers.provider(selected, request)}
             rowId={(item) => item.id}
-            rowLabel={(item) => `${item.name} · ${item.model}`}
+            singleLineOptions
+            columnHeaders={[tx("Provider"), tx("Model")]}
+            rowColumns={(item) => [item.name, item.model]}
             isOptionDisabled={(item) => !item.enabled}
             value={value ?? ""}
             fallbackLabel={value ? `${value} · ${tx("Selected provider is missing from this page")}` : emptyLabel}

@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Button } from "./Button";
-import { useAppLocale, type AppLanguage } from "../i18n/locale";
+import { useAppLocale } from "../i18n/locale";
 import "./desktop-controls.css";
 
 /** Host callbacks own authorization and local tool navigation. */
@@ -41,30 +41,7 @@ export function DesktopLogin({
     );
 }
 
-export function DesktopLanguageSelect({
-    labels = { language: "语言 / Language", zh: "简体中文", en: "English" },
-    language,
-    onChange,
-}: {
-    labels?: Record<AppLanguage | "language", string>;
-    language: string;
-    onChange: (language: AppLanguage) => void;
-}) {
-    return (
-        <select
-            className="vq-filter-button"
-            aria-label={labels.language}
-            value={language}
-            onChange={(event) => {
-                const next = event.target.value;
-                if (next === "zh" || next === "en") onChange(next);
-            }}
-        >
-            <option value="zh">{labels.zh}</option>
-            <option value="en">{labels.en}</option>
-        </select>
-    );
-}
+export { LanguageMenu as DesktopLanguageSelect } from "../i18n/locale-ui";
 
 export function DesktopSettingsSections({
     sections,

@@ -37,17 +37,18 @@ const required = (
 );
 
 function CapturePreview({ event }: { event: AnnotationActionEvent }) {
+    const { language } = useAppLocale();
     const headers = useMemo(() => {
         if (!event.preview?.columns)
             return [
-                { key: "label", name: "标签 / Label" },
-                { key: "value", name: "值 / Value" },
+                { key: "label", name: language === "zh" ? "标签" : "Label" },
+                { key: "value", name: language === "zh" ? "值" : "Value" },
             ];
         const { columns } = event.preview;
         return tableColumnKeys(columns).map((key, index) => ({ key, name: columns[index] ?? key }));
-    }, [event.preview]);
+    }, [event.preview, language]);
     const page = useCollectionPage({
-        sorting: { table: "captureRows", fields: { position: "原始顺序 / Original order" } },
+        sorting: { table: "captureRows", fields: { position: language === "zh" ? "原始顺序" : "Original order" } },
         queryKey: ["recording-preview", event.sessionId, event.id],
         gcTime: 0,
         queryFn: ({ pageParam }) => window.veriq.recordingPreview(event.sessionId, event.id, pageParam),
@@ -55,9 +56,15 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
     const view = { ...page.view, rows: page.data?.items ?? [] };
     return (
         <details data-testid="recording-options-preview" open>
-            <summary>数据预览 / Preview · {event.preview?.count ?? 0}</summary>
+            <summary>
+                {language === "zh" ? "数据预览" : "Preview"} · {event.preview?.count ?? 0}
+            </summary>
             {page.error && <p role="alert">{page.error.message}</p>}
-            <DataTable label="采集预览 / Capture preview" searchLabel="搜索数据 / Search rows" view={view}>
+            <DataTable
+                label={language === "zh" ? "采集预览" : "Capture preview"}
+                searchLabel={language === "zh" ? "搜索数据" : "Search rows"}
+                view={view}
+            >
                 <TableViewport className="recording-capture-scroll">
                     <Table>
                         <thead>
@@ -81,7 +88,7 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
                             {!view.rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={Math.max(1, headers.length)}>
-                                        无可见数据 / No visible rows
+                                        {language === "zh" ? "无可见数据" : "No visible rows"}
                                     </TableStateCell>
                                 </tr>
                             )}
@@ -153,9 +160,10 @@ export function AnnotationDataPanel({
             <fieldset disabled={busy || checkingColumn}>
                 {event.action !== "bindColumn" ? (
                     <>
-                        <legend>保存为数据集 / Save as dataset</legend>
+                        <legend>{language === "zh" ? "保存为数据集" : "Save as dataset"}</legend>
                         <label>
-                            {required}数据集名称 / Dataset name
+                            {required}
+                            {language === "zh" ? "数据集名称" : "Dataset name"}
                             <input
                                 ref={nameInput}
                                 data-testid="recording-options-name"
@@ -176,22 +184,24 @@ export function AnnotationDataPanel({
                                     saveOptions(name.trim(), createId, e.currentTarget);
                                 }}
                             >
-                                保存数据集草稿 / Save dataset draft
+                                {language === "zh" ? "保存数据集草稿" : "Save dataset draft"}
                             </Button>
                             <Button tone="secondary" onClick={cancel}>
-                                取消 / Cancel
+                                {language === "zh" ? "取消" : "Cancel"}
                             </Button>
                         </div>
                     </>
                 ) : (
                     <>
-                        <legend>用数据列选择下拉选项 / Select an option from a data column</legend>
+                        <legend>
+                            {language === "zh" ? "用数据列选择下拉选项" : "Select an option from a data column"}
+                        </legend>
                         <VersionPicker
                             adapter={adapter}
                             workspaceId={workspaceId}
                             kind="DATASET"
                             value={versionId}
-                            label="已发布的数据集 / Published dataset"
+                            label={language === "zh" ? "已发布的数据集" : "Published dataset"}
                             testid="recording-bind-version"
                             onChange={(id) => {
                                 setExpiredReader(undefined);
@@ -201,10 +211,15 @@ export function AnnotationDataPanel({
                             }}
                         />
                         {source && choices.data?.total === 0 && (
-                            <p role="status">请选含文本列的静态数据集 / Choose a static dataset with a text column.</p>
+                            <p role="status">
+                                {language === "zh"
+                                    ? "请选含文本列的静态数据集"
+                                    : "Choose a static dataset with a text column."}
+                            </p>
                         )}
                         <label>
-                            {required}选项值列 / Option value column
+                            {required}
+                            {language === "zh" ? "选项值列" : "Option value column"}
                             <select
                                 data-testid="recording-bind-column"
                                 required
@@ -215,7 +230,7 @@ export function AnnotationDataPanel({
                                     setSelectionError("");
                                 }}
                             >
-                                <option value="">选择列 / Choose column</option>
+                                <option value="">{language === "zh" ? "选择列" : "Choose column"}</option>
                                 {column && !(choices.data?.items ?? []).some((row) => row.id === column) && (
                                     <option value={column}>{column}</option>
                                 )}
@@ -226,15 +241,22 @@ export function AnnotationDataPanel({
                                 ))}
                             </select>
                         </label>
-                        {source && <SourceControls page={choices} label="选项值列 / Option value column" />}
+                        {source && (
+                            <SourceControls
+                                page={choices}
+                                label={language === "zh" ? "选项值列" : "Option value column"}
+                            />
+                        )}
                         {context.error && (
-                            <button type="button" onClick={context.retry}>
-                                重试列查询 / Retry columns
-                            </button>
+                            <Button tone="secondary" type="button" onClick={context.retry}>
+                                {language === "zh" ? "重试列查询" : "Retry columns"}
+                            </Button>
                         )}
                         {expiredReader && context.reader?.key && context.reader.key !== expiredReader && (
                             <p role="status">
-                                列已重新载入，请再次添加 / Column choices reloaded. Add the selection again.
+                                {language === "zh"
+                                    ? "列已重新载入，请再次添加"
+                                    : "Column choices reloaded. Add the selection again."}
                             </p>
                         )}
                         {expiredReader && !context.reader?.key && !context.error && (
@@ -254,10 +276,10 @@ export function AnnotationDataPanel({
                                 disabled={!context.reader?.key || !column || context.reader.key === expiredReader}
                                 onClick={() => void applyColumn()}
                             >
-                                添加选择步骤 / Add selection step
+                                {language === "zh" ? "添加选择步骤" : "Add selection step"}
                             </Button>
                             <Button tone="secondary" onClick={cancel}>
-                                取消 / Cancel
+                                {language === "zh" ? "取消" : "Cancel"}
                             </Button>
                         </div>
                     </>

@@ -69,8 +69,8 @@ pub async fn redeem(pool: &MySqlPool, action: &str, input: Value) -> Result<Valu
     }
     let hash = digest(&token);
     let (previous,): (Option<String>,) = sqlx::query_as(
-        "SELECT a.password_hash FROM access_links l
-        LEFT JOIN accounts a ON a.email=l.email WHERE l.token_hash=? AND l.purpose=? AND l.deleted=0
+        "SELECT a.password_hash FROM veriq_access_links l
+        LEFT JOIN veriq_accounts a ON a.email=l.email WHERE l.token_hash=? AND l.purpose=? AND l.deleted=0
         AND l.expires_at>UTC_TIMESTAMP(6) AND l.consumed_at IS NULL",
     )
     .bind(&hash)
@@ -103,7 +103,7 @@ pub async fn register_invited(
     }
     let hash = digest(token);
     if query(
-        "SELECT l.id FROM access_links l LEFT JOIN accounts a ON a.email=l.email
+        "SELECT l.id FROM veriq_access_links l LEFT JOIN veriq_accounts a ON a.email=l.email
         WHERE l.purpose='INVITE' AND l.token_hash=? AND l.deleted=0 AND l.consumed_at IS NULL
         AND l.expires_at>UTC_TIMESTAMP(6) AND a.id IS NULL",
     )
@@ -117,11 +117,11 @@ pub async fn register_invited(
     let proof = prove(password, None, false).await?;
     let mut tx = pool.begin().await?;
     let result = consume(&mut tx, &hash, "INVITE", proof).await?;
-    let uid: i64 = query_scalar("SELECT id FROM accounts WHERE public_id=?")
+    let uid: i64 = query_scalar("SELECT id FROM veriq_accounts WHERE public_id=?")
         .bind(result["accountId"].as_str().ok_or(UNAVAILABLE)?)
         .fetch_one(&mut *tx)
         .await?;
-    query("INSERT INTO account_profiles(account_id,display_name,created_by,updated_by) VALUES (?,?,?,?)")
+    query("INSERT INTO veriq_account_profiles(account_id,display_name,created_by,updated_by) VALUES (?,?,?,?)")
         .bind(uid).bind(name.trim()).bind(uid).bind(uid).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(uid)
@@ -131,7 +131,7 @@ pub async fn register_invited(
 /// Reuse the single-use path, including issuer revision and audit checks.
 pub async fn accept_for_account(db: &mut Db, uid: i64, link: i64) -> Result<()> {
     let row = query(
-        "SELECT l.token_hash,a.password_hash FROM access_links l JOIN accounts a ON a.email=l.email
+        "SELECT l.token_hash,a.password_hash FROM veriq_access_links l JOIN veriq_accounts a ON a.email=l.email
         WHERE a.id=? AND a.deleted=0 AND l.id=? AND l.purpose='INVITE' AND l.deleted=0
         AND l.expires_at>UTC_TIMESTAMP(6) AND l.consumed_at IS NULL FOR UPDATE",
     )
@@ -152,7 +152,7 @@ pub async fn accept_for_account(db: &mut Db, uid: i64, link: i64) -> Result<()> 
 async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Result<Value> {
     let link = query(
         "SELECT id,workspace_id,email,role,created_by,issuer_revision,target_revision
-        FROM access_links WHERE token_hash=? AND purpose=? AND deleted=0 AND consumed_at IS NULL
+        FROM veriq_access_links WHERE token_hash=? AND purpose=? AND deleted=0 AND consumed_at IS NULL
         AND expires_at>UTC_TIMESTAMP(6) FOR UPDATE",
     )
     .bind(hash)
@@ -168,18 +168,20 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
     let email: String = link.try_get("email")?;
     let granted: String = link.try_get("role")?;
     let account = query(
-        "SELECT id,public_id,password_hash FROM accounts WHERE email=? AND deleted=0 FOR UPDATE",
+        "SELECT id,public_id,password_hash FROM veriq_accounts WHERE email=? AND deleted=0 FOR UPDATE",
     )
     .bind(&email)
     .fetch_optional(&mut *db)
     .await?;
     let (uid, public) = if let Some(row) = account {
         let current: i64 = row.try_get("id")?;
-        if query("SELECT id FROM account_security WHERE account_id=? AND disabled=1 FOR SHARE")
-            .bind(current)
-            .fetch_optional(&mut *db)
-            .await?
-            .is_some()
+        if query(
+            "SELECT id FROM veriq_account_security WHERE account_id=? AND disabled=1 FOR SHARE",
+        )
+        .bind(current)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
         {
             return Err(DENIED);
         }
@@ -195,7 +197,7 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
             return Err(DENIED);
         }
         let public = Uuid::new_v4().to_string();
-        let uid=query("INSERT INTO accounts(public_id,email,password_hash,created_by,updated_by) VALUES (?,?,?,?,?)")
+        let uid=query("INSERT INTO veriq_accounts(public_id,email,password_hash,created_by,updated_by) VALUES (?,?,?,?,?)")
             .bind(&public).bind(email).bind(proof.replacement.as_deref().ok_or(DENIED)?).bind(issuer).bind(issuer)
             .execute(&mut *db).await?.last_insert_id() as i64;
         (uid, public)
@@ -209,7 +211,7 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
                 .ok_or(DENIED)?,
         )
         .await?;
-        query("UPDATE accounts SET password_hash=?,updated_by=? WHERE id=?")
+        query("UPDATE veriq_accounts SET password_hash=?,updated_by=? WHERE id=?")
             .bind(proof.replacement.ok_or(DENIED)?)
             .bind(uid)
             .bind(uid)
@@ -219,7 +221,7 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
         "password.reset"
     } else {
         let current: Option<(i64, i8)> = sqlx::query_as(
-            "SELECT id,deleted FROM memberships
+            "SELECT id,deleted FROM veriq_memberships
             WHERE workspace_id=? AND account_id=? FOR UPDATE",
         )
         .bind(w)
@@ -228,19 +230,19 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
         .await?;
         match current {
             Some((id, 1)) => {
-                query("UPDATE memberships SET deleted=0,revision=revision+1,role=?,updated_by=? WHERE id=?")
+                query("UPDATE veriq_memberships SET deleted=0,revision=revision+1,role=?,updated_by=? WHERE id=?")
                     .bind(granted).bind(issuer).bind(id).execute(&mut *db).await?;
             }
             Some(_) => return Err(CONFLICT),
             None => {
-                query("INSERT INTO memberships(workspace_id,account_id,role,created_by,updated_by) VALUES (?,?,?,?,?)")
+                query("INSERT INTO veriq_memberships(workspace_id,account_id,role,created_by,updated_by) VALUES (?,?,?,?,?)")
                     .bind(w).bind(uid).bind(granted).bind(issuer).bind(issuer).execute(&mut *db).await?;
             }
         }
         "invitation.accept"
     };
     let changed = query(
-        "UPDATE access_links SET consumed_at=UTC_TIMESTAMP(6),updated_by=?
+        "UPDATE veriq_access_links SET consumed_at=UTC_TIMESTAMP(6),updated_by=?
         WHERE id=? AND consumed_at IS NULL AND deleted=0 AND expires_at>UTC_TIMESTAMP(6)",
     )
     .bind(uid)
@@ -307,21 +309,21 @@ mod tests {
             .unwrap();
         let mut tx = connection.begin().await.unwrap();
         let wid = Uuid::new_v4().to_string();
-        let w = query("INSERT INTO workspaces(public_id,name) VALUES (?,'Auth journey')")
+        let w = query("INSERT INTO veriq_workspaces(public_id,name) VALUES (?,'Auth journey')")
             .bind(&wid)
             .execute(&mut *tx)
             .await
             .unwrap()
             .last_insert_id() as i64;
         let actor = query(
-            "INSERT INTO accounts(public_id,email,password_hash)
+            "INSERT INTO veriq_accounts(public_id,email,password_hash)
             VALUES (UUID(),CONCAT(UUID(),'@test.invalid'),'fixture')",
         )
         .execute(&mut *tx)
         .await
         .unwrap()
         .last_insert_id() as i64;
-        query("INSERT INTO memberships(workspace_id,account_id,role) VALUES (?,?,'ADMIN')")
+        query("INSERT INTO veriq_memberships(workspace_id,account_id,role) VALUES (?,?,'ADMIN')")
             .bind(w)
             .bind(actor)
             .execute(&mut *tx)
@@ -351,7 +353,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        let account: i64 = query_scalar("SELECT id FROM accounts WHERE email=?")
+        let account: i64 = query_scalar("SELECT id FROM veriq_accounts WHERE email=?")
             .bind(address)
             .fetch_one(&mut *tx)
             .await
@@ -369,7 +371,7 @@ mod tests {
         action!("update-member", update.clone()).unwrap();
         assert_eq!(action!("update-member", update).unwrap_err(), CONFLICT);
         query(
-            "INSERT INTO sessions(account_id,token_hash,expires_at)
+            "INSERT INTO veriq_sessions(account_id,token_hash,expires_at)
             VALUES (?,UNHEX(SHA2(UUID(),256)),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)",
         )
         .bind(account)
@@ -390,7 +392,7 @@ mod tests {
         .await
         .unwrap();
         let remaining: i64 =
-            query_scalar("SELECT COUNT(*) FROM sessions WHERE account_id=? AND deleted=0")
+            query_scalar("SELECT COUNT(*) FROM veriq_sessions WHERE account_id=? AND deleted=0")
                 .bind(account)
                 .fetch_one(&mut *tx)
                 .await

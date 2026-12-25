@@ -174,7 +174,7 @@ export function DiagnosticAttemptEvents({
                     <tr>
                         {local.header("sequence", t("eventSequence"), "vq-table-sequence")}
                         {local.header("time", t("eventTime"))}
-                        {local.header("type", t("eventType"))}
+                        {local.header("type", t("eventType"), "vq-table-compact vq-table-start")}
                         <th scope="col">{t("eventTarget")}</th>
                         {local.header("status", tx("Status"))}
                         {fieldColumns.map((column) =>
@@ -249,7 +249,7 @@ export function DiagnosticAttemptEvents({
                                 <td>
                                     <time dateTime={event.timestamp}>{timestamp(event.timestamp)}</time>
                                 </td>
-                                <td>{t(`eventTypes.${event.type}`, { defaultValue: event.type })}</td>
+                                <td>{t(`eventTypes.${event.type}`, { defaultValue: t("unknownEvent") })}</td>
                                 <td>
                                     <span data-vq-identifier>
                                         <UuidText>{target.join(" · ")}</UuidText>

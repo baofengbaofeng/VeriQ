@@ -4,9 +4,6 @@
  */
 export const agentMessages: Record<string, readonly [string, string]> = {
     "Message table {{number}}": ["消息表格 {{number}}", "Message table {{number}}"],
-    "Search message table {{number}}": ["搜索消息表格 {{number}}", "Search message table {{number}}"],
-    "Message column {{number}}": ["第 {{number}} 列", "Column {{number}}"],
-    "No message table rows.": ["消息表格没有数据。", "No message table rows."],
     "Close background tasks": ["收起后台任务", "Close background tasks"],
     "Background task results": ["后台任务列表", "Background task results"],
     "Search background tasks": ["搜索后台任务", "Search background tasks"],
@@ -14,7 +11,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     "Unable to verify the current employee.": ["无法验证当前员工身份。", "Unable to verify the current employee."],
     "Download failed": ["下载失败", "Download failed"],
     "Agent mode": ["Agent 模式", "Agent mode"],
-    "Web mode": ["网页模式", "Web mode"],
+    "Enable Agent mode": ["启用", "Enable"],
+    "Turn off Agent mode": ["关闭", "Turn off"],
     "Desktop settings": ["客户端设置", "Desktop settings"],
     "Desktop tools": ["本机工具", "Desktop tools"],
     "Test design specialist": ["测试设计", "Test design"],
@@ -163,6 +161,114 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     "Main conversation only": ["仅主对话", "Main conversation only"],
     "Refresh conversation": ["刷新会话", "Refresh conversation"],
     "Waiting for model response…": ["正在等待模型响应…", "Waiting for model response…"],
+    AI_PROVIDER_ERROR: [
+        "模型调用失败，旧记录未保存具体原因。请检查供应商连接和调用记录后重试",
+        "The model call failed without a recorded cause. Check the provider connection and call history before retrying",
+    ],
+    AI_ANALYSIS_UNAVAILABLE: [
+        "未获得可用的后台分析结果。请检查模型输出格式和运行报告访问权限",
+        "Background analysis is unavailable. Check the model output format and report access",
+    ],
+    AI_PROVIDER_TLS: [
+        "与模型服务的 TLS 握手失败。请检查代理分流、HTTPS 证书和域名，测试连接成功后再试",
+        "The TLS handshake failed. Check proxy routing, the certificate and hostname, then test the connection before retrying",
+    ],
+    AI_PROVIDER_USAGE: [
+        "模型服务未返回有效的 Token 用量。请确认适配器匹配，且网关保留流式回复末尾的用量数据",
+        "Missing or invalid token usage. Check the adapter and ensure the gateway forwards final stream usage",
+    ],
+    AI_PROVIDER_REQUEST: [
+        "模型服务拒绝了请求参数。请检查模型名称、输出上限以及流式响应和工具调用支持",
+        "The provider rejected the request. Check the model ID, output limit, streaming and tool support",
+    ],
+    AI_PROVIDER_REJECTED: [
+        "模型服务拒绝了对话请求。请核对接口地址、适配器和供应商日志",
+        "The provider rejected the chat request. Check the endpoint, adapter and provider logs",
+    ],
+    AI_OUTPUT_INVALID: [
+        "模型回复未通过校验，历史记录未保存具体原因。请重试并查看新的错误提示",
+        "The reply failed validation. No specific reason was recorded for this turn. Retry to see the latest diagnostic",
+    ],
+    AI_OUTPUT_EMPTY: [
+        "模型没有返回可显示的正文。请重试，若仍为空，请检查模型适配器和网关的正文字段",
+        "The model returned no visible answer. Retry, then check the model adapter and gateway content field",
+    ],
+    AI_OUTPUT_TOO_LONG: [
+        "模型回复超过 12,000 个字符。请让模型分段回答或只返回要点",
+        "The answer exceeded 12,000 characters. Ask for a shorter answer or split it into parts",
+    ],
+    AI_SUMMARY_TOO_LONG: [
+        "模型的公开推理摘要超过 6,000 个字符。请让模型精简摘要后重试",
+        "The public reasoning summary exceeded 6,000 characters. Ask for a shorter summary and retry",
+    ],
+    AI_OUTPUT_CONTROL: [
+        "模型回复含有不支持的控制字符。请让模型用纯文本或转义形式返回内容",
+        "The reply contained unsupported control characters. Ask for plain text or escaped characters",
+    ],
+    AI_OUTPUT_TAG: [
+        "模型回复含有私有推理标签或摘要标签格式异常。请让模型仅返回正文，并检查推理输出设置",
+        "The reply contained private reasoning tags or malformed summary tags. Ask for only the final answer and check reasoning settings",
+    ],
+    AI_OUTPUT_PROTECTED: [
+        "模型回复疑似包含凭据或受保护内容，已拦截。请让模型用占位符代替密钥、令牌或密码",
+        "The reply was blocked because it may contain credentials or protected data. Ask the model to use placeholders for keys, tokens and passwords",
+    ],
+    AI_OUTPUT_FORMAT: [
+        "模型回复格式不符合要求。请重试，若仍失败，请检查模型适配器和网关返回格式",
+        "The model returned an invalid response format. Retry, then check the model adapter and gateway response format",
+    ],
+    AI_TOOL_FORMAT: [
+        "模型返回的工具调用格式异常。请检查模型和网关是否支持当前工具调用格式",
+        "The model returned a malformed tool call. Check tool calling support in the model and gateway",
+    ],
+    AI_OUTPUT_TOKEN_LIMIT: [
+        "模型达到输出 Token 上限，回复被截断。请让模型分段回答，或检查模型输出额度设置",
+        "The model reached its output token limit. Ask for separate parts or review the model output limit",
+    ],
+    AI_PROVIDER_FILTERED: [
+        "模型服务的内容过滤器中止了回复。请核对供应商的内容策略和调用记录",
+        "The provider stopped the reply through its content filter. Check the provider’s content policy and request logs",
+    ],
+    AI_INCOMPLETE_OUTPUT: [
+        "模型回复流提前中断。请检查网络和网关超时设置，核对调用记录后再试",
+        "The response stream ended early. Check the network, gateway timeout and provider records before retrying",
+    ],
+    AI_OUTPUT_WITHHELD: [
+        "权限或配置已变化，回复已停止展示。请刷新并核对工作区权限和模型配置",
+        "Output was withheld after an access or configuration change. Refresh and check permissions and provider settings",
+    ],
+    AI_PROVIDER_CHANGED: [
+        "模型配置已变更。请刷新后确认当前供应商",
+        "Provider settings changed. Refresh and check the selected provider",
+    ],
+    AI_REQUEST_LIMIT: [
+        "预计费用超过单次上限。请缩短上下文或核对单次费用上限",
+        "Estimated cost exceeds the request limit. Shorten the context or check the spending limit",
+    ],
+    AI_BUDGET_EXCEEDED: [
+        "可用预算不足。请检查月度预算和已预留费用",
+        "Insufficient budget. Check the monthly budget and reserved costs",
+    ],
+    AI_PROVIDER_DISABLED: [
+        "未选择可用的对话模型。请在工作区启用供应商并检查 Agent 设置",
+        "No active chat model. Enable a provider and check the workspace Agent settings",
+    ],
+    AGENT_TOOL_LIMIT: [
+        "已达到本轮工具调用上限。请拆分问题后再试",
+        "The tool limit was reached. Split the question into smaller requests",
+    ],
+    AGENT_TOOL_INPUT: [
+        "工具参数无效。请提供明确的资源名称或类型",
+        "Invalid tool arguments. Specify the resource name or type",
+    ],
+    AGENT_TOOL_DENIED: [
+        "此工具或目标不在授权范围内。请检查所选运行和工作区权限",
+        "This tool or target is not authorized. Check the selected run and workspace permissions",
+    ],
+    AGENT_TOOL_FAILED: [
+        "无法读取工具结果。请检查资源是否仍可用",
+        "Could not read tool results. Check that the resource is still available",
+    ],
     "Thinking…": ["正在思考…", "Thinking…"],
     "Thinking process": ["思考过程", "Thinking process"],
     "Reasoning summary": ["推理摘要", "Reasoning summary"],

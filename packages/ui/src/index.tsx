@@ -3,11 +3,11 @@
  * stays bilingual in Chinese and English, so callers can understand the cva path.
  */
 
-import { useRef, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Button } from "./Button";
 export { Button, ButtonBase } from "./Button";
-import { DialogActions, DialogHeading, DialogSurface } from "./dialog-surface";
+import { DialogActions, DialogHeading, DialogSurface, useModalEscape } from "./dialog-surface";
 import { Tooltip } from "./Tooltip";
 export { Tooltip };
 export { UuidText, compactUuidText } from "./UuidText";
@@ -20,6 +20,7 @@ export {
     DialogHeading,
     DialogSurface,
     focusDialogOnOpen,
+    useModalEscape,
     type DialogSize,
 } from "./dialog-surface";
 /**
@@ -55,10 +56,13 @@ export function ConfirmDialog({
     cancelLabel?: string;
     confirmLabel?: string;
 }) {
+    const [open, setOpen] = useState(false);
+    const content = useRef<HTMLDivElement>(null);
+    useModalEscape(content, open ? () => setOpen(false) : undefined);
     const triggerButton = useRef<HTMLButtonElement>(null);
     const pendingConfirmation = useRef(false);
     return (
-        <Dialog.Root>
+        <Dialog.Root open={open} onOpenChange={setOpen}>
             <Dialog.Trigger asChild ref={triggerButton} disabled={disabled}>
                 {typeof trigger === "string" ? (
                     <Button
@@ -74,6 +78,7 @@ export function ConfirmDialog({
                 )}
             </Dialog.Trigger>
             <DialogSurface
+                ref={content}
                 confirmation
                 onCloseAutoFocus={(event) => {
                     if (!pendingConfirmation.current) return;
@@ -118,3 +123,4 @@ export function Section({ title, children }: { title: string; children: ReactNod
         </section>
     );
 }
+export { AttachmentPreview, AttachmentPreviewAction } from "./AttachmentPreview";

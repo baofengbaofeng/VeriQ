@@ -6,6 +6,10 @@ mod auth;
 mod client_audit;
 mod collection;
 mod component_preview;
+mod configuration;
+mod library;
+mod step_files;
+pub use configuration::import_configuration;
 mod console_plans;
 mod dashboard;
 mod database;
@@ -206,6 +210,7 @@ pub struct App {
     store: storage::Store,
     origin: String,
     signing: Option<Arc<ring::signature::Ed25519KeyPair>>,
+    settings: Arc<configuration::Cache>,
     oauth: Option<Arc<veriq_identity::oauth::Verifier>>,
     hashers: Arc<tokio::sync::Semaphore>,
 }
@@ -230,6 +235,11 @@ impl App {
             parsed.origin().ascii_serialization() == origin && origin.len() <= 768,
             "invalid origin"
         );
+        let oauth = if std::env::var_os("VERIQ_EMPLOYEE_OAUTH").is_some()
+            && query_scalar::<_,String>("SELECT source_mode FROM veriq_config_groups WHERE group_key='EMPLOYEE_OAUTH' AND deleted=0")
+                .fetch_one(&pool).await?=="deployment" {
+            veriq_identity::oauth::Verifier::configured(origin.starts_with("http://127.0.0.1:"))?.map(Arc::new)
+        } else {None};
         Ok(Self {
             pools: None,
             shutdown: shutdown::Shutdown::default(),
@@ -238,16 +248,15 @@ impl App {
             signing: None,
             pool,
             store,
-            oauth: veriq_identity::oauth::Verifier::configured(
-                origin.starts_with("http://127.0.0.1:"),
-            )?
-            .map(Arc::new),
+            settings: Default::default(),
+            oauth,
             origin,
             hashers: Arc::new(tokio::sync::Semaphore::new(4)),
         })
     }
     pub async fn serve(mut self, addr: &str) -> anyhow::Result<()> {
         doctor(&self).await?;
+        self.watch_settings("api").await?;
         self.signing = offline::key()?;
         let supervisor = self.clone();
         let stop = self.shutdown.clone();
@@ -339,6 +348,15 @@ struct Request<'a> {
     method: &'a str,
 }
 impl Request<'_> {
+    fn verifier(&self) -> Result<Arc<veriq_identity::oauth::Verifier>> {
+        if veriq_settings::managed("VERIQ_EMPLOYEE_OAUTH").is_some() {
+            return self
+                .app
+                .settings
+                .verifier(self.app.origin.starts_with("http://127.0.0.1:"));
+        }
+        self.app.oauth.clone().ok_or(UNAUTH)
+    }
     async fn verify_employee(&mut self) -> Result<()> {
         checked(
             self.headers.get_all("authorization").iter().count() <= 1,
@@ -348,7 +366,7 @@ impl Request<'_> {
             .and_then(|s| s.strip_prefix("Bearer "))
             .filter(|s| s.contains('.'))
         {
-            self.employee = Some(self.app.oauth.as_ref().ok_or(UNAUTH)?.verify(jwt).await?);
+            self.employee = Some(self.verifier()?.verify(jwt).await?);
         }
         Ok(())
     }
@@ -374,7 +392,7 @@ impl Request<'_> {
             let jwt = header(self.headers, "authorization")
                 .and_then(|s| s.strip_prefix("Bearer "))
                 .ok_or(UNAUTH)?;
-            let verified = self.app.oauth.as_ref().ok_or(UNAUTH)?.verify(jwt).await?;
+            let verified = self.verifier()?.verify(jwt).await?;
             checked(employee.session_key() == verified.session_key(), UNAUTH)?;
         }
         Ok(())
@@ -425,7 +443,21 @@ async fn http(
  let label=routes::route_label(&parts);
  tracing::info!(target:"veriq",tag="_com_request_in",event="request.started",uri=label,method=method.as_str());
  let req=Request{employee:None,app:&app,rid:&rid,headers:&headers,body:&body,query:uri.query().unwrap_or_default(),method:method.as_str()};
- let mut res=dispatch(req,&parts).await.unwrap_or_else(|e| e.render(&rid));
+ let result=if matches!(parts.as_slice(),["admin","config"]|["login"]|["logout"]|["setup"]) && !headers.contains_key("authorization"){
+    dispatch(req,&parts).await
+ }else{
+    match app.settings_context().await{
+        Ok(ctx)=>ctx.run(dispatch(req,&parts)).await,
+        Err(_) if matches!(parts.as_slice(),
+            ["runtime","attempts",_,"heartbeat"|"events"|"stop"|"complete"|"reconcile"] |
+            ["runtime","offline"|"logout"] |
+            ["workspaces",_,"attempts"|"runs",_,"cancel"] |
+            ["workspaces",_,"ai","generations",_,"cancel"]
+        ) => app.recovery_context().run(dispatch(req,&parts)).await,
+        Err(e)=>Err(e),
+    }
+ };
+ let mut res=result.unwrap_or_else(|e| e.render(&rid));
  let h=res.headers_mut();
  h.insert("x-request-id",rid.parse().unwrap());
  h.insert("x-cspanid",ctx.span_id().parse().unwrap());
@@ -465,10 +497,8 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
     let r = &req;
     match (r.method, p) {
         ("GET", ["auth", "oauth", "config"]) => Ok(response(
-            r.app
-                .oauth
-                .as_ref()
-                .ok_or(Fault(404, "OAUTH_NOT_CONFIGURED"))?
+            r.verifier()
+                .map_err(|_| Fault(404, "OAUTH_NOT_CONFIGURED"))?
                 .public(),
         )),
         ("GET", ["setup"]) => setup::status(r).await,
@@ -488,6 +518,7 @@ async fn dispatch(mut req: Request<'_>, p: &[&str]) -> Result<Response> {
             invitations::handle(r, wid, rest).await
         }
         ("POST", ["auth", "password-reset"]) => employees::request_reset(r).await,
+        (_, ["admin", "config"]) => configuration::handle(r).await,
         (_, ["admin", "users", rest @ ..]) => employees::handle(r, rest).await,
         ("POST", ["auth", "password-reset", "confirm"]) => employees::confirm(r).await,
         ("POST", ["login"]) => auth::login(r).await,

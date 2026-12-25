@@ -29,14 +29,18 @@ const ALLOWED: &[&str] = &[
     "createEvidenceConnection",
     "createExecutionPlan",
     "createGlobalUser",
+    "createLibraryFile",
+    "createLibraryVersion",
     "createProvider",
     "createRequirementCaseLink",
     "createResource",
     "createServiceAccount",
+    "createStepFile",
     "createTableQuery",
     "createTestDefect",
     "createWorkspace",
     "deleteExecutionPlan",
+    "deleteLibraryFile",
     "deleteProvider",
     "deleteRequirementCaseLink",
     "disableServiceAccount",
@@ -57,6 +61,7 @@ const ALLOWED: &[&str] = &[
     "getJob",
     "getManualExecution",
     "getNotification",
+    "getPlanStepFiles",
     "getProvider",
     "getPublishedCompiledSource",
     "getQualityDashboard",
@@ -67,7 +72,9 @@ const ALLOWED: &[&str] = &[
     "getRunDatabaseEvidence",
     "getRunReport",
     "getRunReportHeader",
+    "getRunStepFiles",
     "getRuntime",
+    "getStepFile",
     "getSystemAudit",
     "getSystemAuditOptions",
     "getTestDefect",
@@ -93,7 +100,11 @@ const ALLOWED: &[&str] = &[
     "listExecutionPlans",
     "listGenerations",
     "listGlobalUsers",
+    "listHttpDatasetConnections",
     "listInvitations",
+    "listLibraryFiles",
+    "listLibraryReferences",
+    "listLibraryVersions",
     "listManualExecutions",
     "listMembers",
     "listNotifications",
@@ -622,6 +633,50 @@ mod tests {
         assert!(build(&t, command, false).is_err());
     }
     #[test]
+    fn database_evidence_pages_keep_attempt_scope() {
+        let t = target();
+        let attempt = key();
+        let mut request = json!({
+            "operation": "getRunDatabaseEvidence",
+            "params": {"workspaceId": t.selected, "runId": key()},
+            "query": {"attemptId": attempt, "page": 3, "size": 10, "sort": "outcome:asc,createdAt:desc", "objects": "orders"}
+        });
+        let built = build(&t, request.clone(), false).unwrap();
+        let query: BTreeMap<_, _> = built.url().query_pairs().collect();
+        assert_eq!(query["attemptId"], attempt);
+        assert_eq!(query["page"], "3");
+        assert_eq!(query["size"], "10");
+        assert_eq!(query["sort"], "outcome:asc,createdAt:desc");
+        assert_eq!(query["objects"], "orders");
+        for invalid in [
+            json!({"page":0}),
+            json!({"size":101}),
+            json!({"sort":"object:asc"}),
+        ] {
+            request["query"] = invalid;
+            assert!(build(&t, request.clone(), false).is_err());
+        }
+    }
+
+    #[test]
+    fn run_history_uses_server_query_fields() {
+        let t = target();
+        let mut request = json!({
+            "operation": "listRuns",
+            "params": {"workspaceId": t.selected},
+            "query": {"page": 1, "size": 100, "q": "FAILED", "sort": "createdAt:desc", "archived": false}
+        });
+        let built = build(&t, request.clone(), false).unwrap();
+        let query: BTreeMap<_, _> = built.url().query_pairs().collect();
+        assert_eq!(query["sort"], "createdAt:desc");
+        assert_eq!(query["archived"], "false");
+        assert_eq!(query["q"], "FAILED");
+        for legacy in [json!({"order":"CREATED_DESC"}), json!({"outcome":"FAILED"})] {
+            request["query"] = legacy;
+            assert!(build(&t, request.clone(), false).is_err());
+        }
+    }
+    #[test]
     fn every_admitted_method_has_a_rust_handler_and_exact_parameter_set() {
         let spec: Value = serde_json::from_str(include_str!(
             "../../../../contracts/openapi/v1/openapi.yaml"
@@ -635,7 +690,7 @@ mod tests {
         };
         let paths = spec["paths"].as_object().unwrap();
         let rules = RULES.as_ref().unwrap();
-        assert_eq!(rules.catalog.len(), 150);
+        assert_eq!(rules.catalog.len(), 161);
         for (name, rule) in &rules.catalog {
             let path = rule.path.clone();
             assert!(path.starts_with("/api/v1/"));
@@ -723,6 +778,43 @@ mod tests {
         ] {
             assert!(build(&t, value.clone(), false).is_err(), "{value}");
         }
+    }
+    #[test]
+    fn http_dataset_connections_only_accept_scoped_page_queries() {
+        let t = target();
+        let mut request = json!({
+            "operation": "listHttpDatasetConnections",
+            "params": {"workspaceId": t.selected},
+            "query": {"page": 2, "size": 100, "q": "deaf"}
+        });
+        let built = build(&t, request.clone(), false).unwrap();
+        let query: BTreeMap<_, _> = built.url().query_pairs().collect();
+        assert_eq!(query["page"], "2");
+        assert_eq!(query["size"], "100");
+        assert_eq!(query["q"], "deaf");
+        for bad in [
+            json!({"page":0}),
+            json!({"size":101}),
+            json!({"userId":key()}),
+        ] {
+            request["query"] = bad;
+            assert!(build(&t, request.clone(), false).is_err());
+        }
+    }
+
+    #[test]
+    fn library_operations_remain_workspace_scoped() {
+        let t = target();
+        let mut list = json!({"operation":"listLibraryFiles","params":{"workspaceId":t.selected},
+            "query":{"q":"中文","source":"STEP_FILE,LIBRARY","page":1,"size":10,"reusable":true}});
+        assert!(build(&t, list.clone(), false).is_ok());
+        list["query"]["size"] = json!(101);
+        assert!(build(&t, list, false).is_err());
+        let mut drop_file = json!({"operation":"deleteLibraryFile","params":{"workspaceId":t.selected,"versionId":key()}});
+        assert!(build(&t, drop_file.clone(), false).is_ok());
+        drop_file["params"]["workspaceId"] = json!(key());
+        assert!(build(&t, drop_file, false).is_err());
+        assert!(build(&t,json!({"operation":"downloadLibraryFile","params":{"workspaceId":t.selected,"versionId":key()}}),false).is_err());
     }
     #[test]
     fn requirement_locations_and_mixed_attachments_follow_host_validation() {

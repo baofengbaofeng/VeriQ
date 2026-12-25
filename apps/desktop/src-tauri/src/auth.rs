@@ -1,7 +1,10 @@
 //! Browser authorization is bound to one private verifier and a short-lived loopback listener.
 //! The WebView never receives a code, employee bearer, verifier or callback address.
 use crate::Result;
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use reqwest::Client;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -39,6 +42,28 @@ fn parse(input: &str, port: u16, state: &str) -> Option<String> {
     .then(|| code.to_string())
 }
 
+/// Serve only the embedded page. CSP hashes cover the exact inline blocks after HTML newline normalization.
+fn callback_response() -> String {
+    let script = include_str!("auth/callback.js").replace("\r\n", "\n");
+    let style = include_str!("auth/callback.css").replace("\r\n", "\n");
+    let page = format!(
+        include_str!("auth/callback.html"),
+        script = script,
+        style = style
+    );
+    let script_hash = STANDARD.encode(Sha256::digest(script.as_bytes()));
+    let style_hash = STANDARD.encode(Sha256::digest(style.as_bytes()));
+    format!(
+        "HTTP/1.1 200 OK\r\n\
+         Cache-Control: no-store\r\n\
+         Referrer-Policy: no-referrer\r\n\
+         Content-Type: text/html; charset=utf-8\r\n\
+         Content-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
+         form-action 'none'; script-src 'sha256-{script_hash}'; style-src 'sha256-{style_hash}'\r\n\
+         Connection: close\r\n\r\n{page}"
+    )
+}
+
 async fn receive(mut stream: TcpStream, port: u16, state: &str) -> Option<String> {
     let mut data = [0u8; 8192];
     let mut size = 0;
@@ -50,7 +75,10 @@ async fn receive(mut stream: TcpStream, port: u16, state: &str) -> Option<String
         size += count;
         if data[..size].ends_with(b"\r\n\r\n") {
             let code = parse(std::str::from_utf8(&data[..size]).ok()?, port, state)?;
-            stream.write_all(b"HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\n<title>VeriQ</title><p>Return to VeriQ Desktop. / &#35831;&#36820;&#22238; VeriQ &#26700;&#38754;&#31471;&#12290;</p>").await.ok()?;
+            stream
+                .write_all(callback_response().as_bytes())
+                .await
+                .ok()?;
             return Some(code);
         }
     }
@@ -106,6 +134,25 @@ pub async fn authorize(origin: String, client: Client) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn callback_limits_content_to_embedded_assets() {
+        let response = callback_response();
+        let (headers, page) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.contains("Cache-Control: no-store"));
+        assert!(headers.contains("Referrer-Policy: no-referrer"));
+        assert!(headers.contains("default-src 'none'"));
+        assert!(!headers.contains("unsafe-"));
+        for tag in ["script", "style"] {
+            let (_, rest) = page.split_once(&format!("<{tag}>")).unwrap();
+            let (block, _) = rest.split_once(&format!("</{tag}>")).unwrap();
+            let hash = STANDARD.encode(Sha256::digest(block.as_bytes()));
+            assert!(headers.contains(&format!("{tag}-src 'sha256-{hash}'")));
+        }
+        assert!(!page.contains("src="));
+        assert!(page.contains("请返回 VeriQ 桌面端"));
+        assert!(page.contains("Return to VeriQ Desktop"));
+    }
+
     #[test]
     fn callback_checks_port_state_code_and_duplicates() {
         let code = "a".repeat(32);

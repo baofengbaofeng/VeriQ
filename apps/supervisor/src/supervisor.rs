@@ -297,6 +297,7 @@ impl Attempt<'_> {
         let mut next_command = 3u64;
         let mut pending = None;
         let mut reads = 0;
+        let mut parts = 0;
         loop {
             let now = boot_ms()?;
             if now >= deadline {
@@ -440,22 +441,35 @@ impl Attempt<'_> {
                     id,
                     version,
                     parameters,
+                    file_part,
                 } if managed.is_some()
                     && step
                     && self.observed.is_none()
                     && !reported
                     && pending.is_none()
-                    && reads < 256 =>
+                    && (if file_part.is_some() {
+                        parts < 270
+                    } else {
+                        reads < 256
+                    }) =>
                 {
                     ensure!(
                         parameters.is_object() && serde_json::to_vec(&parameters)?.len() <= 60000,
                         "invalid dataset request"
                     );
                     pending = Some(id);
-                    reads += 1;
-                    publish(
-                        &json!({"type":"DATASET_REQUEST","id":id,"version":version,"parameters":parameters}),
-                    )?;
+                    if let Some(part) = file_part {
+                        ensure!(part < 27 && parameters == json!({}), "invalid file part");
+                        parts += 1;
+                        publish(
+                            &json!({"type":"FILE_REQUEST","id":id,"version":version,"part":part}),
+                        )?;
+                    } else {
+                        reads += 1;
+                        publish(
+                            &json!({"type":"DATASET_REQUEST","id":id,"version":version,"parameters":parameters}),
+                        )?;
+                    }
                 }
                 Event::CaseResult { result }
                     if managed.is_some()

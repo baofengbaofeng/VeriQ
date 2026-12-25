@@ -44,7 +44,7 @@ await once(server, "listening");
 const worker = spawn(process.argv[2], [], {
     env: {
         ...process.env,
-        VERIQ_RECOVERY_SMTP: JSON.stringify({
+        VERIQ_SMTP: JSON.stringify({
             host: "127.0.0.1",
             port: server.address().port,
             from: "support@example.test",
@@ -101,7 +101,7 @@ try {
     await post("login", { email, password: change.newPassword });
     assert.equal(messages.length, 1);
     assert.ok(!output.includes(secret));
-    process.env.VERIQ_INVITATION_SMTP = JSON.stringify({
+    process.env.VERIQ_SMTP = JSON.stringify({
         host: "127.0.0.1",
         port: server.address().port,
         from: "support@example.test",

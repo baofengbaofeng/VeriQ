@@ -6,10 +6,10 @@ use sqlx::{Connection, SqliteConnection};
 impl Journal {
     pub async fn maintenance(&self, root: &Path) -> Result<Uuid> {
         let clean: bool = sqlx::query_scalar(
-            "SELECT NOT EXISTS(SELECT 1 FROM pending_claim)
-            AND NOT EXISTS(SELECT 1 FROM attempt_journal WHERE phase!='CLOSED')
-            AND NOT EXISTS(SELECT 1 FROM offline_queue WHERE receipt IS NULL AND deleted=0)
-            AND COALESCE((SELECT paused FROM desired_state ORDER BY id DESC LIMIT 1),0)=1",
+            "SELECT NOT EXISTS(SELECT 1 FROM veriq_pending_claim)
+            AND NOT EXISTS(SELECT 1 FROM veriq_attempt_journal WHERE phase!='CLOSED')
+            AND NOT EXISTS(SELECT 1 FROM veriq_offline_queue WHERE receipt IS NULL AND deleted=0)
+            AND COALESCE((SELECT paused FROM veriq_desired_state ORDER BY id DESC LIMIT 1),0)=1",
         )
         .fetch_one(&self.0)
         .await?;

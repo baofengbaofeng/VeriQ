@@ -105,6 +105,11 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await acknowledgeBrowserAudit(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/account");
+    const revokeAll = page.getByRole("button", { name: "Revoke all sessions and sign out", exact: true });
+    await revokeAll.click();
+    await expect(page.getByRole("dialog", { name: "Revoke all sessions and sign out" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(revokeAll).toBeFocused();
     const table = page.getByRole("table", { name: "Active sessions", exact: true });
     const currentRow = table.getByRole("row").filter({ hasText: "This session" });
     const otherRow = table.getByRole("row").filter({ hasText: "Firefox 137.0.2 / Linux" });

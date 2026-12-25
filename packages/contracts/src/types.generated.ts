@@ -2889,6 +2889,8 @@ export interface ContractDefinitions {
   CompilerDiagnosticV1?: CompilerDiagnosticV1;
   ReportDisplayV1?: ReportDisplayV1;
   DatasetSummary?: DatasetSummary;
+  FixtureSummary?: FixtureSummary;
+  AssertionSummary?: AssertionSummary;
   ElementCatalogSummary?: ElementCatalogSummary;
   CaseSummary?: CaseSummary;
   SuiteSummary?: SuiteSummary;
@@ -3442,7 +3444,7 @@ export interface DatasetHttpSource {
     kind: "PAGE" | "CURSOR";
     parameter: Key;
     next: string;
-    maxPages: number;
+    maxPages?: number;
   };
 }
 /**
@@ -4440,8 +4442,88 @@ export interface DatasetSummary {
   format: "STATIC_TABLE" | "STATIC_TREE" | "HTTP_TABLE" | "HTTP_TREE";
   fieldCount: number;
   entryCount?: number;
+  referenceCount: number;
+  latestVersionNo?: number;
+  lastModifiedBy: {
+    id: Id;
+    displayName: string;
+  };
   lastSavedAt: Timestamp;
   hasUnpublishedChanges: boolean;
+}
+/**
+ * Current draft lifetime and top-level schema property counts. References count distinct consuming resources across
+ * published versions in this workspace.
+ *
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "FixtureSummary".
+ */
+export interface FixtureSummary {
+  ttlSeconds: number;
+  inputParameterCount: number;
+  outputParameterCount: number;
+  referenceCount: number;
+  latestVersionNo?: number;
+  hasUnpublishedChanges: boolean;
+  lastSavedAt: Timestamp;
+  lastModifiedBy: {
+    id: Id;
+    displayName: string;
+  };
+}
+/**
+ * Counts and distinct types and severities in the current draft. References count distinct consuming resources across
+ * published versions in this workspace.
+ *
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "AssertionSummary".
+ */
+export interface AssertionSummary {
+  assertionCount: number;
+  parameterCount: number;
+  /**
+   * @minItems 1
+   */
+  assertionTypes: [
+    (
+      | "ui"
+      | "url"
+      | "request"
+      | "httpStatus"
+      | "requestField"
+      | "responseField"
+      | "responseSchema"
+      | "eventually"
+      | "duration"
+      | "requestCount"
+      | "template"
+    ),
+    ...(
+      | "ui"
+      | "url"
+      | "request"
+      | "httpStatus"
+      | "requestField"
+      | "responseField"
+      | "responseSchema"
+      | "eventually"
+      | "duration"
+      | "requestCount"
+      | "template"
+    )[]
+  ];
+  /**
+   * @minItems 1
+   */
+  severities: ["BLOCK" | "CONTINUE_FAIL" | "WARN", ...("BLOCK" | "CONTINUE_FAIL" | "WARN")[]];
+  referenceCount: number;
+  latestVersionNo?: number;
+  hasUnpublishedChanges: boolean;
+  lastSavedAt: Timestamp;
+  lastModifiedBy: {
+    id: Id;
+    displayName: string;
+  };
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -4501,6 +4583,8 @@ export interface ResourceDTO {
   latestVersionId?: Id;
   datasetSummary?: DatasetSummary;
   catalogSummary?: ElementCatalogSummary;
+  fixtureSummary?: FixtureSummary;
+  assertionSummary?: AssertionSummary;
   caseSummary?: CaseSummary;
   suiteSummary?: SuiteSummary;
 }
@@ -4769,7 +4853,7 @@ export interface ManualExecutionDTO {
  * via the `definition` "AttachmentChunk".
  */
 export interface AttachmentChunk {
-  purpose: "ASSISTANT" | "DEFECT" | "REQUIREMENT";
+  purpose: "ASSISTANT" | "DEFECT" | "REQUIREMENT" | "STEP_FILE";
   sizeBytes: number;
   offset: number;
   dataBase64: string;
@@ -5155,6 +5239,7 @@ export interface DatabaseEvidenceVerifyV2 {
  * via the `definition` "DatabaseEvidencePlan".
  */
 export interface DatabaseEvidencePlan {
+  connectionName?: string;
   connectionId: Id;
   attemptId: Id;
   object: string;
@@ -5167,6 +5252,7 @@ export interface DatabaseEvidencePlan {
  * via the `definition` "DatabaseEvidenceSnapshot".
  */
 export interface DatabaseEvidenceSnapshot {
+  connectionName?: string;
   connectionId: Id;
   attemptId: Id;
   object: string;
@@ -5187,7 +5273,12 @@ export interface DatabaseEvidenceSnapshot {
  * via the `definition` "DatabaseEvidencePage".
  */
 export interface DatabaseEvidencePage {
+  page: number;
+  size: number;
+  total: number;
+  totalPages: number;
   items: DatabaseEvidenceSnapshot[];
+  objectOptions?: string[];
   plans: DatabaseEvidencePlan[];
 }
 /**

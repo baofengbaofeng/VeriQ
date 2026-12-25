@@ -290,7 +290,7 @@ pub struct Versions {
 }
 impl Versions {
     pub async fn open(db: &crate::Journal) -> Result<Self> {
-        let boot:i64=sqlx::query_scalar("UPDATE snapshot_epoch SET generation=generation+1 WHERE singleton=1 AND generation<9223372036854775807 RETURNING generation").fetch_one(&db.0).await?;
+        let boot:i64=sqlx::query_scalar("UPDATE veriq_snapshot_epoch SET generation=generation+1 WHERE singleton=1 AND generation<9223372036854775807 RETURNING generation").fetch_one(&db.0).await?;
         Ok(Self { boot, sequence: 0 })
     }
     fn next(&mut self) -> Result<String> {
@@ -312,7 +312,7 @@ pub async fn register(
     snapshots: &mut Versions,
 ) -> Result<(crate::Presence, mpsc::Receiver<Call>)> {
     let stored: Option<(String, String)> =
-        sqlx::query_as("SELECT binding,settings FROM desired_state ORDER BY id DESC LIMIT 1")
+        sqlx::query_as("SELECT binding,settings FROM veriq_desired_state ORDER BY id DESC LIMIT 1")
             .fetch_optional(&db.0)
             .await?;
     let restarting = std::env::var_os("VERIQ_START_PAUSED").is_some();

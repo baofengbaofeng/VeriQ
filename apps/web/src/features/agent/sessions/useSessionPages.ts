@@ -21,6 +21,7 @@ export function useSessionPages({
         queryKey,
         queryFn,
         search,
+        refetchOnMount: "always",
         initial: { page: 1, pageSize: 100, search: "" },
     });
     const loadedParams = Array.from({ length: current.params.page }, (_, index) => ({

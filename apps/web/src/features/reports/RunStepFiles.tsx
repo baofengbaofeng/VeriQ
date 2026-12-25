@@ -1,0 +1,67 @@
+import { LibraryPreview } from "../../components/attachments/PreviewButton";
+import { useQuery } from "@tanstack/react-query";
+import { UuidText } from "@veriq/ui";
+import { Table, TableBody, TableViewport } from "../../components/table-view";
+import { tx } from "../../i18n/locale";
+import { request } from "../../transport/api";
+import { stepFilePrefix, type StepManifest } from "../../transport/step-files";
+
+export function RunStepFiles({ workspace, run }: { workspace: string; run: string }) {
+    const files = useQuery({
+        queryKey: ["workspace", workspace, "run-step-files", run],
+        queryFn: ({ signal }) =>
+            request<{ files: StepManifest }>(
+                `/workspaces/${workspace}/runs/${run}/step-files`,
+                "GET",
+                undefined,
+                signal,
+            ),
+    });
+    if (files.isError) return <p role="alert">{tx("File history unavailable")}</p>;
+    const rows = Object.entries(files.data?.files ?? {});
+    if (!rows.length) return null;
+    const title = tx("Execution input files");
+    return (
+        <section>
+            <h3>{title}</h3>
+            <TableViewport>
+                <Table aria-label={title}>
+                    <thead>
+                        <tr>
+                            <th>{tx("Step input filename")}</th>
+                            <th>{tx("Execution file version")}</th>
+                            <th>{tx("Execution file default")}</th>
+                            <th>SHA-256</th>
+                        </tr>
+                    </thead>
+                    <TableBody columns={4}>
+                        {rows.map(([path, file]) => (
+                            <tr key={path}>
+                                <td>
+                                    {file.name}
+                                    <LibraryPreview workspace={workspace} name={file.name} version={file.versionId} />
+                                </td>
+                                <td>
+                                    <UuidText>{file.versionId}</UuidText>
+                                </td>
+                                <td>
+                                    {path === stepFilePrefix + file.versionId ? (
+                                        tx("Execution file default")
+                                    ) : (
+                                        <>
+                                            <UuidText>{path.slice(stepFilePrefix.length)}</UuidText> ·{" "}
+                                            {tx("Execution file changed")}
+                                        </>
+                                    )}
+                                </td>
+                                <td>
+                                    <code>{file.sha256}</code>
+                                </td>
+                            </tr>
+                        ))}
+                    </TableBody>
+                </Table>
+            </TableViewport>
+        </section>
+    );
+}

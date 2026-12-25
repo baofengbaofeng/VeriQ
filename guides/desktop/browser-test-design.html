@@ -22,12 +22,28 @@
                     current address and offers Annotate, Record and Pause. Navigation stays within the approved
                     environment.
                 </dd>
+                <dt>Version selection and case type</dt>
+                <dd>
+                    Search for a local draft in <strong>Case</strong> or a Runtime in <strong>Run</strong>. Search published versions by name. Use <strong>Load more</strong> to extend the list or
+                    <strong>Load less</strong> to shorten it without clearing the selected version.
+                    Choosing a fixture version reveals its JSON input bindings. For a <strong>Write case</strong>,
+                    also select a <strong>Persistence checkpoint</strong>.
+                </dd>
+                <dt>Resources</dt>
+                <dd>
+                    When available, this panel uses the full design area. Select the resource kind to open its editor.
+                    Return to Case or another design panel to see the recording browser again. The recording draft stays open.
+                </dd>
                 <dt>Element tools, Catalog, Steps and Data</dt>
                 <dd>
                     Select an element in Annotate to see locators and actions appropriate to that element. Review
                     attached catalog keys and recorded steps. Native select controls offer option capture and binding to
                     a text column in a published static dataset. Simple tables and lists can be previewed and saved as
                     dataset drafts.
+                    In <strong>Steps</strong>, select <strong>Add step</strong> next to the phase where it should run.
+                    Expand a step to edit its action, observers, extractions and assertions.
+                    For a network observer, enter a field name under <strong>Query match</strong> or
+                    <strong>Body match</strong> and select <strong>+</strong>. Choose the field type and enter its value.
                 </dd>
                 <dt>Run</dt>
                 <dd>
@@ -35,6 +51,29 @@
                     suite. The panel shows diagnostics and any trial result.
                 </dd>
             </dl>
+            <h2>Confirm a data column</h2>
+            <p>
+                For a recorded dropdown, choose a published static dataset and a text column, then select Add selection
+                step. If the choices expire and the list fails to reload, use Retry columns. Once the choices reload,
+                check the column and select Add selection step again. Refreshing the list does not add a step.
+            </p>
+            <h2>Resume a draft or reuse a version</h2>
+            <p>
+                Leaving the editor waits for the latest local save. If you see DRAFT_CONFLICT, check the current edits
+                and use Copy as new draft to preserve the original. If copying fails, keep the editor open, check your
+                entries and try again. Wait for the confirmation before leaving.
+            </p>
+            <p>
+                In Case, select a Local draft and check the restored steps. If loading fails, choose Retry local
+                drafts. Use New draft for an empty draft or Copy as new draft to keep the original. If
+                a previous create request is unconfirmed, retry that request and check the cloud before
+                making a copy.
+            </p>
+            <p>
+                Refresh published versions updates the available choices. If a publication already exists for this
+                draft, check the version ID before selecting Use existing version and continue. Review
+                the published case and suite versions after completion.
+            </p>
             <h2>Record and review a synthetic form interaction</h2>
             <ol>
                 <li>
@@ -79,14 +118,26 @@
             <dl>
                 <dt>用例与录制浏览器</dt>
                 <dd>
-                    选择已发布的环境版本和业务角色，填写目标准备路径。
+                    选择已发布的环境版本和业务角色，填写目标路径。
                     浏览器显示当前地址，提供标注、录制和暂停三种模式。导航遵循环境批准的范围。
+                </dd>
+                <dt>版本选择与用例类型</dt>
+                <dd>
+                    在「用例」中搜索本机草稿，在「执行」中搜索 Runtime。版本下拉框支持按名称搜索。点击「加载更多」展开更多选项，收起列表后仍会保留已选版本。
+                    选择夹具版本后可填写夹具输入绑定（JSON）。选择「写入用例」后，还需指定「持久化检查点」。
+                </dd>
+                <dt>资源</dt>
+                <dd>
+                    如果有「资源」面板，打开后可在整个设计区选择资源类型并编辑。切回「用例」等面板后，
+                    录制浏览器会重新显示，之前的录制草稿仍会保留。
                 </dd>
                 <dt>元素工具、元素目录、步骤和数据</dt>
                 <dd>
                     标注模式下点选元素，可以查看定位候选及该元素支持的动作。可以审核目录 Key
                     和录制步骤。原生下拉框支持采集选项，或绑定已发布静态数据集的字符串列。
                     简单表格和列表可预览并保存为数据集草稿。
+                    在「步骤」中，点击目标阶段右侧的「添加步骤」。展开步骤可编辑动作、监听器、变量提取和断言。
+                    添加网络监听器后，在「查询匹配」或「请求体匹配」中填写字段名，点击右侧的「+」，再选择字段类型并填写字段值。
                 </dd>
                 <dt>执行</dt>
                 <dd>
@@ -94,11 +145,24 @@
                     进行试跑，或发布用例及套件。该面板展示诊断和已有的试跑结果。
                 </dd>
             </dl>
+            <h2>确认数据列</h2>
+            <p>
+                为录制的下拉框选择已发布的静态数据集和文本列，再点击「添加选择步骤」。
+                如果列选择过期且重新加载失败，点击「重试列查询」。列重新载入后，核对所选列，再次点击「添加选择步骤」。
+                刷新列表不会自动添加步骤。
+            </p>
+            <h2>恢复草稿与复用版本</h2>
+            <p>
+                离开编辑器时会等待最近一次本机保存完成。若出现 DRAFT_CONFLICT，核对当前修改后可选择「复制为新草稿」以保留原件。
+                复制失败时请保留编辑页面，核对输入后重试，看到成功提示再离开。
+            </p>
+            <p>在「用例」中选择「本机草稿」并核对恢复的步骤。读取失败时点击「重试读取草稿」。从空白开始可点击「新建草稿」，要保留原件则选择「复制为新草稿」。若旧版创建请求尚未确认，先重试原请求并核对云端，确认未创建后再复制。</p>
+            <p>点击「刷新已发布版本」更新可选项。若提示此草稿已有发布版本，请先核对版本 ID，再决定是否点击「使用已有版本并继续」。完成后分别检查已发布用例版本和套件版本。</p>
             <h2>录制并审核一段演示表单操作</h2>
             <ol>
                 <li>
                     登录并选择演示工作区。在<strong>用例</strong>中将标题填为<strong>员工姓名输入框冒烟检查</strong
-                    >，类型选<strong>只读用例</strong>，选择已发布的演示环境及配置好的业务角色。将目标准备路径填为
+                    >，类型选<strong>只读用例</strong>，选择已发布的演示环境及配置好的业务角色。将目标路径填为
                     <code>/</code>，点击<strong>打开录制浏览器</strong>。
                 </li>
                 <li>

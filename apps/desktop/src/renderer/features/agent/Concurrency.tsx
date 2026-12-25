@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Checkbox, UuidText } from "@veriq/ui";
-import { Button, FormDialog, useAppLocale, useTableTimestamp } from "@veriq/web/desktop";
+import { Button, StatusTag, FormDialog, useAppLocale, useTableTimestamp } from "@veriq/web/desktop";
 import type { AgentRequest, Limits, Scope, Slot, Snapshot } from "../../../shared/concurrency";
 import { cancelTarget, exchange, newerSnapshot, visibility } from "../../ipc/concurrency";
 import { OriginalReport } from "./AttemptReport";
@@ -130,8 +130,12 @@ function Resources({ initial, agent }: { initial: Limits; agent: Agent }) {
             >
                 {fields.map(([key, name, min, max]) => (
                     <label key={key}>
+                        <span className="field-required" aria-hidden="true">
+                            *
+                        </span>
                         {name}
                         <input
+                            aria-describedby={`limit-${key}`}
                             type="number"
                             min={min}
                             max={max}
@@ -140,6 +144,9 @@ function Resources({ initial, agent }: { initial: Limits; agent: Agent }) {
                             value={Number.isNaN(draft[key]) ? "" : draft[key]}
                             onChange={(event) => edit({ ...draft, [key]: event.currentTarget.valueAsNumber })}
                         />
+                        <small id={`limit-${key}`}>
+                            {label(`填写 ${min} 到 ${max} 之间的整数。`, `Enter a whole number from ${min} to ${max}.`)}
+                        </small>
                     </label>
                 ))}
                 <label>
@@ -198,13 +205,17 @@ function SlotCard({
                 <strong>
                     {label("槽位", "Slot")} {slot.slot}
                 </strong>
-                <span>{label(...states[slot.state])}</span>
+                <StatusTag
+                    tone={slot.state === "quarantined" ? "danger" : slot.state === "running" ? "accent" : "neutral"}
+                >
+                    {label(...states[slot.state])}
+                </StatusTag>
             </header>
             {slot.name && <strong>{slot.name}</strong>}
             {slot.attempt && (
                 <>
                     <div>
-                        Attempt <UuidText>{slot.attempt}</UuidText>
+                        {label("执行尝试", "Attempt")} <UuidText>{slot.attempt}</UuidText>
                     </div>
                     <div>
                         {label("时长", "Duration")} {typeof elapsed === "number" ? `${elapsed}s` : "—"}
@@ -243,7 +254,7 @@ function SlotCard({
                 </details>
             )}
             {!data.readOnly && cancelTarget(slot, slot) && (
-                <Button tone="secondary" disabled={agent.busy} onClick={() => setConfirm(slot)}>
+                <Button tone="danger" disabled={agent.busy} onClick={() => setConfirm(slot)}>
                     {label("取消任务", "Cancel task")}
                 </Button>
             )}
@@ -264,6 +275,7 @@ function SlotCard({
                 )}
                 {!target && <p role="alert">{label("槽位已变化", "Slot changed")}</p>}
                 <Button
+                    tone="danger"
                     disabled={!target}
                     pendingLabel={agent.busy ? label("请求中…", "Requesting…") : undefined}
                     onClick={async () => {

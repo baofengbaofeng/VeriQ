@@ -239,6 +239,8 @@ export function AgentPanel() {
                         const active = panel.ownerDocument.activeElement;
                         if (
                             !(active instanceof HTMLElement) ||
+                            // The toggle owns explicit close, including discarding the retained draft.
+                            trigger.current?.contains(active) ||
                             panel.contains(active) ||
                             active.closest("[data-vq-dialog]")
                         ) {

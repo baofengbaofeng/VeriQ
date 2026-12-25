@@ -160,3 +160,30 @@ test("canceling an in-flight creation still receives and releases its owned rece
     await rejected;
     assert.equal(tables.size, 0);
 });
+
+test("concurrent editor registrations share the four server writers and drop canceled waiters", async () => {
+    const { host, tables } = physicalHost();
+    const held = Promise.withResolvers<void>();
+    const original = host.create;
+    let started = 0;
+    host.create = async (...args) => {
+        started++;
+        await held.promise;
+        return original(...args);
+    };
+    const actor = boundedTables(host);
+    const signal = new AbortController().signal;
+    const reads = Array.from({ length: 6 }, () => actor.create("FORM_ROWS", [], signal));
+    const caller = new AbortController();
+    const canceled = assert.rejects(actor.create("FORM_ROWS", [], caller.signal), { name: "AbortError" });
+    await tick();
+    const beforeRelease = started;
+    caller.abort();
+    held.resolve();
+    const issued = await Promise.all(reads);
+    await canceled;
+    for (const context of issued) await actor.close(context.id);
+    assert.equal(beforeRelease, 4);
+    assert.equal(started, 6);
+    assert.equal(tables.size, 0);
+});

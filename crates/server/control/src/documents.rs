@@ -117,7 +117,7 @@ pub(super) async fn import(r: &Request<'_>, wid: &str, prior: &Access) -> Result
     let a = auth::access(&mut tx, uid, wid).await?;
     checked(a.w == prior.w && uid == prior.uid && a.edit, FORBIDDEN)?;
     query(
-        "INSERT INTO requirement_imports(workspace_id,request_id,input_hash,created_by,updated_by)
+        "INSERT INTO veriq_requirement_imports(workspace_id,request_id,input_hash,created_by,updated_by)
         VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id",
     )
     .bind(a.w)
@@ -127,7 +127,7 @@ pub(super) async fn import(r: &Request<'_>, wid: &str, prior: &Access) -> Result
     .bind(uid)
     .execute(&mut *tx)
     .await?;
-    let receipt=query("SELECT i.id,i.input_hash,v.public_id FROM requirement_imports i LEFT JOIN asset_versions v ON v.workspace_id=i.workspace_id AND v.id=i.version_id
+    let receipt=query("SELECT i.id,i.input_hash,v.public_id FROM veriq_requirement_imports i LEFT JOIN veriq_asset_versions v ON v.workspace_id=i.workspace_id AND v.id=i.version_id
         WHERE i.workspace_id=? AND i.created_by=? AND i.request_id=? AND i.deleted=0 FOR UPDATE OF i")
         .bind(a.w).bind(uid).bind(request).fetch_one(&mut *tx).await?;
     checked(
@@ -138,13 +138,13 @@ pub(super) async fn import(r: &Request<'_>, wid: &str, prior: &Access) -> Result
         did
     } else {
         let key = prepared["request"]["key"].as_str().ok_or(INVALID)?;
-        let current:Option<i64>=query_scalar("SELECT revision FROM asset_versions WHERE workspace_id=? AND asset_key=? AND kind='REQUIREMENT' ORDER BY revision DESC LIMIT 1 FOR UPDATE")
+        let current:Option<i64>=query_scalar("SELECT revision FROM veriq_asset_versions WHERE workspace_id=? AND asset_key=? AND kind='REQUIREMENT' ORDER BY revision DESC LIMIT 1 FOR UPDATE")
             .bind(a.w).bind(key).fetch_optional(&mut *tx).await?;
         prepared["request"]["expectedRevision"] = json!(current.unwrap_or(0));
         let created =
             veriq_assets::dispatch(&mut tx, a.w, uid, "import-requirement", prepared).await?;
         let did = created["id"].as_str().ok_or(BUSY)?.to_owned();
-        let updated=query("UPDATE requirement_imports i JOIN asset_versions v ON v.workspace_id=i.workspace_id AND v.public_id=? SET i.version_id=v.id WHERE i.id=? AND i.workspace_id=? AND i.version_id IS NULL")
+        let updated=query("UPDATE veriq_requirement_imports i JOIN veriq_asset_versions v ON v.workspace_id=i.workspace_id AND v.public_id=? SET i.version_id=v.id WHERE i.id=? AND i.workspace_id=? AND i.version_id IS NULL")
             .bind(&did).bind(receipt.try_get::<i64,_>("id")?).bind(a.w).execute(&mut *tx).await?;
         checked(updated.rows_affected() == 1, BUSY)?;
         audit(
@@ -175,15 +175,15 @@ async fn edit(db: &mut Db, r: &Request<'_>, a: &Access, did: &str) -> Result<Res
             && markdown.chars().count() <= 65_536,
         INVALID,
     )?;
-    let pk:i64=query_scalar("SELECT id FROM asset_versions WHERE workspace_id=? AND public_id=? AND kind='REQUIREMENT' AND deleted=0 FOR UPDATE")
+    let pk:i64=query_scalar("SELECT id FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND kind='REQUIREMENT' AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(did).fetch_one(&mut *db).await?;
-    let current:Option<i64>=query_scalar("SELECT revision FROM requirement_edits WHERE workspace_id=? AND version_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
+    let current:Option<i64>=query_scalar("SELECT revision FROM veriq_requirement_edits WHERE workspace_id=? AND version_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
         .bind(a.w).bind(pk).fetch_optional(&mut *db).await?;
     checked(
         current.unwrap_or(0) == expected_revision,
         Fault(409, "REVISION_CONFLICT"),
     )?;
-    query("INSERT INTO requirement_edits(workspace_id,version_id,revision,markdown,created_by,updated_by) VALUES(?,?,?,?,?,?)")
+    query("INSERT INTO veriq_requirement_edits(workspace_id,version_id,revision,markdown,created_by,updated_by) VALUES(?,?,?,?,?,?)")
         .bind(a.w).bind(pk).bind(expected_revision.checked_add(1).ok_or(INVALID)?).bind(markdown).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     audit(db, a.w, &a.uid.to_string(), "requirement.edit", did, r.rid).await?;
     directory::detail(db, a, did).await

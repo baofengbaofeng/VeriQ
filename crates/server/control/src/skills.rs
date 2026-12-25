@@ -33,16 +33,20 @@ struct Page {
     size: Option<i64>,
     q: String,
     manage: bool,
+    all: Option<bool>,
     kinds: String,
     sort: String,
     workspace: Option<Uuid>,
 }
 
-const JOIN: &str = " FROM skills s JOIN skill_versions v ON v.skill_id=s.id LEFT JOIN workspace_skills g ON g.version_id=v.id AND g.workspace_id=? ";
+const JOIN: &str = " FROM veriq_skills s JOIN veriq_skill_versions v ON v.skill_id=s.id LEFT JOIN veriq_workspace_skills g ON g.version_id=v.id AND g.workspace_id=? ";
 const VISIBLE: &str = "s.deleted=0 AND s.enabled=1 AND (s.created_by=? OR g.shared=1) AND COALESCE(g.enabled,1)=1 AND (v.scripted=0 OR (g.approved=1 AND (g.shared=1 OR g.review_requested=1)))";
 async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -> Result<Response> {
     let p: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     checked(p.q.chars().count() <= 200 && r.body.is_empty(), INVALID)?;
+    let all = p.all.unwrap_or(false);
+    checked(p.all.is_none() || access.is_some(), INVALID)?;
+    checked(!all || (p.page.is_none() && p.size.is_none()), INVALID)?;
     let (page, size) = collection::pagination(p.page, p.size.or(Some(25)), &p.q)?;
     collection::selection(&p.kinds, &["script", "document"])?;
     let kind = match p.kinds.as_str() {
@@ -76,39 +80,51 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
     let scope = format!(
         "{JOIN} WHERE {allowed}{kind} AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',s.code,v.name,v.description)))>0"
     );
-    let total: i64 = query_scalar(&format!("SELECT COUNT(*) {scope}"))
-        .bind(w)
-        .bind(uid)
-        .bind(p.q.trim())
-        .fetch_one(&mut *db)
-        .await?;
+    let total: Option<i64> = if all {
+        None
+    } else {
+        Some(
+            query_scalar(&format!("SELECT COUNT(*) {scope}"))
+                .bind(w)
+                .bind(uid)
+                .bind(p.q.trim())
+                .fetch_one(&mut *db)
+                .await?,
+        )
+    };
     // Only the owner may learn about other private revisions. Scope the
     // latest check to the full skill, independent of search and pagination.
     let eligibility = if access.is_none() {
-        ",CAST(NOT EXISTS(SELECT 1 FROM skill_versions newer
+        ",CAST(NOT EXISTS(SELECT 1 FROM veriq_skill_versions newer
             WHERE newer.skill_id=v.skill_id AND newer.revision>v.revision) AS SIGNED) AS latest"
     } else if p.manage {
         ",IF(g.shared=1 OR g.review_requested=1,g.id,NULL) AS grant_id"
     } else {
         ""
     };
-    let rows = query(&format!(
+    let limit = if all { "" } else { " LIMIT ? OFFSET ?" };
+    let sql = format!(
         "SELECT s.public_id AS skill,s.code,s.enabled,s.created_by,
         v.public_id,v.revision,v.name,v.description,v.scripted,v.created_at,
         g.enabled as permitted,g.shared,IF(g.shared=1 OR g.review_requested=1,g.approved,NULL) as approved,g.review_requested,
-        (SELECT COUNT(*) FROM skill_executions x WHERE x.version_id=v.id
+        (SELECT COUNT(*) FROM veriq_skill_executions x WHERE x.version_id=v.id
             AND (x.created_by=? OR x.workspace_id=?)) AS uses_count {eligibility}
-        {scope} ORDER BY {order} LIMIT ? OFFSET ?"
-    ))
-    .bind(uid)
-    .bind(w)
-    .bind(w)
-    .bind(uid)
-    .bind(p.q.trim())
-    .bind(size)
-    .bind((page - 1) * size)
-    .fetch_all(db)
-    .await?;
+        {scope} ORDER BY {order}{limit}"
+    );
+    let mut statement = query(&sql)
+        .bind(uid)
+        .bind(w)
+        .bind(w)
+        .bind(uid)
+        .bind(p.q.trim());
+    if !all {
+        statement = statement.bind(size).bind((page - 1) * size);
+    }
+    let rows = statement.fetch_all(db).await?;
+    let (size, total) = match total {
+        Some(total) => (size, total),
+        None => ((rows.len() as i64).max(1), rows.len() as i64),
+    };
     let items=rows.into_iter().map(|x| {
         let mut item=json!({
             "skillId":x.get::<String,_>("skill"),"versionId":x.get::<String,_>("public_id"),
@@ -131,7 +147,7 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
     Ok(response(collection::envelope(items, page, size, total)))
 }
 async fn owner(db: &mut Db, user: i64, code: &str, revision: i64) -> Result<Option<i64>> {
-    let row = query("SELECT id,deleted FROM skills WHERE created_by=? AND code=? FOR UPDATE")
+    let row = query("SELECT id,deleted FROM veriq_skills WHERE created_by=? AND code=? FOR UPDATE")
         .bind(user)
         .bind(code)
         .fetch_optional(&mut *db)
@@ -141,7 +157,7 @@ async fn owner(db: &mut Db, user: i64, code: &str, revision: i64) -> Result<Opti
         return Ok(None);
     };
     let key: i64 = row.get("id");
-    let prev: i64 = query_scalar("SELECT MAX(revision) FROM skill_versions WHERE skill_id=?")
+    let prev: i64 = query_scalar("SELECT MAX(revision) FROM veriq_skill_versions WHERE skill_id=?")
         .bind(key)
         .fetch_one(db)
         .await?;
@@ -172,7 +188,7 @@ pub(super) async fn account(r: &Request<'_>, user: i64, tail: &[&str]) -> Result
         let mut tx = r.app.pool.begin().await?;
         checked(auth::actor(&mut tx, r).await? == user, FORBIDDEN)?;
         let code: String = query_scalar(
-            "SELECT code FROM skills WHERE public_id=? AND created_by=? AND deleted=0 FOR UPDATE",
+            "SELECT code FROM veriq_skills WHERE public_id=? AND created_by=? AND deleted=0 FOR UPDATE",
         )
         .bind(sid)
         .bind(user)
@@ -181,7 +197,7 @@ pub(super) async fn account(r: &Request<'_>, user: i64, tail: &[&str]) -> Result
         let pk = owner(&mut tx, user, &code, c.revision)
             .await?
             .ok_or(MISSING)?;
-        query("UPDATE skills SET enabled=?,deleted=?,updated_by=? WHERE id=?")
+        query("UPDATE veriq_skills SET enabled=?,deleted=?,updated_by=? WHERE id=?")
             .bind(c.action == "ENABLE")
             .bind(c.action == "DELETE")
             .bind(user)
@@ -189,7 +205,7 @@ pub(super) async fn account(r: &Request<'_>, user: i64, tail: &[&str]) -> Result
             .execute(&mut *tx)
             .await?;
         if c.action != "ENABLE" {
-            query("UPDATE workspace_skills g JOIN skill_versions v ON g.version_id=v.id SET g.approved=0,g.shared=0,g.review_requested=0,g.updated_by=? WHERE v.skill_id=?").bind(user).bind(pk).execute(&mut *tx).await?;
+            query("UPDATE veriq_workspace_skills g JOIN veriq_skill_versions v ON g.version_id=v.id SET g.approved=0,g.shared=0,g.review_requested=0,g.updated_by=? WHERE v.skill_id=?").bind(user).bind(pk).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         return Ok(response(json!({"action":c.action})));
@@ -219,7 +235,7 @@ struct Profile {
     default_skills: Vec<Uuid>,
 }
 pub(crate) async fn current(db: &mut Db, w: i64) -> Result<Value> {
-    Ok(query_scalar("SELECT settings FROM agent_profiles WHERE workspace_id=? FOR SHARE").bind(w).fetch_optional(db).await?.unwrap_or_else(||json!({"revision":0,"name":"VeriQ","definition":"","prompt":"","autoAnalyze":false,"autoReport":true,"logs":false,"repositories":false,"database":false,"defaultSkills":[]})))
+    Ok(query_scalar("SELECT settings FROM veriq_agent_profiles WHERE workspace_id=? FOR SHARE").bind(w).fetch_optional(db).await?.unwrap_or_else(||json!({"revision":0,"name":"VeriQ","definition":"","prompt":"","autoAnalyze":false,"autoReport":true,"logs":false,"repositories":false,"database":false,"defaultSkills":[]})))
 }
 pub(super) async fn profile(
     db: &mut Db,
@@ -257,9 +273,9 @@ pub(super) async fn profile(
     p.revision += 1;
     let value = json!(p);
     if p.revision == 1 {
-        query("INSERT INTO agent_profiles(workspace_id,revision,settings,created_by,updated_by) VALUES(?,1,?,?,?)").bind(a.w).bind(&value).bind(a.uid).bind(a.uid).execute(&mut *db).await.map_err(|e|if e.as_database_error().is_some_and(|d|d.is_unique_violation()){CONFLICT}else{e.into()})?;
+        query("INSERT INTO veriq_agent_profiles(workspace_id,revision,settings,created_by,updated_by) VALUES(?,1,?,?,?)").bind(a.w).bind(&value).bind(a.uid).bind(a.uid).execute(&mut *db).await.map_err(|e|if e.as_database_error().is_some_and(|d|d.is_unique_violation()){CONFLICT}else{e.into()})?;
     } else {
-        let change=query("UPDATE agent_profiles SET revision=revision+1,settings=?,updated_by=? WHERE workspace_id=? AND revision=?").bind(&value).bind(a.uid).bind(a.w).bind(p.revision-1).execute(&mut *db).await?;
+        let change=query("UPDATE veriq_agent_profiles SET revision=revision+1,settings=?,updated_by=? WHERE workspace_id=? AND revision=?").bind(&value).bind(a.uid).bind(a.w).bind(p.revision-1).execute(&mut *db).await?;
         checked(change.rows_affected() == 1, CONFLICT)?;
     }
     audit(
@@ -315,7 +331,7 @@ async fn fetch(r: &Request<'_>, a: &Access, vid: &str, review: bool) -> Result<B
     let bytes: Vec<u8> = match row.get::<&str, _>("storage_kind") {
         "S3" if bucket(&r.app.store) => r.app.store.get(&object(vid)).await?,
         "MYSQL" => {
-            query_scalar("SELECT content FROM skill_versions WHERE id=?")
+            query_scalar("SELECT content FROM veriq_skill_versions WHERE id=?")
                 .bind(row.get::<i64, _>("id"))
                 .fetch_one(&r.app.pool)
                 .await?
@@ -342,7 +358,22 @@ pub(super) async fn workspace(
         return list(&mut *r.app.pool.acquire().await?, r, a.uid, Some(a)).await;
     }
     let vid = tail.first().ok_or(MISSING)?;
-    checked(Uuid::parse_str(vid).is_ok() && r.query.is_empty(), INVALID)?;
+    checked(Uuid::parse_str(vid).is_ok(), INVALID)?;
+    let review = r.method == "GET" && tail.len() == 1;
+    checked(!review || r.body.is_empty(), INVALID)?;
+    let file = if r.query.is_empty() {
+        None
+    } else {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct PreviewQuery {
+            file: String,
+        }
+        checked(review, INVALID)?;
+        let params: PreviewQuery = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
+        checked(package::path_ok(&params.file), INVALID)?;
+        Some(params.file)
+    };
     if let ("POST", [_, "access"]) = (r.method, tail) {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -354,7 +385,7 @@ pub(super) async fn workspace(
         let uid = auth::actor(&mut tx, r).await?;
         checked(uid == a.uid, FORBIDDEN)?;
         let now = auth::access(&mut tx, uid, wid).await?;
-        let row=query("SELECT v.id,s.created_by,v.scripted FROM skill_versions v JOIN skills s ON s.id=v.skill_id WHERE v.public_id=? AND s.deleted=0 AND s.enabled=1 FOR UPDATE").bind(vid).fetch_one(&mut *tx).await?;
+        let row=query("SELECT v.id,s.created_by,v.scripted FROM veriq_skill_versions v JOIN veriq_skills s ON s.id=v.skill_id WHERE v.public_id=? AND s.deleted=0 AND s.enabled=1 FOR UPDATE").bind(vid).fetch_one(&mut *tx).await?;
         let pk: i64 = row.get("id");
         let action = change.action.as_str();
         let event = match action {
@@ -370,13 +401,13 @@ pub(super) async fn workspace(
                 // A historical grant is not permission to review a private package.
                 // Keep workspace disablement in force across revocation and re-sharing.
                 if action == "UNSHARE" {
-                    query("UPDATE workspace_skills SET shared=0,review_requested=0,approved=0,updated_by=? WHERE workspace_id=? AND version_id=?")
+                    query("UPDATE veriq_workspace_skills SET shared=0,review_requested=0,approved=0,updated_by=? WHERE workspace_id=? AND version_id=?")
                         .bind(uid).bind(now.w).bind(pk).execute(&mut *tx).await?;
                 } else {
-                    query("INSERT INTO workspace_skills(workspace_id,version_id,shared,review_requested,created_by,updated_by)
+                    query("INSERT INTO veriq_workspace_skills(workspace_id,version_id,shared,review_requested,created_by,updated_by)
                         VALUES(?,?,?,?,?,?) AS new ON DUPLICATE KEY UPDATE
-                        approved=IF(workspace_skills.shared=1 OR workspace_skills.review_requested=1,workspace_skills.approved,0),
-                        shared=IF(new.review_requested=1,workspace_skills.shared,new.shared),
+                        approved=IF(veriq_workspace_skills.shared=1 OR veriq_workspace_skills.review_requested=1,veriq_workspace_skills.approved,0),
+                        shared=IF(new.review_requested=1,veriq_workspace_skills.shared,new.shared),
                         review_requested=new.review_requested,updated_by=new.updated_by")
                         .bind(now.w).bind(pk).bind(action=="SHARE").bind(action=="REQUEST").bind(uid).bind(uid).execute(&mut *tx).await?;
                 }
@@ -392,7 +423,7 @@ pub(super) async fn workspace(
                     action != "APPROVE" || row.get::<i8, _>("scripted") == 1,
                     INVALID,
                 )?;
-                let row=query("UPDATE workspace_skills SET enabled=?,approved=?,updated_by=? WHERE workspace_id=? AND version_id=? AND (shared=1 OR review_requested=1)")
+                let row=query("UPDATE veriq_workspace_skills SET enabled=?,approved=?,updated_by=? WHERE workspace_id=? AND version_id=? AND (shared=1 OR review_requested=1)")
                     .bind(action!="DISABLE").bind(action=="APPROVE").bind(now.uid).bind(now.w).bind(pk).execute(&mut *tx).await?;
                 checked(row.rows_affected() == 1, MISSING)?;
                 match action {
@@ -407,7 +438,6 @@ pub(super) async fn workspace(
         tx.commit().await?;
         return Ok(response(json!({"action":action})));
     }
-    let review = r.method == "GET" && tail.len() == 1;
     checked(
         review
             || (r.method == "POST" && tail.get(1) == Some(&"execute") && tail.len() == 2 && a.edit),
@@ -420,6 +450,12 @@ pub(super) async fn workspace(
     let current = auth::access(&mut tx, uid, wid).await?;
     let row = version(&mut tx, &current, vid, review).await?;
     if review {
+        // Only resolve exact keys of the authorized immutable bundle. Read large
+        // attachments on demand without expanding the initial manifest response.
+        if let Some(path) = file {
+            let bytes = package.files.get(&path).ok_or(MISSING)?;
+            return Ok(response(json!({"base64": STANDARD.encode(bytes)})));
+        }
         let preview: std::collections::BTreeMap<_, _> = package
             .files
             .iter()
@@ -460,7 +496,7 @@ pub(super) async fn workspace(
         INVALID,
     )?;
     let code = package.files.get(&input.script).ok_or(INVALID)?.clone();
-    let receipt=query("INSERT INTO skill_executions(workspace_id,version_id,state,created_by,updated_by) VALUES(?,?,'RUNNING',?,?)").bind(a.w).bind(row.get::<i64,_>("id")).bind(uid).bind(uid).execute(&mut *tx).await?.last_insert_id();
+    let receipt=query("INSERT INTO veriq_skill_executions(workspace_id,version_id,state,created_by,updated_by) VALUES(?,?,'RUNNING',?,?)").bind(a.w).bind(row.get::<i64,_>("id")).bind(uid).bind(uid).execute(&mut *tx).await?.last_insert_id();
     audit(&mut tx, a.w, &uid.to_string(), "skill.execute", vid, r.rid).await?;
     // Dropping this HTTP waiter detaches the registered task. It still owns
     // the transaction, the single invocation and its conditional writeback.
@@ -490,7 +526,7 @@ pub(crate) async fn prepare(
     let keys = match ids {
         Some(ids) => ids.clone(),
         None => {
-            let defaults:Option<Value>=query_scalar("SELECT p.settings FROM conversation_profiles p JOIN conversations c ON p.conversation_id=c.id WHERE c.workspace_id=? AND c.public_id=? AND c.created_by=? AND c.archived=0 AND c.deleted=0").bind(a.w).bind(sid).bind(a.uid).fetch_optional(&r.app.pool).await?;
+            let defaults:Option<Value>=query_scalar("SELECT p.settings FROM veriq_conversation_profiles p JOIN veriq_conversations c ON p.conversation_id=c.id WHERE c.workspace_id=? AND c.public_id=? AND c.created_by=? AND c.archived=0 AND c.deleted=0").bind(a.w).bind(sid).bind(a.uid).fetch_optional(&r.app.pool).await?;
             defaults
                 .map(|v| serde_json::from_value(v["defaultSkills"].clone()))
                 .transpose()
@@ -518,7 +554,7 @@ pub(crate) async fn apply(
     routing: &mut Value,
 ) -> Result<()> {
     let profile: Option<Value> =
-        query_scalar("SELECT settings FROM conversation_profiles WHERE conversation_id=?")
+        query_scalar("SELECT settings FROM veriq_conversation_profiles WHERE conversation_id=?")
             .bind(c)
             .fetch_optional(&mut *db)
             .await?;
@@ -546,7 +582,7 @@ pub(crate) async fn apply(
             json!({"code":row.get::<String,_>("code"),"instructions":main,"references":pages}),
         );
         refs.push(vid);
-        query("INSERT INTO skill_executions(workspace_id,version_id,conversation_id,state,created_by,updated_by) VALUES(?,?,?,'CONTEXT',?,?)").bind(a.w).bind(row.get::<i64,_>("id")).bind(c).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+        query("INSERT INTO veriq_skill_executions(workspace_id,version_id,conversation_id,state,created_by,updated_by) VALUES(?,?,?,'CONTEXT',?,?)").bind(a.w).bind(row.get::<i64,_>("id")).bind(c).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     }
     if !refs.is_empty() {
         inputs["skills"] = json!(instructions);

@@ -1,4 +1,5 @@
 import { usesHostTransport } from "../../transport/api";
+import { RuntimeRadioField } from "./RuntimeRadioField";
 import { BrowserMode } from "./BrowserMode";
 import { DeviceQuota } from "./DeviceQuota";
 import { OneTimeTokenField } from "../../components/OneTimeTokenField";
@@ -20,6 +21,7 @@ import { tx, useAppLocale } from "../../i18n/locale";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/FormDialog";
+import { Sheet } from "../../components/Sheet";
 import { TableFilters } from "../../components/TableFilters";
 import { Tooltip } from "../../components/Tooltip";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
@@ -287,9 +289,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 <td>{facts.location}</td>
                 <td>{runtime.headless == null ? "" : runtime.headless ? tx("Headless") : tx("Windowed")}</td>
                 <td>{facts.owner}</td>
-                <td>
-                    <StatusTag tone={runtimeStatusTones[runtime.status]}>{facts.status}</StatusTag>
-                </td>
+                <td>{facts.statusTag}</td>
                 <td>
                     <StatusTag tone={runtimeTrustTones[runtime.trustStatus]}>{facts.trust}</StatusTag>
                 </td>
@@ -344,16 +344,9 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                     </FormDialog>
                 ))}
             <DeviceListPanel direct={!!form} selected={tab}>
-                {(form || writable) && (
+                {form && (
                     <header className="vq-runtime-toolbar">
-                        {form ? (
-                            <h2>{tx("Registered devices")}</h2>
-                        ) : (
-                            <Button tone="primary" onClick={() => setApprovalOpen(true)}>
-                                {addIcon}
-                                {tx("New device approval")}
-                            </Button>
-                        )}
+                        <h2>{tx("Registered devices")}</h2>
                     </header>
                 )}
                 {!includeRevoked && <p>{tx("Revoked devices are excluded in the desktop app.")}</p>}
@@ -371,6 +364,14 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                     </>
                 ) : (
                     <DataTable
+                        actions={
+                            writable && (
+                                <Button tone="primary" onClick={() => setApprovalOpen(true)}>
+                                    {addIcon}
+                                    {tx("New device approval")}
+                                </Button>
+                            )
+                        }
                         label={tx("Registered devices")}
                         view={{ ...runtimes.view, rows: runtimes.data?.items ?? [] }}
                         searchLabel={tx("Search devices")}
@@ -766,29 +767,31 @@ function RuntimeEntry({
                     </RowActionSlot>
                 ))}
             <RuntimeRowButton icon="view" label={tx("View device details")} onClick={() => setDetailsOpen(true)} />
-            <FormDialog
+            <Sheet
                 open={detailsOpen}
                 onOpenChange={setDetailsOpen}
                 title={runtime.name}
-                size="large"
                 description={tx("Review the registration, sharing and trust details for this device.")}
+                resizable
             >
-                {details}
-                {detailsOpen && active && (
-                    <BrowserMode
-                        workspace={runtime.workspaceId}
-                        id={runtime.id}
-                        allowed={!archived && (canSetQuota || runtime.canManage === true)}
-                    />
-                )}
-                {detailsOpen && active && canSetQuota && (
-                    <DeviceQuota
-                        key={runtime.workspaceId + runtime.id}
-                        workspace={runtime.workspaceId}
-                        device={runtime.id}
-                    />
-                )}
-            </FormDialog>
+                <div className="vq-runtime-controls vq-runtime-details">
+                    {details}
+                    {active && (
+                        <BrowserMode
+                            workspace={runtime.workspaceId}
+                            id={runtime.id}
+                            allowed={!archived && (canSetQuota || runtime.canManage === true)}
+                        />
+                    )}
+                    {active && canSetQuota && (
+                        <DeviceQuota
+                            key={runtime.workspaceId + runtime.id}
+                            workspace={runtime.workspaceId}
+                            device={runtime.id}
+                        />
+                    )}
+                </div>
+            </Sheet>
             <FormDialog
                 open={!!selectedSetting}
                 onOpenChange={(open) => {
@@ -803,39 +806,6 @@ function RuntimeEntry({
                 {controls}
             </FormDialog>
         </RowActions>
-    );
-}
-
-function RuntimeRadioField({
-    id,
-    label,
-    hint,
-    children,
-}: {
-    id: string;
-    label: string;
-    hint: string;
-    children: ReactNode;
-}) {
-    return (
-        <div
-            className="vq-runtime-radio-field"
-            role="radiogroup"
-            aria-labelledby={id}
-            aria-describedby={`${id}-hint`}
-            aria-required="true"
-        >
-            <span id={id} className="vq-field-label">
-                <span className="vq-field-required" aria-hidden="true">
-                    *
-                </span>
-                {label}
-            </span>
-            <div className="vq-runtime-radio-options">{children}</div>
-            <span id={`${id}-hint`} className="vq-field-hint">
-                {hint}
-            </span>
-        </div>
     );
 }
 
@@ -861,6 +831,7 @@ function deviceLabels(runtime: Runtime) {
 }
 function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
     const { location, owner, status, trust, sharing } = deviceLabels(runtime);
+    const statusTag = <StatusTag tone={runtimeStatusTones[runtime.status]}>{status}</StatusTag>;
     const lastSeen = runtime.lastSeenAt && <time dateTime={runtime.lastSeenAt}>{timestamp(runtime.lastSeenAt)}</time>;
     const details = (
         <DetailTable
@@ -873,7 +844,7 @@ function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
                 },
                 { label: tx("Device location"), value: location },
                 { label: tx("Device owner type"), value: owner },
-                { label: tx("Status"), value: status },
+                { label: tx("Status"), value: statusTag },
                 { label: tx("Current trust"), value: trust },
                 { label: tx("Sharing"), value: sharing },
                 { label: tx("Last seen"), value: lastSeen },
@@ -883,17 +854,19 @@ function deviceFacts(runtime: Runtime, timestamp: (value: string) => string) {
                 },
                 {
                     label: tx("Operating system and architecture"),
-                    value: runtime.capabilities.os && `${runtime.capabilities.os} / ${runtime.capabilities.arch}`,
+                    value: runtime.capabilities.os
+                        ? `${runtime.capabilities.os} / ${runtime.capabilities.arch}`
+                        : tx("Not reported"),
                 },
                 { label: tx("Reported engine version"), value: runtime.capabilities.engineVersion },
                 {
                     label: tx("Reported browsers"),
-                    value: runtime.capabilities.browsers.join(", ") || tx("no browsers"),
+                    value: runtime.capabilities.browsers.join(", ") || tx("Not reported"),
                 },
             ]}
         />
     );
-    return { location, owner, status, trust, sharing, lastSeen, details };
+    return { location, owner, statusTag, trust, sharing, lastSeen, details };
 }
 
 function RuntimeRowButton({ icon, label, ...button }: ButtonProps & { icon: string; label: string }) {
@@ -934,12 +907,6 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
         <section aria-label={tx("Deployment service accounts")}>
             {!workspace.archived && (
                 <>
-                    <header className="vq-runtime-toolbar">
-                        <Button tone="primary" disabled={a.busy} onClick={() => setCreateOpen(true)}>
-                            {addIcon}
-                            {tx("Create service account")}
-                        </Button>
-                    </header>
                     <FormDialog
                         open={createOpen}
                         onOpenChange={setCreateOpen}
@@ -998,6 +965,14 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
             )}
             {accounts.error && <Notice error={accounts.error.message} />}
             <DataTable
+                actions={
+                    !workspace.archived && (
+                        <Button tone="primary" disabled={a.busy} onClick={() => setCreateOpen(true)}>
+                            {addIcon}
+                            {tx("Create service account")}
+                        </Button>
+                    )
+                }
                 label={tx("Deployment service accounts")}
                 view={{ ...accounts.view, rows: accounts.data?.items ?? [] }}
                 searchLabel={tx("Search deployment accounts")}
@@ -1222,11 +1197,6 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                         copyError={tx("Could not copy the enrollment token.")}
                     />
                 )}
-                <DialogActions>
-                    <Button tone="secondary" onClick={() => setToken("")}>
-                        {tx("Dismiss token")}
-                    </Button>
-                </DialogActions>
             </FormDialog>
             <Notice error={a.error} />
         </section>

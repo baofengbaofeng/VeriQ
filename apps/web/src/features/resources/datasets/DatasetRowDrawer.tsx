@@ -10,6 +10,16 @@ import { Field } from "../../../components/Field";
 import { Sheet } from "../../../components/Sheet";
 import { tx } from "../../../i18n/locale";
 import { ParentNodeCombobox } from "../catalog/ParentNodeCombobox";
+import { DatasetBooleanSelect } from "./DatasetBooleanSelect";
+
+const valueHints = {
+    string: "Dataset string hint",
+    number: "Dataset number hint",
+    integer: "Dataset integer hint",
+    boolean: "Dataset boolean hint",
+    object: "Dataset object hint",
+    array: "Dataset array hint",
+} satisfies Record<DataFieldV2["type"], string>;
 
 type ValueInput = { enabled: boolean; text: string; nullValue: boolean };
 function decode(field: DataFieldV2, input: ValueInput): JsonValue {
@@ -105,7 +115,6 @@ export function DatasetRowDrawer({
     return (
         <Sheet
             open={open}
-            size="narrow"
             resizable
             onOpenChange={(open) => {
                 if (!open) dismiss();
@@ -128,7 +137,13 @@ export function DatasetRowDrawer({
                     if (!apply(row)) setUnavailable(true);
                 }}
             >
-                <Field label={tx("数据行 Key / Row key")} required htmlFor={`${id}-key`} invalid={invalidKey}>
+                <Field
+                    label={tx("数据行 Key / Row key")}
+                    hint={tx("Dataset row key hint")}
+                    required
+                    htmlFor={`${id}-key`}
+                    invalid={invalidKey}
+                >
                     <input
                         id={`${id}-key`}
                         value={key}
@@ -143,7 +158,7 @@ export function DatasetRowDrawer({
                 </Field>
                 {tree && (
                     <>
-                        <Field label={tx("Parent node")} htmlFor={`${id}-parent`}>
+                        <Field label={tx("Parent node")} hint={tx("Dataset parent hint")} htmlFor={`${id}-parent`}>
                             <ParentNodeCombobox
                                 id={`${id}-parent`}
                                 value={parentKey}
@@ -152,7 +167,13 @@ export function DatasetRowDrawer({
                                 onChange={setParentKey}
                             />
                         </Field>
-                        <Field label={tx("Sibling order")} required htmlFor={`${id}-order`} invalid={invalidOrder}>
+                        <Field
+                            label={tx("Sibling order")}
+                            hint={tx("Dataset order hint")}
+                            required
+                            htmlFor={`${id}-order`}
+                            invalid={invalidOrder}
+                        >
                             <input
                                 id={`${id}-order`}
                                 type="number"
@@ -180,16 +201,18 @@ export function DatasetRowDrawer({
                         <div key={name}>
                             <Field
                                 label={name}
+                                hint={tx(valueHints[field.type])}
                                 required={field.required}
                                 htmlFor={fieldId}
                                 invalid={!disabled && invalidValues.has(name)}
                             >
                                 {field.type === "boolean" ? (
-                                    <Checkbox
+                                    <DatasetBooleanSelect
                                         id={fieldId}
-                                        checked={input.text === "true"}
+                                        label={name}
+                                        value={input.text === "true"}
                                         disabled={disabled}
-                                        onChange={(event) => patch(name, { text: String(event.target.checked) })}
+                                        onChange={(value) => patch(name, { text: String(value) })}
                                     />
                                 ) : field.type === "string" || field.type === "object" || field.type === "array" ? (
                                     <textarea
@@ -213,25 +236,39 @@ export function DatasetRowDrawer({
                                 )}
                             </Field>
                             {(!field.required || field.nullable) && (
-                                <div className="vq-dataset-row-flags">
+                                <div className="vq-dataset-field-options vq-dataset-row-flags">
                                     {!field.required && (
-                                        <label className="vq-check">
-                                            <Checkbox
-                                                checked={input.enabled}
-                                                onChange={(event) => patch(name, { enabled: event.target.checked })}
-                                            />
-                                            {tx("Include value")}
-                                        </label>
+                                        <div>
+                                            <label className="vq-check">
+                                                <Checkbox
+                                                    aria-describedby={`${fieldId}-include`}
+                                                    checked={input.enabled}
+                                                    onChange={(event) => patch(name, { enabled: event.target.checked })}
+                                                />
+                                                {tx("Include value")}
+                                            </label>
+                                            <span className="vq-field-hint" id={`${fieldId}-include`}>
+                                                {tx("Dataset include hint")}
+                                            </span>
+                                        </div>
                                     )}
                                     {field.nullable && (
-                                        <label className="vq-check">
-                                            <Checkbox
-                                                disabled={!input.enabled}
-                                                checked={input.nullValue}
-                                                onChange={(event) => patch(name, { nullValue: event.target.checked })}
-                                            />
-                                            {tx("Set to null")}
-                                        </label>
+                                        <div>
+                                            <label className="vq-check">
+                                                <Checkbox
+                                                    aria-describedby={`${fieldId}-null`}
+                                                    disabled={!input.enabled}
+                                                    checked={input.nullValue}
+                                                    onChange={(event) =>
+                                                        patch(name, { nullValue: event.target.checked })
+                                                    }
+                                                />
+                                                {tx("Set to null")}
+                                            </label>
+                                            <span className="vq-field-hint" id={`${fieldId}-null`}>
+                                                {tx("Dataset null hint")}
+                                            </span>
+                                        </div>
                                     )}
                                 </div>
                             )}

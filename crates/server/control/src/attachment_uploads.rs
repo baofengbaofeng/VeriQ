@@ -28,6 +28,8 @@ pub(super) enum Purpose {
     Defect,
     Assistant,
     Requirement,
+    #[serde(rename = "STEP_FILE")]
+    StepFile,
 }
 impl Purpose {
     fn name(self) -> &'static str {
@@ -35,6 +37,7 @@ impl Purpose {
             Self::Defect => "DEFECT",
             Self::Assistant => "ASSISTANT",
             Self::Requirement => "REQUIREMENT",
+            Self::StepFile => "STEP_FILE",
         }
     }
     fn scope(self, uid: i64, upload: Uuid, size: usize, offset: usize) -> String {
@@ -78,8 +81,8 @@ pub(super) async fn put(r: &Request<'_>, wid: &str, id: &str) -> Result<Response
     // Serialize quota reservations per member across all API replicas.
     if chunk.offset == 0 {
         query(
-            "SELECT id FROM memberships WHERE account_id=? AND workspace_id=(
-            SELECT id FROM workspaces WHERE public_id=?) FOR UPDATE",
+            "SELECT id FROM veriq_memberships WHERE account_id=? AND workspace_id=(
+            SELECT id FROM veriq_workspaces WHERE public_id=?) FOR UPDATE",
         )
         .bind(uid)
         .bind(wid)
@@ -92,7 +95,7 @@ pub(super) async fn put(r: &Request<'_>, wid: &str, id: &str) -> Result<Response
     let purpose = chunk.purpose.name();
     if chunk.offset == 0 {
         query(
-            "INSERT INTO attachment_uploads
+            "INSERT INTO veriq_attachment_uploads
             (workspace_id,public_id,purpose,size_bytes,expires_at,created_by,updated_by)
             VALUES(?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,?,?) ON DUPLICATE KEY UPDATE id=id",
         )
@@ -106,7 +109,7 @@ pub(super) async fn put(r: &Request<'_>, wid: &str, id: &str) -> Result<Response
         .await?;
         let quota = query(
             "SELECT COUNT(*) file_count, CAST(COALESCE(SUM(size_bytes),0) AS SIGNED) reserved_bytes
-            FROM attachment_uploads
+            FROM veriq_attachment_uploads
             WHERE workspace_id=? AND created_by=? AND expires_at>UTC_TIMESTAMP(6)",
         )
         .bind(a.w)
@@ -119,7 +122,7 @@ pub(super) async fn put(r: &Request<'_>, wid: &str, id: &str) -> Result<Response
             Fault(429, "ATTACHMENT_BUSY"),
         )?;
     }
-    let row = query("SELECT id,purpose,size_bytes,received_bytes FROM attachment_uploads
+    let row = query("SELECT id,purpose,size_bytes,received_bytes FROM veriq_attachment_uploads
         WHERE workspace_id=? AND created_by=? AND public_id=? AND expires_at>UTC_TIMESTAMP(6) FOR UPDATE")
         .bind(a.w).bind(uid).bind(id).fetch_one(&mut *tx).await?;
     let key: i64 = row.try_get("id")?;
@@ -136,7 +139,7 @@ pub(super) async fn put(r: &Request<'_>, wid: &str, id: &str) -> Result<Response
     if chunk.offset == received {
         let sealed = veriq_assets::seal_upload_chunk(a.w, &scope, &bytes)?;
         query(
-            "INSERT INTO attachment_chunks (upload_id,byte_offset,sealed,created_by,updated_by)
+            "INSERT INTO veriq_attachment_chunks (upload_id,byte_offset,sealed,created_by,updated_by)
             VALUES(?,?,?,?,?)",
         )
         .bind(key)
@@ -147,7 +150,7 @@ pub(super) async fn put(r: &Request<'_>, wid: &str, id: &str) -> Result<Response
         .execute(&mut *tx)
         .await?;
         received += bytes.len();
-        query("UPDATE attachment_uploads SET received_bytes=?,updated_by=? WHERE id=?")
+        query("UPDATE veriq_attachment_uploads SET received_bytes=?,updated_by=? WHERE id=?")
             .bind(received as i32)
             .bind(uid)
             .bind(key)
@@ -155,7 +158,7 @@ pub(super) async fn put(r: &Request<'_>, wid: &str, id: &str) -> Result<Response
             .await?;
     } else {
         let sealed: Vec<u8> = query_scalar(
-            "SELECT sealed FROM attachment_chunks WHERE upload_id=? AND byte_offset=?",
+            "SELECT sealed FROM veriq_attachment_chunks WHERE upload_id=? AND byte_offset=?",
         )
         .bind(key)
         .bind(chunk.offset as i32)
@@ -207,8 +210,8 @@ impl Reference {
             INVALID,
         )?;
         let chunks = query(
-            "SELECT u.size_bytes,c.byte_offset,c.sealed FROM attachment_uploads u
-            JOIN attachment_chunks c ON c.upload_id=u.id
+            "SELECT u.size_bytes,c.byte_offset,c.sealed FROM veriq_attachment_uploads u
+            JOIN veriq_attachment_chunks c ON c.upload_id=u.id
             WHERE u.workspace_id=? AND u.created_by=? AND u.public_id=? AND u.purpose=?
               AND u.expires_at>UTC_TIMESTAMP(6) AND u.received_bytes=u.size_bytes
             ORDER BY c.byte_offset",
@@ -280,7 +283,7 @@ pub(super) async fn resolve<T: DeserializeOwned + Send + 'static>(
 }
 
 pub(super) async fn expire(pool: &MySqlPool) -> Result<u64> {
-    Ok(query("DELETE FROM attachment_uploads WHERE expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at,id LIMIT 8")
+    Ok(query("DELETE FROM veriq_attachment_uploads WHERE expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at,id LIMIT 8")
         .execute(pool).await?.rows_affected())
 }
 

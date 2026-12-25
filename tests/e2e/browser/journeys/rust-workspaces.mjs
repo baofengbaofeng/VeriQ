@@ -142,7 +142,7 @@ try {
     await first.getByRole("dialog").locator("button[type=submit]").click();
     assert.equal((await issuing).status(), 201);
     await success(first);
-    const url = await first.locator("input.vq-invite-link").inputValue();
+    const url = await first.getByRole("textbox", { name: /^(?:邀请链接|Invitation link)$/ }).inputValue();
     assert.ok(url.startsWith(baseURL + "/invitations/accept#token=vq_link_"));
     const guest = await browser.newContext({ baseURL, locale: "en-US" });
     try {
@@ -211,7 +211,8 @@ try {
     const secretInput = first.locator(".vq-one-time-token input");
     await expect(secretInput).toBeVisible();
     assert.ok(/^[a-f0-9]{64}$/.test(await secretInput.inputValue()));
-    await button(first, /^(?:关闭令牌|Dismiss token)$/).click();
+    const delivery = first.getByRole("dialog", { name: /^(?:设备登记令牌已签发|Enrollment token issued)$/ });
+    await button(delivery, /^(?:关闭|Close)$/).click();
     await expect(secretInput).toHaveCount(0);
     await button(serviceRow, disableLabel).click();
     const confirm = first.locator('[role="alertdialog"],[role="dialog"]').filter({ has: button(first, disableLabel) });
@@ -222,6 +223,49 @@ try {
     await expect(serviceRow).toBeVisible();
     await expect(button(serviceRow, issueLabel)).toHaveCount(0);
     console.log("PASS React deployment account creation, one-time credential dismissal and persistent disable");
+    {
+        await first.goto("/workspaces?tab=attachments");
+        const table = first.locator("table.vq-library-table");
+        const name = "loop-" + randomUUID() + ".txt";
+        const row = table.getByRole("row").filter({ hasText: name });
+        const dialog = first.getByRole("dialog");
+        const remove = /^(清理未引用附件|Clean up unused file)$/;
+        for (const [version, label] of [
+            ["V1", /^(上传附件|Upload attachment)$/],
+            ["V2", /^(上传新版本|Upload new version)$/],
+        ]) {
+            await button(version === "V1" ? first : row, label).click();
+            await dialog.locator('input[type="file"]').setInputFiles({
+                name,
+                mimeType: "text/plain",
+                buffer: Buffer.from("Acceptance " + version),
+            });
+            await button(dialog, label).click();
+            await success(first);
+            await expect(row.getByRole("cell", { name: version, exact: true })).toBeVisible();
+        }
+        await button(row, /^(版本历史|Version history)$/).click();
+        for (const version of ["V1", "V2"])
+            await expect(dialog.getByRole("cell", { name: version, exact: true })).toBeVisible();
+        await first.keyboard.press("Escape");
+        await button(row, remove).click();
+        await button(dialog, /^(取消|Cancel)$/).click();
+        await expect(row).toBeVisible();
+        await button(row, remove).click();
+        const removal = first.waitForResponse(
+            (r) => r.request().method() === "DELETE" && r.url().includes("/attachment-library/"),
+        );
+        await button(dialog, remove).click();
+        assert.equal((await removal).status(), 200);
+        await success(first);
+        await expect(row).toHaveCount(0);
+        const reload = first.waitForResponse((r) => r.url().includes("/attachment-library?"));
+        await first.reload();
+        assert.equal((await reload).status(), 200);
+        await expect(table).toBeVisible();
+        await expect(row).toHaveCount(0);
+        console.log("PASS real multi-version attachment upload, history, cancel, cleanup and reload");
+    }
     await first.goto("/notifications");
     await expect(first.locator(".vq-notification-table")).toBeVisible();
     await expect(first.locator(".vq-notification-empty [role=alert]")).toHaveCount(0);

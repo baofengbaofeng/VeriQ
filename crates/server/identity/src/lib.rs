@@ -166,9 +166,9 @@ fn digest(value: &str) -> Vec<u8> {
 
 async fn require_admin(db: &mut Db, w: i64, actor: i64) -> Result<i64> {
     query_scalar(
-        "SELECT m.revision FROM effective_memberships m JOIN accounts a ON a.id=m.account_id
-        JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=?
-        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_members')) AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
+        "SELECT m.revision FROM veriq_effective_memberships m JOIN veriq_accounts a ON a.id=m.account_id
+        JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=?
+        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_members')) AND NOT EXISTS(SELECT 1 FROM veriq_account_security s WHERE s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
     )
     .bind(w)
     .bind(actor)
@@ -183,9 +183,9 @@ async fn target(
     actor: i64,
     request: Target,
 ) -> Result<(i64, i64, String, String)> {
-    let row=query("SELECT m.id,m.account_id,m.revision,m.role,a.email FROM memberships m
-        JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=? AND a.public_id=? AND m.deleted=0
-        AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM ci_tokens c WHERE c.membership_id=m.id) FOR UPDATE")
+    let row=query("SELECT m.id,m.account_id,m.revision,m.role,a.email FROM veriq_memberships m
+        JOIN veriq_accounts a ON a.id=m.account_id WHERE m.workspace_id=? AND a.public_id=? AND m.deleted=0
+        AND a.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_ci_tokens c WHERE c.membership_id=m.id) FOR UPDATE")
         .bind(w).bind(request.account_id.to_string()).fetch_one(db).await?;
     let uid: i64 = row.try_get("account_id")?;
     if uid == actor || row.try_get::<&str, _>("role")? == "OWNER" {
@@ -206,8 +206,8 @@ async fn target(
 // This recovery path excludes administrators, service accounts and shared accounts.
 async fn recoverable(db: &mut Db, w: i64, uid: i64, revision: i64) -> Result<()> {
     if query(
-        "SELECT a.id FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id
-          LEFT JOIN account_security s ON s.account_id=a.id WHERE a.id=? AND a.deleted=0
+        "SELECT a.id FROM veriq_accounts a LEFT JOIN veriq_account_profiles p ON p.account_id=a.id
+          LEFT JOIN veriq_account_security s ON s.account_id=a.id WHERE a.id=? AND a.deleted=0
           AND IFNULL(s.disabled,0)=0 AND IFNULL(p.system_admin,0)=0 FOR SHARE",
     )
     .bind(uid)
@@ -218,7 +218,7 @@ async fn recoverable(db: &mut Db, w: i64, uid: i64, revision: i64) -> Result<()>
         return Err(DENIED);
     }
     let memberships: Vec<(i64, i64, String)> = sqlx::query_as(
-        "SELECT workspace_id,revision,role FROM memberships
+        "SELECT workspace_id,revision,role FROM veriq_memberships
         WHERE account_id=? AND deleted=0 FOR UPDATE",
     )
     .bind(uid)
@@ -270,8 +270,8 @@ async fn issue(
         let email = email(&request.email)?;
         role(&request.role)?;
         let member: Option<i64> = query_scalar(
-            "SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id
-            WHERE m.workspace_id=? AND a.email=? AND (m.deleted=0 OR EXISTS(SELECT 1 FROM membership_suspensions ms
+            "SELECT m.id FROM veriq_memberships m JOIN veriq_accounts a ON a.id=m.account_id
+            WHERE m.workspace_id=? AND a.email=? AND (m.deleted=0 OR EXISTS(SELECT 1 FROM veriq_membership_suspensions ms
             WHERE ms.membership_id=m.id AND ms.workspace_id=m.workspace_id AND ms.revision=m.revision AND ms.deleted=0 FOR SHARE)) FOR SHARE",
         )
         .bind(w)
@@ -289,13 +289,13 @@ async fn issue(
         recoverable(db, w, uid, revision).await?;
         ("RESET", email, role, Some(revision), 1)
     };
-    query("UPDATE access_links SET deleted=1,updated_by=? WHERE workspace_id=? AND email=? AND purpose=?
+    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE workspace_id=? AND email=? AND purpose=?
         AND consumed_at IS NULL AND deleted=0")
         .bind(actor).bind(w).bind(&email).bind(purpose).execute(&mut *db).await?;
     let id = Uuid::new_v4();
     let code = token("vq_link_");
     query(
-        "INSERT INTO access_links (workspace_id,public_id,purpose,email,role,token_hash,expires_at,
+        "INSERT INTO veriq_access_links (workspace_id,public_id,purpose,email,role,token_hash,expires_at,
         issuer_revision,target_revision,created_by,updated_by)
         VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL ? HOUR,?,?,?,?)",
     )
@@ -328,7 +328,7 @@ async fn edit(
     if new_role == Some(&current) {
         return Err(CONFLICT);
     }
-    query("UPDATE memberships SET role=COALESCE(?,role),deleted=?,revision=revision+1,updated_by=? WHERE id=?")
+    query("UPDATE veriq_memberships SET role=COALESCE(?,role),deleted=?,revision=revision+1,updated_by=? WHERE id=?")
         .bind(new_role).bind(new_role.is_none()).bind(actor).bind(id).execute(db).await?;
     Ok(json!({"accountId":public,"revision":revision+1,"removed":new_role.is_none()}))
 }
@@ -355,7 +355,7 @@ async fn create_service(db: &mut Db, w: i64, actor: i64, request: CreateService)
     // Interactive authentication requires a valid Argon2 PHC string. No password hash exists
     // for a service principal, and reserved addresses cannot be used for invitation or reset.
     let account = query(
-        "INSERT INTO accounts(public_id,email,password_hash,created_by,updated_by)
+        "INSERT INTO veriq_accounts(public_id,email,password_hash,created_by,updated_by)
         VALUES (?,?,'SERVICE_DISABLED',?,?)",
     )
     .bind(uid.to_string())
@@ -366,7 +366,7 @@ async fn create_service(db: &mut Db, w: i64, actor: i64, request: CreateService)
     .await?
     .last_insert_id();
     let membership = query(
-        "INSERT INTO memberships(workspace_id,account_id,role,created_by,updated_by)
+        "INSERT INTO veriq_memberships(workspace_id,account_id,role,created_by,updated_by)
         VALUES (?,?,'EDITOR',?,?)",
     )
     .bind(w)
@@ -378,7 +378,7 @@ async fn create_service(db: &mut Db, w: i64, actor: i64, request: CreateService)
     .last_insert_id();
     let id = Uuid::new_v4();
     let credential = token("vq_ci_");
-    query("INSERT INTO ci_tokens(workspace_id,public_id,membership_id,name,token_hash,scopes,expires_at,
+    query("INSERT INTO veriq_ci_tokens(workspace_id,public_id,membership_id,name,token_hash,scopes,expires_at,
         created_by,updated_by) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL ? HOUR,?,?)")
         .bind(w).bind(id.to_string()).bind(membership).bind(request.name).bind(digest(&credential))
         .bind(json!(request.scopes)).bind(request.expires_in_hours).bind(actor).bind(actor).execute(db).await?;
@@ -387,11 +387,11 @@ async fn create_service(db: &mut Db, w: i64, actor: i64, request: CreateService)
 
 async fn revoke(db: &mut Db, w: i64, actor: i64, request: Revoke, service: bool) -> Result<Value> {
     let sql = if service {
-        "UPDATE ci_tokens c JOIN memberships m ON c.membership_id=m.id AND c.workspace_id=m.workspace_id
+        "UPDATE veriq_ci_tokens c JOIN veriq_memberships m ON c.membership_id=m.id AND c.workspace_id=m.workspace_id
         SET c.deleted=1,m.deleted=1,m.revision=m.revision+1,c.updated_by=?,m.updated_by=?
         WHERE c.workspace_id=? AND c.public_id=? AND c.deleted=0"
     } else {
-        "UPDATE access_links SET deleted=1,updated_by=?
+        "UPDATE veriq_access_links SET deleted=1,updated_by=?
         WHERE workspace_id=? AND public_id=? AND consumed_at IS NULL AND deleted=0"
     };
     let update = query(sql).bind(actor);
@@ -418,13 +418,13 @@ async fn list(db: &mut Db, w: i64, page: Page, services: bool) -> Result<Value> 
         (
             "SELECT JSON_OBJECT('id',c.public_id,'name',c.name,'scopes',c.scopes,
         'expiresAt',DATE_FORMAT(c.expires_at,'%Y-%m-%dT%H:%i:%s.%fZ'))",
-            " FROM ci_tokens c WHERE c.workspace_id=? AND c.deleted=0 AND LOCATE(LOWER(?),LOWER(c.name))>0",
+            " FROM veriq_ci_tokens c WHERE c.workspace_id=? AND c.deleted=0 AND LOCATE(LOWER(?),LOWER(c.name))>0",
         )
     } else {
         ("SELECT JSON_OBJECT('accountId',a.public_id,'email',a.email,'role',c.role,'revision',c.revision)",
-        " FROM memberships c JOIN accounts a ON a.id=c.account_id WHERE c.workspace_id=? AND c.deleted=0
+        " FROM veriq_memberships c JOIN veriq_accounts a ON a.id=c.account_id WHERE c.workspace_id=? AND c.deleted=0
         AND a.deleted=0 AND LOCATE(LOWER(?),a.email)>0 AND NOT EXISTS(
-            SELECT 1 FROM ci_tokens service WHERE service.membership_id=c.id)")
+            SELECT 1 FROM veriq_ci_tokens service WHERE service.membership_id=c.id)")
     };
     let total: i64 = query_scalar(&format!("SELECT COUNT(*){filter}"))
         .bind(w)
@@ -508,9 +508,9 @@ pub async fn service(db: &mut Db, token_hash: Vec<u8>, wid: &str, action: &str) 
         return Err(DENIED);
     }
     let row = query(
-        "SELECT m.account_id,c.scopes FROM ci_tokens c JOIN workspaces w ON w.id=c.workspace_id
-        JOIN effective_memberships m ON m.id=c.membership_id AND m.workspace_id=c.workspace_id
-        JOIN accounts a ON a.id=m.account_id WHERE w.public_id=? AND c.token_hash=? AND c.deleted=0
+        "SELECT m.account_id,c.scopes FROM veriq_ci_tokens c JOIN veriq_workspaces w ON w.id=c.workspace_id
+        JOIN veriq_effective_memberships m ON m.id=c.membership_id AND m.workspace_id=c.workspace_id
+        JOIN veriq_accounts a ON a.id=m.account_id WHERE w.public_id=? AND c.token_hash=? AND c.deleted=0
         AND c.expires_at>UTC_TIMESTAMP(6) AND w.deleted=0 AND m.deleted=0 AND m.role='EDITOR'
         AND a.deleted=0 AND a.password_hash='SERVICE_DISABLED' FOR SHARE",
     )
@@ -529,14 +529,14 @@ pub async fn service(db: &mut Db, token_hash: Vec<u8>, wid: &str, action: &str) 
 /// Invalidate sessions and previously unseen OAuth grants under the caller's
 /// transaction. Credential changes supersede any outstanding recovery link.
 pub async fn invalidate(db: &mut Db, uid: i64, actor: i64, clear_reset: bool) -> Result<()> {
-    query("INSERT INTO account_security(account_id,revoked_at,created_by,updated_by)
+    query("INSERT INTO veriq_account_security(account_id,revoked_at,created_by,updated_by)
     VALUES(?,UTC_TIMESTAMP(6),?,?) ON DUPLICATE KEY UPDATE revoked_at=UTC_TIMESTAMP(6),updated_by=?")
     .bind(uid).bind(actor).bind(actor).bind(actor).execute(&mut *db).await?;
     if clear_reset {
-        query("UPDATE account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,mail_requested_at=NULL WHERE account_id=?")
+        query("UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,mail_requested_at=NULL WHERE account_id=?")
         .bind(uid).execute(&mut *db).await?;
     }
-    query("UPDATE sessions SET deleted=1,updated_by=? WHERE account_id=? AND deleted=0")
+    query("UPDATE veriq_sessions SET deleted=1,updated_by=? WHERE account_id=? AND deleted=0")
         .bind(actor)
         .bind(uid)
         .execute(db)

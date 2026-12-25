@@ -1,11 +1,13 @@
-//! Save only a named source, private assistant or defect attachment from the selected workspace.
-//! No path, filename, bytes, credentials or arbitrary URL crosses the IPC boundary.
+//! Save only a named source, reusable input, private assistant or defect attachment from the selected workspace.
+//! Preview returns verified bytes only. No paths, credentials or arbitrary URLs cross IPC.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Download {
+    #[serde(rename = "downloadLibraryFile")]
+    LibraryFile { params: LibraryVersion },
     #[serde(rename = "downloadRequirementOriginal")]
     RequirementOriginal {
         params: Document,
@@ -15,6 +17,12 @@ pub enum Download {
     AgentAttachment { params: Assistant },
     #[serde(rename = "downloadDefectAttachment")]
     DefectAttachment { params: Defect },
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LibraryVersion {
+    workspace_id: Uuid,
+    version_id: Uuid,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -46,6 +54,11 @@ impl Download {
     fn route(&self, selected: &str) -> Result<String> {
         uuid(selected)?;
         match self {
+            Self::LibraryFile { params }
+                if params.workspace_id.to_string() == selected && !params.version_id.is_nil() =>
+            {
+                Ok(format!("attachment-library/{}/content", params.version_id))
+            }
             Self::RequirementOriginal { params, query }
                 if params.workspace_id.to_string() == selected && !params.document_id.is_nil() =>
             {
@@ -134,27 +147,17 @@ async fn receive(request: reqwest::RequestBuilder) -> Result<(Vec<u8>, String)> 
     Ok((bytes, checksum))
 }
 
-#[tauri::command]
-pub async fn save_download(
-    window: WebviewWindow,
-    session: Session<'_>,
-    command: Download,
-) -> Result<()> {
-    check(&window)?;
-    let _permit = DIALOG.try_acquire().map_err(|_| "HOST_BUSY")?;
-    let (epoch, identity, route) = {
-        let host = session.lock().await;
-        let route = command.route(&host.selected)?;
-        let epoch = host.streams.epoch;
-        (epoch, grants(&host, epoch).await?, route)
-    };
-    let Some(path) = choose(&window, "attachment".into()).await else {
-        return Ok(());
-    };
+async fn verified(
+    window: &WebviewWindow,
+    session: &Session<'_>,
+    epoch: u64,
+    identity: &Value,
+    route: String,
+) -> Result<Vec<u8>> {
     let request = {
         let host = session.lock().await;
-        check(&window)?;
-        if grants(&host, epoch).await? != identity {
+        check(window)?;
+        if grants(&host, epoch).await? != *identity {
             return Err(DENIED);
         }
         host.client
@@ -176,11 +179,50 @@ pub async fn save_download(
     .map_err(|_| INVALID)??;
     {
         let host = session.lock().await;
-        check(&window)?;
-        if grants(&host, epoch).await? != identity {
+        check(window)?;
+        if grants(&host, epoch).await? != *identity {
             return Err(DENIED);
         }
     }
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn preview_download(
+    window: WebviewWindow,
+    session: Session<'_>,
+    command: Download,
+) -> Result<tauri::ipc::Response> {
+    check(&window)?;
+    let _permit = DIALOG.try_acquire().map_err(|_| "HOST_BUSY")?;
+    let (epoch, identity, route) = {
+        let host = session.lock().await;
+        let route = command.route(&host.selected)?;
+        let epoch = host.streams.epoch;
+        (epoch, grants(&host, epoch).await?, route)
+    };
+    let bytes = verified(&window, &session, epoch, &identity, route).await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn save_download(
+    window: WebviewWindow,
+    session: Session<'_>,
+    command: Download,
+) -> Result<()> {
+    check(&window)?;
+    let _permit = DIALOG.try_acquire().map_err(|_| "HOST_BUSY")?;
+    let (epoch, identity, route) = {
+        let host = session.lock().await;
+        let route = command.route(&host.selected)?;
+        let epoch = host.streams.epoch;
+        (epoch, grants(&host, epoch).await?, route)
+    };
+    let Some(path) = choose(&window, "attachment".into()).await else {
+        return Ok(());
+    };
+    let bytes = verified(&window, &session, epoch, &identity, route).await?;
     let (temp, path) =
         tokio::task::spawn_blocking(move || Result::Ok((stage(&path, &bytes)?, path)))
             .await
@@ -219,6 +261,15 @@ mod tests {
                 .route(&w)
                 .is_err()
         );
+        let library: Download = serde_json::from_value(
+            json!({"operation":"downloadLibraryFile","params":{"workspaceId":w,"versionId":file}}),
+        )
+        .unwrap();
+        assert_eq!(
+            library.route(&w).unwrap(),
+            format!("attachment-library/{file}/content")
+        );
+        assert!(library.route(&id.to_string()).is_err());
         let mut input = json!({"operation":"downloadRequirementOriginal","params":{"workspaceId":w,"documentId":id},"query":{"attachmentId":file}});
         let command: Download = serde_json::from_value(input.clone()).unwrap();
         assert_eq!(

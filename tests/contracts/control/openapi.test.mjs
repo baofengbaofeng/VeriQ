@@ -6,6 +6,14 @@ const root = resolve(import.meta.dirname, "../../..");
 
 // Validate wire formats and permissions directly against the public server contract.
 const spec = JSON.parse(readFileSync(join(root, "contracts/openapi/v1/openapi.yaml"), "utf8"));
+{
+    const connections = spec.paths["/api/v1/workspaces/{wid}/resources/http-connections"];
+    assert.deepEqual(Object.keys(connections), ["get"]);
+    assert.deepEqual(connections.get.security, [{ bearer: [] }, { cookie: [] }]);
+    const row = connections.get.responses[200].content["application/json"].schema.properties.items.items;
+    assert.deepEqual(Object.keys(row.properties).sort(), ["environmentVersionId", "id"]);
+    assert.equal(row.additionalProperties, false);
+}
 const agentFile = spec.paths["/api/v1/workspaces/{wid}/agent/sessions/{id}/turns/{turnId}/attachments/{attachmentId}"];
 assert.equal(agentFile.get.responses[200].content["application/octet-stream"].schema.format, "binary");
 {
@@ -112,6 +120,15 @@ assert.deepEqual(
     assert.ok(spec.paths[base + "runs/{id}/system-logs"].get);
     assert.ok(spec.paths[base + "runs/{id}/system-logs/collect"].post);
     assert.ok(spec.paths[base + "attempts/{id}/source-evidence"].get);
+    const history = spec.paths[base + "runs/{id}/database-evidence"].get;
+    const params = Object.fromEntries(history.parameters.map(({ name, schema }) => [name, schema]));
+    assert.equal(params.page.default, 1);
+    assert.equal(params.size.default, 25);
+    assert.equal(params.size.maximum, 100);
+    assert.match("outcome:desc,createdAt:asc", new RegExp(params.sort.pattern));
+    assert.doesNotMatch("object:asc", new RegExp(params.sort.pattern));
+    for (const key of ["page", "size", "total", "totalPages"])
+        assert.ok(defs.DatabaseEvidencePage.required.includes(key));
     const verify = spec.paths[base + "runs/{id}/database-evidence/verify-v2"].post;
     assert.match(verify.requestBody.content["application/json"].schema.$ref, /DatabaseEvidenceVerifyV2$/);
     assert.match(verify.responses[200].content["application/json"].schema.$ref, /DatabaseEvidenceSnapshot$/);
@@ -236,6 +253,66 @@ assert.deepEqual(
 );
 for (const role of ["ADMIN", "EDITOR", "EXECUTOR", "VIEWER"])
     for (const reserved of ["manage_role_policy", "ownership"]) assert.ok(!roles[role].items.enum.includes(reserved));
+{
+    const config = spec.paths["/api/v1/admin/config"];
+    assert.deepEqual(config.get.security, [{ cookie: [] }]);
+    for (const [name, values] of Object.entries({
+        roles: ["api", "worker", "scheduler"],
+        statuses: ["applied", "syncing", "failed", "offline"],
+    })) {
+        const filter = config.get.parameters.find((p) => p.name === name);
+        assert.equal(filter.style, "form");
+        assert.equal(filter.explode, false);
+        assert.equal(filter.schema.uniqueItems, true);
+        assert.equal(filter.schema.minItems, 1);
+        assert.deepEqual(filter.schema.items.enum, values);
+    }
+    assert.deepEqual(config.post.security, [{ cookie: [], csrf: [] }]);
+    const changes = config.post.requestBody.content["application/json"].schema.oneOf;
+    const groups = config.get.parameters.find((p) => p.name === "group").schema.enum;
+    assert.deepEqual([...groups].sort(), ["EMPLOYEE_OAUTH", "SMTP"]);
+    assert.ok(!config.get.parameters.some((p) => p.name === "days"));
+    for (const variant of changes) {
+        assert.equal(variant.additionalProperties, false);
+        assert.deepEqual(variant.required.sort(), Object.keys(variant.properties).sort());
+        const op = variant.properties.action.enum[0];
+        const read = ["inspect", "probe"].includes(op);
+        for (const key of ["group", "action", "expectedRevision", ...(read ? [] : ["reason", "requestId"])]) {
+            assert.ok(variant.required.includes(key));
+        }
+        const { group, action } = variant.properties;
+        if (read || op === "migrate") {
+            assert.deepEqual(group.enum, groups);
+        } else if (op === "configure" || op === "validate") {
+            assert.ok(groups.includes(group.const));
+            assert.equal(variant.properties.profile.writeOnly, true);
+        } else {
+            assert.deepEqual(group.enum, groups);
+            if (action.enum.includes("draft")) assert.ok(!new RegExp(variant.properties.candidate.pattern).test("90"));
+        }
+    }
+    const profiles = JSON.parse(
+        readFileSync(join(root, "packages/contracts/schemas/controlled-profiles.json"), "utf8"),
+    );
+    const platform = JSON.parse(readFileSync(join(root, "packages/contracts/openapi/platform.yaml"), "utf8"));
+    assert.deepEqual(Object.keys(profiles), groups);
+    for (const [key, definition] of Object.entries(profiles)) {
+        assert.deepEqual(platform.components.schemas["Controlled_" + key], definition);
+        for (const op of ["configure", "validate"]) {
+            const entry = changes.find(
+                (v) => v.properties.action.enum.includes(op) && v.properties.group.const === key,
+            );
+            assert.deepEqual(entry.properties.profile, { ...definition, writeOnly: true });
+        }
+    }
+    const otherDraft = changes.find((v) => v.properties.group.enum && v.properties.candidate);
+    const pattern = new RegExp(otherDraft.properties.candidate.pattern);
+    for (const value of ["disabled", "11111111-1111-4111-8111-111111111111"]) assert.ok(pattern.test(value));
+    for (const value of ["0", "1", "90", "3650", "01", "3651", "9999", "1.5"]) assert.ok(!pattern.test(value));
+    const row = config.get.responses[200].content["application/json"].schema.properties.items.items;
+    assert.equal(row.additionalProperties, false);
+    for (const key of ["sealed", "fingerprint", "password", "secret"]) assert.ok(!Object.hasOwn(row.properties, key));
+}
 const employeesApi = spec.paths["/api/v1/admin/users"];
 assert.ok(employeesApi.post.responses["201"]);
 assert.equal(employeesApi.post.requestBody.content["application/json"].schema.properties.password.writeOnly, true);
@@ -312,8 +389,36 @@ for (const input of [
     assert.equal(schema.additionalProperties, false);
     assert.equal(schema.properties.content.$ref, "../../../" + draftSchemaPath + "#/$defs/ResourceDocumentV1");
 }
+assert.ok(
+    !Object.hasOwn(draftRoute.put.requestBody.content["application/json"].schema.properties, "httpDatasetMaxPages"),
+);
+for (const method of ["get", "put"]) {
+    const response = draftRoute[method].responses[200].content["application/json"].schema;
+    assert.ok(!Object.hasOwn(response.properties, "httpDatasetMaxPages"));
+    assert.ok(!response.required.includes("httpDatasetMaxPages"));
+}
 const draftSchema = JSON.parse(readFileSync(join(root, draftSchemaPath), "utf8")).$defs;
 assert.ok(draftSchema.ResourceDocumentV1);
+const formats = spec.paths[resourcePath].get.parameters.find((entry) => entry.name === "datasetFormats");
+assert.equal(formats.in, "query");
+assert.equal(formats.style, "form");
+assert.equal(formats.explode, false);
+assert.deepEqual(formats.schema, {
+    type: "array",
+    uniqueItems: true,
+    minItems: 1,
+    maxItems: 4,
+    items: { type: "string", enum: draftSchema.DatasetSummary.properties.format.enum },
+});
+for (const name of ["assertionTypes", "severities"]) {
+    const filter = spec.paths[resourcePath].get.parameters.find((entry) => entry.name === name);
+    const summary = draftSchema.AssertionSummary.properties[name];
+    assert.equal(filter.in, "query");
+    assert.equal(filter.required, false);
+    assert.equal(filter.style, "form");
+    assert.equal(filter.explode, false);
+    assert.deepEqual(filter.schema, { ...summary, maxItems: summary.items.enum.length });
+}
 assert.deepEqual(
     { ...draftSchema.Key, pattern: "^[A-Z_][A-Z0-9_.-]*$" },
     createDraft.requestBody.content["application/json"].schema.properties.key,
@@ -365,6 +470,27 @@ const suiteSelection =
 assert.deepEqual(suiteSelection.required, ["environmentVersionId", "roleKeys", "browsers"]);
 assert.equal(suiteSelection.additionalProperties, false);
 const plansPath = "/api/v1/workspaces/{wid}/execution-plans";
+const stepUpload = operation("step-files");
+assert.equal(stepUpload.additionalProperties, false);
+assert.deepEqual(stepUpload.required, ["name", "mediaType", "uploadId", "sha256"]);
+const triggerFiles = operation("execution-plans/{id}/trigger");
+assert.deepEqual(triggerFiles.dependentRequired.fileOverrides, ["revision"]);
+assert.equal(triggerFiles.properties.fileOverrides.maxItems, 10);
+assert.deepEqual(triggerFiles.properties.fileOverrides.items.required, ["defaultId", "versionId"]);
+const partRead = spec.paths["/api/v1/runtime/attempts/{id}/step-files"].post;
+assert.deepEqual(partRead.security, spec.paths["/api/v1/runtime/attempts/{id}/datasets"].post.security);
+assert.deepEqual(partRead.requestBody.content["application/json"].schema.required, [
+    "sessionEpoch",
+    "leaseToken",
+    "fencingToken",
+    "versionId",
+    "part",
+]);
+const suiteFilter = spec.paths[plansPath].get.parameters.find((p) => p.name === "suiteResourceId");
+assert.equal(suiteFilter?.in, "query");
+assert.equal(suiteFilter.required, false);
+assert.equal(suiteFilter.schema.format, "uuid");
+assert.ok(!spec.paths[plansPath + "/{id}/matrix-preview"].get.parameters.some((p) => p.name === "suiteResourceId"));
 const planItem = spec.paths[plansPath + "/{id}"];
 assert.ok(planItem.get && planItem.put && planItem.delete);
 assert.ok(!operation("execution-plans").required.includes("revision"));
@@ -463,3 +589,14 @@ assert.equal(editDocument.properties.markdown.maxLength, 65536);
     assert.equal(authorized.match(/device_access::handle\(/g)?.length, 1);
     assert.ok(!authorized.includes("device_access::browser("));
 }
+
+const library = "/api/v1/workspaces/{wid}/attachment-library";
+for (const suffix of ["", "/{id}/versions", "/{id}/references"]) {
+    const params = spec.paths[library + suffix].get.parameters;
+    assert.equal(params.find((p) => p.name === "size").schema.maximum, 100);
+    assert.equal(params.find((p) => p.name === "page").schema.default, 1);
+}
+assert.deepEqual(operation("attachment-library"), stepUpload);
+assert.deepEqual(operation("attachment-library/{id}/versions"), stepUpload);
+assert.ok(spec.paths[library + "/{id}/content"].get.responses[200].content["application/octet-stream"]);
+assert.ok(spec.paths[library + "/{id}"].delete.security.some((s) => s.csrf));

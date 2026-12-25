@@ -14,6 +14,20 @@ test("OpenAPI source remains strict JSON with the same YAML document values", as
     expect(document).toEqual(await SwaggerParser.parse(fileURLToPath(source)));
 });
 
+test("run history query names match the control server", async () => {
+    const queryNames = async (source: string, path: string) => {
+        const document = JSON.parse(await readFile(new URL(source, import.meta.url), "utf8"));
+        const params: { in: string; name: string }[] = document.paths[path].get.parameters;
+        return params
+            .filter((param) => param.in === "query")
+            .map((param) => param.name)
+            .sort();
+    };
+    const web = await queryNames("../openapi/platform.yaml", "/api/v1/workspaces/{workspaceId}/runs");
+    const server = await queryNames("../../../contracts/openapi/v1/openapi.yaml", "/api/v1/workspaces/{wid}/runs");
+    expect(web).toEqual(server);
+});
+
 test("OpenAPI resolves and validates actual core requests and responses", async () => {
     const api = await SwaggerParser.validate(fileURLToPath(new URL("../openapi/platform.yaml", import.meta.url)));
     expect("openapi" in api && api.openapi).toBe("3.1.0");

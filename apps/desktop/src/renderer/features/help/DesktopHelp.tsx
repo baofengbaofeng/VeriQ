@@ -63,7 +63,6 @@ export function DesktopHelp({ article, iconOnly = false }: { article: string; ic
                     if (!next) setView(null);
                 }}
                 title={title}
-                size={view === "index" ? "wide" : "default"}
                 fallbackFocus={trigger}
                 resizable
                 headerAction={

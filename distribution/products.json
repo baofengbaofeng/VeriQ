@@ -81,7 +81,8 @@
             "src/redaction.mjs",
             "src/register-case.ts",
             "src/request-origin.ts",
-            "src/retry-safety.ts"
+            "src/retry-safety.ts",
+            "src/step-files.ts"
         ],
         "@veriq/contracts": [
             "package.json",

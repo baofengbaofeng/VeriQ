@@ -17,7 +17,7 @@ pub(super) async fn run<F: Future<Output = Result<u64>>>(
 
 /// Only a running script may complete. Context uses are separate receipts.
 pub(super) async fn finish(pool: &MySqlPool, key: u64, state: &str) -> Result<u64> {
-    let row = query("UPDATE skill_executions SET state=? WHERE id=? AND state='RUNNING'")
+    let row = query("UPDATE veriq_skill_executions SET state=? WHERE id=? AND state='RUNNING'")
         .bind(state)
         .bind(key)
         .execute(pool)
@@ -25,13 +25,14 @@ pub(super) async fn finish(pool: &MySqlPool, key: u64, state: &str) -> Result<u6
     if row.is_err() {
         // A dropped acknowledgement may hide a committed terminal state.
         // Reconcile only the affected ID, never re-run or release output.
-        let confirmed = query_scalar::<_, String>("SELECT state FROM skill_executions WHERE id=?")
-            .bind(key)
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|value| value == state);
+        let confirmed =
+            query_scalar::<_, String>("SELECT state FROM veriq_skill_executions WHERE id=?")
+                .bind(key)
+                .fetch_optional(pool)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|value| value == state);
         tracing::warn!(target:"veriq",event="skill.settlement_unconfirmed",receipt=key,confirmed);
     }
     Ok(row?.rows_affected())
@@ -89,7 +90,7 @@ mod tests {
             .connect(&std::env::var("VERIQ_TEST_DATABASE_URL").unwrap())
             .await
             .unwrap();
-        query("CREATE TEMPORARY TABLE skill_executions(id BIGINT PRIMARY KEY,state VARCHAR(16))")
+        query("CREATE TEMPORARY TABLE veriq_skill_executions(id BIGINT PRIMARY KEY,state VARCHAR(16))")
             .execute(&pool)
             .await
             .unwrap();
@@ -97,7 +98,7 @@ mod tests {
             for success in [true, false] {
                 let key = phase * 2 + 1 + u64::from(success);
                 let mut tx = pool.begin().await.unwrap();
-                query("INSERT INTO skill_executions VALUES (?,'RUNNING')")
+                query("INSERT INTO veriq_skill_executions VALUES (?,'RUNNING')")
                     .bind(key)
                     .execute(&mut *tx)
                     .await
@@ -150,16 +151,17 @@ mod tests {
                 barrier.wait().await;
                 assert_eq!(completed.await.unwrap(), success);
                 assert_eq!(calls.load(Ordering::Relaxed), 1);
-                let state: String = query_scalar("SELECT state FROM skill_executions WHERE id=?")
-                    .bind(key)
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
+                let state: String =
+                    query_scalar("SELECT state FROM veriq_skill_executions WHERE id=?")
+                        .bind(key)
+                        .fetch_one(&pool)
+                        .await
+                        .unwrap();
                 assert_eq!(state, if success { "DONE" } else { "FAILED" });
                 assert_eq!(finish(&pool, key, "FAILED").await.unwrap(), 0);
             }
         }
-        query("INSERT INTO skill_executions VALUES (10,'CONTEXT')")
+        query("INSERT INTO veriq_skill_executions VALUES (10,'CONTEXT')")
             .execute(&pool)
             .await
             .unwrap();

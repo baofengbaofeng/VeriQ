@@ -7,14 +7,7 @@ import { SourceEditor } from "../../components/SourceEditor";
 import { IconButton } from "../../components/Button";
 import { originalLocations } from "./RequirementBody";
 import { Button, Field, Input } from "../../components";
-import {
-    type TableExportColumn,
-    TableViewport,
-    Table,
-    TableStateCell,
-    DataTable,
-    TableBody,
-} from "../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useCollectionPage } from "../../components/collection-page";
 import { useOperationFeedback } from "../../components/operation-feedback";
@@ -37,21 +30,35 @@ const labels: Record<CaseLink["status"], string> = {
 };
 
 function OriginalSourcePreview({ source }: { source: NonNullable<Revision["source"]> }) {
-    const [expanded, setExpanded] = useState(false);
+    const [expanded, setExpanded] = useState(true);
     const hintId = useId();
+    const preview = useMemo(() => {
+        if (!source.lines) return { text: originalLocations(source), numbers: false as const };
+        const numbers: (number | undefined)[] = [];
+        const text = source.lines
+            .map(({ line, text }) => {
+                numbers.push(line);
+                // Continuation lines belong to the same original location.
+                for (const _ of text.matchAll(/\r\n?|\n/g)) numbers.push(undefined);
+                return text;
+            })
+            .join("\n");
+        return { text, numbers };
+    }, [source]);
     return (
         <div className="vq-field vq-requirement-source">
-            <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+            <details open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
                 <summary aria-describedby={hintId}>{tx("Original source locations")}</summary>
                 {expanded && (
                     <SourceEditor
                         label="Original source locations"
                         aria-describedby={hintId}
                         language="plaintext"
-                        value={originalLocations(source)}
+                        value={preview.text}
+                        sourceLineNumbers={preview.numbers}
+                        selectLineOnDoubleClick
                         wordWrap="off"
                         readOnly
-                        compact
                         automaticTabNavigation
                     />
                 )}
@@ -73,7 +80,6 @@ export function RequirementLinks({
     workspaceId,
     owner,
     writable,
-    allowTableExport,
     signal: parent,
     onLinked,
 }: {
@@ -81,7 +87,6 @@ export function RequirementLinks({
     workspaceId: string;
     owner: string;
     writable: boolean;
-    allowTableExport: boolean;
     signal?: AbortSignal;
     onLinked: () => void;
 }) {
@@ -97,7 +102,6 @@ export function RequirementLinks({
     const unlink = useAction();
     const { showPending } = useOperationFeedback();
     const links = useCollectionPage({
-        sorting: { table: "links", fields: { version: tx("Case version"), createdAt: tx("Created") } },
         queryKey: ["workspace", workspaceId, "requirement-case-links", owner, revision.documentId],
         enabled: !!scoped,
         queryFn: ({ pageParam, signal }) =>
@@ -109,10 +113,12 @@ export function RequirementLinks({
             ),
     });
     const title = tx("Linked test cases");
-    const columns: (TableExportColumn<CaseLink> & {
+    const columns: {
+        label: string;
+        value: (row: CaseLink) => string | undefined;
         center?: boolean;
         href?: (row: CaseLink) => string | undefined;
-    })[] = [
+    }[] = [
         { label: tx("Case version"), value: (row) => row.caseName + " · v" + row.version },
         {
             label: tx("Source location"),
@@ -221,8 +227,7 @@ export function RequirementLinks({
                 searchLabel={tx("Search linked cases")}
                 view={{ ...links.view, rows, filteredCount: data?.total }}
                 busy={links.isFetching}
-                exportAllowed={allowTableExport && !!data && links.isSuccess && !!scoped && !scoped.aborted}
-                exportColumns={columns}
+                compactControls
                 actions={
                     writable && (
                         <IconButton
@@ -274,7 +279,9 @@ export function RequirementLinks({
                         >
                             {data && !rows.length && (
                                 <tr>
-                                    <TableStateCell colSpan={columnCount}>{tx("No linked cases.")}</TableStateCell>
+                                    <TableStateCell colSpan={columnCount}>
+                                        <span>{tx("No data")}</span>
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {rows.map((row) => (
@@ -344,58 +351,61 @@ export function RequirementLinks({
                     }}
                     title={tx("Link case version")}
                     description={tx("Link a published case version to a location in this requirement revision.")}
-                    size="medium"
+                    size="wide"
+                    className="vq-dialog-fixed-size vq-requirement-link-dialog"
                     busy={busy}
                 >
                     <VersionSelectionScope workspaceId={workspaceId} adapter={adapter} signal={scoped} searchable>
                         <form className="vq-form" onSubmit={(event) => void create(event)}>
                             {revision.source && <OriginalSourcePreview source={revision.source} />}
-                            {lineSource ? (
-                                <Field
-                                    label={tx("Line number")}
-                                    htmlFor={`${id}-line`}
-                                    required
-                                    hint={tx("Use a location from the requirement preview.")}
-                                >
-                                    <Input id={`${id}-line`} type="number" name="line" min={1} required />
-                                </Field>
-                            ) : (
-                                <>
+                            <div className="vq-requirement-link-fields">
+                                {lineSource ? (
                                     <Field
-                                        label={tx("Worksheet")}
-                                        htmlFor={`${id}-sheet`}
+                                        label={tx("Line number")}
+                                        htmlFor={`${id}-line`}
                                         required
                                         hint={tx("Use a location from the requirement preview.")}
                                     >
-                                        <Input id={`${id}-sheet`} name="sheet" maxLength={31} required />
+                                        <Input id={`${id}-line`} type="number" name="line" min={1} required />
                                     </Field>
-                                    <Field
-                                        label={tx("Cell")}
-                                        htmlFor={`${id}-cell`}
-                                        required
-                                        hint={tx("Use a cell reference such as B8.")}
-                                    >
-                                        <Input
-                                            id={`${id}-cell`}
-                                            name="cell"
-                                            pattern="[A-Za-z]{1,3}[1-9][0-9]{0,6}"
+                                ) : (
+                                    <>
+                                        <Field
+                                            label={tx("Worksheet")}
+                                            htmlFor={`${id}-sheet`}
                                             required
-                                        />
-                                    </Field>
-                                </>
-                            )}
-                            <VersionSelection
-                                label={tx("Case version")}
-                                kind="CASE"
-                                value={version}
-                                required
-                                invalid={invalid}
-                                hint={tx("Select a published case version.")}
-                                onChange={(value) => {
-                                    setVersion(value);
-                                    setInvalid(false);
-                                }}
-                            />
+                                            hint={tx("Use a location from the requirement preview.")}
+                                        >
+                                            <Input id={`${id}-sheet`} name="sheet" maxLength={31} required />
+                                        </Field>
+                                        <Field
+                                            label={tx("Cell")}
+                                            htmlFor={`${id}-cell`}
+                                            required
+                                            hint={tx("Use a cell reference such as B8.")}
+                                        >
+                                            <Input
+                                                id={`${id}-cell`}
+                                                name="cell"
+                                                pattern="[A-Za-z]{1,3}[1-9][0-9]{0,6}"
+                                                required
+                                            />
+                                        </Field>
+                                    </>
+                                )}
+                                <VersionSelection
+                                    label={tx("Case version")}
+                                    kind="CASE"
+                                    value={version}
+                                    required
+                                    invalid={invalid}
+                                    hint={tx("Select a published case version.")}
+                                    onChange={(value) => {
+                                        setVersion(value);
+                                        setInvalid(false);
+                                    }}
+                                />
+                            </div>
                             <DialogActions>
                                 <Button tone="secondary" disabled={busy} onClick={closeLinkDialog}>
                                     {tx("Cancel")}

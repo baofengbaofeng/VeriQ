@@ -149,11 +149,11 @@ async fn create(
         header.name,
         hex::encode(hash)
     ])));
-    query("INSERT INTO authoring_resources(workspace_id,public_id,resource_key,name,kind,request_id,request_hash,created_by,updated_by)
+    query("INSERT INTO veriq_authoring_resources(workspace_id,public_id,resource_key,name,kind,request_id,request_hash,created_by,updated_by)
         VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id")
         .bind(a.w).bind(&rid).bind(&header.key).bind(header.name).bind(kind).bind(&header.request).bind(&fingerprint)
         .bind(a.uid).bind(a.uid).execute(&mut *db).await?;
-    let row=query("SELECT id,public_id,request_id,request_hash,created_by FROM authoring_resources WHERE workspace_id=? AND resource_key=? AND deleted=0 FOR UPDATE")
+    let row=query("SELECT id,public_id,request_id,request_hash,created_by FROM veriq_authoring_resources WHERE workspace_id=? AND resource_key=? AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(header.key).fetch_optional(db).await?.ok_or(CONFLICT)?;
     let public: String = row.try_get("public_id")?;
     let inserted = public == rid;
@@ -169,20 +169,20 @@ async fn create(
 }
 
 pub(super) async fn locked(db: &mut Db, a: &Access, rid: &str) -> Result<MySqlRow> {
-    let row=query("SELECT id,kind,archived,resource_key,name FROM authoring_resources WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
+    let row=query("SELECT id,kind,archived,resource_key,name FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(rid).fetch_one(db).await?;
     may_edit(a, row.try_get("kind")?)?;
     Ok(row)
 }
 
 async fn draft(db: &mut Db, a: &Access, rid: &str) -> Result<Response> {
-    let row=query("SELECT d.revision,d.document_hash,d.content,d.created_at FROM authoring_drafts d JOIN authoring_resources r ON d.workspace_id=r.workspace_id AND d.resource_id=r.id
+    let row=query("SELECT d.revision,d.document_hash,d.content,d.created_at FROM veriq_authoring_drafts d JOIN veriq_authoring_resources r ON d.workspace_id=r.workspace_id AND d.resource_id=r.id
         WHERE r.workspace_id=? AND r.public_id=? AND r.deleted=0 AND d.deleted=0 ORDER BY d.revision DESC LIMIT 1")
         .bind(a.w).bind(rid).fetch_one(db).await?;
-    Ok(response(
-        json!({"resourceId":rid,"revision":row.try_get::<i64,_>("revision")?,"documentHash":hex::encode(row.try_get::<Vec<u8>,_>("document_hash")?),
-        "content":row.try_get::<Value,_>("content")?,"updatedAt":timestamp(row.try_get("created_at")?)}),
-    ))
+    let content: Value = row.try_get("content")?;
+    let draft = json!({"resourceId":rid,"revision":row.try_get::<i64,_>("revision")?,"documentHash":hex::encode(row.try_get::<Vec<u8>,_>("document_hash")?),
+        "content":content,"updatedAt":timestamp(row.try_get("created_at")?)});
+    Ok(response(draft))
 }
 pub(super) async fn save(
     r: &Request<'_>,
@@ -229,6 +229,10 @@ pub(super) async fn apply(
     let fresh = header.is_some();
     let uid = a.uid;
     may_edit(a, &kind)?;
+    if kind == "DATASET" && content["document"]["source"]["kind"] == "HTTP" {
+        checked(veriq_settings::lock_current(db).await, CONFLICT)?;
+    }
+    veriq_assets::execution::files::validate(db, a.w, &content).await?;
     let (pk, rid, write) = if let Some(header) = header {
         checked(
             kind != "CASE" || content["document"]["caseKey"] == header.key,
@@ -247,7 +251,7 @@ pub(super) async fn apply(
                         == row.try_get::<String, _>("resource_key")?),
             INVALID,
         )?;
-        let current:i64=query_scalar("SELECT revision FROM authoring_drafts WHERE workspace_id=? AND resource_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
+        let current:i64=query_scalar("SELECT revision FROM veriq_authoring_drafts WHERE workspace_id=? AND resource_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
             .bind(a.w).bind(pk).fetch_one(&mut *db).await?;
         checked(current == revision, Fault(409, "REVISION_CONFLICT"))?;
         (pk, rid.to_string(), true)
@@ -255,7 +259,7 @@ pub(super) async fn apply(
     if write {
         environment_identity::pins(db, a.w, wid, &content, true).await?;
         snapshot::dependencies(db, a.w, pk, &content, true).await?;
-        query("INSERT INTO authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
+        query("INSERT INTO veriq_authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
             .bind(a.w).bind(pk).bind(revision.checked_add(1).ok_or(INVALID)?).bind(content).bind(hash).bind(uid).bind(uid).execute(&mut *db).await?;
         audit(
             db,
@@ -346,7 +350,7 @@ pub(super) async fn handle(
             let Update { name, archived } = parse(r.body)?;
             checked(valid_name(&name) && r.query.is_empty(), INVALID)?;
             let row = locked(db, a, rid).await?;
-            query("UPDATE authoring_resources SET name=?,archived=COALESCE(?,archived),updated_by=? WHERE id=? AND workspace_id=?")
+            query("UPDATE veriq_authoring_resources SET name=?,archived=COALESCE(?,archived),updated_by=? WHERE id=? AND workspace_id=?")
                 .bind(name).bind(archived).bind(a.uid).bind(row.try_get::<i64,_>("id")?).bind(a.w).execute(&mut *db).await?;
             audit(db, a.w, &a.uid.to_string(), "resource.update", rid, r.rid).await?;
             directory::detail(db, a, wid, rid).await

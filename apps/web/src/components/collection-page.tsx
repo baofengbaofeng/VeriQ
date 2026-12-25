@@ -12,12 +12,14 @@ type Metadata = { page: number; size: number; total: number; totalPages: number 
 type Options<Result extends Metadata> = {
     sorting?: SortSpec;
     queryKey: QueryKey;
-    queryFn: (args: { pageParam: PageQuery; signal: AbortSignal }) => Promise<Result>;
+    queryFn: (args: { pageParam: PageQuery; signal: AbortSignal; unpaged: boolean }) => Promise<Result>;
+    unpaged?: boolean;
     initial?: { page: number; pageSize: number; search: string };
     search?: string;
     enabled?: boolean;
     subscribed?: boolean;
     gcTime?: number;
+    placeholderData?: UseQueryOptions<Result>["placeholderData"];
     refetchOnMount?: UseQueryOptions<Result>["refetchOnMount"];
     refetchOnWindowFocus?: UseQueryOptions<Result>["refetchOnWindowFocus"];
     refetchOnReconnect?: UseQueryOptions<Result>["refetchOnReconnect"];
@@ -34,6 +36,7 @@ export function useCollectionPage<Result extends Metadata>({
     initial,
     search,
     sorting,
+    unpaged = false,
     ...options
 }: Options<Result>) {
     const sort = useTableSort(sorting);
@@ -54,18 +57,19 @@ export function useCollectionPage<Result extends Metadata>({
     };
     const query = useQuery<Result>({
         ...options,
-        queryKey: [...queryKey, params],
-        queryFn: ({ signal }) => queryFn({ pageParam: params, signal }),
+        queryKey: [...queryKey, unpaged ? { q: params.q, sort: params.sort, unpaged } : params],
+        queryFn: ({ signal }) => queryFn({ pageParam: params, signal, unpaged }),
     });
     // Exports re-read the same authorized query without replacing the displayed page or populating its cache.
     const view = {
+        unpaged,
         exportSource:
             options.enabled === false
                 ? undefined
                 : {
                       key: hashKey([scope, params.q]),
                       read: (page: number, size: number, signal: AbortSignal) =>
-                          queryFn({ pageParam: { ...params, page, size }, signal }),
+                          queryFn({ pageParam: { ...params, page, size }, signal, unpaged: false }),
                   },
         sort: sorting && sort,
         page,

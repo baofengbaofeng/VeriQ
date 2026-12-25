@@ -22,7 +22,7 @@ pub async fn record(
         Keys::Database => (None, None),
     };
     let event = query(
-        "INSERT INTO audit_events(public_id,workspace_id,actor,operation,target,request_key)
+        "INSERT INTO veriq_audit_events(public_id,workspace_id,actor,operation,target,request_key)
          VALUES(COALESCE(?,UUID()),?,?,?,?,COALESCE(?,UUID()))",
     )
     .bind(public)
@@ -35,7 +35,7 @@ pub async fn record(
     .await?
     .last_insert_id();
     query(
-        "INSERT INTO outbox(workspace_id,event_id,topic,state,next_at)
+        "INSERT INTO veriq_outbox(workspace_id,event_id,topic,state,next_at)
          VALUES(?,?,'workspace','PENDING',UTC_TIMESTAMP(6))",
     )
     .bind(workspace)

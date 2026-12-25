@@ -420,6 +420,14 @@ test("workspace identity tables search across pages without displaying credentia
     await expect(adapterSearch).toHaveValue("");
 });
 
+async function expectVersionFieldsVisible(dialog: Locator) {
+    const body = dialog.locator(".vq-workspace-dialog-body");
+    await expect(body.getByRole("row")).toHaveCount(5);
+    const overflow = await body.evaluate((element) => element.scrollHeight - element.clientHeight);
+    expect(overflow).toBe(0);
+    await expect(body.getByRole("row").last()).toBeInViewport({ ratio: 1 });
+}
+
 /**
  * Compare rendered typography and section spacing with the workspace's standard confirmation dialog.
  */
@@ -437,7 +445,11 @@ test("credential version dialogs match workspace dialog typography and spacing",
     const longRef = `long_${"x".repeat(120)}`;
     const longVersion = await page.request.post(`/api/v1/workspaces/${workspaceId}/credentials`, {
         headers,
-        data: { secretRef: longRef, allowedIdentityIds: ["reader"], value: { token: "synthetic-long-reference" } },
+        data: {
+            secretRef: longRef,
+            allowedIdentityIds: Array.from({ length: 40 }, (_, i) => "layout_reader_" + i),
+            value: { token: "synthetic-long-reference" },
+        },
     });
     expect(longVersion.status()).toBe(201);
     const longVersionId: string = (await longVersion.json()).versionId;
@@ -539,14 +551,17 @@ test("credential version dialogs match workspace dialog typography and spacing",
             const labelWidth = labels[0]?.getBoundingClientRect().width ?? 0;
             const maxLabelWidth = Math.max(...labels.map((label) => metrics(label).textWidth));
             return {
-                labelExtra: labelWidth - maxLabelWidth,
+                labelWidth,
+                labelExtra: labelWidth - Math.max(100, maxLabelWidth),
                 wrappedCells: [...table.querySelectorAll("th, td")].filter((cell) => metrics(cell).wraps).length,
             };
         });
         expect(columnLayout.wrappedCells).toBe(0);
+        expect(columnLayout.labelWidth).toBeGreaterThanOrEqual(100);
         expect(columnLayout.labelExtra).toBeLessThanOrEqual(10);
         const detailLayout = await measure(detailsDialog);
-        await expect(detailsDialog).toHaveCSS("width", "480px");
+        await expect(detailsDialog).toHaveCSS("width", "560px");
+        await expectVersionFieldsVisible(detailsDialog);
         const versionFits = await detailsDialog
             .locator("code")
             .filter({ hasText: versionId })
@@ -605,6 +620,14 @@ test("credential version dialogs match workspace dialog typography and spacing",
         };
     });
     expect(longLayout).toEqual({ overflow: 0, wraps: true });
+    const body = longDetails.locator(".vq-workspace-dialog-body");
+    const close = longDetails.getByRole("button", { name: "关闭", exact: true });
+    const lastRow = body.getByRole("row").last();
+    await expect(lastRow).not.toBeInViewport();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await lastRow.scrollIntoViewIfNeeded();
+    await expect(lastRow).toBeInViewport({ ratio: 1 });
+    await expect(close).toBeInViewport({ ratio: 1 });
 });
 
 /**
@@ -804,6 +827,7 @@ test("archived workspace shows authentication and credential versions read-only"
     await adapters.getByRole("button", { name: `Adapter details for ${adapterId}` }).click();
     const adapterDetails = page.getByRole("dialog", { name: "Authentication adapter details" });
     const adapterFields = adapterDetails.getByRole("table", { name: "Authentication adapter details" });
+    await expectVersionFieldsVisible(adapterDetails);
     await expect(adapterFields.getByRole("rowheader")).toHaveCount(5);
     await expect(adapterFields.getByRole("columnheader")).toHaveCount(0);
     await expect(adapterFields.getByRole("rowheader", { name: "Version ID:", exact: true })).toHaveCSS(
@@ -830,6 +854,7 @@ test("archived workspace shows authentication and credential versions read-only"
     await identity.getByRole("searchbox", { name: "Search credential versions" }).fill("reader");
     await credentials.getByRole("button", { name: `Credential details for ${credentialId}` }).click();
     const credentialDetails = page.getByRole("dialog", { name: "Credential version details" });
+    await expectVersionFieldsVisible(credentialDetails);
     await expect(credentialDetails).toContainText("reader");
     await expect(credentialDetails).not.toContainText(syntheticToken);
 });

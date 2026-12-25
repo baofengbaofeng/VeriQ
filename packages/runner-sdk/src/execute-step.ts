@@ -205,9 +205,12 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
             case "upload":
                 if (!ctx.files) throw new Error("FILE_PROVIDER_REQUIRED");
                 await interruptible(ctx, async () =>
-                    requirePresent(target).setInputFiles(await requirePresent(ctx.files).call(ctx, s.value), {
-                        timeout,
-                    }),
+                    requirePresent(target).setInputFiles(
+                        await requirePresent(ctx.files).call(ctx, s.value, ctx.signal),
+                        {
+                            timeout,
+                        },
+                    ),
                 );
                 break;
             case "apiRequest": {

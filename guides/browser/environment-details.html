@@ -34,6 +34,26 @@
                 <dt>Settings &amp; references</dt>
                 <dd>Open Resource settings or use Reference impact to filter consumers by kind and status.</dd>
             </dl>
+            <h2>Add an identity</h2>
+            <p>
+                Add a business role to open its dialog. Select the adapter version, secret reference and credential
+                version, then add the allowed identity IDs and save the role. Adding a fixture identity
+                expands a separate group in the form. Check its URL and credentials independently
+                before saving the draft.
+            </p>
+            <h2>From source edits to a published version</h2>
+            <p>
+                In the JSON tab, choose Apply JSON to use your changes or Discard JSON changes to return to the form
+                data. Save the draft before publishing. Use the validation icon in this tab to check
+                the saved draft. Publishing from this tab runs validation if the current revision has
+                no valid receipt. Under Settings &amp; references, check Reference impact before
+                renaming or archiving a resource in Resource settings.
+            </p>
+            <p>
+                Under Versions, use Immutable versions and diff to compare content. To inspect generated code, choose
+                Actual generated JavaScript (read only), select the base version and open a file with
+                View source. Close the drawer to return to the file list.
+            </p>
             <h2>Example and steps</h2>
             <p>
                 If the VeriQ sample app is running on the Runtime host, use <code>http://127.0.0.1:8090</code> for both
@@ -70,7 +90,7 @@
             <h2>页面信息</h2>
             <dl>
                 <dt>环境连接设置</dt>
-                <dd>填写前端 URL、API URL、允许来源、语言和时区。应用构建 SHA 可用于标识被测构建。</dd>
+                <dd>填写前端 URL、API 地址、允许来源、语言和时区。应用构建 SHA 可用于标识被测构建。</dd>
                 <dt>业务角色身份</dt>
                 <dd>
                     业务角色 Key 对应认证适配器固定版本、凭证引用和凭证固定版本。允许身份 ID 限制认证后可接受的身份。
@@ -80,9 +100,20 @@
                 <dt>设置与引用</dt>
                 <dd>打开资源设置，或在引用影响中按类型和状态筛选引用方。</dd>
             </dl>
+            <h2>新增身份</h2>
+            <p>点击「新增业务角色」打开弹窗，选择认证适配器版本、凭证引用和凭证版本，添加允许的身份 ID 后保存角色。添加独立夹具身份会在表单内展开另一组字段，保存草稿前单独核对夹具 URL 和凭证。</p>
+            <h2>从源码修改到版本核对</h2>
+            <p>
+                在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。
+                发布前先保存草稿。
+                可用此页签的校验图标检查已保存的草稿。
+                直接从此页签发布时，若当前修订没有有效回执，系统会先校验。
+                需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。
+            </p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
             <h2>填写示例与操作步骤</h2>
             <p>
-                若 VeriQ 示例应用与 Runtime 在同一台主机，前端和 API URL 都可填写
+                若 VeriQ 示例应用与 Runtime 在同一台主机，前端 URL 和 API 地址 都可填写
                 <code>http://127.0.0.1:8090</code>，允许来源也填同一地址，语言填 <code>en-US</code>、时区填
                 <code>UTC</code>。Runtime 在其他主机时，改用该主机可以访问的地址。
             </p>
@@ -97,7 +128,7 @@
                     <strong>管理认证与凭证</strong>检查当前工作区的配置。
                 </li>
                 <li>
-                    如果用例使用夹具，点击<strong>添加独立 Fixture 身份</strong
+                    如果用例使用夹具，点击<strong>添加独立夹具身份</strong
                     >，填写夹具端点及夹具账户的版本引用。点击<strong>保存草稿</strong>和<strong>编译校验</strong
                     >。校验通过后点击<strong>发布版本</strong>。
                 </li>

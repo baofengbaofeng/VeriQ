@@ -53,9 +53,11 @@ export function DefectExecutionCombobox({
             read={read}
             readSelected={async (executionId, signal) => (await read({ size: 1, executionId }, signal)).items[0]}
             rowId={(row) => row.id}
-            rowLabel={({ title, outcome, id }) => {
+            singleLineOptions
+            columnHeaders={[tx("Title"), tx("Outcome"), tx("Execution ID")]}
+            rowColumns={({ title, outcome, id }) => {
                 const result = tx(outcome === "BLOCKED" ? "Test execution blocked" : `Run outcome: ${outcome}`);
-                return [title, result, id].filter(Boolean).join(" · ");
+                return [title ?? "", result, id];
             }}
             fallbackLabel={value}
             placeholder={searchLabel}

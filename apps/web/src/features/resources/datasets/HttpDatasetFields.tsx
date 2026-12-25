@@ -4,8 +4,11 @@ import { Tooltip } from "../../../components/Tooltip";
  * takes no part in outbound signing, target resolution, or raw response reading.
  */
 import { ResourceSelectField, ResourceSelectItem } from "../ResourceSelect";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Field as FormField } from "../../../components/Field";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CollectionControls, useCollectionPage } from "../../../components/collection-page";
+import { PagedSearchCombobox } from "../../../components/PagedSearchCombobox";
+import { useVersionSource, VersionSelection } from "../version-selection";
 import { EditorChoices } from "../editor-choices";
 import {
     useTemporaryTable,
@@ -15,10 +18,12 @@ import {
 } from "../../temporary-tables/temporary-table";
 import type { DatasetHttpSource, DatasetV2, PlatformComponents, JsonValue } from "@veriq/contracts";
 import { Section } from "@veriq/ui";
+import { CloudIdentityAdapter } from "../../workspaces/identities/identity-adapter";
 import { Button as ActionButton } from "../../../components/Button";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
 import { DatasetFields } from "./DatasetFields";
-import { HttpRequestEntries } from "./HttpRequestEntries";
+import { SignatureInput } from "./SignatureInput";
+import { HttpRequestEntries, useHttpRequestTables } from "./HttpRequestEntries";
 import { ApiError } from "../../../transport/api";
 import { tx } from "../../../i18n/locale";
 import { useOperationFeedback, type PendingOperation } from "../../../components/operation-feedback";
@@ -74,6 +79,108 @@ export function newHttpDataset(shape: DatasetV2["shape"]): DatasetV2 {
     };
 }
 
+type CredentialAuth = Exclude<DatasetHttpSource["auth"], { kind: "NONE" }>;
+
+function HttpCredentials({
+    auth,
+    connection,
+    readOnly,
+    onChange,
+}: {
+    auth: CredentialAuth;
+    connection: DatasetHttpSource["connectionRef"];
+    readOnly: boolean;
+    onChange: (auth: CredentialAuth) => void;
+}) {
+    const { workspaceId, signal } = useVersionSource();
+    const identity = useMemo(() => new CloudIdentityAdapter(workspaceId), [workspaceId]);
+    const id = useId();
+    const ref = auth.secretRef ?? "";
+    const version = auth.secretVersionId ?? "";
+    const versionEnabled = !readOnly && !!ref;
+    const scope = { revoked: false, identityId: connection ? "dataset:" + connection : undefined };
+    const queryKey = ["workspace", workspaceId, "http-credentials", connection];
+    const clear = { label: tx("Clear"), when: "always" } as const;
+    const referenceLabel = tx("Credential reference");
+    const versionLabel = tx("Credential version");
+    return (
+        <>
+            <FormField htmlFor={id + "-ref"} label={referenceLabel} hint={tx("Credential reference hint")}>
+                <PagedSearchCombobox
+                    id={id + "-ref"}
+                    portal
+                    singleLineOptions
+                    signal={signal}
+                    enabled={!readOnly}
+                    disabled={readOnly}
+                    value={ref}
+                    fallbackLabel={ref}
+                    placeholder={tx("Search credential references")}
+                    toggleLabel={referenceLabel}
+                    loadingLabel={tx("Loading credential references…")}
+                    emptyLabel={tx("No matching credential references.")}
+                    emptyOption={ref ? clear : undefined}
+                    queryKey={[...queryKey, "references"]}
+                    read={(params, request) =>
+                        identity.credentials({ ...params, ...scope, distinctRef: true }, request)
+                    }
+                    readSelected={
+                        readOnly
+                            ? undefined
+                            : async (secretRef, request) =>
+                                  (
+                                      await identity.credentials(
+                                          { ...scope, secretRef, distinctRef: true, size: 1 },
+                                          request,
+                                      )
+                                  ).items[0]
+                    }
+                    rowId={(row) => row.secretRef}
+                    rowLabel={(row) => row.secretRef}
+                    onChange={(value) => {
+                        if (value !== ref) onChange({ ...auth, secretRef: value || null, secretVersionId: null });
+                    }}
+                />
+            </FormField>
+            <FormField htmlFor={id + "-version"} label={versionLabel} hint={tx("Credential version hint")}>
+                <PagedSearchCombobox
+                    key={ref}
+                    id={id + "-version"}
+                    portal
+                    singleLineOptions
+                    signal={signal}
+                    enabled={versionEnabled}
+                    disabled={!versionEnabled}
+                    value={version}
+                    fallbackLabel={version}
+                    placeholder={tx(ref ? "Search credential versions" : "Choose credential first")}
+                    toggleLabel={versionLabel}
+                    loadingLabel={tx("Loading versions…")}
+                    emptyLabel={tx("No matching versions")}
+                    emptyOption={version ? clear : undefined}
+                    queryKey={[...queryKey, "versions", ref]}
+                    read={(params, request) => identity.credentials({ ...params, ...scope, secretRef: ref }, request)}
+                    readSelected={
+                        !versionEnabled
+                            ? undefined
+                            : async (versionId, request) =>
+                                  (
+                                      await identity.credentials(
+                                          { ...scope, secretRef: ref, versionId, size: 1 },
+                                          request,
+                                      )
+                                  ).items[0]
+                    }
+                    rowId={(row) => row.versionId}
+                    rowLabel={(row) => row.versionId}
+                    rowTooltip={(row) => row.secretRef + " · " + row.versionId}
+                    onChange={(value) => onChange({ ...auth, secretVersionId: value || null })}
+                />
+            </FormField>
+        </>
+    );
+}
+
 /**
  * Parameter rows independently store a value or reference, and duplicate names keep insertion order. Signature
  * verification and paged previews both call the server API belonging to the current resource.
@@ -84,16 +191,15 @@ export function HttpDatasetFields({
     preview,
     readOnly = false,
     allowTableExport = true,
-    actions,
 }: {
     dataset: DatasetV2;
     source: DatasetHttpSource;
     preview?: HttpPreview;
     readOnly?: boolean;
     allowTableExport?: boolean;
-    actions?: ReactNode;
 }) {
     const set = useSet();
+    const { workspaceId, adapter, signal } = useVersionSource();
     const base = "content.document.source";
     const [args, setArgs] = useState<Record<string, JsonValue>>({});
     const [at, setAt] = useState("2024-01-01T00:00:00Z");
@@ -111,6 +217,7 @@ export function HttpDatasetFields({
             ) as Record<string, JsonValue>,
         [source.parameters, args],
     );
+    const requestTables = useHttpRequestTables(source);
     const declarations = useMemo(() => JSON.stringify({ parameters: source.parameters }), [source.parameters]);
     const parameterRows = useMemo(
         () => Object.keys(source.parameters).map((id) => ({ id, terms: [id] })),
@@ -154,12 +261,7 @@ export function HttpDatasetFields({
     }, [baseline]);
     useEffect(() => () => active.current?.pending.dismiss(), []);
     const auth = source.auth;
-    const nullableRef = (path: string, label: string, value: string | null) => (
-        <label>
-            {tx(label)}
-            <input value={value ?? ""} onChange={(e) => set(base + path, e.target.value || null)} />
-        </label>
-    );
+    const id = useId();
     const body = source.body;
     const bodyKind = !body
         ? "NONE"
@@ -218,11 +320,70 @@ export function HttpDatasetFields({
             <DatasetFields dataset={dataset} readOnly={readOnly} allowTableExport={allowTableExport} />
             <fieldset className="vq-http-dataset-configuration" disabled={readOnly}>
                 <Section title={tx("HTTP request")}>
-                    <div className="vq-http-dataset-grid">
-                        {nullableRef(".connectionRef", "Connection version", source.connectionRef)}
-                        {nullableRef(".environmentVersionId", "Environment version", source.environmentVersionId)}
+                    <div className="vq-http-dataset-grid vq-http-versions">
+                        <FormField
+                            htmlFor={id + "-connection"}
+                            label={tx("Connection version")}
+                            hint={tx("Connection version hint")}
+                        >
+                            <PagedSearchCombobox<Api["HttpDatasetConnection"]>
+                                loadingLabel={tx("Loading versions…")}
+                                id={id + "-connection"}
+                                value={source.connectionRef ?? ""}
+                                disabled={readOnly}
+                                signal={signal}
+                                queryKey={["workspace", workspaceId, "http-connections"]}
+                                read={(params, request) => adapter.httpConnections(params, request)}
+                                readSelected={
+                                    readOnly
+                                        ? undefined
+                                        : async (value, request) => {
+                                              const page = await adapter.httpConnections(
+                                                  { q: value, page: 1, size: 1 },
+                                                  request,
+                                              );
+                                              return page.items[0]?.id === value ? page.items[0] : undefined;
+                                          }
+                                }
+                                columnHeaders={[tx("Connection version"), tx("Environment version")]}
+                                rowColumns={(row) => [row.id, row.environmentVersionId ?? ""]}
+                                rowLabel={(row) => row.id}
+                                rowTooltip={(row) => [row.id, row.environmentVersionId].filter(Boolean).join(" · ")}
+                                rowId={(row) => row.id}
+                                fallbackLabel={source.connectionRef ?? ""}
+                                placeholder={tx("Search HTTP connections")}
+                                emptyLabel={tx("No HTTP connections")}
+                                emptyOption={source.connectionRef ? { label: tx("Clear"), when: "always" } : undefined}
+                                toggleLabel={tx("Connection version")}
+                                singleLineOptions
+                                portal
+                                onChange={(value, row) => {
+                                    if (!value) set(base + ".connectionRef", null);
+                                    else if (row)
+                                        set(base, {
+                                            ...source,
+                                            connectionRef: row.id,
+                                            environmentVersionId: row.environmentVersionId,
+                                        });
+                                }}
+                            />
+                        </FormField>
+                        <VersionSelection
+                            label={tx("Environment version")}
+                            hint={tx("Environment version hint")}
+                            kind="ENVIRONMENT"
+                            showVersionId
+                            value={source.environmentVersionId ?? ""}
+                            onChange={(value) => {
+                                if (value !== source.environmentVersionId)
+                                    set(base, { ...source, environmentVersionId: value || null, connectionRef: null });
+                            }}
+                        />
+                    </div>
+                    <div className="vq-http-dataset-grid vq-http-endpoint">
                         <ResourceSelectField
                             label={tx("HTTP method")}
+                            hint={tx("HTTP method hint")}
                             required
                             value={source.method}
                             onValueChange={(selection) => {
@@ -236,90 +397,10 @@ export function HttpDatasetFields({
                             <ResourceSelectItem value="GET">GET</ResourceSelectItem>
                             <ResourceSelectItem value="POST">POST</ResourceSelectItem>
                         </ResourceSelectField>
-                        <Field name={base + ".path"} label={tx("HTTP path")} />
-                        <HttpRequestEntries name={base + ".parameters"} mode="parameters" readOnly={readOnly} />
-                        <HttpRequestEntries name={base + ".query"} mode="query" readOnly={readOnly} />
-                        <HttpRequestEntries name={base + ".headers"} mode="headers" readOnly={readOnly} />
-                        {source.method === "POST" && (
-                            <>
-                                <ResourceSelectField
-                                    label={tx("Body format")}
-                                    value={bodyKind}
-                                    onValueChange={(selection) => {
-                                        const kind = selection;
-                                        set(
-                                            base + ".body",
-                                            kind === "FORM"
-                                                ? { form: [] }
-                                                : kind === "RAW"
-                                                  ? { raw: "" }
-                                                  : kind === "JSON_PARAMETER"
-                                                    ? { parameter: "" }
-                                                    : kind === "JSON"
-                                                      ? { json: {} }
-                                                      : null,
-                                        );
-                                    }}
-                                >
-                                    {["NONE", "JSON", "JSON_PARAMETER", "FORM", "RAW"].map((k) => (
-                                        <ResourceSelectItem value={k} key={k}>
-                                            {k}
-                                        </ResourceSelectItem>
-                                    ))}
-                                </ResourceSelectField>
-                                {body && "json" in body && (
-                                    <JsonField name={base + ".body.json"} label={tx("JSON body")} />
-                                )}
-                                {body && "parameter" in body && (
-                                    <Field
-                                        name={base + ".body.parameter"}
-                                        label={tx("Body parameter")}
-                                        choice="parameters"
-                                    />
-                                )}
-                                {body && "form" in body && (
-                                    <HttpRequestEntries name={base + ".body.form"} mode="form" readOnly={readOnly} />
-                                )}
-                                {body && "raw" in body && (
-                                    <>
-                                        <ResourceSelectField
-                                            label={tx("Raw input")}
-                                            value={typeof body.raw === "string" ? "literal" : "parameter"}
-                                            onValueChange={(selection) =>
-                                                set(
-                                                    base + ".body.raw",
-                                                    selection === "literal" ? "" : { parameter: "" },
-                                                )
-                                            }
-                                        >
-                                            <ResourceSelectItem value="literal">{tx("Literal")}</ResourceSelectItem>
-                                            <ResourceSelectItem value="parameter">{tx("Parameter")}</ResourceSelectItem>
-                                        </ResourceSelectField>
-                                        {typeof body.raw === "string" ? (
-                                            <label>
-                                                {tx("Raw UTF-8 body")}
-                                                <textarea
-                                                    value={body.raw}
-                                                    onChange={(e) => set(base + ".body.raw", e.target.value)}
-                                                />
-                                            </label>
-                                        ) : (
-                                            <Field
-                                                name={base + ".body.raw.parameter"}
-                                                label={tx("Body parameter")}
-                                                choice="parameters"
-                                            />
-                                        )}
-                                    </>
-                                )}
-                            </>
-                        )}
-                    </div>
-                </Section>
-                <Section title={tx("Authentication")}>
-                    <div className="vq-http-dataset-grid">
+                        <Field name={base + ".path"} label={tx("HTTP path")} hint={tx("HTTP path hint")} />
                         <ResourceSelectField
                             label={tx("Authentication mode")}
+                            hint={tx("Authentication mode hint")}
                             required
                             value={auth.kind}
                             onValueChange={(selection) => {
@@ -344,44 +425,15 @@ export function HttpDatasetFields({
                                 );
                             }}
                         >
-                            {["NONE", "BASIC", "BEARER", "API_KEY", "SIGNED"].map((kind) => (
-                                <ResourceSelectItem value={kind} key={kind}>
-                                    {kind}
-                                </ResourceSelectItem>
-                            ))}
+                            <ResourceSelectItem value="NONE">{tx("HTTP None")}</ResourceSelectItem>
+                            <ResourceSelectItem value="BASIC">Basic</ResourceSelectItem>
+                            <ResourceSelectItem value="BEARER">Bearer</ResourceSelectItem>
+                            <ResourceSelectItem value="API_KEY">API Key</ResourceSelectItem>
+                            <ResourceSelectItem value="SIGNED">{tx("HTTP Signed")}</ResourceSelectItem>
                         </ResourceSelectField>
-                        {auth.kind !== "NONE" && (
-                            <>
-                                {nullableRef(".auth.secretRef", "Credential reference", auth.secretRef)}
-                                {nullableRef(".auth.secretVersionId", "Credential version", auth.secretVersionId)}
-                            </>
-                        )}
-                        {auth.kind === "API_KEY" && <Field name={base + ".auth.header"} label={tx("API key header")} />}
-                        {auth.kind === "SIGNED" && (
-                            <>
-                                <Field
-                                    name={base + ".auth.algorithm"}
-                                    label={tx("Algorithm")}
-                                    options={["HMAC_SHA256", "AES256_GCM"]}
-                                />
-                                <Field name={base + ".auth.header"} label={tx("Signature header")} />
-                                <JsonField name={base + ".auth.input"} label={tx("Signature input expression")} />
-                            </>
-                        )}
-                    </div>
-                </Section>
-                <Section title={tx("Response mapping")}>
-                    <div className="vq-http-dataset-grid">
-                        <Field name={base + ".mapping.rows"} label={tx("Rows pointer")} />
-                        <Field name={base + ".mapping.key"} label={tx("Row key pointer")} />
-                        {dataset.shape === "TREE" && (
-                            <>
-                                <Field name={base + ".mapping.parentKey"} label={tx("Parent key pointer")} />
-                                <Field name={base + ".mapping.order"} label={tx("Sibling order pointer")} />
-                            </>
-                        )}
                         <ResourceSelectField
                             label={tx("Pagination")}
+                            hint={tx("Pagination hint")}
                             value={source.pagination?.kind ?? "NONE"}
                             onValueChange={(selection) =>
                                 set(
@@ -392,22 +444,211 @@ export function HttpDatasetFields({
                                               kind: selection,
                                               parameter: selection === "PAGE" ? "page" : "cursor",
                                               next: "/next",
-                                              maxPages: 8,
                                           },
                                 )
                             }
                         >
-                            {["NONE", "PAGE", "CURSOR"].map((v) => (
-                                <ResourceSelectItem value={v} key={v}>
-                                    {v}
-                                </ResourceSelectItem>
-                            ))}
+                            <ResourceSelectItem value="NONE">{tx("HTTP No pagination")}</ResourceSelectItem>
+                            <ResourceSelectItem value="PAGE">{tx("HTTP Page number")}</ResourceSelectItem>
+                            <ResourceSelectItem value="CURSOR">{tx("HTTP Cursor")}</ResourceSelectItem>
                         </ResourceSelectField>
-                        {source.pagination && (
+                    </div>
+                    {auth.kind !== "NONE" && (
+                        <div className="vq-http-dataset-grid vq-http-credentials" data-auth={auth.kind}>
+                            <HttpCredentials
+                                key={source.connectionRef ?? source.environmentVersionId}
+                                auth={auth}
+                                connection={source.connectionRef ?? source.environmentVersionId}
+                                readOnly={readOnly}
+                                onChange={(next) => set(base + ".auth", next)}
+                            />
+                            {auth.kind === "API_KEY" && (
+                                <Field
+                                    name={base + ".auth.header"}
+                                    label={tx("API key header")}
+                                    hint={tx("API key header hint")}
+                                />
+                            )}
+                            {auth.kind === "SIGNED" && (
+                                <>
+                                    <Field
+                                        name={base + ".auth.algorithm"}
+                                        label={tx("Algorithm")}
+                                        hint={tx("Algorithm hint")}
+                                        options={["HMAC_SHA256", "AES256_GCM"]}
+                                    />
+                                    <Field
+                                        name={base + ".auth.header"}
+                                        label={tx("Signature header")}
+                                        hint={tx("Signature header hint")}
+                                    />
+                                    <SignatureInput
+                                        value={auth.input}
+                                        readOnly={readOnly}
+                                        onApply={(input) => set(base + ".auth.input", input)}
+                                    />
+                                </>
+                            )}
+                        </div>
+                    )}
+                    {source.pagination && (
+                        <div className="vq-http-dataset-grid vq-http-pagination">
+                            <Field
+                                name={base + ".pagination.parameter"}
+                                label={tx("Pagination query parameter")}
+                                hint={tx("Pagination query parameter hint")}
+                            />
+                            <Field
+                                name={base + ".pagination.next"}
+                                label={tx("Continuation pointer")}
+                                hint={tx("Continuation pointer hint")}
+                            />
+                            <Field
+                                name={base + ".pagination.maxPages"}
+                                label={tx("Maximum pages")}
+                                optional
+                                limits={{ min: 1 }}
+                                hint={tx("Maximum pages hint")}
+                                number
+                            />
+                        </div>
+                    )}
+                    <div className="vq-http-request-lists">
+                        <HttpRequestEntries
+                            tables={requestTables}
+                            name={base + ".parameters"}
+                            mode="parameters"
+                            readOnly={readOnly}
+                        />
+                        <HttpRequestEntries
+                            tables={requestTables}
+                            name={base + ".query"}
+                            mode="query"
+                            readOnly={readOnly}
+                        />
+                        <HttpRequestEntries
+                            tables={requestTables}
+                            name={base + ".headers"}
+                            mode="headers"
+                            readOnly={readOnly}
+                        />
+                    </div>
+                    {source.method === "POST" && (
+                        <div className="vq-http-dataset-grid vq-http-body" data-body={bodyKind}>
+                            <ResourceSelectField
+                                label={tx("Body format")}
+                                hint={tx("Body format hint")}
+                                value={bodyKind}
+                                onValueChange={(selection) => {
+                                    const kind = selection;
+                                    set(
+                                        base + ".body",
+                                        kind === "FORM"
+                                            ? { form: [] }
+                                            : kind === "RAW"
+                                              ? { raw: "" }
+                                              : kind === "JSON_PARAMETER"
+                                                ? { parameter: "" }
+                                                : kind === "JSON"
+                                                  ? { json: {} }
+                                                  : null,
+                                    );
+                                }}
+                            >
+                                <ResourceSelectItem value="NONE">{tx("HTTP No body")}</ResourceSelectItem>
+                                <ResourceSelectItem value="JSON">JSON</ResourceSelectItem>
+                                <ResourceSelectItem value="JSON_PARAMETER">
+                                    {tx("HTTP JSON parameter")}
+                                </ResourceSelectItem>
+                                <ResourceSelectItem value="FORM">{tx("HTTP Form")}</ResourceSelectItem>
+                                <ResourceSelectItem value="RAW">{tx("HTTP Raw text")}</ResourceSelectItem>
+                            </ResourceSelectField>
+                            {body && "json" in body && (
+                                <JsonField
+                                    compact
+                                    name={base + ".body.json"}
+                                    label={tx("JSON body")}
+                                    hint={tx("JSON body hint")}
+                                />
+                            )}
+                            {body && "parameter" in body && (
+                                <Field
+                                    name={base + ".body.parameter"}
+                                    label={tx("Body parameter")}
+                                    hint={tx("Body parameter hint")}
+                                    choice="parameters"
+                                />
+                            )}
+                            {body && "form" in body && (
+                                <HttpRequestEntries
+                                    tables={requestTables}
+                                    name={base + ".body.form"}
+                                    mode="form"
+                                    readOnly={readOnly}
+                                />
+                            )}
+                            {body && "raw" in body && (
+                                <>
+                                    <ResourceSelectField
+                                        label={tx("Raw input")}
+                                        hint={tx("Raw input hint")}
+                                        value={typeof body.raw === "string" ? "literal" : "parameter"}
+                                        onValueChange={(selection) =>
+                                            set(base + ".body.raw", selection === "literal" ? "" : { parameter: "" })
+                                        }
+                                    >
+                                        <ResourceSelectItem value="literal">{tx("Literal")}</ResourceSelectItem>
+                                        <ResourceSelectItem value="parameter">{tx("Parameter")}</ResourceSelectItem>
+                                    </ResourceSelectField>
+                                    {typeof body.raw === "string" ? (
+                                        <FormField
+                                            label={tx("Raw UTF-8 body")}
+                                            hint={tx("Raw UTF-8 body hint")}
+                                            htmlFor={id + "-raw"}
+                                        >
+                                            <textarea
+                                                id={id + "-raw"}
+                                                value={body.raw}
+                                                onChange={(e) => set(base + ".body.raw", e.target.value)}
+                                            />
+                                        </FormField>
+                                    ) : (
+                                        <Field
+                                            name={base + ".body.raw.parameter"}
+                                            label={tx("Body parameter")}
+                                            hint={tx("Body parameter hint")}
+                                            choice="parameters"
+                                        />
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    )}
+                </Section>
+                <Section title={tx("Response mapping")}>
+                    <div className="vq-http-dataset-grid" data-shape={dataset.shape}>
+                        <Field
+                            name={base + ".mapping.rows"}
+                            label={tx("Rows pointer")}
+                            hint={tx("Rows pointer hint")}
+                        />
+                        <Field
+                            name={base + ".mapping.key"}
+                            label={tx("Row key pointer")}
+                            hint={tx("Row key pointer hint")}
+                        />
+                        {dataset.shape === "TREE" && (
                             <>
-                                <Field name={base + ".pagination.parameter"} label={tx("Pagination query parameter")} />
-                                <Field name={base + ".pagination.next"} label={tx("Continuation pointer")} />
-                                <Field name={base + ".pagination.maxPages"} label={tx("Maximum pages")} number />
+                                <Field
+                                    name={base + ".mapping.parentKey"}
+                                    label={tx("Parent key pointer")}
+                                    hint={tx("Parent key pointer hint")}
+                                />
+                                <Field
+                                    name={base + ".mapping.order"}
+                                    label={tx("Sibling order pointer")}
+                                    hint={tx("Sibling order pointer hint")}
+                                />
                             </>
                         )}
                     </div>
@@ -425,7 +666,6 @@ export function HttpDatasetFields({
                                 {tx("Preview mapped rows")}
                             </ActionButton>
                         )}
-                        {actions}
                         {receipt?.baseline === owner.baseline && receipt.context === owner.context && (
                             <ActionButton
                                 tone="secondary"
@@ -457,6 +697,7 @@ export function HttpDatasetFields({
                                 <TemporaryTableStatus state={parameterPage} />
                                 {parameterPage.view.rows.map(({ id: name }) => (
                                     <JsonValueControl
+                                        compact
                                         key={name}
                                         label={name}
                                         value={arguments_[name]}
@@ -489,18 +730,30 @@ export function HttpDatasetFields({
                             </>
                         )}
                         {(!receipt || receipt.baseline !== owner.baseline || receipt.context !== owner.context) && (
-                            <p className="vq-table-empty vq-http-preview-empty">{tx("No data")}</p>
+                            <p className="vq-table-empty vq-http-preview-empty">
+                                {tx(readOnly ? "No data" : "HTTP dataset preview empty")}
+                            </p>
                         )}
                         {auth.kind === "SIGNED" && auth.algorithm === "HMAC_SHA256" && (
                             <fieldset className="vq-http-dataset-signature vq-http-dataset-grid" disabled={readOnly}>
-                                <label>
-                                    {tx("Fixed request time")}
-                                    <input value={at} onChange={(e) => setAt(e.target.value)} />
-                                </label>
-                                <label>
-                                    {tx("Expected HMAC (hex)")}
-                                    <input value={expected} onChange={(e) => setExpected(e.target.value)} />
-                                </label>
+                                <FormField
+                                    label={tx("Fixed request time")}
+                                    hint={tx("Fixed request time hint")}
+                                    htmlFor={id + "-at"}
+                                >
+                                    <input id={id + "-at"} value={at} onChange={(e) => setAt(e.target.value)} />
+                                </FormField>
+                                <FormField
+                                    label={tx("Expected HMAC (hex)")}
+                                    hint={tx("Expected HMAC (hex) hint")}
+                                    htmlFor={id + "-expected"}
+                                >
+                                    <input
+                                        id={id + "-expected"}
+                                        value={expected}
+                                        onChange={(e) => setExpected(e.target.value)}
+                                    />
+                                </FormField>
                                 <ActionButton
                                     disabled={busy || readOnly || !/^[a-f0-9]{64}$/.test(expected)}
                                     onClick={(event) => void run(true, event.currentTarget)}

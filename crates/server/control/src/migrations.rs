@@ -1,5 +1,5 @@
 use super::*;
-use anyhow::ensure;
+use anyhow::{Context, ensure};
 include!(concat!(env!("OUT_DIR"), "/versions.rs"));
 
 pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
@@ -11,28 +11,31 @@ pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
         .await?;
     ensure!(held == 1, "Migration locked");
     db.close_on_drop();
-    let tables: Vec<String> = query_scalar(
-        "SELECT CONVERT(table_name USING utf8mb4) COLLATE utf8mb4_0900_as_cs FROM information_schema.tables WHERE table_schema=DATABASE()",
-    )
-    .fetch_all(&mut *db)
-    .await?;
-    for t in &tables {
-        ensure!(
-            t == "effective_memberships"
-                || MIGRATIONS
-                    .iter()
-                    .any(|(_, sql)| sql.contains(&format!("CREATE TABLE IF NOT EXISTS {t} ("))),
-            "Unrecognized table, use an isolated empty database"
-        );
-    }
+    let tables = inventory(&mut db).await?;
+    let renamed = tables.contains("veriq_schema_versions");
+    let expected = expected_names(renamed);
+    ensure!(
+        tables.is_subset(&expected),
+        "Mixed or unrecognized table names, inspect the database before retrying"
+    );
     let mut installed = Vec::new();
-    if tables.iter().any(|t| t == "schema_versions") {
-        installed = sqlx::query_as::<_, (i64, Vec<u8>)>(
-            "SELECT version,digest FROM schema_versions ORDER BY version",
-        )
+    if renamed || tables.contains("schema_versions") {
+        installed = sqlx::query_as::<_, (i64, Vec<u8>)>(if renamed {
+            "SELECT version,digest FROM veriq_schema_versions ORDER BY version"
+        } else {
+            "SELECT version,digest FROM schema_versions ORDER BY version"
+        })
         .fetch_all(&mut *db)
         .await?;
     }
+    ensure!(
+        if renamed {
+            installed.len() >= 49
+        } else {
+            installed.len() < 50
+        },
+        "Ledger does not match table names"
+    );
     ensure!(installed.len() <= MIGRATIONS.len(), "Unsupported schema");
     for (i, (version, sql)) in MIGRATIONS.into_iter().enumerate() {
         if let Some((v, hash)) = installed.get(i) {
@@ -42,37 +45,159 @@ pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
             );
             continue;
         }
-        apply(&mut db, version, sql).await?;
-        query("INSERT INTO schema_versions(version,digest) VALUES(?,?)")
-            .bind(version)
-            .bind(digest(sql))
-            .execute(&mut *db)
-            .await?;
+        if version == 55 {
+            // A sealed relay is bound to its original group. Do not silently
+            // redirect invitation links or reset links to another recipient.
+            let active:i64=query_scalar("SELECT COUNT(*) FROM veriq_config_groups WHERE deleted=0 AND group_key IN ('INVITATION_SMTP','RECOVERY_SMTP') AND revision>0 AND setting<>'disabled'").fetch_one(&mut *db).await?;
+            ensure!(
+                active == 0,
+                "Reconcile active mail relays and retire legacy SMTP groups before 0055"
+            );
+        }
+        if version == 50 {
+            // RENAME is atomic on InnoDB. On restart only the view refresh and
+            // ledger insert can be outstanding once the ledger itself moved.
+            let (rename, view) = sql.split_once(";\n\n").context("Invalid 0050 boundary")?;
+            if !renamed {
+                verify_layout(&mut db, &V49).await?;
+                sqlx::raw_sql(rename).execute(&mut *db).await?;
+            }
+            sqlx::raw_sql(view).execute(&mut *db).await?;
+            verify_layout(&mut db, &V50).await?;
+        } else {
+            apply(&mut db, version, sql).await?;
+        }
+        query(if version < 50 {
+            "INSERT INTO schema_versions(version,digest) VALUES(?,?)"
+        } else {
+            "INSERT INTO veriq_schema_versions(version,digest) VALUES(?,?)"
+        })
+        .bind(version)
+        .bind(digest(sql))
+        .execute(&mut *db)
+        .await?;
     }
+    ensure!(
+        inventory(&mut db).await? == expected_names(true),
+        "Table inventory mismatch"
+    );
     Ok(())
 }
-pub(super) async fn verify(pool: &MySqlPool) -> anyhow::Result<()> {
-    let installed = sqlx::query_as::<_, (i64, Vec<u8>)>(
-        "SELECT version,digest FROM schema_versions ORDER BY version",
+
+type Names = std::collections::BTreeSet<String>;
+
+async fn inventory(db: &mut Db) -> anyhow::Result<Names> {
+    let tables: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT CONVERT(table_name USING utf8mb4) COLLATE utf8mb4_0900_as_cs,
+                table_type='VIEW' OR engine='InnoDB'
+         FROM information_schema.tables WHERE table_schema=DATABASE()",
     )
-    .fetch_all(pool)
+    .fetch_all(db)
+    .await?;
+    ensure!(
+        tables.iter().all(|(_, valid)| *valid),
+        "Non-InnoDB table found"
+    );
+    Ok(tables.into_iter().map(|(name, _)| name).collect())
+}
+
+fn expected_names(prefixed: bool) -> Names {
+    let mut names = Names::new();
+    for (version, sql) in MIGRATIONS {
+        for ddl in sql.split("CREATE TABLE IF NOT EXISTS ").skip(1) {
+            let table = ddl.split_whitespace().next().unwrap();
+            if version < 50 {
+                names.insert(if prefixed {
+                    format!("veriq_{table}")
+                } else {
+                    table.to_owned()
+                });
+            } else if prefixed {
+                names.insert(table.to_owned());
+            }
+        }
+    }
+    names.insert(
+        if prefixed {
+            "veriq_effective_memberships"
+        } else {
+            "effective_memberships"
+        }
+        .into(),
+    );
+    names
+}
+
+pub(super) async fn verify(pool: &MySqlPool) -> anyhow::Result<()> {
+    let mut db = pool.acquire().await?;
+    let installed = sqlx::query_as::<_, (i64, Vec<u8>)>(
+        "SELECT version,digest FROM veriq_schema_versions ORDER BY version",
+    )
+    .fetch_all(&mut *db)
     .await?;
     ensure!(
         installed == MIGRATIONS.map(|(v, sql)| (v, digest(sql))),
         "Unverified migration"
     );
-    let n: i64 = query_scalar(
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()",
-    )
-    .fetch_one(pool)
-    .await?;
     ensure!(
-        n as usize
-            == 1 + MIGRATIONS
-                .iter()
-                .map(|(_, sql)| sql.matches("CREATE TABLE IF NOT EXISTS").count())
-                .sum::<usize>(),
+        inventory(&mut db).await? == expected_names(true),
         "Table inventory mismatch"
+    );
+    verify_layout(&mut db, CURRENT).await
+}
+
+// These two checkpoints belong to the immutable 0050 migration. Future
+// migrations add their own reference and advance CURRENT independently.
+struct Layout {
+    view: &'static str,
+    predicate: &'static str,
+    columns: &'static str,
+}
+const V49: Layout = Layout {
+    view: "effective_memberships",
+    predicate: "b1d4937e86893030d9ceb62b976a43ee0144647615bbfd7c87e07467f94744b1",
+    columns: "e582d45fbd135f5a1813d87f717cad453bff2493ce1e06dc287e7ed18f819fcb",
+};
+const V50: Layout = Layout {
+    view: "veriq_effective_memberships",
+    predicate: "fcbb7df9a50177a7aad7894458e92476cc921a5af0b0fd81e27735d1ab9a412c",
+    columns: "d5dc1bd65084bc3a49d7b931dc6dc5b8a6817341819dcc38d82ad9094340a783",
+};
+const CURRENT: &Layout = &Layout {
+    columns: "a5d2b46a55bec7fed2fcd63a1e8a6c43efe2c23a9231ce3120f94a227c9f6386",
+    ..V50
+};
+
+async fn verify_layout(db: &mut Db, layout: &Layout) -> anyhow::Result<()> {
+    // Verify the grants projection, including its predicate. Column inspection
+    // alone would not detect replacing the view with a more permissive one.
+    let valid_view: i64 = query_scalar(
+        "SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE()
+        AND table_name=? AND security_type='INVOKER'
+        AND SHA2(REPLACE(view_definition,CONCAT(CHAR(96),DATABASE(),CHAR(96),'.'),''),256)=?",
+    )
+    .bind(layout.view)
+    .bind(layout.predicate)
+    .fetch_one(&mut *db)
+    .await?;
+    ensure!(valid_view == 1, "Authorization view mismatch");
+    // Hash the live column definitions as well as the migration ledger. Recreate
+    // the reference only on a freshly migrated MySQL 8.4 instance with:
+    // mysql -N -r <schema> < database/mysql/column-inventory.sql | sha256sum
+    // Compare against the upgrade path before accepting a new reference.
+    let columns: Vec<String> = query_scalar(include_str!(
+        "../../../../database/mysql/column-inventory.sql"
+    ))
+    .fetch_all(&mut *db)
+    .await?;
+    let mut hasher = Sha256::new();
+    for column in columns {
+        hasher.update(column.as_bytes());
+        hasher.update(b"\n");
+    }
+    ensure!(
+        hex::encode(hasher.finalize()) == layout.columns,
+        "Column inventory mismatch"
     );
     Ok(())
 }

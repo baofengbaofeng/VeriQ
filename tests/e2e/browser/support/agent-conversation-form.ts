@@ -1,4 +1,3 @@
-import { trustLocalModel } from "../support/model-endpoint";
 /**
  * Start a local model on a controlled port and prepare a real employee workspace, shared by cross-layer
  * browser regressions for cards from generation through reauthorization to user form operations.
@@ -27,10 +26,15 @@ export async function conversationForm(
         for await (const chunk of request) buffers.push(Buffer.from(chunk));
         const body = JSON.parse(Buffer.concat(buffers).toString()) as {
             stream?: boolean;
+            stream_options?: { include_usage?: boolean };
             messages: { role: string }[];
         };
         calls++;
-        if (body.stream || !JSON.stringify(body.messages).includes("workspaceForm")) {
+        if (
+            body.stream !== true ||
+            body.stream_options?.include_usage !== true ||
+            !JSON.stringify(body.messages).includes("workspaceForm")
+        ) {
             response.writeHead(400).end();
             return;
         }
@@ -90,7 +94,6 @@ export async function configureConversationProvider(
 ) {
     const port = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
     const base = `/api/v1/workspaces/${workspaceId}`;
-    trustLocalModel(workspaceId);
     const created = await page.request.post(`${base}/ai/providers`, {
         headers,
         data: {

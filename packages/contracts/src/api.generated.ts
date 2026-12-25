@@ -281,12 +281,34 @@ export interface paths {
         };
         /**
          * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
-         * pages return empty items and the actual total. Invalid pagination or filter values return 400. A SUITE kind
-         * filter includes draft and latest published version summaries for the suites on the current page.
+         * pages return empty items and the actual total. Invalid pagination or filters return 422. For kind DATASET,
+         * match any selected current draft format. For kind ASSERTION, match any selected type and any selected
+         * severity in the same draft, possibly on different assertions. Omit a filter to accept all values. A SUITE
+         * kind filter includes draft and latest published version summaries for the suites on the current page.
          */
         get: operations["listResources"];
         put?: never;
         post: operations["createResource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/resources/http-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
+        get: operations["listHttpDatasetConnections"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1184,6 +1206,150 @@ export interface paths {
         get: operations["listServiceAccounts"];
         put?: never;
         post: operations["createServiceAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/step-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRunStepFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/step-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPlanStepFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachment-library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLibraryFiles"];
+        put?: never;
+        post: operations["createLibraryFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachment-library/{versionId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLibraryVersions"];
+        put?: never;
+        post: operations["createLibraryVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachment-library/{versionId}/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLibraryReferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachment-library/{versionId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadLibraryFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachment-library/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteLibraryFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/step-files/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getStepFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/step-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createStepFile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2327,6 +2493,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Installation administrators. Current values never include configuration payloads or credentials.
+         */
+        get: operations["listRuntimeConfiguration"];
+        put?: never;
+        /**
+         * @description First-party administrators manage employee OAuth and one shared SMTP relay. Changes require
+         * independent approval before publication.
+         */
+        post: operations["changeRuntimeConfiguration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -3294,6 +3483,36 @@ export interface components {
             sha256: components["schemas"]["Sha256"];
             document: components["schemas"]["EnvironmentV1"];
         };
+        Controlled_SMTP: {
+            host: string;
+            port: number;
+            from: string;
+            transport?: {
+                /**
+                 * @enum {string}
+                 */
+                security?: "tls" | "starttls" | "none";
+                caPem?: string;
+                auth?: {
+                    username: string;
+                    password?: string;
+                    passwordEnv?: string;
+                };
+            };
+        };
+        Controlled_EMPLOYEE_OAUTH: {
+            issuer: string;
+            audience: string;
+            clientId: string;
+            scope: string;
+            jwksUrl: string;
+            introspectionUrl: string;
+            introspectionClientId: string;
+            introspectionSecret?: string;
+            subjects: {
+                [key: string]: string;
+            };
+        };
         PreferencePatch: {
             /**
              * @enum {string}
@@ -3308,17 +3527,18 @@ export interface components {
                 /**
                  * @enum {string}
                  */
-                table: "adapters" | "artifacts" | "audit" | "calls" | "captureRows" | "cases" | "catalogElements"
-                    | "connections.database" | "connections.git" | "connections.logs" | "credentials"
-                    | "databaseEvidence" | "datasetRows" | "defects" | "dependents" | "deploymentAccounts"
-                    | "deviceMembers" | "events" | "httpHeaders" | "httpForm" | "httpQuery" | "httpParameters"
-                    | "httpRows" | "importRows" | "invitations" | "linkedPlans" | "links" | "localAudit"
-                    | "localHistory" | "logs" | "manual" | "matrix" | "members" | "messageRows" | "personalSkills"
-                    | "workspaceSkills" | "notifications" | "planDevices" | "plans" | "preview" | "providers"
-                    | "requirements" | "resources" | "resources.ASSERTION" | "resources.CASE" | "resources.DATASET"
-                    | "resources.ELEMENT_CATALOG" | "resources.ENVIRONMENT" | "resources.FIXTURE" | "resources.FLOW"
-                    | "resources.SUITE" | "runArtifacts" | "runs" | "runtimes" | "serviceAccounts" | "serviceTokens"
-                    | "sessions" | "sources" | "users" | "workspaceAudit" | "workspaceUsers";
+                table: "adapters" | "artifacts" | "attachmentLibrary" | "audit" | "calls" | "captureRows" | "cases"
+                    | "catalogElements" | "connections.database" | "connections.git" | "connections.logs"
+                    | "credentials" | "databaseEvidence" | "datasetRows" | "defects" | "dependents"
+                    | "deploymentAccounts" | "deviceMembers" | "events" | "httpHeaders" | "httpForm" | "httpQuery"
+                    | "httpParameters" | "httpRows" | "importRows" | "invitations" | "linkedPlans" | "links"
+                    | "localAudit" | "localHistory" | "logs" | "manual" | "matrix" | "members" | "messageRows"
+                    | "personalSkills" | "workspaceSkills" | "notifications" | "planDevices" | "plans" | "preview"
+                    | "providers" | "requirements" | "resources" | "resources.ASSERTION" | "resources.CASE"
+                    | "resources.DATASET" | "resources.ELEMENT_CATALOG" | "resources.ENVIRONMENT"
+                    | "resources.FIXTURE" | "resources.FLOW" | "resources.SUITE" | "runArtifacts" | "runs"
+                    | "runtimes" | "serviceAccounts" | "serviceTokens" | "sessions" | "sources" | "runtimeConfig"
+                    | "users" | "workspaceAudit" | "workspaceUsers";
                 sort: string;
             };
         };
@@ -5617,6 +5837,8 @@ export interface components {
             latestVersionId?: components["schemas"]["Id"];
             datasetSummary?: components["schemas"]["DatasetSummary"];
             catalogSummary?: components["schemas"]["ElementCatalogSummary"];
+            fixtureSummary?: components["schemas"]["FixtureSummary"];
+            assertionSummary?: components["schemas"]["AssertionSummary"];
             caseSummary?: components["schemas"]["CaseSummary"];
             suiteSummary?: components["schemas"]["SuiteSummary"];
         };
@@ -5687,6 +5909,20 @@ export interface components {
             name: string;
             versionId: components["schemas"]["Id"];
             versionNo: number;
+        };
+        HttpDatasetConnection: {
+            id: components["schemas"]["Id"];
+            environmentVersionId: components["schemas"]["Id"] | null;
+        };
+        HttpDatasetConnectionPageEnvelope: {
+            data: {
+                items: components["schemas"]["HttpDatasetConnection"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: string;
         };
         DatasetCopySourcePageEnvelope: {
             data: {
@@ -5991,7 +6227,7 @@ export interface components {
             /**
              * @enum {string}
              */
-            purpose: "ASSISTANT" | "DEFECT" | "REQUIREMENT";
+            purpose: "ASSISTANT" | "DEFECT" | "REQUIREMENT" | "STEP_FILE";
             sizeBytes: number;
             offset: number;
             dataBase64: string;
@@ -6545,9 +6781,120 @@ export interface components {
             enabled?: boolean;
             archived: boolean;
         };
+        LibraryFile: {
+            /**
+             * Format: uuid
+             */
+            id: string;
+            name: string;
+            version: number;
+            sizeBytes: number;
+            uploader: string;
+            /**
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * @enum {string}
+             */
+            source: "LIBRARY" | "STEP_FILE" | "REQUIREMENT" | "DEFECT" | "ASSISTANT";
+            references: number;
+            /**
+             * @enum {string}
+             */
+            type: "text" | "image" | "document" | "archive" | "other";
+            parentId: string | null;
+            parentName: string | null;
+            turnId: string | null;
+        };
+        LibraryFilePage: {
+            items: components["schemas"]["LibraryFile"][];
+            total: number;
+            page: number;
+            size: number;
+            totalPages: number;
+        };
+        LibraryVersion: {
+            /**
+             * Format: uuid
+             */
+            id: string;
+            name: string;
+            version: number;
+            sizeBytes: number;
+            uploader: string;
+            /**
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * @enum {string}
+             */
+            source: "LIBRARY" | "STEP_FILE" | "REQUIREMENT" | "DEFECT" | "ASSISTANT";
+            references: number;
+        };
+        LibraryVersionPage: {
+            items: components["schemas"]["LibraryVersion"][];
+            total: number;
+            page: number;
+            size: number;
+            totalPages: number;
+        };
+        LibraryReference: {
+            /**
+             * Format: uuid
+             */
+            id: string;
+            name: string;
+            version: number;
+            /**
+             * @enum {string}
+             */
+            kind: "CASE" | "FLOW" | "RUN";
+            /**
+             * Format: uuid
+             */
+            targetId: string;
+            revision: number;
+        };
+        LibraryReferencePage: {
+            items: components["schemas"]["LibraryReference"][];
+            total: number;
+            page: number;
+            size: number;
+            totalPages: number;
+        };
+        StepFile: {
+            /**
+             * Format: uuid
+             */
+            versionId: string;
+            name: string;
+            mediaType: string;
+            sizeBytes: number;
+            sha256: string;
+        };
+        StepFileUpload: {
+            name: string;
+            mediaType: string;
+            /**
+             * Format: uuid
+             */
+            uploadId: string;
+            sha256: string;
+        };
         TriggerRequest: {
-            buildSha?: string;
-            reason?: string;
+            revision?: number;
+            fileOverrides?: {
+                /**
+                 * Format: uuid
+                 */
+                defaultId: string;
+                /**
+                 * Format: uuid
+                 */
+                versionId: string;
+            }[];
         };
         RunCreate: {
             caseVersionIds?: components["schemas"]["Id"][];
@@ -6879,7 +7226,7 @@ export interface components {
              * @enum {unknown}
              */
             purpose: "CASE_DRAFT" | "BOUNDARY_SUGGESTION" | "FAILURE_ANALYSIS" | "CONNECTION_TEST"
-                | "REQUIREMENT_PARSE";
+                | "REQUIREMENT_PARSE" | "AGENT_CHAT" | "AGENT_TASK";
             output?: components["schemas"]["JsonValue"];
             inputTokens?: number;
             outputTokens?: number;
@@ -7799,6 +8146,7 @@ export interface components {
             attemptId: components["schemas"]["Id"];
             sha256: components["schemas"]["Sha256"];
             sizeBytes: number;
+            filename?: string;
             kind: string;
             /**
              * @constant
@@ -8469,6 +8817,7 @@ export interface components {
             requestId: components["schemas"]["Id"];
         };
         DatabaseEvidencePlan: {
+            connectionName?: string;
             connectionId: components["schemas"]["Id"];
             attemptId: components["schemas"]["Id"];
             object: string;
@@ -8477,6 +8826,7 @@ export interface components {
             allowExploration: boolean;
         };
         DatabaseEvidenceSnapshot: {
+            connectionName?: string;
             connectionId: components["schemas"]["Id"];
             attemptId: components["schemas"]["Id"];
             object: string;
@@ -8502,7 +8852,12 @@ export interface components {
             createdAt: string;
         };
         DatabaseEvidencePage: {
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
             items: components["schemas"]["DatabaseEvidenceSnapshot"][];
+            objectOptions?: string[];
             plans: components["schemas"]["DatabaseEvidencePlan"][];
         };
         DatabaseEvidenceSnapshotEnvelope: {
@@ -8877,6 +9232,12 @@ export interface components {
             format: "STATIC_TABLE" | "STATIC_TREE" | "HTTP_TABLE" | "HTTP_TREE";
             fieldCount: number;
             entryCount?: number;
+            referenceCount: number;
+            latestVersionNo?: number;
+            lastModifiedBy: {
+                id: components["schemas"]["Id"];
+                displayName: string;
+            };
             lastSavedAt: components["schemas"]["Timestamp"];
             hasUnpublishedChanges: boolean;
         };
@@ -8887,6 +9248,42 @@ export interface components {
              * the dependents query.
              */
             referenceCount: number;
+            lastSavedAt: components["schemas"]["Timestamp"];
+            lastModifiedBy: {
+                id: components["schemas"]["Id"];
+                displayName: string;
+            };
+        };
+        /**
+         * @description Current draft lifetime and top-level schema property counts. References count distinct consuming
+         * resources across published versions in this workspace.
+         */
+        FixtureSummary: {
+            ttlSeconds: number;
+            inputParameterCount: number;
+            outputParameterCount: number;
+            referenceCount: number;
+            latestVersionNo?: number;
+            hasUnpublishedChanges: boolean;
+            lastSavedAt: components["schemas"]["Timestamp"];
+            lastModifiedBy: {
+                id: components["schemas"]["Id"];
+                displayName: string;
+            };
+        };
+        /**
+         * @description Counts and distinct types and severities in the current draft. References count distinct
+         * consuming resources across published versions in this workspace.
+         */
+        AssertionSummary: {
+            assertionCount: number;
+            parameterCount: number;
+            assertionTypes: ("ui" | "url" | "request" | "httpStatus" | "requestField" | "responseField"
+                | "responseSchema" | "eventually" | "duration" | "requestCount" | "template")[];
+            severities: ("BLOCK" | "CONTINUE_FAIL" | "WARN")[];
+            referenceCount: number;
+            latestVersionNo?: number;
+            hasUnpublishedChanges: boolean;
             lastSavedAt: components["schemas"]["Timestamp"];
             lastModifiedBy: {
                 id: components["schemas"]["Id"];
@@ -9101,7 +9498,7 @@ export interface components {
                 kind: "PAGE" | "CURSOR";
                 parameter: components["schemas"]["Key"];
                 next: string;
-                maxPages: number;
+                maxPages?: number;
             };
         };
         FixtureIdentityV1: {
@@ -11679,7 +12076,7 @@ export interface operations {
             query?: {
                 /**
                  * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
-                 * terms return 400.
+                 * terms return 422.
                  */
                 sort?: string;
                 kind?: components["schemas"]["ResourceKind"];
@@ -11687,6 +12084,10 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                datasetFormats?: ("STATIC_TABLE" | "STATIC_TREE" | "HTTP_TABLE" | "HTTP_TREE")[];
+                assertionTypes?: ("ui" | "url" | "request" | "httpStatus" | "requestField" | "responseField"
+                    | "responseSchema" | "eventually" | "duration" | "requestCount" | "template")[];
+                severities?: ("BLOCK" | "CONTINUE_FAIL" | "WARN")[];
                 excludeKind?: string;
                 excludeStatus?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
                 key?: components["schemas"]["Key"];
@@ -11830,6 +12231,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResourceDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listHttpDatasetConnections: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpDatasetConnectionPageEnvelope"];
                 };
             };
             /**
@@ -14190,7 +14707,29 @@ export interface operations {
     getRunDatabaseEvidence: {
         parameters: {
             query?: {
+                /**
+                 * @description Out-of-range pages keep the filtered total and return no items.
+                 */
+                page?: number;
+                size?: number;
+                /**
+                 * @description Each field may occur once. Default to newest evidence first. createdAt uses observation
+                 * time with request time as fallback.
+                 */
+                sort?: string;
                 attemptId?: components["schemas"]["Id"];
+                /**
+                 * @description Include connection names and authorized object options before filtering.
+                 */
+                includeLabels?: boolean;
+                /**
+                 * @description Unique comma-separated objects. Match any selected value before sorting and paging.
+                 */
+                objects?: string;
+                /**
+                 * @description Unique comma-separated outcomes. Match any selected value before sorting and paging.
+                 */
+                outcomes?: string;
                 /**
                  * @description Include actual observation times when available. Omitted for legacy clients.
                  */
@@ -14932,13 +15471,21 @@ export interface operations {
                  */
                 states?: ("PENDING" | "IN_PROGRESS" | "PASSED" | "FAILED" | "BLOCKED")[];
                 /**
-                 * @description Inclusive UTC creation date.
+                 * @description Legacy inclusive UTC date. Do not mix with fromAt or toAt.
                  */
                 from?: string;
                 /**
-                 * @description Inclusive UTC creation date.
+                 * @description Legacy inclusive UTC date. Do not mix with fromAt or toAt.
                  */
                 to?: string;
+                /**
+                 * @description Inclusive instant. Must precede toAt. Do not mix with from or to.
+                 */
+                fromAt?: string;
+                /**
+                 * @description Exclusive instant. Do not mix with from or to.
+                 */
+                toAt?: string;
             };
             header?: never;
             path: {
@@ -15188,13 +15735,21 @@ export interface operations {
                  */
                 source?: ("MANUAL" | "AUTOMATED")[];
                 /**
-                 * @description First UTC registration day, inclusive.
+                 * @description Legacy inclusive UTC date. Do not mix with fromAt or toAt.
                  */
                 from?: string;
                 /**
-                 * @description Last UTC registration day, inclusive.
+                 * @description Legacy inclusive UTC date. Do not mix with fromAt or toAt.
                  */
                 to?: string;
+                /**
+                 * @description Inclusive instant. Must precede toAt. Do not mix with from or to.
+                 */
+                fromAt?: string;
+                /**
+                 * @description Exclusive instant. Do not mix with from or to.
+                 */
+                toAt?: string;
             };
             header?: never;
             path: {
@@ -18131,6 +18686,438 @@ export interface operations {
             };
         };
     };
+    getRunStepFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        files: {
+                            [key: string]: components["schemas"]["StepFile"];
+                        };
+                    };
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPlanStepFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                planId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        revision: number;
+                        files: {
+                            [key: string]: components["schemas"]["StepFile"];
+                        };
+                    };
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listLibraryFiles: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+                uploader?: string;
+                source?: string;
+                fileType?: string;
+                reusable?: boolean;
+                unused?: boolean;
+                sort?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFilePage"];
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createLibraryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepFileUpload"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepFile"];
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listLibraryVersions: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryVersionPage"];
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createLibraryVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepFileUpload"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepFile"];
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listLibraryReferences: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryReferencePage"];
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    downloadLibraryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteLibraryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        retired: boolean;
+                    };
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getStepFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepFile"];
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createStepFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepFileUpload"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepFile"];
+                };
+            };
+            /**
+             * @description Rejected request.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     previewExecutionPlanMatrix: {
         parameters: {
             query: {
@@ -18594,8 +19581,7 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
-                order?: "ID_ASC" | "CREATED_DESC";
-                outcome?: components["schemas"]["Outcome"];
+                archived?: boolean;
                 /**
                  * @description Comma-separated run sources. Match any selected value.
                  */
@@ -25340,6 +26326,343 @@ export interface operations {
             };
         };
     };
+    listRuntimeConfiguration: {
+        parameters: {
+            query?: {
+                view?: "groups" | "proposals" | "history" | "consumers" | "profiles";
+                group?: "SMTP" | "EMPLOYEE_OAUTH";
+                q?: string;
+                risk?: "restricted";
+                source?: "database" | "deployment";
+                sort?: "createdAt:asc" | "createdAt:desc";
+                page?: number;
+                size?: number;
+                /**
+                 * @description Only for view=consumers. Match any selected value in this category before paging.
+                 */
+                roles?: ("api" | "worker" | "scheduler")[];
+                /**
+                 * @description Only for view=consumers. Match any selected value in this category before paging.
+                 */
+                statuses?: ("applied" | "syncing" | "failed" | "offline")[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /**
+                             * Format: date-time
+                             */
+                            createdAt: string;
+                            /**
+                             * Format: date-time
+                             */
+                            updatedAt?: string;
+                            /**
+                             * Format: date-time
+                             */
+                            expiresAt?: string;
+                            /**
+                             * Format: date-time
+                             */
+                            heartbeat?: string;
+                            /**
+                             * @enum {string}
+                             */
+                            group?: "SMTP" | "EMPLOYEE_OAUTH";
+                            /**
+                             * Format: uuid
+                             */
+                            id?: string;
+                            actor?: string;
+                            risk?: string;
+                            source?: string;
+                            revision?: string;
+                            value?: string;
+                            candidate?: string;
+                            proposalRevision?: string;
+                            version?: string;
+                            generation?: string;
+                            mine?: boolean;
+                            reviewRequired?: boolean;
+                            status?: string;
+                            label?: string;
+                            instance?: string;
+                            role?: string;
+                            error?: string;
+                            checked?: string;
+                            applied?: string;
+                            reason?: string;
+                        }[];
+                        page: number;
+                        size: number;
+                        total: number;
+                        totalPages: number;
+                        generation: string;
+                        rights: string[];
+                    };
+                };
+            };
+            /**
+             * @description Request rejected
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    changeRuntimeConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @enum {string}
+                     */
+                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "draft";
+                    candidate: string;
+                } | {
+                    /**
+                     * @enum {string}
+                     */
+                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "submit" | "cancel" | "approve" | "reject" | "publish";
+                    /**
+                     * Format: uuid
+                     */
+                    proposalId: string;
+                    proposalRevision: string;
+                } | {
+                    /**
+                     * @enum {string}
+                     */
+                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "rollback";
+                    version: string;
+                } | {
+                    /**
+                     * @enum {string}
+                     */
+                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "revoke";
+                } | {
+                    /**
+                     * @enum {string}
+                     */
+                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    expectedRevision: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "inspect";
+                } | {
+                    /**
+                     * @enum {string}
+                     */
+                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    expectedRevision: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "inspect";
+                    /**
+                     * Format: uuid
+                     */
+                    reference: string;
+                } | {
+                    /**
+                     * @enum {string}
+                     */
+                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    expectedRevision: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "probe";
+                    /**
+                     * @constant
+                     */
+                    entry: 0;
+                } | {
+                    /**
+                     * @enum {string}
+                     */
+                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "migrate";
+                    label: string;
+                } | {
+                    /**
+                     * @constant
+                     */
+                    group: "SMTP";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "configure";
+                    profile: components["schemas"]["Controlled_SMTP"];
+                    label: string;
+                } | {
+                    /**
+                     * @constant
+                     */
+                    group: "SMTP";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "validate";
+                    profile: components["schemas"]["Controlled_SMTP"];
+                } | {
+                    /**
+                     * @constant
+                     */
+                    group: "EMPLOYEE_OAUTH";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "configure";
+                    profile: components["schemas"]["Controlled_EMPLOYEE_OAUTH"];
+                    label: string;
+                } | {
+                    /**
+                     * @constant
+                     */
+                    group: "EMPLOYEE_OAUTH";
+                    /**
+                     * Format: uuid
+                     */
+                    requestId: string;
+                    expectedRevision: string;
+                    reason: string;
+                    /**
+                     * @enum {string}
+                     */
+                    action: "validate";
+                    profile: components["schemas"]["Controlled_EMPLOYEE_OAUTH"];
+                };
+            };
+        };
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @enum {string}
+                         */
+                        group: "SMTP" | "EMPLOYEE_OAUTH";
+                        proposalId: string | null;
+                        revision: string;
+                        generation: string;
+                        state: string;
+                    } | {
+                        valid: boolean;
+                    } | {
+                        connected: boolean;
+                    } | {
+                        profile: Record<string, never> | unknown[];
+                    };
+                };
+            };
+            /**
+             * @description Request rejected
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listGlobalUsers: {
         parameters: {
             query?: {
@@ -28249,7 +29572,20 @@ export interface operations {
                 sort?: string;
                 page?: number;
                 size?: number;
+                /**
+                 * @description Include the original evidence filename when available.
+                 */
+                includeLabels?: boolean;
                 q?: string;
+                /**
+                 * @description Comma-separated AVAILABLE or EXPIRED values. Match any selected evidence state before
+                 * paging.
+                 */
+                states?: string;
+                /**
+                 * @description Comma-separated evidence kinds. Match any selected kind before paging.
+                 */
+                kinds?: string;
             };
             header?: never;
             path: {

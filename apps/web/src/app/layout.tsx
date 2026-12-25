@@ -103,6 +103,7 @@ const administration: MenuGroup = {
     label: "系统管理",
     items: [
         { path: "/admin/users", label: "Users", icon: "admin" },
+        { path: "/admin/config", label: "Runtime configuration", icon: "admin" },
         { path: "/admin/audit", label: "Operation audit", icon: "nav-audit" },
     ],
 };
@@ -265,6 +266,17 @@ function SidebarGroup({
 function groupContainsRoute(group: MenuGroup, pathname: string) {
     return group.items.some((item) => matchPath({ path: item.path, end: false }, pathname));
 }
+export function SidebarLogo({ collapsed = false }: { collapsed?: boolean }) {
+    return collapsed ? (
+        <img src={logoIcon} width="32" height="32" alt="VeriQ" />
+    ) : (
+        <>
+            <img className="vq-brand-light" src={logoLight} alt="VeriQ" />
+            <img className="vq-brand-dark" src={logoDark} alt="VeriQ" />
+        </>
+    );
+}
+
 /*
  * The sidebar keeps independent group expansion and reveals the active route's group on navigation.
  */
@@ -272,19 +284,19 @@ function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => 
     useAppLocale();
     const { user } = useContext(Auth);
     const location = useLocation();
+    const desktop = useContext(DesktopHost);
     const [collapsedGroups, setCollapsedGroups] = useState<MenuGroup[]>([]);
     const navigation = useRef<HTMLElement>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: the active link changes with the route.
     useLayoutEffect(() => {
-        if (!collapsed) return;
-        // Keep the current link within the rail without moving focus or scrolling the page.
+        // Reveal the destination in either sidebar without moving focus or scrolling the page.
         const nav = navigation.current;
         const current = nav?.querySelector('[aria-current="page"]')?.getBoundingClientRect();
-        if (!nav || !current) return;
+        if (!nav || !current?.height) return;
         const viewport = nav.getBoundingClientRect();
         if (current.top < viewport.top) nav.scrollTop += current.top - viewport.top;
         else if (current.bottom > viewport.bottom) nav.scrollTop += current.bottom - viewport.bottom;
-    }, [collapsed, location.pathname]);
+    }, [collapsed, collapsedGroups, location.pathname]);
     useEffect(() => {
         setCollapsedGroups((groups) => groups.filter((group) => !groupContainsRoute(group, location.pathname)));
     }, [location]);
@@ -305,14 +317,7 @@ function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => 
         <aside className="vq-sidebar" id="vq-sidebar" data-collapsed={collapsed}>
             <div className="vq-sidebar-header">
                 <Link to="/" className="vq-sidebar-brand" aria-label="VeriQ">
-                    {collapsed ? (
-                        <img src={logoIcon} width="32" height="32" alt="VeriQ" />
-                    ) : (
-                        <>
-                            <img className="vq-brand-light" src={logoLight} alt="VeriQ" />
-                            <img className="vq-brand-dark" src={logoDark} alt="VeriQ" />
-                        </>
-                    )}
+                    <SidebarLogo collapsed={collapsed} />
                 </Link>
             </div>
             <nav ref={navigation} className="vq-nav" id="vq-navigation" aria-label={tx("Main navigation")}>
@@ -321,6 +326,19 @@ function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => 
                 {renderGroup(quality)}
                 {renderGroup(aiNavigation)}
                 {user?.systemAdmin && renderGroup(administration)}
+                {desktop && (
+                    <Tooltip content={collapsed ? tx("Desktop tools") : null} side="right">
+                        <button
+                            type="button"
+                            className="vq-nav-item"
+                            aria-label={tx("Desktop tools")}
+                            onClick={desktop.tools}
+                        >
+                            <Icon name="nav-device" />
+                            {!collapsed && <span>{tx("Desktop tools")}</span>}
+                        </button>
+                    </Tooltip>
+                )}
             </nav>
             <div className="vq-sidebar-footer">
                 <UserMenu collapsed={collapsed} onLogout={onLogout} />
@@ -594,6 +612,18 @@ export function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout
                                     </span>
                                 )}
                             </DropdownMenu.Item>
+                            {desktop && (
+                                <AccountPreferenceMenu
+                                    icon="robot"
+                                    label={tx("Agent mode")}
+                                    value={desktop.docked ? "enabled" : "off"}
+                                    choices={[
+                                        ["enabled", tx("Enable Agent mode")],
+                                        ["off", tx("Turn off Agent mode")],
+                                    ]}
+                                    onChange={(next) => desktop.changeAgentMode(next === "enabled")}
+                                />
+                            )}
                             <AccountPreferenceMenu
                                 icon={dark ? "moon" : "sun"}
                                 label={tx("Theme")}
@@ -658,7 +688,6 @@ function Header({
 }) {
     useAppLocale();
     const { user } = useContext(Auth);
-    const desktop = useContext(DesktopHost);
     return (
         <header className="vq-header" ref={headerRef}>
             {user ? (
@@ -681,7 +710,6 @@ function Header({
             {user && <WorkspaceControls visible canCreate={user.systemAdmin} />}
             {user ? (
                 <div className="vq-header-agent">
-                    {desktop?.controls}
                     <AgentPanel />
                 </div>
             ) : (

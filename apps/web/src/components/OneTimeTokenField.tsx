@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "./Button";
 import { Field } from "./Field";
 import { Input } from "./Input";
@@ -9,23 +9,35 @@ export function OneTimeTokenField({
     token,
     label,
     hideLabel = false,
+    selectOnFocus = false,
     copyLabel,
     copiedLabel,
     copyError,
+    copyValue,
+    copiedDurationMs,
 }: {
     token: string;
     label: string;
     hideLabel?: boolean;
+    selectOnFocus?: boolean;
     copyLabel: string;
     copiedLabel: string;
     copyError: string;
+    copyValue?: (value: string) => Promise<void>;
+    copiedDurationMs?: number;
 }) {
     const inputId = useId();
     const [copyResult, setCopyResult] = useState<"copied" | "failed">();
+    useEffect(() => {
+        if (copyResult !== "copied" || !copiedDurationMs) return;
+        const timer = window.setTimeout(() => setCopyResult(undefined), copiedDurationMs);
+        return () => window.clearTimeout(timer);
+    }, [copyResult, copiedDurationMs]);
 
     async function copyToken() {
         try {
-            await navigator.clipboard.writeText(token);
+            if (copyValue) await copyValue(token);
+            else await navigator.clipboard.writeText(token);
             setCopyResult("copied");
         } catch {
             setCopyResult("failed");
@@ -41,6 +53,7 @@ export function OneTimeTokenField({
                     aria-label={hideLabel ? label : undefined}
                     readOnly
                     value={token}
+                    onFocus={selectOnFocus ? (event) => event.currentTarget.select() : undefined}
                     autoComplete="off"
                     spellCheck={false}
                 />

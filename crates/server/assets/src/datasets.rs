@@ -148,7 +148,7 @@ pub(super) fn precheck(request: Rows) -> Result<Value> {
 
 fn http_client(source: &Source) -> Result<reqwest::Client> {
     let url = reqwest::Url::parse(&source.url).map_err(|_| SOURCE_ERROR)?;
-    if url.scheme() != "https"
+    if !matches!(url.scheme(), "https" | "http")
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
@@ -157,7 +157,7 @@ fn http_client(source: &Source) -> Result<reqwest::Client> {
     }
     let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .https_only(true)
+        .https_only(url.scheme() == "https")
         .no_proxy();
     if let (Some(ip), Some(host)) = (source.address, url.domain()) {
         builder = builder.resolve(
@@ -329,9 +329,10 @@ async fn capture(
     {
         return Err(INVALID);
     }
-    let registry: BTreeMap<String, Source> =
-        serde_json::from_str(&std::env::var("VERIQ_ASSET_SOURCES").map_err(|_| SOURCE_ERROR)?)
-            .map_err(|_| SOURCE_ERROR)?;
+    let registry: BTreeMap<String, Source> = serde_json::from_str(
+        &veriq_settings::read("VERIQ_ASSET_SOURCES").map_err(|_| SOURCE_ERROR)?,
+    )
+    .map_err(|_| SOURCE_ERROR)?;
     let source = registry
         .get(alias)
         .filter(|s| s.workspace == workspace)
@@ -340,9 +341,15 @@ async fn capture(
         code: "SOURCE_BUSY",
         status: 429,
     })?;
+    if !veriq_settings::current().await {
+        return Err(SOURCE_ERROR);
+    }
     let rows = tokio::time::timeout(Duration::from_secs(10), pools::read(alias, source))
         .await
         .map_err(|_| SOURCE_ERROR)??;
+    if !veriq_settings::current().await {
+        return Err(SOURCE_ERROR);
+    }
     validate(&rows)?;
     let digest = hex::encode(Sha256::digest(veriq_crypto::canonical_json(json!(&rows))));
     if expected.is_some_and(|e| e != digest) {
@@ -438,14 +445,14 @@ impl Context<'_> {
 
     pub(super) async fn copy(&mut self, request: Id) -> Result<Value> {
         // Serialize active-copy quotas per account before allocating another temporary table.
-        sqlx::query("SELECT id FROM accounts WHERE id=? FOR UPDATE")
+        sqlx::query("SELECT id FROM veriq_accounts WHERE id=? FOR UPDATE")
             .bind(self.actor)
             .fetch_one(&mut *self.tx)
             .await?;
-        sqlx::query("DELETE FROM table_copies WHERE workspace_id=? AND created_by=? AND expires_at<=UTC_TIMESTAMP(6)")
+        sqlx::query("DELETE FROM veriq_table_copies WHERE workspace_id=? AND created_by=? AND expires_at<=UTC_TIMESTAMP(6)")
             .bind(self.workspace).bind(self.actor).execute(&mut *self.tx).await?;
         let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM table_copies WHERE workspace_id=? AND created_by=?",
+            "SELECT COUNT(*) FROM veriq_table_copies WHERE workspace_id=? AND created_by=?",
         )
         .bind(self.workspace)
         .bind(self.actor)
@@ -455,10 +462,10 @@ impl Context<'_> {
             return Err(LIMIT);
         }
         let id = Uuid::new_v4();
-        let result=sqlx::query("INSERT INTO table_copies
+        let result=sqlx::query("INSERT INTO veriq_table_copies
             (workspace_id,public_id,revision,expires_at,row_data,created_by,updated_by)
             SELECT workspace_id,?,1,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,body->'$.rows',?,?
-            FROM asset_versions WHERE workspace_id=? AND public_id=? AND kind='DATASET' AND deleted=0")
+            FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND kind='DATASET' AND deleted=0")
             .bind(id.to_string()).bind(self.actor).bind(self.actor).bind(self.workspace).bind(request.id.to_string())
             .execute(&mut *self.tx).await?;
         if result.rows_affected() != 1 {
@@ -469,7 +476,7 @@ impl Context<'_> {
 
     async fn working_table(&mut self, id: Uuid, expected: i64) -> Result<i64> {
         let (internal, revision): (i64, i64) = sqlx::query_as(
-            "SELECT id,revision FROM table_copies
+            "SELECT id,revision FROM veriq_table_copies
             WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0
             AND expires_at>UTC_TIMESTAMP(6) FOR UPDATE",
         )
@@ -490,7 +497,7 @@ impl Context<'_> {
             .working_table(request.id, request.expected_revision)
             .await?;
         sqlx::query(
-            "UPDATE table_copies SET row_data=?,revision=revision+1,
+            "UPDATE veriq_table_copies SET row_data=?,revision=revision+1,
             expires_at=UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE WHERE id=?",
         )
         .bind(Value::Array(request.rows))
@@ -511,14 +518,14 @@ impl Context<'_> {
             .working_table(request.id, request.expected_revision)
             .await?;
         let count: i64 = sqlx::query_scalar(
-            "SELECT CAST(JSON_LENGTH(row_data) AS SIGNED) FROM table_copies WHERE id=?",
+            "SELECT CAST(JSON_LENGTH(row_data) AS SIGNED) FROM veriq_table_copies WHERE id=?",
         )
         .bind(internal)
         .fetch_one(&mut *self.tx)
         .await?;
         let rows: Vec<Value> = sqlx::query_scalar(
             "SELECT JSON_EXTRACT(t.row_data,CONCAT('$[',r.idx-1,']'))
-            FROM table_copies t JOIN JSON_TABLE(t.row_data,'$[*]' COLUMNS(idx FOR ORDINALITY)) r
+            FROM veriq_table_copies t JOIN JSON_TABLE(t.row_data,'$[*]' COLUMNS(idx FOR ORDINALITY)) r
             WHERE t.id=? ORDER BY r.idx LIMIT ? OFFSET ?",
         )
         .bind(internal)
@@ -533,7 +540,7 @@ impl Context<'_> {
         let internal = self
             .working_table(request.id, request.expected_revision)
             .await?;
-        let rows: Value = sqlx::query_scalar("SELECT row_data FROM table_copies WHERE id=?")
+        let rows: Value = sqlx::query_scalar("SELECT row_data FROM veriq_table_copies WHERE id=?")
             .bind(internal)
             .fetch_one(&mut *self.tx)
             .await?;

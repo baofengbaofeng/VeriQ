@@ -115,3 +115,10 @@ Subject to the following conditions, permission is hereby granted, free of charg
 All copies or substantial portions of the Software must include the above copyright notice and this license notice.
 
 The Software is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose, and non-infringement. In no event shall the authors or copyright holders be liable for any claim, damages, or other liability, whether in an action of contract, tort, or otherwise, arising from, out of, or in connection with the Software or the use or other dealings in the Software.
+
+## Attachment preview
+
+The Web and desktop bundles include @p10node/office-engine 0.23.0 (MIT, copyright 2026 p10node)
+and pdfjs-dist 6.5.438 (Apache License 2.0, Mozilla PDF.js contributors). The distribution includes
+the upstream license texts and the engine's bundled dependency notices in
+`assets/veriq-preview-licenses.txt`. The build transforms the worker scripts for local execution.

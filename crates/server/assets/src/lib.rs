@@ -28,8 +28,9 @@ mod requirements;
 mod versions;
 pub use datasets::pools::evidence::Policy as DatabasePolicy;
 pub use versions::{
-    assistant_file, connection_secret, model_key, open_upload_chunk, resolve, seal_assistant_file,
-    seal_connection, seal_model_key, seal_upload_chunk,
+    assistant_file, config_fingerprint, connection_secret, model_key, open_config,
+    open_upload_chunk, resolve, seal_assistant_file, seal_config, seal_connection, seal_model_key,
+    seal_upload_chunk,
 };
 
 /// Aggregate registry size and in-flight reads. Never expose source labels.
@@ -145,7 +146,7 @@ struct Context<'a> {
 impl Context<'_> {
     async fn publication(&mut self, id: Uuid) -> Result<i64> {
         Ok(sqlx::query_scalar(
-            "SELECT id FROM publications WHERE workspace_id=? AND public_id=? AND deleted=0",
+            "SELECT id FROM veriq_publications WHERE workspace_id=? AND public_id=? AND deleted=0",
         )
         .bind(self.workspace)
         .bind(id.to_string())

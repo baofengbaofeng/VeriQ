@@ -67,6 +67,12 @@
     "createGlobalUser": {
         "channel": "cloud"
     },
+    "createLibraryFile": {
+        "channel": "cloud"
+    },
+    "createLibraryVersion": {
+        "channel": "cloud"
+    },
     "createProvider": {
         "channel": "cloud"
     },
@@ -79,6 +85,9 @@
     "createServiceAccount": {
         "channel": "cloud"
     },
+    "createStepFile": {
+        "channel": "cloud"
+    },
     "createTableQuery": {
         "channel": "cloud"
     },
@@ -89,6 +98,9 @@
         "channel": "cloud"
     },
     "deleteExecutionPlan": {
+        "channel": "cloud"
+    },
+    "deleteLibraryFile": {
         "channel": "cloud"
     },
     "deleteProvider": {
@@ -104,6 +116,9 @@
         "channel": "download"
     },
     "downloadDefectAttachment": {
+        "channel": "download"
+    },
+    "downloadLibraryFile": {
         "channel": "download"
     },
     "downloadRequirementOriginal": {
@@ -168,6 +183,9 @@
     "getNotification": {
         "channel": "cloud"
     },
+    "getPlanStepFiles": {
+        "channel": "cloud"
+    },
     "getProvider": {
         "channel": "cloud"
     },
@@ -202,9 +220,15 @@
     "getRunReportHeader": {
         "channel": "cloud"
     },
+    "getRunStepFiles": {
+        "channel": "cloud"
+    },
     "getRuntime": {
         "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/devices/{runtimeId}"
+    },
+    "getStepFile": {
+        "channel": "cloud"
     },
     "getSystemAudit": {
         "channel": "cloud"
@@ -285,7 +309,19 @@
     "listGlobalUsers": {
         "channel": "cloud"
     },
+    "listHttpDatasetConnections": {
+        "channel": "cloud"
+    },
     "listInvitations": {
+        "channel": "cloud"
+    },
+    "listLibraryFiles": {
+        "channel": "cloud"
+    },
+    "listLibraryReferences": {
+        "channel": "cloud"
+    },
+    "listLibraryVersions": {
         "channel": "cloud"
     },
     "listManualExecutions": {

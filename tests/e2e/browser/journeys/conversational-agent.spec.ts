@@ -1,4 +1,3 @@
-import { trustLocalModel } from "../support/model-endpoint";
 import { createWorkspace, loginSession, expectFailure } from "../support/control-session";
 import { installed } from "../support/install-console";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
@@ -20,6 +19,8 @@ import { captureTextResponse } from "../support/capture-text-response";
 type S = PlatformComponents["schemas"];
 const modelPort = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
 let model: Server;
+type ModelInput = { stream?: boolean; messages: { role: string }[]; tools?: unknown };
+let simulate: ((input: ModelInput, res: import("node:http").ServerResponse) => Promise<void>) | undefined;
 let output: { reply: string; proposal?: unknown };
 let modelCalls = 0;
 let hold: { entered: () => void; released: Promise<void> } | undefined;
@@ -29,7 +30,7 @@ test.beforeAll(async ({ request }) => {
     model = createServer(async (request, response) => {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(Buffer.from(chunk));
-        let input: { stream?: boolean; messages: { role: string }[] };
+        let input: ModelInput;
         try {
             input = JSON.parse(Buffer.concat(chunks).toString());
         } catch {
@@ -47,10 +48,8 @@ test.beforeAll(async ({ request }) => {
             model: "emulator",
             usage: { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 },
         };
-        if (input.stream) {
-            response.writeHead(400).end();
-            return;
-        }
+        if (simulate) return simulate(input, response);
+        // Some compatible endpoints send a single JSON reply even when streaming is requested.
         response.writeHead(200, { "Content-Type": "application/json" });
         response.end(
             JSON.stringify({
@@ -81,7 +80,6 @@ test.afterAll(async () => {
  * the local protocol simulator, and the server still enforces real egress and budget limits.
  */
 async function provider(page: Page, workspaceId: string, headers: Record<string, string>) {
-    trustLocalModel(workspaceId);
     const result = await page.request.post(`/api/v1/workspaces/${workspaceId}/ai/providers`, {
         headers,
         data: {
@@ -124,7 +122,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     const providerId = await provider(page, scope.workspaceId, scope.headers);
     await page.goto("/workspaces?tab=agent-settings&workspaceId=" + scope.workspaceId);
     await page.getByRole("combobox", { name: "Workspace default provider", exact: true }).click();
-    await page.getByRole("option", { name: "Conversation emulator · emulator", exact: true }).click();
+    await page.getByRole("option", { name: "Conversation emulator emulator", exact: true }).click();
     await page.getByRole("combobox", { name: "Conversation provider", exact: true }).click();
     await page.getByRole("option", { name: "Inherit workspace default", exact: true }).click();
     const saving = page.waitForResponse(
@@ -229,10 +227,11 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
         data: { defaultProviderId: providerId, agentProviderId: null },
     });
     expect(configuredAgain.status()).toBe(200);
+    // The latest session and its Run subscription are restored during startup.
+    const stream = page.waitForRequest((request) => request.url().endsWith("/events/stream"));
     await page.reload();
     await expect(page.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
-    const stream = page.waitForRequest((request) => request.url().endsWith("/events/stream"));
-    await selectAgentSession(page, "Smoke history");
+    await expectSelectedSession(page, "Smoke history");
     await expect(page.getByText("A second client proposes another run.", { exact: true })).toBeVisible();
     const replay = page.waitForResponse(
         (response) => response.url().endsWith("/turns") && response.request().method() === "POST",
@@ -294,7 +293,8 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
 
     await page.goto(`/execution-plans?workspaceId=${scope.workspaceId}&planId=${saved.id}`);
     const detail = page.getByRole("dialog", { name: plan.name, exact: true });
-    await expect(detail).toContainText(saved.id);
+    await detail.getByRole("cell", { name: plan.name, exact: true }).getByText(plan.name, { exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toHaveText(saved.id);
     await detail.getByRole("button", { name: "Discuss with Agent", exact: true }).click();
     await expect(detail).toHaveCount(0);
     await expect(page).toHaveURL(/\/execution-plans/);
@@ -411,7 +411,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     ]);
     expect(JSON.stringify(stored)).not.toContain(text);
     await page.reload();
-    await selectAgentSession(page, "Replay safe");
+    await expectSelectedSession(page, "Replay safe");
     await expect(page.getByText("The strict workspace replied once.")).toBeVisible();
     const replay = page.waitForResponse(
         (response) => response.url().endsWith("/turns/stream") && response.request().method() === "POST",
@@ -556,8 +556,13 @@ async function selectAgentSession(page: Page, title: string) {
         await history.getByRole("searchbox", { name: "Search conversations", exact: true }).fill(title);
         await history.getByRole("button", { name: title, exact: true }).click();
     } else {
-        await agentSessionPicker(page).fill(title);
-        await page.getByRole("listbox").getByRole("option", { name: title, exact: true }).click();
+        const picker = agentSessionPicker(page);
+        await picker.click();
+        await picker.fill(title);
+        const option = page.getByRole("listbox").getByRole("option", { name: title, exact: true });
+        // Restoring the latest authorized session can close the popup during the search.
+        await expect(option.or(sessionEntry(page, title, true))).toBeVisible();
+        if (await option.isVisible()) await option.click();
     }
     await expectSelectedSession(page, title);
 }
@@ -1102,6 +1107,19 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             await releaseList.promise;
             await route.fulfill({ response });
         });
+        // Reauthorization automatically selects the latest session. Hold its fresh detail
+        // before releasing the directory so a fast response cannot bypass the privacy check.
+        await view.unroute(detailRoute);
+        const newDetailReady = Promise.withResolvers<void>();
+        const releaseNewDetail = Promise.withResolvers<void>();
+        await view.route(detailRoute, async (route) => {
+            const response = await route.fetch();
+            expect(response.status(), await response.text()).toBe(200);
+            newDetailReady.resolve();
+            await releaseNewDetail.promise;
+            await route.fulfill({ response });
+        });
+        const newHistory = view.waitForResponse(historyRead);
         const newList = view.waitForResponse((response) => collection(new URL(response.url())));
         await view.getByRole("button", { name: "Retry", exact: true }).first().click();
         try {
@@ -1113,22 +1131,10 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         }
         expect((await newList).status()).toBe(200);
         await view.unroute(collection);
-        await view.unroute(detailRoute);
         await showAgentSessions(view);
         await expect(sessionEntry(view, title)).toBeVisible();
         await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
         expect(submissions).toBe(1);
-        const newDetailReady = Promise.withResolvers<void>();
-        const releaseNewDetail = Promise.withResolvers<void>();
-        await view.route(detailRoute, async (route) => {
-            const response = await route.fetch();
-            expect(response.status(), await response.text()).toBe(200);
-            newDetailReady.resolve();
-            await releaseNewDetail.promise;
-            await route.fulfill({ response });
-        });
-        const newHistory = view.waitForResponse(historyRead);
-        await selectAgentSession(view, title);
         try {
             await newDetailReady.promise;
             expect((await newHistory).status()).toBe(200);
@@ -1525,7 +1531,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 const restoredDialog = view.locator(".vq-agent-dialog-body");
                 await expect(
                     restoredDialog.getByRole("combobox", { name: "Workspace default provider", exact: true }),
-                ).toHaveValue("Conversation emulator · emulator");
+                ).toHaveValue("Conversation emulator emulator");
                 await expect(
                     restoredDialog.getByRole("button", { name: "Save model settings", exact: true }),
                 ).toBeDisabled();
@@ -1695,3 +1701,559 @@ for (const read of ["settings", "sessions"] as const) {
         }
     });
 }
+
+test("Agent billing history covers chat, connection failures and private receipts", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 900 });
+    const scope = await editorScope(page, `stream-${crypto.randomUUID()}`);
+    const workspace = `/api/v1/workspaces/${scope.workspaceId}`;
+    const providerId = await provider(page, scope.workspaceId, scope.headers);
+    const settings = await page.request.put(`${workspace}/agent/settings`, {
+        headers: scope.headers,
+        data: { defaultProviderId: providerId, agentProviderId: null },
+    });
+    expect(settings.status()).toBe(200);
+    await page.goto(`/execution-plans?workspaceId=${scope.workspaceId}`);
+    const open = page.getByRole("button", { name: "Open Agent window", exact: true });
+    await open.click();
+    const title = "Billing test";
+    const sid = await newAgentSession(page, title);
+    const turns = workspace + "/agent/sessions/" + sid + "/turns";
+    const headers = scope.headers;
+    const history = workspace + "/ai/generations";
+    const send = async (text: string) => {
+        const res = await page.request.post(turns + "/stream", {
+            headers,
+            data: { requestId: crypto.randomUUID(), text },
+        });
+        expect(res.status()).toBe(200);
+        return res.text();
+    };
+    const list = async (suffix: string) => {
+        const res = await page.request.get(history + suffix, { headers });
+        expect(res.status(), await res.text()).toBe(200);
+        const raw = await res.text();
+        for (const secret of ["private question", "private answer", "contextSha256", sid])
+            expect(raw).not.toContain(secret);
+        return res.json();
+    };
+    output = { reply: "private answer" };
+    expect(await send("private question")).toContain("private answer");
+    const begin = await list("?purpose=AGENT_CHAT");
+    expect(begin.total).toBe(1);
+    const first = begin.items[0];
+    expect(first).toMatchObject({ status: "SUCCEEDED", inputTokens: 40, outputTokens: 20, costUsd: 0.00008 });
+    expect(await list("/" + first.id)).toEqual(first);
+    const rejected = await page.request.get(history + "?purpose=AGENT_CHAT,AGENT_CHAT", { headers });
+    expect(rejected.status()).toBe(422);
+    const requestId = crypto.randomUUID();
+    await new Promise<void>((resolve, reject) => model.close((e) => (e ? reject(e) : resolve())));
+    try {
+        expect(await send("private question again")).toContain("AI_PROVIDER_REFUSED");
+        const testCall = await page.request.post(workspace + "/ai/providers/" + providerId + "/connection-tests", {
+            headers,
+            data: { requestId },
+        });
+        expect(await testCall.json()).toMatchObject({ status: "FAILED", costUsd: 0, inputTokens: 0, outputTokens: 0 });
+    } finally {
+        await new Promise<void>((resolve) => model.listen(modelPort, "127.0.0.1", resolve));
+    }
+    const all = await list("?size=1&page=1");
+    expect(all.total).toBe(3);
+    expect(all.items[0]).toMatchObject({ purpose: "CONNECTION_TEST", requestId });
+    const second = await list("?page=2&size=1");
+    expect(second.items[0]).toMatchObject({
+        purpose: "AGENT_CHAT",
+        status: "FAILED",
+        errorCode: "AI_PROVIDER_REFUSED",
+        costUsd: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+    });
+    expect((await list("?purpose=AGENT_CHAT&statuses=FAILED&costMax=0")).items).toEqual(second.items);
+    expect((await list("?purpose=AGENT_TASK")).total).toBe(0);
+    const usage = await list("/usage?period=ALL&purpose=AGENT_CHAT");
+    expect(usage.points.at(-1)).toMatchObject({ costUsd: 0.00008, inputTokens: 40, outputTokens: 20 });
+    await page.goto("/ai/history");
+    await chooseWorkspace(page, scope.workspaceId);
+    const section = page.getByRole("region", { name: "Call history", exact: true });
+    await section.getByRole("button", { name: "Filter", exact: true }).click();
+    const filter = page.getByRole("dialog", { name: "Filter model calls", exact: true });
+    await filter.getByRole("combobox", { name: "Purpose", exact: true }).click();
+    await filter.getByRole("option", { name: "Agent chat", exact: true }).click();
+    await filter.getByRole("button", { name: "Apply filters", exact: true }).click();
+    await expect(section.getByRole("row")).toHaveCount(3);
+    await expect(section.getByText("Private conversation", { exact: true })).toHaveCount(2);
+    await section
+        .getByRole("row")
+        .filter({ hasText: "Failed" })
+        .getByRole("button", { name: "View", exact: true })
+        .click();
+    await expect(page.getByRole("alert").filter({ hasText: "AI_PROVIDER_REFUSED" })).toContainText("port");
+
+    // The provider has already received the first request. A gateway timeout must
+    // not be billed like a refused connection, even when both fail quickly.
+    try {
+        simulate = async (_, res) => {
+            res.writeHead(504).end();
+        };
+        expect(await send("wait for provider")).toContain("AI_PROVIDER_TIMEOUT");
+        const uncertain = (await list("?size=1")).items[0];
+        expect(uncertain.costState).toBe("UNKNOWN");
+        expect(uncertain.costUsd).toBeUndefined();
+        simulate = async (_, res) => {
+            model.close();
+            res.writeHead(200, { "Content-Type": "application/json", Connection: "close" });
+            res.end(
+                JSON.stringify({
+                    choices: [
+                        {
+                            message: {
+                                tool_calls: [
+                                    {
+                                        id: "lookup",
+                                        type: "function",
+                                        function: {
+                                            name: "find_configuration_v1",
+                                            arguments: JSON.stringify({ kind: "CASE" }),
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                    ],
+                    usage: { prompt_tokens: 20, completion_tokens: 10 },
+                }),
+            );
+        };
+        expect(await send("look up cases")).toContain("AI_PROVIDER_REFUSED");
+        expect((await list("?size=1")).items[0]).toMatchObject({
+            status: "FAILED",
+            errorCode: "AI_PROVIDER_REFUSED",
+            inputTokens: 20,
+            outputTokens: 10,
+            costUsd: 0.00004,
+        });
+    } finally {
+        simulate = undefined;
+        if (!model.listening) await new Promise<void>((resolve) => model.listen(modelPort, "127.0.0.1", resolve));
+    }
+    try {
+        expect(
+            (await page.request.patch("/api/v1/account/preferences", { headers, data: { language: "zh" } })).ok(),
+        ).toBeTruthy();
+        await page.reload();
+        const chatRow = page.getByRole("row").filter({ hasText: "Agent 对话" }).filter({ hasText: "失败" }).first();
+        await chatRow.getByRole("button", { name: "查看", exact: true }).click();
+        await expect(page.getByRole("alert").filter({ hasText: "AI_PROVIDER_REFUSED" })).toContainText("端口");
+    } finally {
+        await page.request.patch("/api/v1/account/preferences", { headers, data: { language: "en" } });
+    }
+});
+
+test("Agent output safeguards distinguish examples from protected replies", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 900 });
+    const scope = await editorScope(page, `stream-${crypto.randomUUID()}`);
+    const workspace = `/api/v1/workspaces/${scope.workspaceId}`;
+    const providerId = await provider(page, scope.workspaceId, scope.headers);
+    const settings = await page.request.put(`${workspace}/agent/settings`, {
+        headers: scope.headers,
+        data: { defaultProviderId: providerId, agentProviderId: null },
+    });
+    expect(settings.status()).toBe(200);
+    await page.goto(`/execution-plans?workspaceId=${scope.workspaceId}`);
+    const open = page.getByRole("button", { name: "Open Agent window", exact: true });
+    await open.click();
+    const title = "Output validation";
+    const sid = await newAgentSession(page, title);
+    const turns = workspace + "/agent/sessions/" + sid + "/turns";
+    let pieces: string[] = [];
+    simulate = async (_, res) => {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        for (const content of pieces) {
+            res.write("data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\n\n");
+        }
+        res.end('data: {"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":10}}\n\ndata: [DONE]\n\n');
+    };
+    const submit = async (text: string, parts: string[]) => {
+        pieces = parts;
+        const response = await page.request.post(turns + "/stream", {
+            headers: scope.headers,
+            data: { requestId: crypto.randomUUID(), text },
+        });
+        expect(response.status()).toBe(200);
+        return response.text();
+    };
+    try {
+        const example = await submit("Describe authentication", [
+            "Basic auth",
+            "entication and Bearer token. ",
+            "Authorization: Bearer <token>",
+        ]);
+        expect(example).toContain("Basic authentication and Bearer token. Authorization: Bearer <token>");
+        expect(await submit("No body", ["<summary>Ready</summary>"])).toContain("AI_OUTPUT_EMPTY");
+        expect(await submit("Long answer", ["文".repeat(12001)])).toContain("AI_OUTPUT_TOO_LONG");
+        expect(await submit("Invalid proposal", ['{"proposal":null}'])).toContain("AI_OUTPUT_FORMAT");
+        const wire = await submit("Describe the next step", [
+            "<summary>Reviewed</summary>Bea",
+            "rer token",
+            "-private-fixture",
+        ]);
+        expect(wire).toContain("AI_OUTPUT_PROTECTED");
+        expect(wire).not.toContain("private-fixture");
+        await page.reload();
+        await expect(page.getByRole("dialog", { name: "Agent", exact: true })).toBeVisible();
+        await expect(page.getByRole("alert").filter({ hasText: "AI_OUTPUT_EMPTY" })).toContainText("no visible answer");
+        await expect(page.getByRole("alert").filter({ hasText: "AI_OUTPUT_PROTECTED" })).toContainText(
+            "use placeholders",
+        );
+        const history = await page.request.get(turns, { headers: scope.headers });
+        expect(await history.text()).not.toContain("private-fixture");
+        expect((await history.json()).items).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ status: "FAILED", errorCode: "AI_OUTPUT_PROTECTED" }),
+                expect.objectContaining({
+                    status: "COMPLETED",
+                    reply: "Basic authentication and Bearer token. Authorization: Bearer <token>",
+                }),
+            ]),
+        );
+        const setLanguage = async (language: "zh" | "en") => {
+            const saved = await page.request.patch("/api/v1/account/preferences", {
+                headers: scope.headers,
+                data: { language },
+            });
+            expect(saved.status()).toBe(200);
+        };
+        try {
+            await setLanguage("zh");
+            await page.reload();
+            const alerts = page.getByRole("alert");
+            await expect(alerts.filter({ hasText: "AI_OUTPUT_EMPTY" })).toContainText("没有返回可显示的正文");
+            await expect(alerts.filter({ hasText: "AI_OUTPUT_TOO_LONG" })).toContainText("12,000 个字符");
+            await expect(alerts.filter({ hasText: "AI_OUTPUT_FORMAT" })).toContainText("模型回复格式不符合要求");
+            await expect(alerts.filter({ hasText: "AI_OUTPUT_PROTECTED" })).toContainText("请让模型用占位符");
+        } finally {
+            await setLanguage("en");
+        }
+    } finally {
+        simulate = undefined;
+    }
+});
+
+test("streams authorized Agent activity before completion and restores it from history", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 900 });
+    const scope = await editorScope(page, `stream-${crypto.randomUUID()}`);
+    const workspace = `/api/v1/workspaces/${scope.workspaceId}`;
+    const providerId = await provider(page, scope.workspaceId, scope.headers);
+    const settings = await page.request.put(`${workspace}/agent/settings`, {
+        headers: scope.headers,
+        data: { defaultProviderId: providerId, agentProviderId: null },
+    });
+    expect(settings.status()).toBe(200);
+    await page.goto(`/execution-plans?workspaceId=${scope.workspaceId}`);
+    const open = page.getByRole("button", { name: "Open Agent window", exact: true });
+    await open.click();
+    const title = "Public progress";
+    const sid = await newAgentSession(page, title);
+    const turns = workspace + "/agent/sessions/" + sid + "/turns";
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const before = modelCalls;
+    let continuation = false;
+    let offered = false;
+    simulate = async (input, res) => {
+        if (!input.stream) {
+            res.writeHead(400).end();
+            return;
+        }
+        if (modelCalls > before + 4) {
+            res.writeHead(429).end(JSON.stringify({ error: { message: "private diagnostic" } }));
+            return;
+        }
+        res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
+        const delta = (data: unknown) =>
+            res.write("data: " + JSON.stringify({ choices: [{ delta: data }] }) + "\r\n\r\n");
+        if (modelCalls === before + 1 || modelCalls === before + 3) {
+            offered = JSON.stringify(input.tools).includes("find_configuration_v1");
+            delta({ reasoning_content: "private thought", content: "<sum" });
+            delta({ content: "mary>Check the test catalog</summary>" });
+            delta({
+                tool_calls: [
+                    {
+                        index: 0,
+                        id: "lookup",
+                        type: "function",
+                        function: { name: "find_configuration_v1", arguments: '{"ki' },
+                    },
+                ],
+            });
+            delta({
+                tool_calls: [
+                    { index: 0, function: { arguments: 'nd":"CASE"}' } },
+                    {
+                        index: 1,
+                        id: "rejected",
+                        type: "function",
+                        function: { name: "find_configuration_v1", arguments: '{"workspaceId":"other"}' },
+                    },
+                ],
+            });
+        } else {
+            const messages = JSON.stringify(input.messages);
+            continuation =
+                messages.includes("private thought") &&
+                messages.includes("matchCount") &&
+                messages.includes("AGENT_TOOL_INPUT");
+            delta({ content: "Visible before release!" });
+            await gate;
+            delta({ content: " Now complete." });
+        }
+        res.end('data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":12}}\n\ndata: [DONE]\n\n');
+    };
+    const ask = async (text: string) => {
+        await page.getByRole("textbox", { name: "Message", exact: true }).fill(text);
+        await page.getByRole("button", { name: "Send", exact: true }).click();
+    };
+    try {
+        const stream = page.waitForResponse((response) => response.url().endsWith(turns + "/stream"));
+        await ask("Look up cases");
+        try {
+            await expect(page.getByText("Visible before release!", { exact: true })).toBeVisible();
+            await expect(page.getByText("Check the test catalog", { exact: true }).first()).toBeVisible();
+            await expect(page.locator('.vq-agent-step[data-status="SUCCEEDED"]')).toHaveCount(1);
+            await expect(page.locator('.vq-agent-step[data-status="FAILED"]')).toHaveCount(1);
+            for (const [header, body] of [
+                [".vq-agent-thinking-summary", ".vq-agent-thinking-body"],
+                ["summary.vq-agent-step-heading", ".vq-agent-step-details"],
+            ] as const) {
+                const controls = page.locator(header);
+                expect(await controls.count()).toBe(header.startsWith("summary") ? 2 : 1);
+                for (const [index, control] of (await controls.all()).entries()) {
+                    const arrow = control.locator(".vq-agent-activity-chevron");
+                    const details = page.locator(body).nth(index);
+                    const left = await details.evaluate((el) => el.getBoundingClientRect().left);
+                    await expect
+                        .poll(() => arrow.evaluate((el) => el.getBoundingClientRect().left))
+                        .toBeCloseTo(left, 1);
+                    await control.press("Enter");
+                    await expect(details).toBeHidden();
+                    await control.press("Enter");
+                    await expect(details).toBeVisible();
+                    await expect
+                        .poll(() => arrow.evaluate((el) => el.getBoundingClientRect().left))
+                        .toBeCloseTo(left, 1);
+                }
+            }
+            expect(offered && continuation).toBe(true);
+        } finally {
+            release();
+        }
+        await expect(page.getByText("Visible before release! Now complete.", { exact: true })).toBeVisible();
+        const summary = page.locator(".vq-agent-thinking-summary");
+        await expect(summary).not.toHaveAttribute("aria-busy", "true");
+        await expect
+            .poll(() => summary.locator(".vq-agent-activity-chevron").evaluate((el) => el.getBoundingClientRect().left))
+            .toBeCloseTo(
+                await page.locator(".vq-agent-thinking-body").evaluate((el) => el.getBoundingClientRect().left),
+                1,
+            );
+        const response = await stream;
+        const live = await page.request.post(turns + "/stream", {
+            headers: scope.headers,
+            data: { requestId: crypto.randomUUID(), text: "Inspect event sequence" },
+        });
+        const wire = await live.text();
+        expect(wire).not.toContain("private thought");
+        expect(wire.match(/event: step/g)).toHaveLength(4);
+        expect(wire.match(/Visible before release!/g)).toHaveLength(2);
+        const replay = await page.request.post(turns + "/stream", {
+            headers: scope.headers,
+            data: response.request().postDataJSON(),
+        });
+        expect(await replay.text()).toContain("event: done");
+        expect(modelCalls).toBe(before + 4);
+        const history = await page.request.get(turns, { headers: scope.headers });
+        expect(await history.text()).not.toContain("private thought");
+        const [saved] = (await history.json()).items;
+        expect(saved.thinking).toBe("Check the test catalog");
+        expect(saved.steps).toEqual([
+            {
+                name: "find_configuration_v1",
+                status: "SUCCEEDED",
+                configurationSearch: expect.objectContaining({ kind: "CASE" }),
+            },
+            { name: "find_configuration_v1", status: "FAILED", errorCode: "AGENT_TOOL_INPUT" },
+        ]);
+        await page.reload();
+        await expect(page.getByRole("dialog", { name: "Agent", exact: true })).toBeVisible();
+        await selectAgentSession(page, title);
+        await page.getByRole("button", { name: "Reasoning summary" }).first().click();
+        await expect(page.getByText("Check the test catalog", { exact: true }).first()).toBeVisible();
+        await expect(page.locator(".vq-agent-step")).toHaveCount(4);
+        await ask("Check rate limit");
+        await expect(page.getByRole("alert").filter({ hasText: "AI_PROVIDER_RATE_LIMIT" })).toContainText("429");
+        await expect(page.locator("body")).not.toContainText("private diagnostic");
+        const submitStream = async (text: string) => {
+            const reply = await page.request.post(turns + "/stream", {
+                headers: scope.headers,
+                data: { requestId: crypto.randomUUID(), text },
+            });
+            expect(reply.status()).toBe(200);
+            return reply.text();
+        };
+        simulate = async (_, res) => {
+            res.writeHead(200, { "Content-Type": "text/event-stream" });
+            res.end('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n');
+        };
+        expect(await submitStream("Cut short")).toContain("AI_INCOMPLETE_OUTPUT");
+        simulate = async (_, res) => {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+                JSON.stringify({
+                    choices: [{ message: { content: "Single JSON answer" } }],
+                    usage: { prompt_tokens: 14, completion_tokens: 4 },
+                }),
+            );
+        };
+        expect(await submitStream("JSON fallback")).toContain('"reply":"Single JSON answer"');
+        simulate = async (_, res) => {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            const content = "| 层级 | 说明 |\n| --- | ---: |\n| 单元 | **优先** |\n| 集成 | API |";
+            res.end(
+                JSON.stringify({
+                    choices: [{ message: { content } }],
+                    usage: { prompt_tokens: 12, completion_tokens: 20 },
+                }),
+            );
+        };
+        await ask("Show a compact Markdown table");
+        const docTable = page.locator(".vq-agent-assistant-text .vq-agent-md-table table");
+        await expect(docTable.getByRole("columnheader")).toHaveText(["层级", "说明"]);
+        await expect(docTable.getByRole("cell")).toHaveText(["单元", "优先", "集成", "API"]);
+        await expect(docTable.locator("strong")).toHaveText("优先");
+        const aligned = docTable.getByRole("cell", { name: "优先" });
+        await aligned.hover();
+        await expect(aligned).toHaveCSS("text-align", "right");
+        await expect(aligned).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        expect(await aligned.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(48);
+        await expect(page.locator(".vq-agent-md :is(.vq-data-table, button, input, nav)")).toHaveCount(0);
+        const started = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
+        simulate = async (_, res) => {
+            res.writeHead(200, { "Content-Type": "text/event-stream" });
+            res.write('data: {"choices":[{"delta":{"content":"Public first part."}}]}\n\n');
+            started.resolve();
+            await resume.promise;
+            res.end(
+                'data: {"choices":[{"delta":{"content":"Withheld second part."}}],"usage":{"prompt_tokens":14,"completion_tokens":4}}\n\ndata: [DONE]\n\n',
+            );
+        };
+        const pending = submitStream("Replace settings during stream");
+        try {
+            await started.promise;
+            const disabled = await page.request.put(workspace + "/agent/settings", {
+                headers: scope.headers,
+                data: { defaultProviderId: null, agentProviderId: null },
+            });
+            expect(disabled.status()).toBe(200);
+        } finally {
+            resume.resolve();
+        }
+        const interrupted = await pending;
+        expect(interrupted).not.toContain("Withheld second part.");
+        expect(interrupted).toContain("event: error");
+        const latest = await page.request.get(turns, { headers: scope.headers });
+        const last = (await latest.json()).items.at(-1);
+        expect(last.errorCode).toBe("AI_OUTPUT_WITHHELD");
+        expect(last.reply).toBeUndefined();
+    } finally {
+        release();
+        simulate = undefined;
+    }
+});
+
+test("Agent opens the latest private conversation and keeps wide tables inside the message", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const scope = await editorScope(page, `recent-${crypto.randomUUID()}`);
+    const headers = scope.headers;
+    const base = `/api/v1/workspaces/${scope.workspaceId}/agent`;
+    const providerId = await provider(page, scope.workspaceId, headers);
+    const settings = await page.request.put(base + "/settings", {
+        headers,
+        data: { defaultProviderId: providerId, agentProviderId: null },
+    });
+    expect(settings.status()).toBe(200);
+    const create = async (title: string) => {
+        const session = await page.request.post(base + "/sessions", { headers, data: { title } });
+        expect(session.status()).toBe(201);
+        return (await session.json()).id as string;
+    };
+    const post = async (id: string, question: string, reply: string) => {
+        output = { reply };
+        const result = await page.request.post(base + "/sessions/" + id + "/turns", {
+            headers,
+            data: { requestId: crypto.randomUUID(), text: question },
+        });
+        expect((await result.json()).status).toBe("COMPLETED");
+    };
+    const first = await create("Earlier thread");
+    const second = await create("Second thread");
+    await post(second, "First question", "Previous answer");
+    const wide = [
+        "| 层级 | 说明 | 编号 |",
+        "| --- | --- | --- |",
+        "| 单元 | 描述 | " + "1234567890".repeat(24) + " |",
+    ].join("\n");
+    await post(first, "Review this table", wide);
+    const hidden = await create("Archived thread");
+    await post(hidden, "Archived", "Archived answer");
+    expect((await page.request.delete(base + "/sessions/" + hidden, { headers })).ok()).toBeTruthy();
+    await create("Newer empty thread");
+    const firstPage = await page.request.get(base + "/sessions?page=1&size=1", { headers });
+    expect((await firstPage.json()).items[0].id).toBe(first);
+    await page.goto(`/execution-plans?workspaceId=${scope.workspaceId}`);
+    const open = page.getByRole("button", { name: "Open Agent window", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Agent", exact: true });
+    await open.click();
+    await expectSelectedSession(page, "Earlier thread");
+    const icons = dialog.locator(".vq-agent-composer-footer .vq-icon-button");
+    await expect(icons).toHaveCount(4);
+    for (const control of await icons.all()) {
+        await expect(control).toHaveCSS("width", "36px");
+        await expect(control).toHaveCSS("height", "36px");
+        await expect(control.locator("svg path").first()).toHaveCSS("stroke-width", "1.4px");
+    }
+    const table = dialog.locator(".vq-agent-md-table");
+    await expect(table).toBeVisible();
+    const panel = dialog.locator(".vq-agent-message-scroll");
+    await expect(panel).toHaveCSS("overflow-x", "hidden");
+    expect(
+        await table.evaluate((el) => {
+            el.scrollLeft = 150;
+            return el.scrollLeft;
+        }),
+    ).toBeGreaterThan(0);
+    for (const box of [dialog, panel, dialog.locator(".vq-agent-reply-body").first()]) {
+        expect(
+            await box.evaluate((el) => {
+                el.scrollLeft = 100;
+                return [el.scrollLeft, el.scrollWidth - el.clientWidth];
+            }),
+        ).toEqual([0, 0]);
+    }
+    await newAgentSession(page, "Explicit creation");
+    await expectSelectedSession(page, "Explicit creation");
+    await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await expect(dialog).toBeHidden();
+    await post(second, "New question", "New answer");
+    await open.click();
+    await expectSelectedSession(page, "Second thread");
+    await expect(dialog.getByText("New answer", { exact: true })).toBeVisible();
+    await selectAgentSession(page, "Earlier thread");
+    await expect(table).toBeVisible();
+    await page.reload();
+    await expect(dialog).toBeVisible();
+    await expectSelectedSession(page, "Second thread");
+});

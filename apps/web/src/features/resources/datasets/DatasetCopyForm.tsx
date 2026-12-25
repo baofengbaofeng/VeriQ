@@ -167,7 +167,10 @@ function DatasetCopyFields({
                             : undefined;
                     }}
                     rowId={(row) => row.versionId}
-                    rowLabel={(row) => `${row.name} · ${row.key} · v${row.versionNo}`}
+                    singleLineOptions
+                    columnHeaders={[tx("Name"), tx("Key"), tx("Version")]}
+                    rowColumns={(row) => [row.name, row.key, `v${row.versionNo}`]}
+                    selectionSummary={([primary, code, version]) => ({ primary, code, version })}
                     placeholder={tx("Search versions")}
                     toggleLabel={t("copyVersion")}
                     emptyLabel={t("copyNoVersions")}

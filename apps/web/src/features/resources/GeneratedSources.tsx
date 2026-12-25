@@ -137,8 +137,6 @@ export function GeneratedSources({
                     if (!open) setFile(undefined);
                 }}
                 title={tx("View source")}
-                description={file?.path}
-                size="narrow"
                 resizable
             >
                 {file && (

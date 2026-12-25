@@ -11,7 +11,7 @@ async fn retry_hides_delivery_until_final_result_without_advancing_sequence() ->
     let (run, job, aid) = fixture.failed(&mut tx).await?;
     let through = deliver(&mut tx, uid).await.unwrap();
     let notice: String = query_scalar(
-        "SELECT public_id FROM account_notifications WHERE account_id=? AND kind='RUN_FINISHED'",
+        "SELECT public_id FROM veriq_account_notifications WHERE account_id=? AND kind='RUN_FINISHED'",
     )
     .bind(uid)
     .fetch_one(&mut *tx)
@@ -23,15 +23,15 @@ async fn retry_hides_delivery_until_final_result_without_advancing_sequence() ->
     veriq_plans::retry(&mut tx, fixture.w, &aid, "1").await?;
     for stage in ["QUEUED", "CLAIMED", "RUNNING"] {
         if stage == "CLAIMED" {
-            query("UPDATE jobs SET state='RUNNING',fence=2 WHERE id=?")
+            query("UPDATE veriq_jobs SET state='RUNNING',fence=2 WHERE id=?")
                 .bind(job)
                 .execute(&mut *tx)
                 .await?;
-            query("INSERT INTO attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence)
+            query("INSERT INTO veriq_attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence)
                 VALUES(?,UUID(),?,?,1,2,UNHEX(SHA2(UUID(),256)),UUID(),UTC_TIMESTAMP(),'CLAIMED','HELD','PENDING')")
                 .bind(fixture.w).bind(fixture.device).bind(job).execute(&mut *tx).await?;
         } else if stage == "RUNNING" {
-            query("UPDATE attempts SET phase='RUNNING' WHERE job_id=? AND fence=2")
+            query("UPDATE veriq_attempts SET phase='RUNNING' WHERE job_id=? AND fence=2")
                 .bind(job)
                 .execute(&mut *tx)
                 .await?;
@@ -48,9 +48,9 @@ async fn retry_hides_delivery_until_final_result_without_advancing_sequence() ->
         assert_eq!(mark_through(&mut bulk, uid, through).await.unwrap(), 1);
         bulk.rollback().await?;
     }
-    query("UPDATE attempts SET phase='CLOSED',closed_at=UTC_TIMESTAMP(6),outcome='PASSED',capacity='RELEASED'
+    query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=UTC_TIMESTAMP(6),outcome='PASSED',capacity='RELEASED'
         WHERE job_id=? AND fence=2").bind(job).execute(&mut *tx).await?;
-    query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+    query("UPDATE veriq_jobs SET state='CLOSED' WHERE id=?")
         .bind(job)
         .execute(&mut *tx)
         .await?;
@@ -81,6 +81,7 @@ async fn shared_marker_skips_cursor_lock_but_still_rejects_revocation() -> anyho
         shutdown: Default::default(),
         inbox_signals: Default::default(),
         exporter: None,
+        settings: Default::default(),
         oauth: None,
         pool: f.pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
@@ -88,7 +89,7 @@ async fn shared_marker_skips_cursor_lock_but_still_rejects_revocation() -> anyho
         hashers: Arc::new(tokio::sync::Semaphore::new(1)),
     };
     let token = secret();
-    query("INSERT INTO sessions(account_id,token_hash,expires_at) VALUES(?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)")
+    query("INSERT INTO veriq_sessions(account_id,token_hash,expires_at) VALUES(?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)")
         .bind(f.uid).bind(digest(&token)).execute(&f.pool).await?;
     let mut headers = HeaderMap::new();
     headers.insert("authorization", format!("Bearer {token}").parse()?);
@@ -105,7 +106,7 @@ async fn shared_marker_skips_cursor_lock_but_still_rejects_revocation() -> anyho
     let b = app.inbox_signals.subscribe(f.uid);
     let (_, until, first) = revision(&r, Some(&a)).await.unwrap();
     let mut lock = f.pool.begin().await?;
-    query("SELECT id FROM notification_cursors WHERE account_id=? FOR UPDATE")
+    query("SELECT id FROM veriq_notification_cursors WHERE account_id=? FOR UPDATE")
         .bind(f.uid)
         .fetch_one(&mut *lock)
         .await?;
@@ -114,7 +115,7 @@ async fn shared_marker_skips_cursor_lock_but_still_rejects_revocation() -> anyho
         .unwrap();
     assert_eq!(until, next);
     assert_eq!(first, second);
-    query("UPDATE sessions SET deleted=1 WHERE account_id=?")
+    query("UPDATE veriq_sessions SET deleted=1 WHERE account_id=?")
         .bind(f.uid)
         .execute(&f.pool)
         .await?;
@@ -131,7 +132,7 @@ async fn one_watermark_covers_the_backlog_but_not_later_replies() -> anyhow::Res
     let f = Fixture::open().await?;
     let mut tx = f.pool.begin().await?;
     let conversation = query(
-        "INSERT INTO conversations(workspace_id,public_id,title,created_by,updated_by)
+        "INSERT INTO veriq_conversations(workspace_id,public_id,title,created_by,updated_by)
         VALUES(?,UUID(),'bulk read',?,?)",
     )
     .bind(f.w)
@@ -140,7 +141,7 @@ async fn one_watermark_covers_the_backlog_but_not_later_replies() -> anyhow::Res
     .execute(&mut *tx)
     .await?
     .last_insert_id();
-    let replies = "INSERT INTO turns(workspace_id,public_id,conversation_id,request_key,digest,purpose,prompt,answer,state,deadline,created_by,updated_by)
+    let replies = "INSERT INTO veriq_turns(workspace_id,public_id,conversation_id,request_key,digest,purpose,prompt,answer,state,deadline,created_by,updated_by)
         WITH RECURSIVE series(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM series WHERE i<?)
         SELECT ?,UUID(),?,UUID(),UNHEX(SHA2(UUID(),256)),'CHAT','question','reply','COMPLETED',UTC_TIMESTAMP(6),?,? FROM series";
     query(replies)
@@ -155,7 +156,7 @@ async fn one_watermark_covers_the_backlog_but_not_later_replies() -> anyhow::Res
     assert_eq!(through, 251);
     assert_eq!(stats(&mut tx, f.uid, through).await.unwrap().1, 251);
     // A stale cursor used to return the wrong readThrough despite a correct unread count.
-    query("UPDATE notification_cursors SET through_seq=1 WHERE account_id=?")
+    query("UPDATE veriq_notification_cursors SET through_seq=1 WHERE account_id=?")
         .bind(f.uid)
         .execute(&mut *tx)
         .await?;
@@ -174,7 +175,7 @@ async fn one_watermark_covers_the_backlog_but_not_later_replies() -> anyhow::Res
     assert_eq!(mark_through(&mut tx, f.uid, through).await.unwrap(), 0);
     assert_eq!(stats(&mut tx, f.uid, next).await.unwrap().1, 1);
     let unread: i64 = query_scalar(
-        "SELECT sequence_no FROM account_notifications WHERE account_id=? AND read_at IS NULL",
+        "SELECT sequence_no FROM veriq_account_notifications WHERE account_id=? AND read_at IS NULL",
     )
     .bind(f.uid)
     .fetch_one(&mut *tx)

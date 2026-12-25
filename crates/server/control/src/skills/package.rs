@@ -79,6 +79,7 @@ pub fn decode(format: &str, bytes: &[u8]) -> Result<Package> {
                         | "jpg"
                         | "jpeg"
                         | "png"
+                        | "svg"
                         | "webp"
                         | "xml"
                         | "html"

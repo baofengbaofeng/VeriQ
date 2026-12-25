@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { DialogActions } from "@veriq/ui";
 import { Button, Field, Input } from "../../components";
 import { Notice, useAction } from "../../components/ui";
 import { tx } from "../../i18n/locale";
@@ -57,7 +58,11 @@ export function DeviceQuota({ workspace, device }: { workspace: string; device: 
                 );
             }}
         >
-            <Field required label={tx("Concurrency quota")} hint={tx("Lower quotas let active tasks finish.")}>
+            <Field
+                required
+                label={tx("Detail field label", { label: tx("Concurrency quota") })}
+                hint={tx("Lower quotas let active tasks finish.")}
+            >
                 <Input
                     required
                     type="number"
@@ -71,14 +76,14 @@ export function DeviceQuota({ workspace, device }: { workspace: string; device: 
             </Field>
             {failed && <p role="alert">{tx("Could not read the quota.")}</p>}
             <Notice error={action.error} />
-            <div className="vq-runtime-delivery-actions">
+            <DialogActions>
                 <Button type="button" tone="secondary" disabled={action.busy} onClick={load}>
                     {tx("Refresh")}
                 </Button>
                 <Button type="submit" disabled={action.busy || !saved || quota === saved.quota}>
                     {tx("Save")}
                 </Button>
-            </div>
+            </DialogActions>
         </form>
     );
 }

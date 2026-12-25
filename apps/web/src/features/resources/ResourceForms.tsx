@@ -174,8 +174,7 @@ export function ResourceForms({
     authenticationSettings,
     lockDatasetEdits = false,
     lockCatalogEdits = false,
-    catalogActions,
-    datasetActions,
+    standalone = false,
     datasetDraftSource,
     allowDatasetExport = false,
     datasetImportGeneration,
@@ -188,8 +187,7 @@ export function ResourceForms({
     authenticationSettings?: ReactNode;
     lockDatasetEdits?: boolean;
     lockCatalogEdits?: boolean;
-    catalogActions?: ReactNode;
-    datasetActions?: ReactNode;
+    standalone?: boolean;
     datasetDraftSource?: DatasetDraftSource;
     allowDatasetExport?: boolean;
     datasetImportGeneration?: number;
@@ -234,7 +232,7 @@ export function ResourceForms({
             <CatalogElements
                 readOnly={lockCatalogEdits}
                 allowTableExport={allowDatasetExport}
-                actions={catalogActions}
+                showTitle={!standalone}
             />
         );
     if (kind === "DATASET")
@@ -244,7 +242,6 @@ export function ResourceForms({
                 readOnly={lockDatasetEdits}
                 allowTableExport={allowDatasetExport}
                 importGeneration={datasetImportGeneration}
-                actions={datasetActions}
                 draftSource={datasetDraftSource}
             />
         );
@@ -283,18 +280,23 @@ export function ResourceForms({
             </List>
         );
     return (
-        <div className="vq-case-settings-fields">
+        <div className="vq-case-settings-fields vq-fixture-form">
             <Section title={tx("Fixture service endpoints")}>
-                <div className="vq-case-basics">
+                <div className="vq-case-basics vq-fixture-endpoints">
                     <Field
                         name="content.document.prepare.path"
                         label={tx("准备 POST 路径 / Prepare path")}
-                        hint={tx("Use a path starting with /.")}
+                        hint={tx("Fixture prepare path hint")}
                     />
                     <Field
                         name="content.document.query.path"
                         label={tx("只读查询 GET 路径 / Query path")}
-                        hint={tx("Use a path starting with /.")}
+                        hint={tx("Fixture query path hint")}
+                    />
+                    <Field
+                        name="content.document.cleanup.path"
+                        label={tx("清理路径 / Cleanup path")}
+                        hint={tx("Fixture cleanup path hint")}
                     />
                     <Field
                         name="content.document.cleanup.method"
@@ -303,14 +305,9 @@ export function ResourceForms({
                         hint={tx("Choose the request method for cleanup.")}
                     />
                     <Field
-                        name="content.document.cleanup.path"
-                        label={tx("清理路径 / Cleanup path")}
-                        hint={tx("Use a path starting with /.")}
-                    />
-                    <Field
                         name="content.document.ttlSeconds"
-                        label={tx("TTL 秒 / TTL seconds")}
-                        hint={tx("Enter the fixture lifetime in seconds.")}
+                        label={tx("Fixture TTL")}
+                        hint={tx("Fixture TTL hint")}
                         number
                     />
                 </div>
@@ -333,14 +330,12 @@ function DatasetForm({
     readOnly,
     allowTableExport,
     importGeneration,
-    actions,
     draftSource,
 }: {
     preview?: HttpPreview;
     readOnly: boolean;
     allowTableExport: boolean;
     importGeneration?: number;
-    actions?: ReactNode;
     draftSource?: DatasetDraftSource;
 }) {
     const dataset = useValue<DatasetDocument>("content.document");
@@ -353,7 +348,6 @@ function DatasetForm({
                     preview={preview}
                     readOnly={readOnly}
                     allowTableExport={allowTableExport}
-                    actions={actions}
                 />
             );
         return (
@@ -362,7 +356,6 @@ function DatasetForm({
                 readOnly={readOnly}
                 allowTableExport={allowTableExport}
                 externalImportGeneration={importGeneration}
-                actions={actions}
                 draftSource={draftSource}
             />
         );

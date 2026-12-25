@@ -50,7 +50,7 @@ async fn directory(db: &SqlitePool, workspace: Uuid, history: bool, q: &Query) -
         CASE WHEN j.phase='QUARANTINED' AND ? THEN 'QUARANTINED' WHEN o.report IS NULL THEN 'RUNNING' ELSE 'FINISHED' END AS state,
         CASE WHEN o.receipt IS NULL THEN 'PENDING' ELSE 'COMPLETE' END AS upload,
         json_extract(o.report,'$.outcome') AS outcome
-        FROM offline_queue o JOIN attempt_journal j ON o.attempt=j.attempt WHERE o.deleted=0 AND j.deleted=0),
+        FROM veriq_offline_queue o JOIN veriq_attempt_journal j ON o.attempt=j.attempt WHERE o.deleted=0 AND j.deleted=0),
         matching AS (SELECT * FROM local WHERE
           (?1=0 OR (?2 IS NULL OR state=?2) AND (?3 IS NULL OR upload=?3))
           AND (?4 IS NULL OR instr(','||?4||',',','||state||',')>0)
@@ -117,7 +117,7 @@ pub async fn read(db: &SqlitePool, root: &Path, request: Read, device: Uuid) -> 
     let id = request.run_id.context("missing run")?.to_string();
     let row=sqlx::query("SELECT j.attempt,j.started,j.phase,j.assignment,j.terminal,o.digest,
          strftime('%Y-%m-%dT%H:%M:%SZ',j.updated_at) finished,json_extract(o.report,'$.outcome') outcome
-         FROM offline_queue o JOIN attempt_journal j ON j.attempt=o.attempt
+         FROM veriq_offline_queue o JOIN veriq_attempt_journal j ON j.attempt=o.attempt
          WHERE o.package=? AND o.deleted=0 AND j.deleted=0")
          .bind(&id).fetch_one(db).await?;
     let attempt = Uuid::parse_str(row.try_get("attempt")?)?;

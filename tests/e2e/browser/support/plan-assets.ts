@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { managedCompiler, type EditorScope } from "./editor-fixture";
 
 // The same isolated, published dependencies back the plan editor and Agent approvals.
-export async function planAssets(page: Page, scope: EditorScope) {
+export async function planAssets(page: Page, scope: EditorScope, apiBaseURL = "https://business.test") {
     const base = "/api/v1/workspaces/" + scope.workspaceId;
     // Compilation tasks have moved to the server; the test independently prepares an actually persisted cloud
     // device through the registration API, without starting a test browser engine or forging run results.
@@ -107,8 +107,8 @@ export async function planAssets(page: Page, scope: EditorScope) {
         const environment = await publish("ENVIRONMENT", "environment", {
             schemaVersion: "1.0",
             baseURL: "https://business.test",
-            apiBaseURL: "https://business.test",
-            allowedOrigins: ["https://business.test"],
+            apiBaseURL,
+            allowedOrigins: [...new Set(["https://business.test", apiBaseURL])],
             locale: "en-US",
             timezone: "UTC",
             roles: [

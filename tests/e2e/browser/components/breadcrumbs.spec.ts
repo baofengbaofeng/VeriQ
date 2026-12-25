@@ -68,6 +68,7 @@ test("all console routes share the icon breadcrumb below the header", async ({ p
      */
     const routes = [
         ["/admin/users", "Users"],
+        ["/admin/config", "Runtime configuration"],
         ["/workspaces?tab=members", "Workspace settings"],
         ["/runtimes", "Runtimes"],
         ["/resources/element-catalogs", "Element catalogs"],

@@ -1,9 +1,8 @@
 import { useId } from "react";
 import {
-    ResourceSelect,
-    ResourceSelectItem,
-    CollectionControls,
-    useCollectionPage,
+    PagedSearchCombobox,
+    useAppLocale,
+    type ResourceVersionOption,
     type ResourceAdapter,
     type ResourceVersionDetail,
 } from "@veriq/web/desktop";
@@ -51,16 +50,11 @@ export function VersionPicker({
     testid?: string | undefined;
     required?: boolean;
 }) {
+    const { language } = useAppLocale();
     const controlId = useId();
-    const page = useCollectionPage({
-        queryKey: ["workspace", workspaceId, "recording-options", kind],
-        queryFn: ({ pageParam, signal }) =>
-            adapter.versionOptions({ ...pageParam, kind, excludeArchived: true }, signal),
-    });
-    const retained = usePinnedVersion(adapter, workspaceId, value);
-    const items = page.data?.items ?? [];
+    const placeholder = language === "zh" ? "选择版本" : "Choose version";
     return (
-        <>
+        <div className="vq-field" data-testid={testid}>
             <label htmlFor={controlId}>
                 {required && (
                     <span className="field-required" aria-hidden="true">
@@ -68,27 +62,26 @@ export function VersionPicker({
                     </span>
                 )}
                 {label}
-                <ResourceSelect
-                    id={controlId}
-                    placeholder="选择版本 / Choose version"
-                    required={required}
-                    value={value}
-                    data-testid={testid}
-                    onValueChange={onChange}
-                >
-                    <ResourceSelectItem value="">选择版本 / Choose version</ResourceSelectItem>
-                    {value && !items.some((row) => row.id === value) && (
-                        <ResourceSelectItem value={value}>{retained.data?.name ?? value}</ResourceSelectItem>
-                    )}
-                    {items.map((row) => (
-                        <ResourceSelectItem value={row.id} key={row.id}>
-                            {row.resourceName} · v{row.versionNo}
-                        </ResourceSelectItem>
-                    ))}
-                </ResourceSelect>
             </label>
-            <CollectionControls label={label} view={page.view} busy={page.isFetching} />
-            {page.error && <p role="alert">{page.error.message}</p>}
-        </>
+            <PagedSearchCombobox<ResourceVersionOption>
+                id={controlId}
+                required={required}
+                value={value}
+                placeholder={placeholder}
+                toggleLabel={label}
+                portal
+                queryKey={["workspace", workspaceId, "recording-options", kind]}
+                read={(params, signal) => adapter.versionOptions({ ...params, kind, excludeArchived: true }, signal)}
+                readSelected={(id, signal) => adapter.versionOption(id, signal)}
+                rowId={(row) => row.id}
+                rowLabel={(row) => `${row.resourceName} · v${row.versionNo}`}
+                rowTooltip={(row) => `${row.id} · ${row.resourceName}`}
+                fallbackLabel={value.slice(-12)}
+                emptyLabel={language === "zh" ? "没有匹配的已发布版本" : "No matching published versions"}
+                emptyOption={{ label: placeholder, when: "unfiltered" }}
+                loadingLabel={language === "zh" ? "正在加载…" : "Loading…"}
+                onChange={onChange}
+            />
+        </div>
     );
 }

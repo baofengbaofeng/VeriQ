@@ -13,12 +13,14 @@ type SharedRows = ReturnType<typeof useTemporaryTable<IndexedRow>>["shared"];
 
 export function ParentNodeCombobox({
     id: suppliedId,
+    "aria-describedby": describedBy,
     value,
     shared,
     disabled,
     onChange,
 }: {
     id?: string;
+    "aria-describedby"?: string;
     value: string | null;
     shared: SharedRows;
     disabled: boolean;
@@ -31,6 +33,7 @@ export function ParentNodeCombobox({
     return (
         <PagedSearchCombobox
             id={suppliedId ?? generatedId}
+            aria-describedby={describedBy}
             queryKey={["parent-node-options", ready?.context.id, ready?.context.revision]}
             signal={ready?.lifetime.controller.signal}
             read={({ page = 1, size = 100, q = "" }, signal) => {

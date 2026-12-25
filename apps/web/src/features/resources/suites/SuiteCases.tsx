@@ -10,7 +10,7 @@ import {
     type FieldValues,
 } from "react-hook-form";
 import { DialogActions } from "@veriq/ui";
-import { Button } from "../../../components/Button";
+import { AddIcon, Button, IconButton } from "../../../components/Button";
 import { DetailTable } from "../../../components/DetailTable";
 import { FormDialog } from "../../../components/FormDialog";
 import { Tooltip } from "../../../components/Tooltip";
@@ -168,9 +168,11 @@ export function SuiteCases({
                 </h2>
                 {!readOnly && (
                     <div className="vq-suite-actions">
-                        <Button
+                        <IconButton
                             ref={addTrigger}
-                            tone="secondary"
+                            tone="ghost"
+                            aria-label={tx("Add suite case")}
+                            tooltip={tx("Add suite case")}
                             disabled={busy}
                             onClick={() => {
                                 setEditor({
@@ -183,16 +185,8 @@ export function SuiteCases({
                                 setEditorOpen(true);
                             }}
                         >
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                                <path
-                                    d="M8 3v10M3 8h10"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="round"
-                                />
-                            </svg>
-                            {tx("Add suite case")}
-                        </Button>
+                            <AddIcon />
+                        </IconButton>
                     </div>
                 )}
             </div>

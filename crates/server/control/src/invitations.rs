@@ -63,12 +63,13 @@ pub(super) async fn accept(r: &Request<'_>) -> Result<Response> {
             )?;
             let mut tx = r.app.pool.begin().await?;
             let uid = auth::actor(&mut tx, r).await?;
-            let link: i64 =
-                query_scalar("SELECT id FROM access_links WHERE token_hash=? AND purpose='INVITE'")
-                    .bind(digest(&form.token))
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .ok_or(FORBIDDEN)?;
+            let link: i64 = query_scalar(
+                "SELECT id FROM veriq_access_links WHERE token_hash=? AND purpose='INVITE'",
+            )
+            .bind(digest(&form.token))
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(FORBIDDEN)?;
             veriq_identity::accept_for_account(&mut tx, uid, link).await?;
             tx.commit().await?;
             uid
@@ -126,7 +127,7 @@ async fn list(db: &mut Db, w: i64, args: &str) -> Result<Response> {
     // Count and page the same snapshot even when another node redeems a link.
     let rows=query(&format!("WITH candidates AS (
       SELECT l.id,l.public_id,l.email,l.role,l.created_at,l.expires_at,{status} AS state
-      FROM access_links l LEFT JOIN effective_memberships issuer ON issuer.workspace_id=l.workspace_id AND issuer.account_id=l.created_by
+      FROM veriq_access_links l LEFT JOIN veriq_effective_memberships issuer ON issuer.workspace_id=l.workspace_id AND issuer.account_id=l.created_by
       WHERE l.workspace_id=? AND l.purpose='INVITE' AND LOCATE(LOWER(?),LOWER(l.email))>0 AND (?='' OR FIND_IN_SET(l.role,?)>0)
     ), matching AS (SELECT * FROM candidates WHERE ?='' OR state=?),
     windowed AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {order}) AS position_no FROM matching ORDER BY {order} LIMIT ? OFFSET ?)
@@ -147,7 +148,7 @@ pub(super) async fn handle(r: &Request<'_>, wid: &str, rest: &[&str]) -> Result<
     let mut tx = r.app.pool.begin().await?;
     let uid = auth::actor(&mut tx, r).await?;
     if r.method == "POST" {
-        query("SELECT id FROM workspaces WHERE public_id=? AND deleted=0 FOR UPDATE")
+        query("SELECT id FROM veriq_workspaces WHERE public_id=? AND deleted=0 FOR UPDATE")
             .bind(wid)
             .fetch_optional(&mut *tx)
             .await?
@@ -165,7 +166,7 @@ pub(super) async fn handle(r: &Request<'_>, wid: &str, rest: &[&str]) -> Result<
         ("DELETE", [target]) => {
             checked(r.body.is_empty(), INVALID)?;
             let key = Uuid::parse_str(target).map_err(|_| INVALID)?;
-            let changed=query("UPDATE access_links SET deleted=1,updated_by=?
+            let changed=query("UPDATE veriq_access_links SET deleted=1,updated_by=?
                 WHERE workspace_id=? AND public_id=? AND purpose='INVITE' AND deleted=0 AND consumed_at IS NULL AND expires_at>UTC_TIMESTAMP(6)")
                 .bind(uid).bind(a.w).bind(key.to_string()).execute(&mut *tx).await?;
             checked(changed.rows_affected() == 1, MISSING)?;
@@ -189,7 +190,7 @@ pub(super) async fn handle(r: &Request<'_>, wid: &str, rest: &[&str]) -> Result<
             let id = link["id"].as_str().ok_or(BUSY)?;
             let token = link["token"].as_str().ok_or(BUSY)?;
             let expiry = query_scalar(
-                "SELECT expires_at FROM access_links WHERE workspace_id=? AND public_id=?",
+                "SELECT expires_at FROM veriq_access_links WHERE workspace_id=? AND public_id=?",
             )
             .bind(a.w)
             .bind(id)
@@ -208,7 +209,7 @@ pub(super) async fn handle(r: &Request<'_>, wid: &str, rest: &[&str]) -> Result<
             let url = format!("{}/invitations/accept#token={token}", r.app.origin);
             let delivery = if !input.send_email {
                 "NOT_REQUESTED"
-            } else if let Ok(Some(relay)) = veriq_delivery::IdentityRelay::invitations()
+            } else if let Ok(Some(relay)) = veriq_delivery::IdentityRelay::configured()
                 && relay.invite(&email, &url).await.is_ok()
             {
                 "SENT"

@@ -44,11 +44,6 @@ form.vq-plan-section {
     margin-block: 5px;
 }
 
-:is(th, td).vq-plan-choice-selection {
-    width: 1%;
-    text-align: center;
-}
-
 .vq-plan-required-choices > legend {
     padding-inline: 4px;
     font-weight: 550;
@@ -77,7 +72,7 @@ form.vq-plan-section {
 
 .vq-plan-version-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(56px, max-content);
+    grid-template-columns: minmax(0, 1fr) minmax(112px, max-content);
     align-items: start;
     gap: 8px 12px;
 }
@@ -102,17 +97,9 @@ form.vq-plan-section {
 
 .vq-plan-version-row > .vq-field:nth-child(2) > .vq-workspace-combobox {
     /*
-     * Size the version column from its label and hint.
+     * Allow room for the version text, the dropdown button and the input padding even with short labels.
      */
     contain: inline-size;
-}
-
-.vq-plan-version-row > .vq-field:nth-child(2) .vq-workspace-picker {
-    --vq-current-control-inline-padding: 4px;
-}
-
-.vq-plan-account-nav > button {
-    justify-self: start;
 }
 
 .vq-plan-version-row > .vq-field:nth-child(2) .vq-workspace-picker > button {
@@ -134,43 +121,24 @@ form.vq-plan-section {
     white-space: nowrap;
 }
 
-.vq-plan-actions,
 .vq-plan-identity-actions {
     display: flex;
     min-inline-size: 0;
     align-items: center;
+    justify-content: flex-end;
     gap: 8px;
 }
 
-.vq-plan-identity-actions {
-    justify-content: flex-end;
-}
-
-.vq-plan-token-layout,
-.vq-plan-account-nav,
-.vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
+.vq-plan-token-layout {
     grid-template-columns: minmax(0, 1fr);
-    min-inline-size: 0;
 }
 
-.vq-plan-account-nav,
-.vq-plan-token-layout > [role="tabpanel"]:not([hidden]) {
+.vq-plan-token-toolbar {
     display: grid;
+    grid-template-columns: minmax(0, 340px) max-content;
+    justify-content: space-between;
+    align-items: center;
     gap: 12px;
-}
-
-.vq-plan-identities > .vq-plan-token-layout:not([hidden]),
-.vq-plan-account-nav {
-    row-gap: var(--vq-tab-content-gap);
-}
-
-.vq-plan-actions {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-}
-
-.vq-plan-actions:empty {
-    display: none;
 }
 
 .vq-plan-table tbody th,
@@ -211,7 +179,6 @@ form.vq-plan-section {
 
 .vq-plan-matrix {
     display: grid;
-    gap: 0.75rem;
     min-width: 0;
 }
 
@@ -227,7 +194,6 @@ form.vq-plan-section {
     min-width: 9rem;
 }
 
-.vq-plan-matrix-summary,
 .vq-plan-device-ids {
     display: flex;
     align-items: center;

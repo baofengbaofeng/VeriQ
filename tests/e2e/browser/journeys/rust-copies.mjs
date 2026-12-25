@@ -33,7 +33,7 @@ export async function checkCopies(target, sourceName) {
         await dialog
             .getByRole("combobox", { name: /^(?:Published version|已发布版本)$/, exact: true })
             .fill("ORIGINAL_DATA");
-        await page.getByRole("option", { name: "Original · ORIGINAL_DATA · v1", exact: true }).click();
+        await page.getByRole("option", { name: "Original ORIGINAL_DATA v1", exact: true }).click();
         await dialog.getByLabel(/^(?:Key|标识)$/, { exact: true }).fill("ui_copy");
         await dialog.getByLabel(/^(?:Name|名称)$/, { exact: true }).fill("Copied data");
         const post = page.waitForResponse(

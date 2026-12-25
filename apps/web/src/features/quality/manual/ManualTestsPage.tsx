@@ -3,7 +3,7 @@ import { PageLoading } from "../../../components/PageLoading";
 import { Spinner } from "../../../components/Spinner";
 import { useContext, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { Button, IconButton } from "../../../components/Button";
 import { ErrorState } from "../../../components/ErrorState";
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
@@ -13,7 +13,8 @@ import { useCollectionPage } from "../../../components/collection-page";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
 import { Notice, Panel } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { useTableTimestamp } from "../../../i18n/display-time-zone";
+import { useDisplayTimeZone, useTableTimestamp } from "../../../i18n/display-time-zone";
+import { dateRangeInstants } from "../../../components/collection-dates";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { Auth } from "../../accounts/auth-context";
@@ -70,10 +71,11 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     const [filters, setFilters] = useState(emptyManualFilters);
     const detailsTrigger = useRef<HTMLButtonElement | null>(null);
     const assignTrigger = useRef<HTMLButtonElement>(null);
-    const [selection, setSelection] = useState<{ linkId: string; id: string }>();
+    const { key: locationKey } = useLocation();
+    const [selection, setSelection] = useState<{ locationKey: string; id: string }>();
     const rawId = params.get("manualExecutionId") ?? "";
     const validLink = manualTestId.test(rawId);
-    const selectedId = selection?.linkId === rawId ? selection.id : validLink ? rawId.toLowerCase() : "";
+    const selectedId = selection?.locationKey === locationKey ? selection.id : validLink ? rawId.toLowerCase() : "";
     const rawDocument = params.get("documentId") ?? "";
     const linkedDocument = manualTestId.test(rawDocument) ? rawDocument.toLowerCase() : undefined;
     const canAssign = !workspace.archived && hasWorkspacePermission(workspace, "edit");
@@ -82,11 +84,17 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     const key = ["workspace", workspace.id, "manual-tests", owner];
     const detailKey = [...key, "detail", selectedId];
     const listKey = [...key, "list"];
+    const timeZone = useDisplayTimeZone();
+    const conditions = {
+        assignees: filters.assignees,
+        states: filters.states,
+        ...dateRangeInstants(filters.from, filters.to, timeZone),
+    };
     const list = useCollectionPage({
         sorting: { table: "manual", fields: { state: tx("Status"), createdAt: tx("Assigned at") } },
-        queryKey: [...listKey, filters],
+        queryKey: [...listKey, conditions],
         queryFn: ({ pageParam, signal: querySignal }) =>
-            api.list({ ...pageParam, ...filters }, AbortSignal.any([signal, querySignal])),
+            api.list({ ...pageParam, ...conditions }, AbortSignal.any([signal, querySignal])),
     });
     const detail = useQuery({
         queryKey: detailKey,
@@ -105,7 +113,7 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     );
 
     function openTest(id?: string) {
-        setSelection({ linkId: rawId, id: id ?? "" });
+        setSelection({ locationKey, id: id ?? "" });
         if (id || !rawId) return;
         const next = new URLSearchParams(params);
         next.delete("manualExecutionId");
@@ -124,27 +132,29 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     }
 
     return (
-        <Panel
-            title="Manual tests"
-            hideTitle
-            action={
-                canAssign && (
-                    <Button
-                        ref={assignTrigger}
-                        className="vq-manual-assign"
-                        size="regular"
-                        onClick={() => assign(true)}
-                    >
-                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                            <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                        </svg>
-                        {tx("Assign manual test")}
-                    </Button>
-                )
-            }
-        >
+        <Panel title="Manual tests" hideTitle>
             <PageLoading pending={list.isPending} initialOnly />
             <DataTable
+                actions={
+                    canAssign && (
+                        <Button
+                            ref={assignTrigger}
+                            className="vq-manual-assign"
+                            size="regular"
+                            onClick={() => assign(true)}
+                        >
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                                <path
+                                    d="M8 3v10M3 8h10"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                />
+                            </svg>
+                            {tx("Assign manual test")}
+                        </Button>
+                    )
+                }
                 label={title}
                 searchLabel={tx("Search manual tests")}
                 view={{ ...list.view, rows, filteredCount: listData?.total }}
@@ -280,7 +290,6 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                 open={Boolean(selectedId)}
                 onOpenChange={(open) => !open && !busy && openTest()}
                 title={record?.title ?? selected?.title ?? tx("Manual test details")}
-                size="narrow"
                 resizable
                 fallbackFocus={detailsTrigger}
             >
@@ -302,7 +311,7 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                                   })}`
                                 : undefined
                         }
-                        onOpenTest={openTest}
+                        workspaceId={workspace.id}
                         onUpdate={onUpdate}
                         refresh={detail.refetch}
                         onBusyChange={setBusy}

@@ -78,16 +78,13 @@ export function WorkspaceControls({ visible, canCreate = false }: { visible: boo
                     </button>
                 </Tooltip>
             )}
-            <Link
-                className="vq-workspace-icon"
-                to="/workspaces"
-                aria-label={tx("Workspace settings")}
-                title={tx("Workspace settings")}
-            >
-                <svg aria-hidden="true" width="20" height="20">
-                    <use href={`${icons}#settings`} />
-                </svg>
-            </Link>
+            <Tooltip content={tx("Workspace settings")}>
+                <Link className="vq-workspace-icon" to="/workspaces" aria-label={tx("Workspace settings")}>
+                    <svg aria-hidden="true" width="20" height="20">
+                        <use href={`${icons}#settings`} />
+                    </svg>
+                </Link>
+            </Tooltip>
             <FormDialog
                 open={canCreate && open}
                 onOpenChange={setOpen}

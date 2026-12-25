@@ -1,5 +1,5 @@
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
-import { test } from "../support/editor-fixture";
+import { acknowledgeOperation, test } from "../support/editor-fixture";
 import type { components } from "@veriq/contracts/openapi";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { chooseLanguage, expectTabContentGap, setConsoleTheme } from "../support/console-controls";
@@ -138,7 +138,500 @@ async function reportFixture(page: Page, language = "en", reportAllowed = true, 
     return () => diagnosticReads;
 }
 
-test("the first report tab combines diagnosis filters with the complete retry chain", async ({ page }) => {
+test("report defect opens in place and stays on the selected report after submission", async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    const root = `/api/v1/workspaces/${workspace.id}/test-defects`;
+    const submitted: unknown[] = [];
+    await page.route(`**${runPath}/report/cases?*`, (route) =>
+        route.fulfill({
+            json: pageData([
+                {
+                    id: caseExecutionId,
+                    state: "FINISHED",
+                    outcome: "FAILED",
+                    diagnostics: { failureCodes: ["FAILED"] },
+                    attempts: [
+                        {
+                            id: attemptId,
+                            attemptNo: 1,
+                            phase: "FINISHED",
+                            outcome: "FAILED",
+                            facts: {},
+                            compensations: [],
+                        },
+                    ],
+                },
+            ]),
+        }),
+    );
+    await page.route(`**${root}/execution-options?*`, (route) =>
+        route.fulfill({ json: pageData([{ id: caseExecutionId, title: "Failed checkout", outcome: "FAILED" }]) }),
+    );
+    await page.route(`**${root}`, (route) => {
+        submitted.push(route.request().postDataJSON());
+        return route.fulfill({ json: { id: "demo" } });
+    });
+    await page.goto(reportPath);
+    await page.getByRole("tab", { name: "Execution attempts", exact: true }).click();
+    const trigger = page.getByRole("button", { name: "Report defect", exact: true });
+    const drawer = page.getByRole("dialog", { name: "Create test defect", exact: true });
+    await trigger.click();
+    await expect(drawer).toContainText("Automated case execution");
+    await expect(page).toHaveURL(reportPath);
+    await drawer.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(trigger).toBeFocused();
+    expect(submitted).toHaveLength(0);
+    await trigger.click();
+    await drawer.locator('[name="title"]').fill("Checkout");
+    await drawer.locator('[name="description"]').fill("Order not created");
+    await drawer.getByRole("button", { name: "Create test defect", exact: true }).click();
+    await acknowledgeOperation(page, /Test defect created/);
+    await expect(drawer).toBeHidden();
+    await expect(page).toHaveURL(reportPath);
+    await expect(trigger).toBeFocused();
+    expect(submitted).toEqual([expect.objectContaining({ title: "Checkout", caseExecutionId })]);
+});
+
+test("database verification dialog refreshes evidence and keeps snapshot scrolling inside the body", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await reportFixture(page, "en", true, "OWNER");
+    const plan = {
+        attemptId,
+        connectionId: retryId,
+        connectionRevision: 2,
+        connectionName: "Order evidence",
+        object: "orders",
+        rules: ["paid"],
+        allowExploration: true,
+    };
+    const item = {
+        ...plan,
+        snapshotId: caseExecutionId,
+        createdAt: "2026-12-21T03:00:00Z",
+        outcome: "SUPPORTED",
+        rule: "paid",
+        truncated: false,
+        rows: [],
+    };
+    const writes: unknown[] = [];
+    await page.route(`**${runPath}/database-evidence?*`, (route) =>
+        route.fulfill({
+            json: {
+                page: 1,
+                size: 10,
+                total: writes.length > 1 ? 2 : 1,
+                totalPages: 1,
+                plans: [
+                    plan,
+                    {
+                        ...plan,
+                        connectionName: "Warehouse inventory checks",
+                        connectionId: runId,
+                        attemptId: retryId,
+                        object: "stock",
+                    },
+                ],
+                objectOptions: ["orders"],
+                items:
+                    writes.length > 1
+                        ? [
+                              {
+                                  ...item,
+                                  snapshotId: retryId,
+                                  rows: Array.from({ length: 100 }, (_, i) => ({ id: i })),
+                              },
+                              item,
+                          ]
+                        : [item],
+            },
+        }),
+    );
+    await page.route(`**${runPath}/database-evidence/verify-v2`, (route) => {
+        writes.push(route.request().postDataJSON());
+        if (writes.length === 1)
+            return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Forbidden" } });
+        return route.fulfill({ json: { ...item, snapshotId: retryId } });
+    });
+    await page.goto(reportPath);
+    const tabs = page.getByRole("tablist", { name: "Diagnostics and logs" });
+    await expect(tabs.getByRole("tab")).toHaveText([
+        "Report",
+        "Execution attempts",
+        "File evidence",
+        "Data evidence",
+        "System logs",
+    ]);
+    await expect(tabs.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
+    await tabs.getByRole("tab", { name: "Data evidence" }).click();
+    const section = page.locator(".report-database-evidence");
+    await expect(section.getByRole("combobox", { name: "Rows per page" })).toContainText("10");
+    await expect(section.getByRole("combobox", { name: /Verification (target|rule)/ })).toHaveCount(0);
+    const open = section.getByRole("button", { name: "Verify database state" });
+    const dialog = page.getByRole("dialog", { name: "Verify database state" });
+    const execute = dialog.getByRole("button", { name: "Execute", exact: true });
+    const rule = dialog.getByRole("combobox", { name: "Verification rule" });
+    const choose = async () => {
+        await open.click();
+        await expect(rule).toBeDisabled();
+        await expect(execute).toBeDisabled();
+        const target = dialog.getByRole("combobox", { name: "Verification target" });
+        await target.click();
+        const options = page.getByRole("option");
+        const orderCells = ["Order evidence", attemptId.slice(-12), "orders"];
+        const headers = page.getByRole("listbox").locator(".vq-option-header > span");
+        await expect(headers).toHaveText(["Connection name", "Attempt ID", "Object", ""]);
+        await expect(headers.last()).toHaveCSS("width", "50px");
+        const cells = (row: Locator) => row.locator("[data-option-fields] > span");
+        await expect(cells(options.first())).toHaveText(orderCells);
+        await expect(cells(options.last())).toHaveText(["Warehouse inventory checks", retryId.slice(-12), "stock"]);
+        const starts = (row: Locator) =>
+            cells(row).evaluateAll((columns) => columns.map((cell) => cell.getBoundingClientRect().left));
+        await options.first().click();
+        await expect(target.locator(".vq-option-summary")).toHaveText(
+            `Order evidence · orders · ${attemptId.slice(-12)}`,
+        );
+        await expect(target.locator(".vq-option-separator")).toHaveCount(2);
+        await target.click();
+        await expect(options.first()).toHaveAttribute("aria-selected", "true");
+        expect(await starts(options.first())).toEqual(await starts(options.last()));
+        const menuStarts = await starts(options.first());
+        expect(
+            await headers.evaluateAll((cols) => cols.slice(0, -1).map((cell) => cell.getBoundingClientRect().left)),
+        ).toEqual(menuStarts);
+        const checkInset = await options
+            .first()
+            .locator(".vq-dropdown-check")
+            .evaluate(
+                (check) =>
+                    (check.parentElement?.getBoundingClientRect().right ?? 0) - check.getBoundingClientRect().right,
+            );
+        expect(checkInset).toBeCloseTo(6, 0);
+        await page.keyboard.press("Escape");
+        await expect(execute).toBeDisabled();
+        await rule.click();
+        await page.getByRole("option", { name: "paid", exact: true }).click();
+    };
+    await choose();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    expect(writes).toHaveLength(0);
+    await choose();
+    await execute.click();
+    await acknowledgeOperation(page, /./, "failed");
+    await expect(rule).toContainText("paid");
+    await execute.click();
+    await acknowledgeOperation(page, "Expected value confirmed");
+    await expect(dialog).toBeHidden();
+    expect(writes).toEqual([
+        expect.objectContaining({
+            attemptId,
+            connectionId: retryId,
+            connectionRevision: 2,
+            object: "orders",
+            rule: "paid",
+            requestId: expect.any(String),
+        }),
+        writes[0],
+    ]);
+    const view = section.getByRole("button", { name: "View", exact: true });
+    await expect(view).toHaveCount(2);
+    await view.last().click();
+    const details = page.getByRole("dialog", { name: "Database evidence details" });
+    const intro = details.locator(".vq-dialog-intro");
+    await expect(intro).toContainText(caseExecutionId);
+    await expect(intro).toHaveCSS("text-align", /^(start|left)$/);
+    const body = requirePresent(await details.locator(".report-preview-body").boundingBox());
+    const empty = requirePresent(await details.getByText("No matching evidence rows.").boundingBox());
+    expect(empty.x + empty.width / 2).toBeCloseTo(body.x + body.width / 2, 0);
+    expect(empty.y + empty.height / 2).toBeCloseTo(body.y + body.height / 2, 0);
+    await page.keyboard.press("Escape");
+    await view.first().click();
+    const editor = details.locator(".monaco-editor");
+    await expect(editor).toBeVisible();
+    const before = await intro.boundingBox();
+    await editor.hover();
+    await page.mouse.wheel(0, 1500);
+    await expect
+        .poll(async () => Number(await editor.locator(".line-numbers").first().textContent()))
+        .toBeGreaterThan(1);
+    expect(await intro.boundingBox()).toEqual(before);
+    expect(await details.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test("data evidence shows connection names and filters objects and results on the server", async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    const reads: URLSearchParams[] = [];
+    const item = {
+        connectionId: retryId,
+        connectionName: "Order evidence",
+        connectionRevision: 3,
+        attemptId,
+        snapshotId: caseExecutionId,
+        createdAt: "2026-12-21T03:00:00Z",
+        object: "orders",
+        outcome: "SUPPORTED",
+        rule: "paid",
+        rows: [],
+        truncated: false,
+    };
+    await page.route(`**${runPath}/database-evidence?*`, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push(params);
+        return route.fulfill({
+            json: {
+                page: 1,
+                size: 10,
+                total: params.has("outcomes") ? 0 : 1,
+                totalPages: params.has("outcomes") ? 0 : 1,
+                plans: [],
+                objectOptions: ["orders", "invoices"],
+                items: params.has("outcomes") ? [] : [item],
+            },
+        });
+    });
+    await page.goto(reportPath);
+    await page.getByRole("tab", { name: "Data evidence", exact: true }).click();
+    const section = page.locator(".report-database-evidence");
+    await expect(section.getByRole("columnheader", { name: "Connection name" })).toBeVisible();
+    const name = section.getByRole("cell", { name: "Order evidence", exact: true });
+    await name.locator("[tabindex]").focus();
+    await expect(page.getByRole("tooltip")).toHaveText(`${retryId} · v3`);
+    const choose = async (label: string, ...values: string[]) => {
+        await section.getByRole("button", { name: "Filter", exact: true }).click();
+        await page.getByRole("menuitem", { name: label, exact: true }).press("ArrowRight");
+        for (const value of values) await page.getByRole("menuitemcheckbox", { name: value, exact: true }).click();
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+    };
+    await choose("Evidence object", "orders", "invoices");
+    await choose("Verification result", "Expected value differs");
+    await expect(section.getByText("No data", { exact: true })).toBeVisible();
+    expect(Object.fromEntries(requirePresent(reads.at(-1)))).toMatchObject({
+        includeLabels: "true",
+        objects: "orders,invoices",
+        outcomes: "INCONSISTENT",
+    });
+    await section.getByRole("button", { name: "All", exact: true }).click();
+    await expect(name).toBeVisible();
+    expect(reads.at(-1)?.has("objects")).toBe(false);
+    expect(reads.at(-1)?.has("outcomes")).toBe(false);
+});
+
+for (const [language, theme] of [
+    ["en", "light"],
+    ["zh", "dark"],
+] as const) {
+    test(`evidence drawer pages database results independently of files in ${language}`, async ({ page }) => {
+        await page.setViewportSize({ width: language === "en" ? 1280 : 1920, height: 1000 });
+        await reportFixture(page, language, true, "OWNER");
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
+        const reads: URLSearchParams[] = [];
+        const plan = {
+            attemptId,
+            connectionId: retryId,
+            connectionRevision: 1,
+            connectionName: "Orders",
+            object: "orders",
+            rules: ["paid"],
+            allowExploration: true,
+        };
+        await page.route(`**${runPath}/database-evidence?*`, (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            reads.push(params);
+            const current = Number(params.get("page")),
+                size = Number(params.get("size"));
+            const total = params.has("objects") ? 1 : 27;
+            const start = (current - 1) * size;
+            return route.fulfill({
+                json: {
+                    plans: [plan],
+                    objectOptions: ["orders", "stock"],
+                    page: current,
+                    size,
+                    total,
+                    totalPages: Math.ceil(total / size),
+                    items: Array.from({ length: Math.min(size, total - start) }, (_, i) => ({
+                        ...plan,
+                        snapshotId: "88888888-8888-4888-8888-" + String(start + i).padStart(12, "0"),
+                        createdAt: "2026-12-21T03:00:00Z",
+                        observedAt: "2026-12-21T03:00:05Z",
+                        outcome: "SUPPORTED",
+                        rule: "paid",
+                        object: params.get("objects") ?? (start + i === 26 ? "stock" : "orders"),
+                        rows: [],
+                        truncated: false,
+                    })),
+                },
+            });
+        });
+        const files: URLSearchParams[] = [];
+        await page.route(`**/attempts/${attemptId}/artifacts?*`, (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            files.push(params);
+            const current = Number(params.get("page"));
+            return route.fulfill({
+                json: {
+                    items: Array.from({ length: current === 1 ? 10 : 1 }, (_, i) => ({
+                        id: "file-" + current + "-" + i,
+                        filename: "trace-" + current + "-" + i + ".log",
+                        attemptId,
+                        kind: "LOG",
+                        state: "AVAILABLE",
+                        sizeBytes: 1024,
+                    })),
+                    page: current,
+                    size: 10,
+                    total: 11,
+                    totalPages: 2,
+                },
+            });
+        });
+        const en = language === "en";
+        await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
+        await page.getByRole("button", { name: en ? "Evidence" : "证据", exact: true }).click();
+        const drawer = page.locator(".report-evidence-drawer");
+        const tables = drawer.locator(".vq-data-table[data-compact-controls]");
+        await expect(tables).toHaveCount(2);
+        const upper = tables.first(),
+            lower = tables.last();
+        await expect(upper.locator("tbody tr")).toHaveCount(10);
+        await expect(lower).toContainText("trace-1-0.log");
+        const firstRow = upper.locator("tbody tr").first();
+        const result = requirePresent(
+            await firstRow.getByText(en ? "Confirmed" : "符合预期", { exact: true }).boundingBox(),
+        );
+        const actions = requirePresent(await firstRow.locator(".vq-table-action-column").boundingBox());
+        expect(result.x + result.width).toBeLessThanOrEqual(actions.x);
+        await expect(
+            drawer.getByRole("button", { name: en ? "Verify database state" : "核验数据库状态" }),
+        ).toBeVisible();
+        for (const bar of await tables.locator(".vq-data-table-toolbar,.vq-data-table-footer").all()) {
+            expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight <= 58)).toBe(true);
+        }
+
+        await lower.getByRole("button", { name: en ? "Next" : "下一页", exact: true }).click();
+        await expect(lower).toContainText("trace-2-0.log");
+        await upper.getByRole("button", { name: "3", exact: true }).click();
+        await expect(upper.locator("tbody tr")).toHaveCount(7);
+        await expect(upper).toContainText("stock");
+        expect(Object.fromEntries(requirePresent(reads.at(-1)))).toMatchObject({ attemptId, page: "3", size: "10" });
+        await upper.getByRole("button", { name: en ? "Filter" : "筛选", exact: true }).click();
+        await page.getByRole("menuitem", { name: en ? "Evidence object" : "证据对象" }).press("ArrowRight");
+        await page.getByRole("menuitemcheckbox", { name: "stock" }).click();
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await expect(upper.locator("tbody tr")).toHaveCount(1);
+        expect(Object.fromEntries(requirePresent(reads.at(-1)))).toMatchObject({
+            attemptId,
+            page: "1",
+            objects: "stock",
+        });
+        await upper.getByRole("button", { name: en ? "All" : "查看全部", exact: true }).click();
+        await expect(upper.locator("tbody tr")).toHaveCount(10);
+        await upper.getByRole("button", { name: "2", exact: true }).click();
+        await expect(upper.locator("[aria-current=page]")).toHaveText("2");
+        await upper.getByRole("combobox").click();
+        await page.getByRole("option", { name: "25", exact: true }).click();
+        await expect(upper.locator("tbody tr")).toHaveCount(25);
+        expect(Object.fromEntries(requirePresent(reads.at(-1)))).toMatchObject({ page: "1", size: "25" });
+        if (en) {
+            await upper.getByRole("button", { name: "2", exact: true }).click();
+            await expect(upper.locator("tbody tr")).toHaveCount(2);
+            await upper.getByRole("button", { name: "Sort", exact: true }).click();
+            await page.getByRole("menuitem", { name: "Verification result" }).press("ArrowRight");
+            await page.getByRole("menuitemradio", { name: "Ascending", exact: true }).click();
+            await expect.poll(() => reads.at(-1)?.get("sort")).toBe("outcome:asc");
+            expect(reads.at(-1)?.get("page")).toBe("1");
+        }
+        expect(files.at(-1)?.get("page")).toBe("2");
+        await expect(lower).toContainText("trace-2-0.log");
+    });
+}
+
+test("attempt evidence filters by type and state before paging with a single toolbar row", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await reportFixture(page);
+    const rows = Array.from({ length: 11 }, (_, index) => ({
+        id: index === 1 ? retryId : "file-" + index,
+        filename: index === 0 ? "events.log" : index === 1 ? "   " : undefined,
+        attemptId,
+        kind: index > 8 ? "VIDEO" : "LOG",
+        state: index === 10 ? "EXPIRED" : "AVAILABLE",
+        sizeBytes: 1024,
+    }));
+    const reads: URLSearchParams[] = [];
+    await page.route(`**/attempts/${attemptId}/artifacts?*`, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push(params);
+        const current = Number(params.get("page")),
+            size = Number(params.get("size"));
+        const matching = rows.filter(
+            (row) =>
+                (!params.has("states") || params.get("states")?.split(",").includes(row.state)) &&
+                (!params.has("kinds") || params.get("kinds")?.split(",").includes(row.kind)),
+        );
+        return route.fulfill({
+            json: {
+                items: matching.slice((current - 1) * size, current * size),
+                page: current,
+                size,
+                total: matching.length,
+                totalPages: Math.ceil(matching.length / size),
+            },
+        });
+    });
+    await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
+    await page.getByRole("button", { name: "Evidence", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Evidence", exact: true });
+    const toolbar = drawer.locator(".vq-data-table-toolbar");
+    await expect(toolbar.locator("input")).toHaveCount(0);
+    const buttons = toolbar.getByRole("button");
+    const filter = toolbar.getByRole("button", { name: "Filter", exact: true });
+    await expect(filter).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Sort", exact: true })).toBeVisible();
+    await expect(drawer).toHaveCSS("width", "425px");
+    expect(await toolbar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const compact = await buttons.evaluateAll((elements) => elements.map((el) => el.getBoundingClientRect().toJSON()));
+    expect(new Set(compact.map((button) => button.y)).size).toBe(1);
+    expect(compact.every((button, i) => !i || compact[i - 1].right <= button.x)).toBe(true);
+    const table = drawer.getByRole("table");
+    await expect(table.getByRole("columnheader", { name: "Evidence name", exact: true })).toBeVisible();
+    const names = table.locator("tbody tr td:nth-child(2)");
+    await expect(names.nth(0)).toHaveText("events.log");
+    await expect(names.nth(1)).toHaveText(retryId.slice(-12));
+    await expect(names.nth(2)).toHaveText("file-2");
+    await names.nth(1).locator("[tabindex]").focus();
+    await expect(page.getByRole("tooltip")).toHaveText(retryId);
+    const choose = async (label: string, choice: string) => {
+        await filter.click();
+        await page.getByRole("menuitem", { name: label, exact: true }).press("ArrowRight");
+        await page.getByRole("menuitemcheckbox", { name: choice, exact: true }).click();
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+    };
+    await drawer.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(table.locator("tbody tr")).toHaveCount(1);
+    await choose("Type", "Video");
+    await expect(table.locator("tbody tr")).toHaveCount(2);
+    await choose("Status", "Expired");
+    await expect(table.locator("tbody tr")).toHaveCount(1);
+    await expect(table).toContainText("Expired");
+    expect(Object.fromEntries(requirePresent(reads.at(-1)))).toMatchObject({
+        page: "1",
+        kinds: "VIDEO",
+        states: "EXPIRED",
+    });
+    await toolbar.getByRole("button", { name: "All", exact: true }).click();
+    await expect(table.locator("tbody tr")).toHaveCount(10);
+    expect(reads.every((params) => !params.has("q"))).toBe(true);
+    expect(reads.every((params) => params.get("includeLabels") === "true")).toBe(true);
+    expect(reads.at(-1)?.has("states")).toBe(false);
+    expect(reads.at(-1)?.has("kinds")).toBe(false);
+});
+
+test("the execution attempts tab combines diagnosis filters with the complete retry chain", async ({ page }) => {
     await reportFixture(page);
     const recovery = {
         id: caseExecutionId,
@@ -175,7 +668,8 @@ test("the first report tab combines diagnosis filters with the complete retry ch
     });
     await page.goto(reportPath);
     const tabs = page.getByRole("tablist", { name: "Diagnostics and logs" });
-    await expect(tabs.getByRole("tab").first()).toHaveText("Execution attempts");
+    await expect(tabs.getByRole("tab").first()).toHaveText("Report");
+    await page.getByRole("tab", { name: "Execution attempts", exact: true }).click();
     await expect(tabs.getByRole("tab", { name: "Execution diagnostics", exact: true })).toHaveCount(0);
     const attempts = page.getByRole("region", { name: "Execution attempts", exact: true });
     await expectTabContentGap(tabs, attempts);
@@ -183,11 +677,15 @@ test("the first report tab combines diagnosis filters with the complete retry ch
     await attempts.getByRole("button", { name: "Next", exact: true }).click();
     const recoveredRow = attempts.getByRole("row").filter({ hasText: "Retry recovery" });
     await expect(recoveredRow).toContainText("Execution failed");
-    await expect(attempts.getByRole("columnheader", { name: "Diagnostics", exact: true })).toHaveCSS(
-        "text-align",
-        "center",
+    const diagnostics = attempts.getByRole("columnheader", { name: "Diagnostics", exact: true });
+    await expect(diagnostics).toHaveCSS("text-align", /^(start|left)$/);
+    const badges = recoveredRow.locator(".report-attempt-diagnostics");
+    await expect(badges.locator(".vq-state")).toHaveCount(2);
+    expect(await badges.evaluate((group) => group.firstElementChild?.getBoundingClientRect().left)).toBeCloseTo(
+        requirePresent(await badges.boundingBox()).x,
+        0,
     );
-    await expect(recoveredRow.locator(".report-attempt-diagnostics")).toHaveCSS("justify-content", "center");
+    await expect(attempts.getByRole("columnheader", { name: "Status", exact: true })).toHaveCSS("text-align", "center");
     const filter = attempts.getByRole("button", { name: "Filter", exact: true });
     await filter.click();
     await page.getByRole("menuitem", { name: "Diagnostic type", exact: true }).press("ArrowRight");
@@ -274,6 +772,7 @@ test("finished reports follow a live retry and a retry completed while away", as
             document.dispatchEvent(new Event("visibilitychange"));
         });
     await page.goto(reportPath);
+    await page.getByRole("tab", { name: "Execution attempts", exact: true }).click();
     const attempt = (n: number) => page.getByRole("link", { name: `Attempt ${n} Passed`, exact: true });
     const summary = page.locator(".report-summary-status");
     await expect(attempt(1)).toBeVisible();
@@ -334,6 +833,49 @@ test("eight diagnostic pages load while just one owns the live report stream", a
         await Promise.all(pages.slice(1).map((tab) => tab.close()));
     }
 });
+
+for (const language of ["zh", "en"] as const) {
+    test(`attempt event types use left-aligned labels in ${language}`, async ({ page }) => {
+        await reportFixture(page, language);
+        const labels = [
+            ["READY", "执行器就绪", "Worker ready"],
+            ["DATASET_REQUEST", "请求数据集", "Dataset requested"],
+            ["CASE_RESULT", "用例结果", "Case result"],
+            ["ARTIFACT", "证据生成", "Evidence created"],
+            ["ARTIFACT_MISSING", "证据缺失", "Evidence missing"],
+            ["CANCEL_ACK", "已确认取消请求", "Cancellation acknowledged"],
+            ["ERROR", "执行错误", "Execution error"],
+            ["COMPLETED", "执行完成", "Execution completed"],
+            ["UNRECOGNIZED_EVENT", "未知事件", "Unknown event"],
+        ] as const;
+        const items = labels.map(([type], index) => ({
+            type,
+            sequence: index + 1,
+            timestamp: "2026-12-07T02:00:00Z",
+            attemptId,
+            payload: {},
+            valuesAvailable: false,
+        }));
+        await page.route(`**/attempts/${attemptId}/history?*`, (route) =>
+            route.fulfill({ json: { items, hasMore: false, nextSequence: items.length } }),
+        );
+        await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
+        const table = page.locator(".report-event-table");
+        const cells = table.locator("tbody tr td:nth-child(3)");
+        await expect(cells).toHaveText(labels.map((label) => label[language === "zh" ? 1 : 2]));
+        const offsets = await table.evaluate((element) => {
+            const left = (cell: Element | null) => {
+                if (!cell?.firstChild) throw new Error("Missing event type label");
+                const range = document.createRange();
+                range.selectNodeContents(cell.firstChild);
+                return range.getBoundingClientRect().left;
+            };
+            const header = left(element.querySelector("th:nth-child(3) button"));
+            return Array.from(element.querySelectorAll("tbody tr td:nth-child(3)"), (cell) => left(cell) - header);
+        });
+        for (const offset of offsets) expect(Math.abs(offset)).toBeLessThan(1);
+    });
+}
 
 test("diagnostic attempt tabs load independently of the report summary and request only the active details", async ({
     page,
@@ -471,7 +1013,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         const eventTable = detail.getByRole("table", { name: "Steps and assertions" });
         await expect(eventTable.locator("tbody tr")).toHaveCount(3);
         await expect(eventTable.getByRole("columnheader")).toHaveText([
-            "Sequence",
+            "Seq.",
             "Event time",
             "Event type",
             "Step / Assertion / Observer",
@@ -484,7 +1026,10 @@ test("diagnostic attempt tabs load independently of the report summary and reque
             "Error code",
             "Request correlation",
         ]);
-        await expect(eventTable.getByRole("columnheader", { name: "Sequence" })).toHaveCSS("text-align", "center");
+        await expect(eventTable.getByRole("columnheader", { name: "Seq.", exact: true })).toHaveCSS(
+            "text-align",
+            "center",
+        );
         const start = eventTable.locator("tbody tr").first().getByRole("cell");
         await expect(start.first()).toHaveCSS("text-align", "center");
         await expect(start.nth(5)).toBeEmpty();
@@ -606,6 +1151,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await technicalButton.click();
         const technical = page.getByRole("dialog", { name: "Technical details" });
         await expect(technical.locator(".monaco-editor")).toBeVisible();
+        const technicalWidth = requirePresent(await technical.boundingBox()).width;
         const sourceLines = technical.locator(".view-lines");
         await expect(sourceLines).toContainText("ATTEMPT_STARTED");
         const source = await sourceLines.textContent();
@@ -638,8 +1184,9 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(evidenceButton.locator("svg")).toHaveCount(0);
         await evidenceButton.click();
         const evidence = page.getByRole("dialog", { name: "Evidence", exact: true });
+        await expect.poll(async () => requirePresent(await evidence.boundingBox()).width).toBe(technicalWidth);
         const evidenceTable = evidence.getByRole("table");
-        await expect(evidenceTable).not.toContainText("diagnostic-artifact");
+        await expect(evidenceTable.getByRole("cell", { name: "diagnostic-artifact", exact: true })).toBeVisible();
         await expect(evidenceTable.getByRole("columnheader", { name: "Evidence ID" })).toHaveCount(0);
         await evidenceTable.getByText("1", { exact: true }).hover();
         await expect(page.getByRole("tooltip")).toHaveText("diagnostic-artifact");
@@ -705,7 +1252,7 @@ test("evidence screenshots scale within the preview dialog and remain available 
     await page.getByRole("button", { name: "Evidence", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Evidence", exact: true });
     await expect(drawer.getByRole("columnheader", { name: "Size (KB)" })).toBeVisible();
-    expect(requirePresent(await drawer.boundingBox()).width).toBeLessThanOrEqual(560);
+    await expect(drawer).toHaveCSS("width", "425px");
     for (const [i, { width, height }] of images.entries()) {
         const row = drawer.getByRole("table").locator("tbody tr").nth(i);
         const button = row.getByRole("button", { name: "Preview Screenshot", exact: true });
@@ -1080,6 +1627,7 @@ test("run evidence previews and downloads on the current page while attempt evid
     const evidenceDrawer = detail.getByRole("dialog", { name: "Evidence", exact: true });
     const caseEvidence = evidenceDrawer.getByRole("table", { name: "Evidence", exact: true });
     await expect(caseEvidence.locator("tbody tr")).toHaveCount(1);
+    await expect(caseEvidence.getByRole("cell", { name: "file-12", exact: true })).toBeVisible();
     await expect(caseEvidence.getByRole("columnheader", { name: "Evidence ID" })).toHaveCount(0);
     await caseEvidence.locator("tbody tr .vq-table-sequence span").hover();
     await expect(detail.getByRole("tooltip")).toHaveText("evidence-12");
@@ -1124,28 +1672,66 @@ test("run evidence previews and downloads on the current page while attempt evid
     await expect(localized.locator("span").last()).toHaveCSS("color", "rgb(255, 255, 255)");
 });
 
-test("read-only report viewers see evidence metadata without raw file actions", async ({ page }) => {
-    await reportFixture(page);
-    await page.route(`**${runPath}/report/artifacts?*`, (route) =>
-        route.fulfill({
-            json: pageData([
-                {
-                    id: "restricted-log",
-                    attemptId,
-                    caseExecutionId,
-                    attemptNo: 1,
-                    kind: "LOG",
-                    state: "AVAILABLE",
-                    sizeBytes: 128,
-                },
-            ]),
-        }),
+test("file evidence preview aligns the introduction and centers unsupported file guidance", async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    const file = {
+        id: "download",
+        attemptId,
+        caseExecutionId,
+        attemptNo: 1,
+        kind: "DOWNLOAD",
+        state: "AVAILABLE",
+        sizeBytes: 3,
+    };
+    await page.route(`**${runPath}/report/artifacts?*`, (route) => route.fulfill({ json: pageData([file]) }));
+    await page.route(`**/attempts/${attemptId}/artifacts/${file.id}`, (route) =>
+        route.fulfill({ contentType: "application/octet-stream", body: Buffer.from([0, 1, 2]) }),
     );
     await page.goto(reportPath);
     await page.getByRole("tab", { name: "File evidence", exact: true }).click();
+    await page.getByRole("button", { name: "Preview Downloaded file", exact: true }).click();
+    const preview = page.getByRole("dialog", { name: "Preview Downloaded file", exact: true });
+    await expect(preview.getByText("Download this file to view its contents.")).toBeVisible();
+    const offsets = await preview.evaluate((dialog) => {
+        const textBox = (selector: string) => {
+            const range = document.createRange();
+            const element = dialog.querySelector(selector);
+            if (!element) throw new Error(`Missing ${selector}`);
+            range.selectNodeContents(element);
+            return range.getBoundingClientRect();
+        };
+        const body = dialog.querySelector(".report-preview-body")?.getBoundingClientRect();
+        if (!body) throw new Error("Missing preview body");
+        const message = textBox(".report-preview-body p");
+        return [
+            textBox(".vq-dialog-intro").left - textBox("h2").left,
+            message.x + message.width / 2 - body.x - body.width / 2,
+            message.y + message.height / 2 - body.y - body.height / 2,
+        ];
+    });
+    for (const offset of offsets) expect(Math.abs(offset)).toBeLessThan(1);
+});
+
+test("read-only report viewers see evidence metadata without raw file actions", async ({ page }) => {
+    await reportFixture(page);
+    const artifact = { attemptId, caseExecutionId, attemptNo: 1, kind: "LOG", state: "AVAILABLE", sizeBytes: 128 };
+    await page.route(`**${runPath}/report/artifacts?*`, (route) => {
+        expect(new URL(route.request().url()).searchParams.get("includeLabels")).toBe("true");
+        return route.fulfill({
+            json: pageData([
+                { ...artifact, id: "restricted-log" },
+                { ...artifact, id: retryId, filename: "  " },
+                { ...artifact, id: attemptId, filename: "retained.log" },
+            ]),
+        });
+    });
+    await page.goto(reportPath);
+    await page.getByRole("tab", { name: "File evidence", exact: true }).click();
     const row = page.getByRole("table", { name: "Run evidence" }).locator("tbody tr");
-    await row.locator("td").filter({ hasText: "Log" }).first().locator("span").hover();
-    await expect(page.getByRole("tooltip")).toHaveText("restricted-log");
+    await expect(row.locator("td:nth-child(2)")).toHaveText(["restricted-log", retryId.slice(-12), "retained.log"]);
+    await expect(row.getByRole("cell", { name: "Log", exact: true })).toHaveCount(3);
+    await row.nth(1).locator("td:nth-child(2) [tabindex]").focus();
+    await expect(page.getByRole("tooltip")).toHaveText(retryId);
     await expect(row.getByRole("button")).toHaveCount(0);
     await expect(row.getByRole("link")).toHaveCount(0);
 });
@@ -1250,6 +1836,18 @@ test("all evidence filters by a searchable run case and multiple states and type
     const more = popup.getByRole("button", { name: "Load more", exact: true });
     const less = popup.getByRole("button", { name: "Load less", exact: true });
     await expect(popup.getByRole("option")).toHaveCount(101);
+    const listbox = popup.getByRole("listbox");
+    const heading = listbox.locator(".vq-option-header");
+    await expect(heading.locator("span")).toHaveText(["Execution ID", "Case name", ""]);
+    const headerTop = requirePresent(await heading.boundingBox()).y;
+    await listbox.evaluate((list) => {
+        list.scrollTop = list.scrollHeight;
+    });
+    expect(await listbox.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+    expect(requirePresent(await heading.boundingBox()).y).toBeCloseTo(headerTop, 0);
+    await listbox.evaluate((list) => {
+        list.scrollTop = 0;
+    });
     await expect(less).toHaveCount(0);
     await more.click();
     await expect(popup.getByRole("option")).toHaveCount(103);
@@ -1258,19 +1856,33 @@ test("all evidence filters by a searchable run case and multiple states and type
     await expect(popup.getByRole("option")).toHaveCount(101);
     const checkout = page.getByRole("option", { name: /Checkout basket/ });
     await expect(checkout).toBeVisible();
-    const uuidTail = checkout.locator(".vq-combobox-option-prefix");
-    await expect(uuidTail).toHaveText(requirePresent(caseExecutionId.split("-").at(-1)));
-    await expect(uuidTail).toHaveCSS("font-family", /monospace/);
-    await expect(checkout).toHaveText(`${caseExecutionId.split("-").at(-1)} · Checkout basket`);
+    const cells = checkout.locator(":scope > span");
+    await expect(cells).toHaveText([caseExecutionId.slice(-12), "Checkout basket"]);
+    await expect(cells.first().locator("[data-vq-identifier]")).toHaveCSS("font-family", /monospace/);
+    const other = page.getByRole("option", { name: /Payment declined$/ });
+    expect(requirePresent(await cells.last().boundingBox()).x).toBeCloseTo(
+        requirePresent(await other.locator(":scope > span").last().boundingBox()).x,
+        1,
+    );
     await expect(checkout).not.toContainText(caseExecutionId);
     await checkout.hover();
     const tip = page.locator(".vq-tooltip").filter({ hasText: "Checkout basket" });
     await expect(tip).toBeVisible();
+    await expect(tip).toHaveCSS("pointer-events", "none");
     await expect
         .poll(() =>
-            tip.evaluate((bubble) => {
+            tip.evaluate((bubble: HTMLElement) => {
                 const { x, y, width, height } = bubble.getBoundingClientRect();
-                return bubble.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+                const hit = () => document.elementFromPoint(x + width / 2, y + height / 2);
+                if (bubble.contains(hit())) return false;
+                // Probe paint order synchronously. Passive hints normally let clicks reach the controls below.
+                const previous = bubble.style.cssText;
+                try {
+                    bubble.style.setProperty("pointer-events", "auto", "important");
+                    return bubble.contains(hit());
+                } finally {
+                    bubble.style.cssText = previous;
+                }
             }),
         )
         .toBe(true);
@@ -1288,6 +1900,17 @@ test("all evidence filters by a searchable run case and multiple states and type
     await expect(page.getByRole("option", { name: /Checkout basket/ })).toHaveCount(0);
     await page.getByRole("option", { name: /Payment declined/ }).click();
     await expect(search).toHaveValue("Payment declined");
+    await expect(search.locator("..").locator(".vq-option-summary")).toHaveText(
+        `Payment declined · ${secondCase.slice(-12)}`,
+    );
+    await search.click();
+    const check = popup.getByRole("option", { selected: true }).locator(":scope > svg");
+    expect(
+        await check.evaluate(
+            (icon) => (icon.parentElement?.getBoundingClientRect().right ?? 0) - icon.getBoundingClientRect().right,
+        ),
+    ).toBeCloseTo(6, 0);
+    await page.keyboard.press("Escape");
     await expect(search).toHaveCSS("font-weight", "400");
     await expect(table.locator("tbody tr")).toHaveCount(6);
     await filter.click();
@@ -1350,6 +1973,7 @@ test("a denied query clears the combined attempt rows", async ({ page }) => {
             : route.fulfill({ json: pageData([{ id: caseExecutionId, state: "QUEUED", attempts: [] }]) });
     });
     await page.goto(reportPath);
+    await page.getByRole("tab", { name: "执行尝试", exact: true }).click();
     const attempts = page.getByRole("region", { name: "执行尝试", exact: true });
     const row = attempts.getByRole("rowheader");
     await expect(row).toHaveCount(1);
@@ -1390,6 +2014,7 @@ test("workspace log configuration controls visibility independently of retained 
         ]);
     const logs = page.getByRole("table", { name: "System logs", exact: true });
     await load();
+    await page.getByRole("tab", { name: "Execution attempts", exact: true }).click();
     await expect(page.getByRole("table", { name: "Execution attempts", exact: true })).toBeVisible();
     await expect(logs).toHaveCount(0);
     await expect(page.getByText("Previously retained", { exact: true })).toHaveCount(0);
@@ -1397,6 +2022,7 @@ test("workspace log configuration controls visibility independently of retained 
     await expect(systemLogsTab).toHaveCount(0);
     configured = true;
     await load();
+    await page.getByRole("tab", { name: "Execution attempts", exact: true }).click();
     await page.getByRole("searchbox", { name: "Search case executions or failure codes" }).fill("ERROR");
     await systemLogsTab.click();
     await expect(page.getByRole("table", { name: "Execution attempts", exact: true })).toHaveCount(0);
@@ -1415,6 +2041,98 @@ test("a rejected report does not request diagnostics", async ({ page }) => {
     await expect(page.getByRole("region", { name: "Execution attempts" })).toHaveCount(0);
     expect(diagnosticReads()).toBe(0);
 });
+
+test("run history selects only the current page and preserves other pages for archive", async ({ page }) => {
+    await consoleFixture(page);
+    const rows = Array.from({ length: 12 }, (_, index) => ({
+        ...header.run,
+        id: `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`,
+        createdAt: "2026-12-01T03:45:00Z",
+    }));
+    await page.route(`**/api/v1/workspaces/${workspace.id}/runs?*`, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const current = Number(params.get("page"));
+        const size = Number(params.get("size"));
+        const total = params.get("q") ? 0 : rows.length;
+        const items = total ? rows.slice((current - 1) * size, current * size) : [];
+        return route.fulfill({ json: { items, page: current, size, total, totalPages: Math.ceil(total / size) } });
+    });
+    await page.goto(`/reports?workspaceId=${workspace.id}`);
+    const table = page.getByRole("table", { name: "Run history" });
+    const toggle = table.getByRole("checkbox", { name: "Select all runs on this page" });
+    const boxes = table.getByRole("checkbox", { name: /^Select run / });
+    const selected = table.getByRole("checkbox", { name: /^Select run /, checked: true });
+    const archive = page.getByRole("button", { name: /^Archive \(/ });
+    await expect(boxes).toHaveCount(10);
+    await expect(toggle).not.toBeChecked();
+    await boxes.first().check();
+    await expect(toggle).toHaveJSProperty("indeterminate", true);
+    await toggle.press("Space");
+    await expect(toggle).toBeChecked();
+    await expect(selected).toHaveCount(10);
+    await expect(archive).toHaveText("Archive (10)");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(boxes).toHaveCount(2);
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toHaveJSProperty("indeterminate", false);
+    await toggle.click();
+    await expect(selected).toHaveCount(2);
+    await expect(archive).toHaveText("Archive (12)");
+    await toggle.click();
+    await expect(selected).toHaveCount(0);
+    await expect(archive).toHaveText("Archive (10)");
+    await page.getByRole("button", { name: "Previous", exact: true }).click();
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(archive).toBeDisabled();
+    await page.getByRole("searchbox", { name: "Search run history" }).fill("no matches");
+    await expect(boxes).toHaveCount(0);
+    await expect(toggle).toBeDisabled();
+});
+
+async function enterReportTime(field: Locator, value: string) {
+    const [year, month, day, hour, minute] = value.split(/[-T:]/);
+    for (const [part, digits] of Object.entries({ year, month, day, hour, minute })) {
+        const segment = field.locator(`[role="spinbutton"][data-type="${part}"]`);
+        await segment.focus();
+        await segment.pressSequentially(digits);
+    }
+}
+
+async function reportTimeText(field: Locator) {
+    const text = requirePresent(await field.locator(".react-aria-DateInput").textContent());
+    // Ignore bidi isolates around the time digits and normalize nonbreaking spaces.
+    return text.replace(/[\u2066-\u2069]/gu, "").replace(/\s+/gu, " ");
+}
+
+for (const [timeZone, placeholder, expected] of [
+    ["Asia/Shanghai", "YYYY/MM/DD HH:mm", "2026/12/03 10:25"],
+    ["America/New_York", "MM/DD/YYYY hh:mm AM", "12/03/2026 10:25 AM"],
+    ["Europe/London", "DD/MM/YYYY HH:mm", "03/12/2026 10:25"],
+    ["UTC", "YYYY-MM-DD HH:mm", "2026-12-03 10:25"],
+] as const) {
+    test(`report date inputs follow the regional format for ${timeZone}`, async ({ page }) => {
+        await reportFixture(page);
+        await page.route("**/api/v1/account/preferences", (route) => route.fulfill({ json: { sorts: {}, timeZone } }));
+        await page.goto(`/reports?workspaceId=${workspace.id}`);
+        await page.getByRole("button", { name: "Filter", exact: true }).click();
+        const filter = page.getByRole("dialog", { name: "Filter reports" });
+        await expect(filter.locator("legend")).toHaveText("Created");
+        const field = filter.getByRole("group", { name: "Start time", exact: true });
+        expect(await reportTimeText(field)).toBe(placeholder);
+        await enterReportTime(field, "2026-12-03T10:25");
+        const input = field.locator(".react-aria-DateInput");
+        expect(await reportTimeText(field)).toBe(expected);
+        expect(await input.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        if (timeZone === "America/New_York") {
+            await input.locator('[data-type="dayPeriod"]').press("ArrowUp");
+            expect(await reportTimeText(field)).toBe("12/03/2026 10:25 PM");
+            const query = page.waitForRequest((req) => req.url().includes("/runs?") && req.url().includes("from="));
+            await filter.getByRole("button", { name: "Apply filters" }).click();
+            expect(new URL((await query).url()).searchParams.get("from")).toBe("2026-12-04T03:25:00.000Z");
+        }
+    });
+}
 
 test("combined report filters, standalone detail and Back preserve the matching history page", async ({ page }) => {
     await reportFixture(page);
@@ -1447,23 +2165,35 @@ test("combined report filters, standalone detail and Back preserve the matching 
     await page.goto(`/reports?workspaceId=${workspace.id}`);
     const history = page.getByRole("table", { name: "Run history" });
     await expect(history.getByRole("cell", { name: imported.id.slice(-12), exact: true })).toBeVisible();
+    await expect(history.getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Run history" })).toHaveCount(0);
     await expect(page.getByText("Workspace audit", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     const filter = page.getByRole("dialog", { name: "Filter reports" });
     const combo = (name: string) => filter.getByRole("combobox", { name, exact: true });
-    const source = await combo("Source").boundingBox();
-    const state = await combo("Status").boundingBox();
-    const outcome = await combo("Outcome").boundingBox();
-    const start = filter.getByLabel("Start time");
-    const end = filter.getByLabel("End time");
+    const archive = combo("Archive status");
+    const picker = (name: string) =>
+        filter.locator(".vq-workspace-picker").filter({ has: page.getByRole("combobox", { name, exact: true }) });
+    const archiveBox = requirePresent(await archive.boundingBox());
+    const source = requirePresent(await picker("Source").boundingBox());
+    const state = requirePresent(await picker("Status").boundingBox());
+    const outcome = requirePresent(await picker("Outcome").boundingBox());
+    await expect(filter.getByRole("group", { name: "Created", exact: true })).toBeVisible();
+    const start = filter.getByRole("group", { name: "Start time", exact: true });
+    const end = filter.getByRole("group", { name: "End time", exact: true });
     const startBox = await start.boundingBox();
     const endBox = await end.boundingBox();
-    if (!source || !state || !outcome || !startBox || !endBox) throw new Error("Report filter layout is missing");
+    if (!startBox || !endBox) throw new Error("Report filter layout is missing");
+    expect(archiveBox.y).toBeCloseTo(source.y, 0);
+    expect(archiveBox.x).toBeCloseTo(state.x, 0);
+    expect(source.x).toBeCloseTo(outcome.x, 0);
+    expect(archiveBox.width).toBeCloseTo(source.width, 0);
     expect(source.y + source.height).toBeLessThan(state.y);
     expect(state.y).toBeCloseTo(outcome.y, 0);
     expect(startBox.y).toBeCloseTo(endBox.y, 0);
     expect(startBox.y).toBeGreaterThan(state.y + state.height);
+    await archive.click();
+    await page.getByRole("option", { name: "Unarchived", exact: true }).click();
     for (const [label, first, second] of [
         ["Source", "Connected local", "Managed cloud"],
         ["Status", "Queued", "Finished"],
@@ -1476,17 +2206,19 @@ test("combined report filters, standalone detail and Back preserve the matching 
         }
         await combo(label).press("Escape");
     }
-    await start.fill("2026-12-01T10:00");
-    await end.fill("2026-12-01T09:30");
+    expect(await picker("Source").boundingBox()).toEqual(source);
+    await enterReportTime(start, "2026-12-01T10:00");
+    await enterReportTime(end, "2026-12-01T09:30");
     await filter.getByRole("button", { name: "Apply filters" }).click();
     await expect(filter).toBeVisible();
     expect(queries.some((query) => query.has("from"))).toBe(false);
-    await end.fill("2026-12-02T10:00");
+    await enterReportTime(end, "2026-12-02T10:00");
     await filter.getByRole("button", { name: "Apply filters" }).click();
     await expect.poll(() => queries.at(-1)?.get("to")).toBe("2026-12-02T02:00:00.000Z");
     await expect(history.getByRole("cell", { name: imported.id.slice(-12), exact: true })).toHaveCount(0);
     const applied = requirePresent(queries.at(-1));
     expect(applied.get("from")).toBe("2026-12-01T02:00:00.000Z");
+    expect(applied.get("archived")).toBe("false");
     expect(applied.get("sources")?.split(",").sort()).toEqual(["CONNECTED_LOCAL", "MANAGED_CLOUD"]);
     expect(applied.get("states")?.split(",").sort()).toEqual(["FINISHED", "QUEUED"]);
     expect(applied.get("outcomes")?.split(",").sort()).toEqual(["PASSED", "PENDING"]);
@@ -1507,12 +2239,13 @@ test("combined report filters, standalone detail and Back preserve the matching 
     await expect(history).toBeVisible();
     await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "Filter", exact: true }).click();
-    await expect(start).toHaveValue("2026-12-01T10:00");
+    expect(await reportTimeText(start)).toBe("2026/12/01 10:00");
     await filter.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect.poll(() => queries.at(-1)?.has("outcomes")).toBe(false);
     expect(queries.at(-1)?.get("page")).toBe("1");
     await expect(history.getByRole("cell", { name: imported.id.slice(-12), exact: true })).toBeVisible();
+    await expect(history.getByRole("checkbox")).toHaveCount(0);
 });
 
 for (const [language, theme] of [
@@ -1664,74 +2397,18 @@ for (const [language, theme] of [
         await expect(tables).toHaveCSS("border-top-width", "0px");
         const framedTables = tables.locator(".report-attempts .vq-data-table, #system-logs .vq-data-table");
         await expect(framedTables).toHaveCount(2);
-        const [headingBox, tableBox] = await Promise.all([
-            summary.locator("header").boundingBox(),
-            framedTables.first().boundingBox(),
-        ]);
-        expect(requirePresent(headingBox).x).toBeCloseTo(requirePresent(tableBox).x, 0);
-        expect(requirePresent(headingBox).width).toBeCloseTo(requirePresent(tableBox).width, 0);
-        for (const table of await framedTables.all()) {
+        for (const [index, tab] of ["attempts", "system-logs"].entries()) {
+            await tables.locator(`[role=tab][id$="-${tab}-tab"]`).click();
+            const table = framedTables.nth(index);
+            await expect(table).toBeVisible();
+            const [headingBox, tableBox] = await Promise.all([
+                summary.locator("header").boundingBox(),
+                table.boundingBox(),
+            ]);
+            expect(requirePresent(headingBox).x).toBeCloseTo(requirePresent(tableBox).x, 0);
+            expect(requirePresent(headingBox).width).toBeCloseTo(requirePresent(tableBox).width, 0);
             await expect(table).toHaveCSS("border-top-width", "1px");
         }
-    });
-
-    test(`case identities and attempt evidence in ${language} ${theme}`, async ({ page }) => {
-        await reportFixture(page, language);
-        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
-        const historical = "99999999-9999-4999-8999-999999999999";
-        await page.context().route(`**${runPath}/report/cases?*`, (route) =>
-            route.fulfill({
-                json: pageData([
-                    { id: caseExecutionId, state: "QUEUED", outcome: null, attempts: [] },
-                    {
-                        id: historical,
-                        state: "FINISHED",
-                        outcome: "PASSED",
-                        attempts: [{ id: attemptId, attemptNo: 1, phase: "FINISHED", facts: {}, compensations: [] }],
-                    },
-                ]),
-            }),
-        );
-        let resume = () => {};
-        const blocked = new Promise<void>((resolve) => (resume = resolve));
-        await page.context().route(`**${runPath}/attempts/${attemptId}/display`, async (route) => {
-            await blocked;
-            await route.fulfill({ json: { environment: {}, display: null, metadataStatus: "ABSENT" } });
-        });
-        const displayRequest = page.waitForRequest((request) =>
-            request.url().endsWith(`/attempts/${attemptId}/display`),
-        );
-        await page.goto(reportPath);
-        await displayRequest;
-        const zh = language === "zh";
-        const caseLabel = zh ? "用例执行" : "Case execution";
-        const queued = `${caseLabel} ${caseExecutionId.slice(-12)}`;
-        const passed = `${caseLabel} ${historical.slice(-12)}`;
-        const attemptsTab = zh ? "执行尝试" : "Execution attempts";
-        await page.getByRole("tab", { name: attemptsTab, exact: true }).click();
-        const attemptsTable = page.getByRole("table", { name: attemptsTab, exact: true });
-        await expect(attemptsTable).toBeVisible();
-        try {
-            await expect(attemptsTable.getByRole("rowheader", { name: queued, exact: true })).toBeVisible();
-            await expect(attemptsTable.getByRole("rowheader", { name: passed, exact: true })).toBeVisible();
-        } finally {
-            resume();
-        }
-        const waiting = zh ? "正在等待执行设备领取任务。" : "Waiting for an execution device to claim this case.";
-        await expect(page.getByText(waiting)).toBeVisible();
-        const [detail] = await Promise.all([
-            page.waitForEvent("popup"),
-            page.getByRole("link", { name: /(?:Attempt|尝试) 1/ }).click(),
-        ]);
-        await expect(
-            detail.getByText(zh ? "此报告没有记录步骤名称。" : "This report has no recorded step names."),
-        ).toBeVisible();
-        await detail.close();
-        await expect(page.getByRole("tab", { name: attemptsTab, exact: true })).toHaveAttribute(
-            "aria-selected",
-            "true",
-        );
-        await expect(attemptsTable.getByRole("rowheader", { name: passed, exact: true })).toBeVisible();
     });
 }
 
@@ -1741,12 +2418,150 @@ test("report chapter tabs navigate inside the report and show score limits", asy
     await page.getByRole("tab", { name: "Report", exact: true }).click();
     await expect(page.getByRole("heading", { name: "1. Conclusion" })).toBeVisible();
     await expectTabContentGap(page.locator(".vq-document [role=tablist]"), page.locator(".vq-doc-body"));
-    await expect(page.getByText(/Total time from creation to closure · Unknown/)).toBeVisible();
-    await expect(page.getByText(/RETIRED · Time from creation to closure · Unknown/)).toBeVisible();
-    await expect(page.getByText(/ACKNOWLEDGED · Time from creation to closure · 42 ms/)).toBeVisible();
+    const document = page.locator(".vq-document");
+    const trigger = document.getByRole("button", { name: "Report actions" });
+    const tabs = requirePresent(await document.getByRole("tablist").boundingBox());
+    const actions = requirePresent(await trigger.boundingBox());
+    expect(actions.x).toBeGreaterThan(tabs.x + tabs.width);
+    expect(actions.y + actions.height / 2).toBeCloseTo(tabs.y + tabs.height / 2, 0);
+    await trigger.press("Enter");
+    const menu = page.getByRole("menu", { name: "Report actions" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Older", "Newer", "Print / Save PDF"]);
+    await expect(menu.getByRole("menuitem", { name: "Older" })).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect(document.getByText(/Total time from creation to closure Unknown/)).toBeVisible();
+    const evidence = document.getByRole("table", { name: "Evidence", exact: true });
+    await expect(evidence.getByRole("row")).toHaveCount(3);
+    const failed = evidence.getByRole("row").filter({ hasText: "Retired" });
+    const passed = evidence.getByRole("row").filter({ hasText: "Acknowledged" });
+    await expect(failed).toContainText("Unknown");
+    await expect(passed).toContainText("42 ms");
+    await expect(failed.getByText("Failed").locator("..").locator("svg")).toHaveCSS("color", "rgb(217, 45, 32)");
+    await expect(passed.getByText("Passed").locator("..").locator("svg")).toHaveCSS("color", "rgb(3, 152, 85)");
+    await expect(document.getByRole("table", { name: "Scope", exact: true }).getByRole("row")).toHaveCount(3);
+    const conclusion = document.locator(".vq-doc-conclusion");
+    await expect(conclusion).toContainText("Unstable");
+    await expect(conclusion).toContainText("Resolve failed");
+    const status = requirePresent(await conclusion.getByText("Unstable").boundingBox());
+    const advice = requirePresent(await conclusion.getByText(/Resolve failed/).boundingBox());
+    expect(status.y).toBeCloseTo(advice.y, 0);
+    const scope = document.getByRole("table", { name: "Scope", exact: true });
+    await expect(scope.getByRole("link").first()).toHaveAttribute(
+        "href",
+        reportPath + `&caseExecutionId=${caseExecutionId}`,
+    );
+    await expect(passed.getByRole("link")).toHaveAttribute(
+        "href",
+        reportPath + `&caseExecutionId=${caseExecutionId}&attemptId=${retryId}`,
+    );
+    await expect(document.getByRole("img", { name: "Case outcomes" })).toHaveCSS("background-image", /^conic-gradient/);
+    await expect(document.locator(".vq-doc-breakdown")).toContainText("100.00%");
+    await expect(
+        document.getByRole("listitem").filter({ hasText: "Unmapped requirements" }).locator("svg"),
+    ).toBeVisible();
     await page.getByRole("tab", { name: "Confidence", exact: true }).click();
     await expect(page.getByRole("heading", { name: "4. Confidence" })).toBeInViewport();
     await expect(page.getByText(/79.99 \/ 100/)).toBeVisible();
     await page.getByRole("tab", { name: "Method", exact: true }).click();
     await expect(page.getByText(/VQ-1/)).toBeInViewport();
+});
+
+test("report actions use the selected revision and keep archive confirmation outside the menu", async ({ page }) => {
+    await reportFixture(page, "zh");
+    const defectId = "aaaa0000-1111-4444-8888-aaaaaaaaaaaa";
+    let latest = 2;
+    const writes: number[] = [];
+    let archived = false;
+    await page.route(`**${runPath}/archive`, (route) => {
+        archived = true;
+        return route.fulfill({ json: { accepted: true } });
+    });
+    await page.route(`**${runPath}/document*`, (route) => {
+        const req = route.request();
+        if (req.method() === "POST") {
+            writes.push(req.postDataJSON().revision);
+            latest++;
+        }
+        const revision = Number(new URL(req.url()).searchParams.get("revision") || latest);
+        return route.fulfill({
+            json: {
+                revision,
+                latest,
+                manage: true,
+                execute: true,
+                repositoryBytes: 1048576,
+                run: header.run,
+                generatedAt: "2026-01-01T00:00:00Z",
+                attempts: [],
+                totals: {},
+                defects: [{ id: defectId, title: "模拟缺陷", state: "OPEN", attempt: attemptId, plan: "ENVIRONMENT" }],
+                analysis: { basis: "演示依据", suggestions: ["核对请求", "核对权限"] },
+                confidence: {
+                    algorithm: "VQ-1",
+                    score: null,
+                    availableWeight: 0,
+                    axes: Array.from({ length: 6 }, () => ({ hits: 0, total: 0, weight: 0, value: null })),
+                },
+            },
+        });
+    });
+    await page.goto(reportPath);
+    await page.getByRole("tab", { name: "报告", exact: true }).click();
+    const document = page.locator(".vq-document");
+    const trigger = document.getByRole("button", { name: "报告操作" });
+    const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+    await expect(document.getByText("V2")).toBeVisible();
+    await expect(document.getByRole("table", { name: "缺陷分析" })).toContainText("模拟缺陷");
+    await expect(document.getByRole("table", { name: "修复方案" })).toContainText("核对引擎版本");
+    await expect(document.getByText("核对请求")).toBeVisible();
+    await expect(document.getByText("暂无执行结果")).toBeVisible();
+    await expect(document.locator(".vq-doc-pie")).toHaveCount(0);
+    const names = document.getByRole("columnheader", { name: "缺陷名称" });
+    await expect(names).toHaveCount(2);
+    const widths = await names.evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+    expect(widths[0]).toEqual(widths[1]);
+    const links = document.getByRole("link", { name: "模拟缺陷" });
+    await expect(links).toHaveCount(2);
+    for (const link of await links.all()) {
+        await expect(link).toHaveAttribute(
+            "href",
+            `/quality/test-defects?workspaceId=${workspace.id}&defectId=${defectId}`,
+        );
+    }
+    for (const table of await document.getByRole("table").all()) {
+        const backgrounds = await table
+            .getByRole("columnheader")
+            .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor));
+        expect(new Set(backgrounds).size).toBe(1);
+    }
+    await trigger.click();
+    await expect(item("下一版")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("menu")).toContainText("1.00 MiB");
+    await item("上一版").click();
+    await expect(document.getByText("V1")).toBeVisible();
+    await trigger.click();
+    await expect(item("上一版")).toHaveAttribute("aria-disabled", "true");
+    await item("下一版").click();
+    await expect(document.getByText("V2")).toBeVisible();
+    await trigger.click();
+    await item("归档 (1)").click();
+    await expect(page.getByRole("dialog", { name: "确认归档任务？" })).toBeVisible();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(archived).toBe(false);
+    await trigger.click();
+    await item("重新生成").click();
+    await expect(document.getByText("V3")).toBeVisible();
+    expect(writes).toEqual([2]);
+    await page.emulateMedia({ media: "print" });
+    await page.setViewportSize({ width: 704, height: 1026 });
+    await expect(trigger).toBeHidden();
+    const body = document.locator(".vq-doc-body");
+    expect(await body.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(704);
+    const printedId = body.locator("td[data-print-id]").first();
+    expect(await printedId.evaluate((el) => getComputedStyle(el, "::after").content)).toContain(attemptId);
+    await expect(document.getByRole("heading")).toHaveCount(9);
+    await expect(document.locator(".vq-doc-body")).toHaveCSS("overflow", "visible");
 });

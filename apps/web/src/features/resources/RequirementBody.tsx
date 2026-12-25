@@ -120,8 +120,7 @@ function requirementPreview(markdown: string, title: string, filenames: readonly
         }
         blocks.push(element.textContent?.trim() ?? "");
     }
-    const characters = Array.from(blocks.join("\n\n"));
-    return characters.length > 500 ? characters.slice(0, 500).join("").trimEnd() + "…" : characters.join("");
+    return blocks.join("\n\n");
 }
 
 export function RequirementBody({
@@ -204,7 +203,7 @@ export function RequirementBody({
     return (
         <>
             <p className="vq-requirement-excerpt">
-                <span>{preview}</span>
+                <span className="vq-requirement-excerpt-text">{preview}</span>
                 <IconButton
                     ref={fullTextTrigger}
                     tone="ghost"

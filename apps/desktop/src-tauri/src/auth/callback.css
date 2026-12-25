@@ -1,0 +1,74 @@
+:root {
+    color-scheme: light;
+    --canvas: #f9fafb;
+    --surface: #fff;
+    --border: #e4e7ec;
+    --text: #1d2939;
+    --secondary: #344054;
+    --muted: #667085;
+    --accent: #027a48;
+    --soft: #ecfdf3;
+    --grid: rgb(70 95 255 / 4%);
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --canvas: #101828;
+    --surface: #1d2939;
+    --border: #344054;
+    --text: #f2f4f7;
+    --secondary: #d0d5dd;
+    --muted: #98a2b3;
+    --accent: #75e0a7;
+    --soft: #053321;
+    --grid: rgb(255 255 255 / 3%);
+}
+html[lang="zh"] [lang="en"],
+html[lang="en"] [lang="zh"] {
+    display: none;
+}
+body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    color: var(--secondary);
+    font: 12px/1.6 "Outfit", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background-color: var(--canvas);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 48px 48px;
+}
+main {
+    box-sizing: border-box;
+    width: min(400px, 100% - 32px);
+    margin-block: 16px;
+    padding: 28px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: 0 4px 16px rgb(16 24 40 / 5%);
+    text-align: center;
+    text-wrap: balance;
+}
+svg {
+    display: block;
+    margin: 0 auto 16px;
+    padding: 11px;
+    border-radius: 14px;
+    color: var(--accent);
+    background: var(--soft);
+}
+h1 {
+    margin: 0 0 8px;
+    font-size: inherit;
+    color: var(--text);
+}
+p {
+    margin: 0;
+}
+footer {
+    margin-top: 20px;
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+    color: var(--muted);
+}

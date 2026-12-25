@@ -10,7 +10,8 @@ the user's own words.
 - Give every centered dialog 24px of padding on all four sides, including forms. For dialogs without forms,
   set the height first and keep the outer frame at 5:3. Center one rendered line of descriptive text and
   align multiple lines to the start. Forms retain their own sizing and text alignment.
-- Use centered dialogs for compact read-only details and short sets of management controls, as on the execution devices page.
+- Use the resizable right-side Sheet for details of every registered device. Keep short device management
+  actions and other compact read-only details in centered dialogs.
 - Every place that uses a badge style removes the dot before the text; workspace status and other badges follow the
   same requirement.
 - Similar features should follow the same operation structure. The user explicitly required element catalog details
@@ -53,6 +54,9 @@ the user's own words.
   empty/failure states, read-only/archived states, and workspace switching.
 - Distinguish business differences explicitly: recordings, reports, and AI sessions are organized by their own tasks
   and do not mechanically copy the resource editor.
+
+- Apply the [UI polish workflow](../../veriq-ui-polish/SKILL.md) to authorized system-wide reviews. Preserve
+  50px row-number and standalone select-all columns, column-wide badge alignment, and icon-only preview loading.
 
 ## Execution and Boundaries
 Optimizations already authorized by the user are implemented directly without repeatedly seeking confirmation for

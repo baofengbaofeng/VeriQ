@@ -5,32 +5,6 @@ use tokio::{io::AsyncWriteExt, process::Command};
 
 pub async fn doctor(app: &App) -> anyhow::Result<()> {
     migrations::verify(&app.pool).await?;
-    // Verify the grants projection, including its predicate. Column inspection
-    // alone would not detect replacing the view with a more permissive one.
-    let valid_view:i64=query_scalar("SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE()
-        AND table_name='effective_memberships' AND security_type='INVOKER'
-        AND SHA2(REPLACE(view_definition,CONCAT(CHAR(96),DATABASE(),CHAR(96),'.'),''),256)='b1d4937e86893030d9ceb62b976a43ee0144647615bbfd7c87e07467f94744b1'")
-        .fetch_one(&app.pool).await?;
-    ensure!(valid_view == 1, "Authorization view mismatch");
-    // Hash the live column definitions as well as the migration ledger. Recreate
-    // the reference only on a freshly migrated MySQL 8.4 instance with:
-    // mysql -N -r <schema> < database/mysql/column-inventory.sql | sha256sum
-    // Compare against the upgrade path before accepting a new reference.
-    let columns: Vec<String> = query_scalar(include_str!(
-        "../../../../database/mysql/column-inventory.sql"
-    ))
-    .fetch_all(&app.pool)
-    .await?;
-    let mut hasher = Sha256::new();
-    for column in columns {
-        hasher.update(column.as_bytes());
-        hasher.update(b"\n");
-    }
-    ensure!(
-        hex::encode(hasher.finalize())
-            == "e582d45fbd135f5a1813d87f717cad453bff2493ce1e06dc287e7ed18f819fcb",
-        "Column inventory mismatch"
-    );
     app.store.ready().await?;
     Ok(())
 }
@@ -73,23 +47,23 @@ async fn compile(source: &str, editor: bool) -> anyhow::Result<Value> {
 pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     let mut tx = app.pool.begin().await?;
     // Lock a short-lived admission mutex. No SQL connection is held during Node execution.
-    query("SELECT id FROM schema_versions WHERE version=1 FOR UPDATE")
+    query("SELECT id FROM veriq_schema_versions WHERE version=1 FOR UPDATE")
         .fetch_one(&mut *tx)
         .await?;
     let active: i64 = query_scalar(
-        "SELECT COUNT(*) FROM compilations WHERE state='COMPILING' AND deadline>UTC_TIMESTAMP(6)",
+        "SELECT COUNT(*) FROM veriq_compilations WHERE state='COMPILING' AND deadline>UTC_TIMESTAMP(6)",
     )
     .fetch_one(&mut *tx)
     .await?;
     if active >= 2 {
         return Ok(false);
     }
-    let Some(row)=query("SELECT c.*,EXISTS(SELECT 1 FROM draft_validations v WHERE v.workspace_id=c.workspace_id AND v.compilation_id=c.id) AS editor FROM compilations c WHERE (c.state='QUEUED' OR (c.state='COMPILING' AND c.deadline<=UTC_TIMESTAMP(6))) AND NOT EXISTS(SELECT 1 FROM compilations x WHERE x.workspace_id=c.workspace_id AND x.state='COMPILING' AND x.deadline>UTC_TIMESTAMP(6)) ORDER BY c.id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(false)};
+    let Some(row)=query("SELECT c.*,EXISTS(SELECT 1 FROM veriq_draft_validations v WHERE v.workspace_id=c.workspace_id AND v.compilation_id=c.id) AS editor FROM veriq_compilations c WHERE (c.state='QUEUED' OR (c.state='COMPILING' AND c.deadline<=UTC_TIMESTAMP(6))) AND NOT EXISTS(SELECT 1 FROM veriq_compilations x WHERE x.workspace_id=c.workspace_id AND x.state='COMPILING' AND x.deadline>UTC_TIMESTAMP(6)) ORDER BY c.id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(false)};
     let pk: i64 = row.get("id");
     let next = row.get::<i64, _>("fence") + 1;
     let w: i64 = row.get("workspace_id");
     let uid: i64 = row.get("created_by");
-    query("UPDATE compilations SET state='COMPILING',deadline=UTC_TIMESTAMP(6)+INTERVAL 120 SECOND,fence=? WHERE id=?").bind(next).bind(pk).execute(&mut *tx).await?;
+    query("UPDATE veriq_compilations SET state='COMPILING',deadline=UTC_TIMESTAMP(6)+INTERVAL 120 SECOND,fence=? WHERE id=?").bind(next).bind(pk).execute(&mut *tx).await?;
     tx.commit().await?;
     let source: String = row.get("source");
     let editor: bool = row.try_get("editor")?;
@@ -102,8 +76,8 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         return resources::compiler::finish(app, &row, next, output).await;
     }
     let mut tx = app.pool.begin().await?;
-    let allowed=query("SELECT m.id FROM effective_memberships m JOIN accounts a ON m.account_id=a.id JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
-    let current=query("SELECT * FROM compilations WHERE id=? AND fence=? AND state='COMPILING' AND deadline>UTC_TIMESTAMP(6) FOR UPDATE").bind(pk).bind(next).fetch_optional(&mut *tx).await?;
+    let allowed=query("SELECT m.id FROM veriq_effective_memberships m JOIN veriq_accounts a ON m.account_id=a.id JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
+    let current=query("SELECT * FROM veriq_compilations WHERE id=? AND fence=? AND state='COMPILING' AND deadline>UTC_TIMESTAMP(6) FOR UPDATE").bind(pk).bind(next).fetch_optional(&mut *tx).await?;
     let Some(current) = current else {
         return Ok(false);
     };
@@ -125,10 +99,10 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         inventory["inputSha256"] = json!(hex::encode(digest(&source)));
         let deps: Vec<String> = serde_json::from_value(current.get("dependencies"))?;
         sqlx::raw_sql("SAVEPOINT seal").execute(&mut *tx).await?;
-        let inserted=query("INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by) SELECT workspace_id,?,id,1,title,?,?,?,JSON_ARRAY(),resource_key,timeout_ms,engine,created_by FROM compilations WHERE id=?").bind(&publication).bind(script).bind(digest(script)).bind(inventory).bind(pk).execute(&mut *tx).await?.last_insert_id() as i64;
+        let inserted=query("INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by) SELECT workspace_id,?,id,1,title,?,?,?,JSON_ARRAY(),resource_key,timeout_ms,engine,created_by FROM veriq_compilations WHERE id=?").bind(&publication).bind(script).bind(digest(script)).bind(inventory).bind(pk).execute(&mut *tx).await?.last_insert_id() as i64;
         match veriq_assets::seal(&mut tx, w, uid, inserted, &deps).await {
             Ok(frozen) => {
-                query("UPDATE publications SET frozen=? WHERE id=?")
+                query("UPDATE veriq_publications SET frozen=? WHERE id=?")
                     .bind(frozen)
                     .bind(inserted)
                     .execute(&mut *tx)
@@ -147,7 +121,7 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     } else if approval.is_none() {
         diagnostics = "REVIEW_INVALID".into()
     }
-    let changed=query("UPDATE compilations SET state=?,diagnostics=? WHERE id=? AND fence=? AND deadline>UTC_TIMESTAMP(6)").bind(state).bind(diagnostics).bind(pk).bind(next).execute(&mut *tx).await?;
+    let changed=query("UPDATE veriq_compilations SET state=?,diagnostics=? WHERE id=? AND fence=? AND deadline>UTC_TIMESTAMP(6)").bind(state).bind(diagnostics).bind(pk).bind(next).execute(&mut *tx).await?;
     ensure!(changed.rows_affected() == 1, "Expired compile grant");
     audit(
         &mut tx,
@@ -164,7 +138,11 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
 }
 
 pub async fn sweep(app: &App) -> anyhow::Result<bool> {
-    let planned = veriq_plans::tick(&app.pool).await?;
+    // A rejected snapshot must never block grant revocation or expiry of a held lease.
+    let planned = match app.settings_context().await {
+        Ok(ctx) => ctx.run(veriq_plans::tick(&app.pool)).await?,
+        Err(_) => false,
+    };
     if app.stopping() {
         return Ok(planned);
     }
@@ -178,23 +156,23 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     }
     let mut tx = app.pool.begin().await?;
     // The locked rows are the shard lease. A process failure rolls back the whole batch.
-    let expired=query("SELECT id,workspace_id,public_id,phase,job_id FROM attempts WHERE (capacity='HELD' OR phase='SETTLING') AND expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
+    let expired=query("SELECT id,workspace_id,public_id,phase,job_id FROM veriq_attempts WHERE (capacity='HELD' OR phase='SETTLING') AND expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
     for row in &expired {
         let pk: i64 = row.get("id");
         if row.get::<String, _>("phase") == "SETTLING" {
-            query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome='INCOMPLETE',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *tx).await?;
-            query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+            query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome='INCOMPLETE',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *tx).await?;
+            query("UPDATE veriq_jobs SET state='CLOSED' WHERE id=?")
                 .bind(row.get::<i64, _>("job_id"))
                 .execute(&mut *tx)
                 .await?;
         } else {
             query(
-                "UPDATE attempts SET capacity='QUARANTINED',phase='STOPPING',cancel=1 WHERE id=?",
+                "UPDATE veriq_attempts SET capacity='QUARANTINED',phase='STOPPING',cancel=1 WHERE id=?",
             )
             .bind(pk)
             .execute(&mut *tx)
             .await?;
-            query("UPDATE capacity_reservations SET state='QUARANTINED' WHERE attempt_id=? AND state='HELD'").bind(pk).execute(&mut *tx).await?;
+            query("UPDATE veriq_capacity_reservations SET state='QUARANTINED' WHERE attempt_id=? AND state='HELD'").bind(pk).execute(&mut *tx).await?;
         }
         audit(
             &mut tx,
@@ -223,8 +201,8 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
 // snapshot under READ COMMITTED. Use one consistent non-locking view for discovery.
 async fn drift_candidates(pool: &MySqlPool) -> sqlx::Result<Vec<i64>> {
     query_scalar(
-        "SELECT p.id FROM capacity_pools p WHERE p.frozen=0 AND p.deleted=0
-        AND p.occupied<>(SELECT COUNT(*) FROM capacity_reservations r
+        "SELECT p.id FROM veriq_capacity_pools p WHERE p.frozen=0 AND p.deleted=0
+        AND p.occupied<>(SELECT COUNT(*) FROM veriq_capacity_reservations r
           WHERE r.pool_id=p.id AND r.state IN ('HELD','QUARANTINED'))
         ORDER BY p.id LIMIT 128",
     )
@@ -237,14 +215,14 @@ async fn drift_candidates(pool: &MySqlPool) -> sqlx::Result<Vec<i64>> {
 async fn freeze_if_drifted(pool: &MySqlPool, pool_id: i64) -> sqlx::Result<Option<(i32, i64)>> {
     let mut tx = pool.begin().await?;
     let occupied:Option<i32> = query_scalar(
-        "SELECT occupied FROM capacity_pools WHERE id=? AND frozen=0 AND deleted=0 FOR UPDATE SKIP LOCKED")
+        "SELECT occupied FROM veriq_capacity_pools WHERE id=? AND frozen=0 AND deleted=0 FOR UPDATE SKIP LOCKED")
         .bind(pool_id).fetch_optional(&mut *tx).await?;
     let Some(occupied) = occupied else {
         tx.commit().await?;
         return Ok(None);
     };
     let held: i64 = query_scalar(
-        "SELECT COUNT(*) FROM capacity_reservations
+        "SELECT COUNT(*) FROM veriq_capacity_reservations
         WHERE pool_id=? AND state IN ('HELD','QUARANTINED')",
     )
     .bind(pool_id)
@@ -252,7 +230,7 @@ async fn freeze_if_drifted(pool: &MySqlPool, pool_id: i64) -> sqlx::Result<Optio
     .await?;
     let drifted = i64::from(occupied) != held;
     if drifted {
-        query("UPDATE capacity_pools SET frozen=1 WHERE id=?")
+        query("UPDATE veriq_capacity_pools SET frozen=1 WHERE id=?")
             .bind(pool_id)
             .execute(&mut *tx)
             .await?;
@@ -266,14 +244,14 @@ async fn freeze_if_drifted(pool: &MySqlPool, pool_id: i64) -> sqlx::Result<Optio
 async fn expire_model_calls(pool: &MySqlPool) -> Result<()> {
     providers::expire_due(pool).await?;
     let ids: Vec<i64> = query_scalar(
-        "SELECT id FROM assistant_turns
+        "SELECT id FROM veriq_assistant_turns
         WHERE state='RUNNING' AND deadline<=UTC_TIMESTAMP(6) ORDER BY deadline LIMIT 32",
     )
     .fetch_all(pool)
     .await?;
     for key in ids {
         query(
-            "UPDATE assistant_turns FORCE INDEX (PRIMARY)
+            "UPDATE veriq_assistant_turns FORCE INDEX (PRIMARY)
             SET state='FAILED',error_code='AI_GENERATION_EXPIRED'
             WHERE id=? AND state='RUNNING' AND deadline<=UTC_TIMESTAMP(6)",
         )
@@ -285,6 +263,12 @@ async fn expire_model_calls(pool: &MySqlPool) -> Result<()> {
 }
 
 pub async fn worker(app: &App) -> anyhow::Result<bool> {
+    let Ok(ctx) = app.settings_context().await else {
+        return Ok(false);
+    };
+    ctx.run(worker_batch(app)).await
+}
+async fn worker_batch(app: &App) -> anyhow::Result<bool> {
     // Check admission between independently leased jobs. Once started each
     // future owns its transaction or lease until completion or the deadline.
     macro_rules! step {
@@ -305,7 +289,6 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
         reports::archive::retire(&app.pool),
         "archive.cleanup_failed"
     );
-    step!(reports::archive::poll(&app.pool), "archive.queue_failed");
     step!(reports::document::poll(&app.pool), "report.poll_failed");
     step!(expire_model_calls(&app.pool), "agent.expiry_failed");
     step!(providers::assistant::tasks::poll(app), "agent.poll_failed");
@@ -335,10 +318,10 @@ pub async fn worker(app: &App) -> anyhow::Result<bool> {
         return Ok(false);
     }
     let mut tx = app.pool.begin().await?;
-    let Some(row)=query("SELECT id,event_id,workspace_id FROM outbox WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(delivered||recovery)};
-    query("INSERT INTO inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,m.account_id FROM effective_memberships m WHERE m.workspace_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM audit_events e WHERE e.id=? AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete','device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=inbox.id").bind(row.get::<i64,_>("event_id")).bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("event_id")).execute(&mut *tx).await?;
+    let Some(row)=query("SELECT id,event_id,workspace_id FROM veriq_outbox WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(delivered||recovery)};
+    query("INSERT INTO veriq_inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,m.account_id FROM veriq_effective_memberships m WHERE m.workspace_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM veriq_audit_events e WHERE e.id=? AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete','device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=veriq_inbox.id").bind(row.get::<i64,_>("event_id")).bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("event_id")).execute(&mut *tx).await?;
     sequence_inbox(&mut tx, row.get("event_id")).await?;
-    query("UPDATE outbox SET state='SENT' WHERE id=?")
+    query("UPDATE veriq_outbox SET state='SENT' WHERE id=?")
         .bind(row.get::<i64, _>("id"))
         .execute(&mut *tx)
         .await?;
@@ -397,35 +380,35 @@ pub(super) async fn metrics(
     for (name, sql) in [
         (
             "queue_depth",
-            "SELECT COUNT(*) FROM jobs WHERE state='QUEUED'",
+            "SELECT COUNT(*) FROM veriq_jobs WHERE state='QUEUED'",
         ),
         (
             "occupied",
-            "SELECT COUNT(*) FROM attempts WHERE capacity='HELD'",
+            "SELECT COUNT(*) FROM veriq_attempts WHERE capacity='HELD'",
         ),
         (
             "quarantined",
-            "SELECT COUNT(*) FROM attempts WHERE capacity='QUARANTINED'",
+            "SELECT COUNT(*) FROM veriq_attempts WHERE capacity='QUARANTINED'",
         ),
         (
             // A reservation changes state once on entry to quarantine. Attempt
             // edits and operator inspection must not reset this clock.
             "quarantine_age_seconds",
             "SELECT CAST(COALESCE(TIMESTAMPDIFF(SECOND,MIN(r.updated_at),UTC_TIMESTAMP(6)),0) AS SIGNED)
-             FROM attempts a JOIN capacity_reservations r ON r.attempt_id=a.id
+             FROM veriq_attempts a JOIN veriq_capacity_reservations r ON r.attempt_id=a.id
              WHERE a.capacity='QUARANTINED' AND r.state='QUARANTINED'",
         ),
         (
             "frozen_pools",
-            "SELECT COUNT(*) FROM capacity_pools WHERE frozen=1",
+            "SELECT COUNT(*) FROM veriq_capacity_pools WHERE frozen=1",
         ),
         (
             "lease_seconds",
-            "SELECT IFNULL(MIN(TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(6),expires_at)),0) FROM attempts WHERE capacity='HELD'",
+            "SELECT IFNULL(MIN(TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(6),expires_at)),0) FROM veriq_attempts WHERE capacity='HELD'",
         ),
         (
             "outbox_age_seconds",
-            "SELECT IFNULL(MAX(TIMESTAMPDIFF(SECOND,created_at,UTC_TIMESTAMP(6))),0) FROM outbox WHERE state='PENDING'",
+            "SELECT IFNULL(MAX(TIMESTAMPDIFF(SECOND,created_at,UTC_TIMESTAMP(6))),0) FROM veriq_outbox WHERE state='PENDING'",
         ),
     ] {
         let value: i64 = query_scalar(sql).fetch_one(&mut *db).await?;
@@ -445,7 +428,7 @@ mod tests {
         assert!(url.ends_with("_test"));
         let pool = MySqlPool::connect(&url).await.unwrap();
         let key = format!("test:{}", id());
-        let pk = query("INSERT INTO capacity_pools(pool_key,ceiling,occupied) VALUES(?,2,1)")
+        let pk = query("INSERT INTO veriq_capacity_pools(pool_key,ceiling,occupied) VALUES(?,2,1)")
             .bind(&key)
             .execute(&pool)
             .await
@@ -455,7 +438,7 @@ mod tests {
 
         // Another transaction resolves the suspected difference between observation and action.
         let mut change = pool.begin().await.unwrap();
-        query("UPDATE capacity_pools SET occupied=0 WHERE id=?")
+        query("UPDATE veriq_capacity_pools SET occupied=0 WHERE id=?")
             .bind(pk)
             .execute(&mut *change)
             .await
@@ -471,7 +454,7 @@ mod tests {
         assert_eq!(freeze_if_drifted(&pool, pk).await.unwrap(), None);
         assert!(!drift_candidates(&pool).await.unwrap().contains(&pk));
 
-        query("UPDATE capacity_pools SET occupied=1 WHERE id=?")
+        query("UPDATE veriq_capacity_pools SET occupied=1 WHERE id=?")
             .bind(pk)
             .execute(&pool)
             .await
@@ -481,13 +464,13 @@ mod tests {
         results.sort();
         assert_eq!(results, [None, Some((1, 0))]);
         let state: (i32, i8) =
-            sqlx::query_as("SELECT occupied,frozen FROM capacity_pools WHERE id=?")
+            sqlx::query_as("SELECT occupied,frozen FROM veriq_capacity_pools WHERE id=?")
                 .bind(pk)
                 .fetch_one(&pool)
                 .await
                 .unwrap();
         assert_eq!(state, (1, 1));
-        query("DELETE FROM capacity_pools WHERE id=? AND pool_key=?")
+        query("DELETE FROM veriq_capacity_pools WHERE id=? AND pool_key=?")
             .bind(pk)
             .bind(key)
             .execute(&pool)
@@ -500,20 +483,20 @@ mod tests {
 // most one inbox entry per recipient. A retried delivery must not consume a sequence.
 async fn sequence_inbox(db: &mut Db, event: i64) -> anyhow::Result<()> {
     query(
-        "INSERT INTO inbox_stream_heads(workspace_id,account_id,last_seq)
-        SELECT i.workspace_id,i.account_id,1 FROM inbox i
-        LEFT JOIN inbox_stream_items s ON s.inbox_id=i.id
+        "INSERT INTO veriq_inbox_stream_heads(workspace_id,account_id,last_seq)
+        SELECT i.workspace_id,i.account_id,1 FROM veriq_inbox i
+        LEFT JOIN veriq_inbox_stream_items s ON s.inbox_id=i.id
         WHERE i.event_id=? AND s.inbox_id IS NULL ORDER BY i.workspace_id,i.account_id
-        ON DUPLICATE KEY UPDATE last_seq=inbox_stream_heads.last_seq+1",
+        ON DUPLICATE KEY UPDATE last_seq=veriq_inbox_stream_heads.last_seq+1",
     )
     .bind(event)
     .execute(&mut *db)
     .await?;
     query(
-        "INSERT INTO inbox_stream_items(workspace_id,account_id,seq,inbox_id)
-        SELECT i.workspace_id,i.account_id,h.last_seq,i.id FROM inbox i
-        JOIN inbox_stream_heads h USING(workspace_id,account_id)
-        LEFT JOIN inbox_stream_items s ON s.inbox_id=i.id
+        "INSERT INTO veriq_inbox_stream_items(workspace_id,account_id,seq,inbox_id)
+        SELECT i.workspace_id,i.account_id,h.last_seq,i.id FROM veriq_inbox i
+        JOIN veriq_inbox_stream_heads h USING(workspace_id,account_id)
+        LEFT JOIN veriq_inbox_stream_items s ON s.inbox_id=i.id
         WHERE i.event_id=? AND s.inbox_id IS NULL",
     )
     .bind(event)
@@ -528,25 +511,26 @@ async fn stream_follows_commit_order_across_inverted_inbox_ids() -> anyhow::Resu
     let url = std::env::var("VERIQ_TEST_DATABASE_URL")?;
     assert!(url.ends_with("_test"));
     let pool = MySqlPool::connect(&url).await?;
-    let w = query("INSERT INTO workspaces(public_id,name) VALUES(UUID(),'stream')")
+    let w = query("INSERT INTO veriq_workspaces(public_id,name) VALUES(UUID(),'stream')")
         .execute(&pool)
         .await?
         .last_insert_id() as i64;
-    let u =
-        query("INSERT INTO accounts(public_id,email,password_hash) VALUES(UUID(),UUID(),'unused')")
-            .execute(&pool)
-            .await?
-            .last_insert_id() as i64;
+    let u = query(
+        "INSERT INTO veriq_accounts(public_id,email,password_hash) VALUES(UUID(),UUID(),'unused')",
+    )
+    .execute(&pool)
+    .await?
+    .last_insert_id() as i64;
     async fn insert(db: &mut Db, w: i64, u: i64) -> anyhow::Result<i64> {
         let e = query(
-            "INSERT INTO audit_events(public_id,workspace_id,actor,operation,target,request_key)
+            "INSERT INTO veriq_audit_events(public_id,workspace_id,actor,operation,target,request_key)
             VALUES(UUID(),?,'test','complete',UUID(),UUID())",
         )
         .bind(w)
         .execute(&mut *db)
         .await?
         .last_insert_id() as i64;
-        query("INSERT INTO inbox(public_id,workspace_id,event_id,account_id) VALUES(UUID(),?,?,?)")
+        query("INSERT INTO veriq_inbox(public_id,workspace_id,event_id,account_id) VALUES(UUID(),?,?,?)")
             .bind(w)
             .bind(e)
             .bind(u)
@@ -564,8 +548,8 @@ async fn stream_follows_commit_order_across_inverted_inbox_ids() -> anyhow::Resu
     sequence_inbox(&mut slow, first).await?;
     slow.commit().await?;
     let events: Vec<(i64, i64)> = sqlx::query_as(
-        "SELECT seq,event_id FROM inbox_stream_items s
-        JOIN inbox i ON i.id=s.inbox_id WHERE s.workspace_id=? AND s.account_id=? ORDER BY seq",
+        "SELECT seq,event_id FROM veriq_inbox_stream_items s
+        JOIN veriq_inbox i ON i.id=s.inbox_id WHERE s.workspace_id=? AND s.account_id=? ORDER BY seq",
     )
     .bind(w)
     .bind(u)

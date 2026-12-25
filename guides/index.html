@@ -8,9 +8,16 @@
         <link rel="stylesheet" href="./guide.css" />
         <script src="./index.js" defer></script>
     </head>
-    <body class="guide-index">
+    <body class="guide-index guide-web">
         <header class="guide-header">
-            <h1 id="guide-title">VeriQ · User guide</h1>
+            <h1 class="guide-brand">
+                <img src="./veriq-logo.svg" alt="" width="32" height="32" />
+                <span id="guide-title">VeriQ · User guide</span>
+            </h1>
+            <div class="guide-location" hidden>
+                <span id="guide-group"></span>
+                <strong id="guide-page"></strong>
+            </div>
             <div class="guide-settings">
                 <a id="guide-language" href="?lang=zh" lang="zh-CN">中文</a>
                 <a id="guide-theme" href="?theme=dark">Dark mode</a>

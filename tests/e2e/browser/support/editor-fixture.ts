@@ -286,6 +286,8 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         const code = await new Promise<number | null>((resolve, reject) => {
             const child = spawn(process.env.VERIQ_TEST_COMPILER ?? "veriq-compiler", ["--once"], {
                 cwd: root,
+                // The worker clears PATH before starting the isolated Node compiler.
+                env: { ...process.env, VERIQ_NODE: process.env.VERIQ_NODE ?? process.execPath },
                 stdio: "ignore",
                 timeout: 90000,
             });
@@ -328,8 +330,13 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         const sourceTab = page.getByRole("tab", { name: /^(Data|Elements|Content) \(JSON\)$/, exact: true });
         if (onDetailPage) await expect(sourceTab).toBeVisible();
         const inJsonMode = onDetailPage && (await sourceTab.getAttribute("aria-selected")) === "true";
-        // Ordered editors validate and publish with one click. Start listening before the worker can finish.
-        const automatic = detail === resourcePages.CASE || detail === resourcePages.SUITE;
+        // For one-click publication, start listening before the worker can finish.
+        const automatic =
+            detail === resourcePages.CASE ||
+            detail === resourcePages.SUITE ||
+            detail === resourcePages.FIXTURE ||
+            detail === resourcePages.ELEMENT_CATALOG ||
+            detail === resourcePages.DATASET;
         const publication = () =>
             page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST");
         const pending = automatic ? publication() : undefined;
@@ -379,7 +386,7 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
             const originalName = await page.getByRole("tab", { selected: true }).textContent();
             await page.getByRole("tab", { name: "Versions", exact: true }).click();
             await expect(page.getByRole("combobox", { name: "Base version", exact: true })).toHaveValue(
-                `v${version.versionNo} · ${version.id.slice(-12)}`,
+                `v${version.versionNo} ${version.id.slice(-12)}`,
             );
             if (originalName) await page.getByRole("tab", { name: originalName.trim(), exact: true }).click();
         }

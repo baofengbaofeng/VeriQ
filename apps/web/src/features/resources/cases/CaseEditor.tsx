@@ -1,3 +1,4 @@
+import { datasetTypeLabel } from "../datasets/field-type";
 import { requirePresent } from "@veriq/contracts/required";
 import {
     CaseDeclarationTable,
@@ -6,6 +7,7 @@ import {
     BindingField as JsonField,
 } from "../BindingFields";
 import { CaseStepFlow, type CaseFlowOptions } from "./CaseStepFlow";
+import { StepElementKey, StepElementValue } from "./StepActionFields";
 import { StepFieldFlow } from "./StepFieldFlow";
 import { EditorChoices, StepIndex, useNetworkDefault } from "../editor-choices";
 import { VersionSelection, useVersionSource } from "../version-selection";
@@ -219,7 +221,7 @@ export function DeclarationEditor({ parameters }: { parameters?: string }) {
     const typeHint = tx(parameters ? "Parameter type hint" : "Case initial variable type hint");
     const choices = types.map((option) => (
         <ResourceSelectItem key={option} value={option}>
-            {option}
+            {datasetTypeLabel(option)}
         </ResourceSelectItem>
     ));
 
@@ -288,7 +290,7 @@ function FixtureFieldValue(props: Parameters<typeof FixtureBindingValue>[0]) {
     const kind = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
     return (
         <fieldset className="vq-field vq-case-fixture-field-value" aria-label={props.label} aria-describedby={hintId}>
-            <FixtureBindingValue {...props} />
+            <FixtureBindingValue {...props} hideHint />
             <span className="vq-field-hint" id={hintId}>
                 {tx(`Case fixture value hint ${kind}`)}
             </span>
@@ -345,6 +347,7 @@ function FixtureBindingsEditor() {
                                 label={`${title}.${key}`}
                                 value={current}
                                 onChange={(next) => setEntry(key, next)}
+                                hideHint
                             />
                         )}
                         onRemove={(key) => {
@@ -396,22 +399,20 @@ const actions = [
     "apiRequest",
     "callFlow",
 ];
-const actionDefaults = (action: string) =>
+const actionDefaults = (action: string, target = "name", file = "files/example.txt") =>
     action === "goto"
         ? { path: "/" }
         : ["click", "check", "uncheck"].includes(action)
-          ? { target: "name" }
-          : ["fill", "press"].includes(action)
-            ? { target: "name", value: "" }
-            : action === "selectOption"
-              ? { target: "name", value: "" }
-              : action === "upload"
-                ? { target: "name", value: ["files/example.txt"] }
-                : action === "apiRequest"
-                  ? { method: "GET", path: "/" }
-                  : action === "callFlow"
-                    ? { versionId: "" }
-                    : {};
+          ? { target }
+          : ["fill", "press", "selectOption"].includes(action)
+            ? { target, value: "" }
+            : action === "upload"
+              ? { target, value: [file] }
+              : action === "apiRequest"
+                ? { method: "GET", path: "/" }
+                : action === "callFlow"
+                  ? { versionId: "" }
+                  : {};
 /**
  * Factory: a default goto-/ step whose ID contains a short UUID, used when the step List adds a row. Subsequent
  * action switches fill default parameters. actionDefaults fill on type switch, avoiding save failures from missing
@@ -422,6 +423,39 @@ export const newStep = (): StepV1 => ({
     action: "goto",
     path: "/",
 });
+
+function PersistenceCheckpoint({ steps }: { steps: StepV1[] }) {
+    const path = "content.document.persistenceCheckpointStepId";
+    const kind = useValue<string>("content.document.kind");
+    const selected = useValue<string | undefined>(path);
+    const set = useSet();
+    const ids = new Set(steps.map((step) => step.id).filter((id) => typeof id === "string" && id.length > 0));
+    return (
+        <DraftFieldTarget name={path} group>
+            <ResourceSelectField
+                label={tx("持久化检查点 / Persistence checkpoint")}
+                hint={tx("Checkpoint guidance")}
+                contentClassName="vq-case-checkpoint-menu"
+                required={kind === "WRITE"}
+                value={selected ?? ""}
+                onValueChange={(value) => set(path, value || undefined)}
+            >
+                <ResourceSelectItem value="">{tx("No persistence checkpoint")}</ResourceSelectItem>
+                {selected && !ids.has(selected) && (
+                    <ResourceSelectItem value={selected} disabled>
+                        {selected} {tx(" · 未在当前作用域声明 / Not declared in this scope")}
+                    </ResourceSelectItem>
+                )}
+                {[...ids].map((id) => (
+                    <ResourceSelectItem key={id} value={id}>
+                        {id}
+                    </ResourceSelectItem>
+                ))}
+            </ResourceSelectField>
+        </DraftFieldTarget>
+    );
+}
+
 /**
  * Maintains step and variable editing and hints fixture-available columns or fields from the fixed dataset version.
  * Hints show only declared names and never read data-row bodies into the form.
@@ -449,18 +483,7 @@ export function CaseEditor({
     const choiceSource = (currentSteps: StepV1[]) =>
         JSON.stringify({ fields, variables: initialVariables, steps: currentSteps });
     const source = choiceSource(steps);
-    const caseKind = useValue<string | undefined>("content.document.kind");
-    const checkpoint = !flow && (
-        <Field
-            name="content.document.persistenceCheckpointStepId"
-            label={tx("持久化检查点 / Persistence checkpoint")}
-            hint={tx("Checkpoint guidance")}
-            options={[...new Set(steps.map((step) => step.id).filter((id) => typeof id === "string" && id.length > 0))]}
-            selectContentClassName="vq-case-checkpoint-menu"
-            showUnlistedValue
-            optional={caseKind !== "WRITE"}
-        />
-    );
+    const checkpoint = !flow && <PersistenceCheckpoint steps={steps} />;
     return (
         <EditorChoices source={source}>
             {flow && caseFlow ? (
@@ -693,7 +716,7 @@ function StepFields({
         <ResourceSelectField
             label={tx("动作 / Action")}
             required
-            hint={caseStepForm ? tx("Case action hint") : undefined}
+            hint={caseStepForm || recordingBindings ? tx("Case action hint") : undefined}
             value={step.action}
             onValueChange={(selection) => {
                 const { action: _action, ...rest } = step;
@@ -715,13 +738,17 @@ function StepFields({
                 set(path, {
                     ...shared,
                     action: selection,
-                    ...actionDefaults(selection),
+                    ...actionDefaults(
+                        selection,
+                        drawer ? ("target" in step ? step.target : "") : undefined,
+                        drawer ? "" : undefined,
+                    ),
                 });
             }}
         >
             {actions.map((x) => (
                 <ResourceSelectItem value={x} key={x}>
-                    {caseStepForm ? tx("Case action " + x) : x}
+                    {caseStepForm || recordingBindings ? tx("Case action " + x) : x}
                 </ResourceSelectItem>
             ))}
         </ResourceSelectField>
@@ -734,7 +761,7 @@ function StepFields({
                 label={tx("超时 ms / Timeout")}
                 optional
                 number
-                hint={drawer ? tx("Case step timeout hint") : undefined}
+                hint={drawer || recordingBindings ? tx("Case step timeout hint") : undefined}
             />
             {drawer ? (
                 <ResourceSelectField
@@ -791,11 +818,20 @@ function StepFields({
                 />
             )}
             {!recordingBindings &&
-                ["click", "check", "uncheck", "fill", "press", "selectOption", "upload"].includes(step.action) && (
-                    <Field name={`${path}.target`} label={tx("元素 Key / Target")} />
-                )}
-            {["fill", "press"].includes(step.action) && (
-                <Field name={`${path}.value`} label={tx("值 / Value (bindings allowed)")} />
+                ["click", "check", "uncheck", "fill", "press", "selectOption", "upload"].includes(step.action) &&
+                (drawer && scope === "CASE" ? (
+                    <StepElementKey name={`${path}.target`} />
+                ) : (
+                    <Field name={`${path}.target`} label={tx("元素 Key / Target")} hint={tx("Step target hint")} />
+                ))}
+            {!drawer && ["fill", "press"].includes(step.action) && (
+                <Field
+                    name={`${path}.value`}
+                    label={tx("值 / Value (bindings allowed)")}
+                    hint={
+                        recordingBindings ? tx(step.action === "press" ? "Step key hint" : "Step text hint") : undefined
+                    }
+                />
             )}
             {recordingBindings && ["fill", "press", "selectOption"].includes(step.action) && (
                 <ResourceSelectField
@@ -813,10 +849,17 @@ function StepFields({
                     ))}
                 </ResourceSelectField>
             )}
-            {step.action === "selectOption" && (
+            {drawer &&
+                (step.action === "fill" ||
+                    step.action === "press" ||
+                    step.action === "selectOption" ||
+                    step.action === "upload") && (
+                    <StepElementValue key={step.action} name={`${path}.value`} step={step} />
+                )}
+            {!drawer && step.action === "selectOption" && (
                 <JsonField name={`${path}.value`} label={tx("选项 / String or string array")} allowBinding />
             )}
-            {step.action === "upload" && (
+            {!drawer && step.action === "upload" && (
                 <StringList name={`${path}.value`} label={tx("包内相对文件路径 / Bundle relative files")} />
             )}
             {step.action === "apiRequest" && (
@@ -855,7 +898,12 @@ function StepFields({
                         kind="FLOW"
                         versions={versions}
                     />
-                    <JsonField name={`${path}.parameters`} label={tx("流程实参 / Flow bindings")} allowBinding />
+                    <JsonField
+                        name={`${path}.parameters`}
+                        label={tx("流程实参 / Flow bindings")}
+                        hint={tx("Flow bindings hint")}
+                        allowBinding
+                    />
                 </>
             )}
         </>
@@ -881,15 +929,27 @@ function StepFields({
         <>
             <Field
                 name={`${extract}.source`}
+                hint={tx("Network source hint")}
                 label={tx("网络来源 / Network source")}
                 showUnlistedValue={!!recordingPages}
                 choice={recordingPages ? undefined : "sources"}
                 options={recordingPages?.sources.both}
             />
-            <Field name={`${extract}.pointer`} label="JSON Pointer" />
-            <Field name={`${extract}.to`} label={tx("变量名 / Variable name")} />
-            <Field name={`${extract}.valueType`} label={tx("变量类型 / Variable type")} options={types} />
-            <Field name={`${extract}.required`} label={tx("必需 / Required")} check />
+            <Field name={`${extract}.pointer`} hint={tx("JSON pointer hint")} label="JSON Pointer" />
+            <Field name={`${extract}.to`} hint={tx("Extract variable hint")} label={tx("变量名 / Variable name")} />
+            <Field
+                name={`${extract}.valueType`}
+                hint={tx("Extract type hint")}
+                label={tx("变量类型 / Variable type")}
+                options={types}
+                optionLabel={datasetTypeLabel}
+            />
+            <Field
+                name={`${extract}.required`}
+                hint={tx("Extract required hint")}
+                label={tx("必需 / Required")}
+                check
+            />
         </>
     );
     const extractions = (
@@ -934,9 +994,9 @@ function StepFields({
                                     />
                                     {tx("关键步骤 / Critical")}
                                 </label>
-                                <small id={criticalHint} className="vq-field-hint">
+                                <span id={criticalHint} className="vq-field-hint">
                                     {tx("Step critical guidance")}
-                                </small>
+                                </span>
                             </div>
                         </div>
                         {executionSettings}
@@ -1025,9 +1085,10 @@ function ObserverFields({ path }: { path: string }) {
     const dialog = kind === "dialog" ? (o as { dialogType: string; handling: string }) : undefined;
     return (
         <>
-            <Field name={`${path}.id`} label={tx("监听器 ID / Observer ID")} />
+            <Field name={`${path}.id`} label={tx("监听器 ID / Observer ID")} hint={tx("Observer identifier hint")} />
             <ResourceSelectField
                 label={tx("监听类型 / Observer kind")}
+                hint={tx("Observer kind hint")}
                 required
                 value={kind}
                 onValueChange={(selection) =>
@@ -1054,7 +1115,13 @@ function ObserverFields({ path }: { path: string }) {
                     </ResourceSelectItem>
                 ))}
             </ResourceSelectField>
-            <Field name={`${path}.timeoutMs`} label={tx("超时 ms / Timeout")} optional number />
+            <Field
+                name={`${path}.timeoutMs`}
+                label={tx("超时 ms / Timeout")}
+                hint={tx("Observer timeout hint")}
+                optional
+                number
+            />
             {kind === "network" && (
                 <>
                     <Field
@@ -1063,17 +1130,37 @@ function ObserverFields({ path }: { path: string }) {
                         hint={tx("Step HTTP method hint")}
                         options={methods}
                     />
-                    <Field name={`${path}.path`} label={tx("精确相对路径 / Exact path")} />
-                    <JsonField name={`${path}.queryMatch`} label={tx("查询匹配 / Query match")} allowBinding />
-                    <JsonField name={`${path}.bodyMatch`} label={tx("请求体匹配 / Body match")} allowBinding />
+                    <div className="vq-observer-path">
+                        <Field
+                            name={`${path}.path`}
+                            label={tx("精确相对路径 / Exact path")}
+                            hint={tx("Observer path hint")}
+                        />
+                    </div>
+                    <JsonField
+                        name={`${path}.queryMatch`}
+                        label={tx("查询匹配 / Query match")}
+                        hint={tx("Observer query hint")}
+                        compact
+                        allowBinding
+                    />
+                    <JsonField
+                        name={`${path}.bodyMatch`}
+                        label={tx("请求体匹配 / Body match")}
+                        hint={tx("Observer body hint")}
+                        compact
+                        allowBinding
+                    />
                     <Field
                         name={`${path}.retryPolicy`}
                         label={tx("重试策略 / Retry policy")}
+                        hint={tx("Observer retry hint")}
                         options={["FORBID", "ALLOW_MATCHING_RETRIES"]}
                         optional
                     />
                     <ResourceSelectField
                         label={tx("观测窗口 / Window")}
+                        hint={tx("Observer window hint")}
                         value={window?.mode ?? ""}
                         onValueChange={(selection) => {
                             set(
@@ -1093,10 +1180,16 @@ function ObserverFields({ path }: { path: string }) {
                     </ResourceSelectField>
                     {window?.mode === "FIXED" ? (
                         <>
-                            <Field name={`${path}.window.durationMs`} label={tx("窗口时长 ms / Duration")} number />
+                            <Field
+                                name={`${path}.window.durationMs`}
+                                label={tx("窗口时长 ms / Duration")}
+                                hint={tx("Observer duration hint")}
+                                number
+                            />
                             <Field
                                 name={`${path}.expectedCount`}
                                 label={tx("精确次数 / Exact count")}
+                                hint={tx("Observer count hint")}
                                 optional
                                 number
                             />
@@ -1106,6 +1199,7 @@ function ObserverFields({ path }: { path: string }) {
                             <Field
                                 name={`${path}.window.quietMs`}
                                 label={tx("静默时长 ms / Quiet time")}
+                                hint={tx("Observer quiet hint")}
                                 number
                                 optional
                             />
@@ -1117,6 +1211,7 @@ function ObserverFields({ path }: { path: string }) {
                 <>
                     <ResourceSelectField
                         label={tx("对话框类型 / Dialog type")}
+                        hint={tx("Observer dialog hint")}
                         required
                         value={requirePresent(dialog).dialogType}
                         onValueChange={(selection) => {
@@ -1130,9 +1225,14 @@ function ObserverFields({ path }: { path: string }) {
                             </ResourceSelectItem>
                         ))}
                     </ResourceSelectField>
-                    <Field name={`${path}.message`} label={tx("精确消息 / Exact message")} />
+                    <Field
+                        name={`${path}.message`}
+                        label={tx("精确消息 / Exact message")}
+                        hint={tx("Observer message hint")}
+                    />
                     <ResourceSelectField
                         label={tx("处理方式 / Handling")}
+                        hint={tx("Observer handling hint")}
                         required
                         value={requirePresent(dialog).handling}
                         onValueChange={(selection) => {
@@ -1144,19 +1244,22 @@ function ObserverFields({ path }: { path: string }) {
                         <ResourceSelectItem value="dismiss">dismiss</ResourceSelectItem>
                     </ResourceSelectField>
                     {requirePresent(dialog).dialogType === "prompt" && requirePresent(dialog).handling === "accept" && (
-                        <Field name={`${path}.promptText`} label={tx("Prompt 输入 / Prompt text")} optional />
+                        <Field
+                            name={`${path}.promptText`}
+                            label={tx("Prompt 输入 / Prompt text")}
+                            hint={tx("Observer prompt hint")}
+                            optional
+                        />
                     )}
-                    <small>
-                        {tx("仅接受的 prompt 可填写 promptText / Prompt input only when accepting a prompt.")}
-                    </small>
                 </>
             )}
             {kind === "newPage" && (
                 <>
-                    <Field name={`${path}.pageKey`} label={tx("捕获页面 Key / Captured page key")} />
-                    <small>
-                        {tx("显式词法作用域，无全局活动页切换 / Explicit lexical scope, no implicit active page.")}
-                    </small>
+                    <Field
+                        name={`${path}.pageKey`}
+                        label={tx("捕获页面 Key / Captured page key")}
+                        hint={tx("Captured page hint")}
+                    />
                 </>
             )}
             {kind === "download" && (

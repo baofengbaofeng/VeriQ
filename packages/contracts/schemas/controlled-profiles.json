@@ -1,0 +1,148 @@
+{
+  "SMTP": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "host": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 253
+      },
+      "port": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "from": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 254
+      },
+      "transport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "security": {
+            "type": "string",
+            "enum": [
+              "tls",
+              "starttls",
+              "none"
+            ]
+          },
+          "caPem": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 65536
+          },
+          "auth": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "username": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 128
+              },
+              "password": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 8192,
+                "writeOnly": true
+              },
+              "passwordEnv": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 128
+              }
+            },
+            "required": [
+              "username"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    "required": [
+      "host",
+      "port",
+      "from"
+    ]
+  },
+  "EMPLOYEE_OAUTH": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "issuer": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 1024
+      },
+      "audience": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 1024
+      },
+      "clientId": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 1024
+      },
+      "scope": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 1024
+      },
+      "jwksUrl": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 1024
+      },
+      "introspectionUrl": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 1024
+      },
+      "introspectionClientId": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 1024
+      },
+      "introspectionSecret": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 8192,
+        "writeOnly": true
+      },
+      "subjects": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "propertyNames": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "minProperties": 1,
+        "maxProperties": 1024
+      }
+    },
+    "required": [
+      "issuer",
+      "audience",
+      "clientId",
+      "scope",
+      "jwksUrl",
+      "introspectionUrl",
+      "introspectionClientId",
+      "subjects"
+    ]
+  }
+}

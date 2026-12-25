@@ -87,8 +87,15 @@
     flex-wrap: wrap;
 }
 .vq-desktop-rail > .vq-desktop-controls {
-    padding: 8px 4px;
+    padding: 8px 12px;
     border-top: 1px solid var(--vq-border);
+}
+.vq-desktop-rail > .vq-desktop-controls .vq-nav-item {
+    min-height: var(--vq-control-height);
+    gap: 4px;
+}
+.vq-desktop-rail > .vq-desktop-controls .vq-nav-item:hover {
+    background: var(--vq-nav-hover);
 }
 .vq-desktop-tasks {
     border-top: 1px solid var(--vq-border);

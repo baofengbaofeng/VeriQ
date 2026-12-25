@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{MySqlConnection as Db, query};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod files;
 mod suite;
 pub mod trial;
 pub const SUITE: &str = "VERIQ_SUITE_V1\n";
@@ -60,7 +61,7 @@ pub async fn pins(
     }
     let mut resolved = BTreeMap::new();
     if !ids.is_empty() {
-        let rows=query("SELECT public_id,asset_key,kind,body FROM asset_versions
+        let rows=query("SELECT public_id,asset_key,kind,body FROM veriq_asset_versions
             WHERE workspace_id=? AND public_id IN (SELECT vid FROM JSON_TABLE(?,'$[*]' COLUMNS(vid VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) AS versions)
             AND kind IN ('AUTH_ADAPTER','CREDENTIAL') AND deleted=0 ORDER BY public_id FOR SHARE")
             .bind(w).bind(json!(ids)).fetch_all(db).await?;
@@ -118,10 +119,10 @@ struct Case {
     public: String,
 }
 async fn load(db: &mut Db, w: i64, p: i64) -> Result<Option<Case>> {
-    let row=query("SELECT v.id,p.public_id,p.script,p.digest,r.archived,c.source FROM publications p
-        JOIN resource_versions v ON v.public_id=p.public_id AND v.workspace_id=p.workspace_id
-        JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
-        JOIN compilations c ON c.workspace_id=p.workspace_id AND c.id=p.compilation_id WHERE p.id=? AND p.workspace_id=? AND v.deleted=0 FOR SHARE")
+    let row=query("SELECT v.id,p.public_id,p.script,p.digest,r.archived,c.source FROM veriq_publications p
+        JOIN veriq_resource_versions v ON v.public_id=p.public_id AND v.workspace_id=p.workspace_id
+        JOIN veriq_authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
+        JOIN veriq_compilations c ON c.workspace_id=p.workspace_id AND c.id=p.compilation_id WHERE p.id=? AND p.workspace_id=? AND v.deleted=0 FOR SHARE")
         .bind(p).bind(w).fetch_optional(db).await?;
     let Some(row) = row else { return Ok(None) };
     let script: &str = row.try_get("script")?;
@@ -168,8 +169,8 @@ async fn authorize(db: &mut Db, w: i64, role: &Value, identity: &str) -> Result<
     )?;
     let secret = role["secretVersionId"].as_str().ok_or(INVALID)?;
     let adapter = role["authAdapterVersionId"].as_str().ok_or(INVALID)?;
-    let grant=query("SELECT s.id AS credential,a.id AS adapter FROM asset_versions s
-            JOIN asset_versions a ON a.workspace_id=s.workspace_id AND a.public_id=? AND a.deleted=0 AND a.kind='AUTH_ADAPTER'
+    let grant=query("SELECT s.id AS credential,a.id AS adapter FROM veriq_asset_versions s
+            JOIN veriq_asset_versions a ON a.workspace_id=s.workspace_id AND a.public_id=? AND a.deleted=0 AND a.kind='AUTH_ADAPTER'
             WHERE s.workspace_id=? AND s.public_id=? AND s.kind='CREDENTIAL' AND s.deleted=0 AND JSON_CONTAINS(s.body,JSON_QUOTE(?),'$.allowedIdentities') FOR SHARE")
             .bind(adapter).bind(w).bind(secret).bind(identity).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
     checked(
@@ -202,11 +203,11 @@ impl Case {
         choice: &Selection,
         override_role: Option<&str>,
     ) -> Result<Binding> {
-        let row=query("SELECT v.id,d.content,d.document_hash,q.source_hash,c.source FROM resource_versions v
-            JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
-            JOIN draft_validations q ON q.id=v.validation_id AND q.workspace_id=v.workspace_id
-            JOIN authoring_drafts d ON d.id=q.draft_id AND d.workspace_id=q.workspace_id
-            JOIN compilations c ON c.id=q.compilation_id AND c.workspace_id=q.workspace_id
+        let row=query("SELECT v.id,d.content,d.document_hash,q.source_hash,c.source FROM veriq_resource_versions v
+            JOIN veriq_authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
+            JOIN veriq_draft_validations q ON q.id=v.validation_id AND q.workspace_id=v.workspace_id
+            JOIN veriq_authoring_drafts d ON d.id=q.draft_id AND d.workspace_id=q.workspace_id
+            JOIN veriq_compilations c ON c.id=q.compilation_id AND c.workspace_id=q.workspace_id
             WHERE v.workspace_id=? AND v.public_id=? AND r.kind='ENVIRONMENT' AND r.archived=0 AND v.deleted=0 AND r.deleted=0 AND d.deleted=0 FOR SHARE")
             .bind(w).bind(choice.environment_version_id.to_string()).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
         let content: Value = row.try_get("content")?;
@@ -268,7 +269,8 @@ impl Case {
             "environmentVersionId":choice.environment_version_id,"environment":scope,"roleKey":role["roleKey"],"browser":"chromium",
             "secretVersions":secrets,
             "attemptNo":1,"caseVersionId":self.public,"authAdapters":adapters});
-        let context = json!({"identity":identity,"execution":execution});
+        let mut context = json!({"identity":identity,"execution":execution});
+        files::bind(db, w, &self.source, &mut context).await?;
         Ok(Binding {
             case: self.version,
             env: row.try_get("id")?,
@@ -321,11 +323,11 @@ impl Case {
 }
 impl Binding {
     async fn persist(self, db: &mut Db, w: i64, uid: i64, job: i64) -> Result<()> {
-        query("INSERT INTO execution_bindings(workspace_id,job_id,case_version,environment_version,adapter_version,credential_version,identity_hash,context_hash,created_by,updated_by)
+        query("INSERT INTO veriq_execution_bindings(workspace_id,job_id,case_version,environment_version,adapter_version,credential_version,identity_hash,context_hash,created_by,updated_by)
             VALUES(?,?,?,?,?,?,?,?,?,?)").bind(w).bind(job).bind(self.case).bind(self.env).bind(self.primary.adapter).bind(self.primary.credential).bind(self.primary.identity)
             .bind(editor_hash(&self.context)).bind(uid).bind(uid).execute(&mut *db).await?;
         if let Some(f) = self.fixture {
-            query("INSERT INTO fixture_bindings(workspace_id,job_id,adapter_version,credential_version,identity_hash,created_by,updated_by)
+            query("INSERT INTO veriq_fixture_bindings(workspace_id,job_id,adapter_version,credential_version,identity_hash,created_by,updated_by)
                 VALUES(?,?,?,?,?,?,?)").bind(w).bind(job).bind(f.adapter).bind(f.credential).bind(f.identity).bind(uid).bind(uid).execute(db).await?;
         }
         Ok(())

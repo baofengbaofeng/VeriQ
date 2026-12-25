@@ -37,7 +37,8 @@
     min-width: 0;
 }
 
-.vq-runtime-controls > :not(:first-child),
+.vq-runtime-controls:not(.vq-runtime-details) > :not(:first-child),
+.vq-runtime-details > .vq-runtime-browser-mode,
 .vq-runtime-approval-preview {
     padding-block-start: 16px;
     border-block-start: 1px solid var(--vq-border);
@@ -100,6 +101,83 @@ table :is(td, th).vq-runtime-row-actions {
     grid-column: 2;
 }
 
+/* Share the widest localized label across the device facts and both editable fields. */
+.vq-runtime-details {
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 0;
+}
+
+.vq-runtime-details > *,
+.vq-runtime-details :is(.vq-data-table, .table-scroll, table, tbody, tr, .vq-runtime-radio-field, .vq-field) {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: 0;
+}
+
+.vq-runtime-details .vq-detail-table table tr {
+    height: auto;
+    min-height: var(--vq-table-row-height);
+    align-items: center;
+}
+
+.vq-runtime-details .vq-detail-table table th {
+    width: auto;
+    height: auto;
+}
+
+.vq-runtime-details .vq-detail-table table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.vq-runtime-details .vq-field {
+    align-items: center;
+}
+
+.vq-runtime-details .vq-field-label {
+    padding-inline-end: 8px;
+    font-weight: 600;
+}
+
+.vq-runtime-details .vq-field-hint,
+.vq-runtime-details .vq-runtime-browser-mode > p {
+    grid-column: 2;
+}
+
+.vq-runtime-details .vq-runtime-form > :not(.vq-field) {
+    grid-column: 1 / -1;
+}
+
+.vq-runtime-browser-mode .vq-runtime-radio-field {
+    row-gap: 8px;
+}
+
+.vq-runtime-browser-mode .vq-runtime-radio-options {
+    container-type: inline-size;
+    position: relative;
+    column-gap: 8px;
+    white-space: nowrap;
+}
+
+.vq-runtime-browser-progress {
+    flex: none;
+    cursor: help;
+}
+
+.vq-runtime-browser-progress .vq-spinner {
+    --vq-spinner-height: 16px;
+    --vq-spinner-icon-size: 14px;
+}
+
+/* The longer English field labels leave room before the options in a narrow drawer. */
+@container (max-width: 190px) {
+    .vq-runtime-browser-progress {
+        position: absolute;
+        inset-inline-end: calc(100% + 8px);
+    }
+}
+
 .vq-runtime-radio-options,
 .vq-runtime-delivery-actions {
     display: flex;
@@ -145,12 +223,6 @@ table :is(td, th).vq-runtime-row-actions {
     z-index: 1;
 }
 
-.vq-runtime-member-table .vq-runtime-member-selection {
-    width: 32px;
-    padding-inline: 8px;
-    text-align: center;
-}
-
 .vq-runtime-member-text {
     display: block;
     overflow: hidden;
@@ -182,6 +254,6 @@ table :is(td, th).vq-runtime-row-actions {
 }
 
 .vq-directory-sharing {
-    --vq-directory-columns: repeat(2, max-content) var(--vq-directory-name) var(--vq-directory-email)
-        var(--vq-directory-action, 0px);
+    --vq-directory-columns: var(--vq-table-selection-width) max-content var(--vq-directory-name)
+        var(--vq-directory-email) var(--vq-directory-action, 0px);
 }

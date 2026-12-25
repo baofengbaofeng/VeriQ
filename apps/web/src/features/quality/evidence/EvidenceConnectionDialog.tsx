@@ -122,7 +122,6 @@ export function EvidenceConnectionDialog({
                 </Button>
             )}
             <Sheet
-                size="narrow"
                 resizable
                 title={title}
                 description={description}
@@ -403,7 +402,7 @@ function LogSettingsFields({ kind, connection }: { kind: Kind; connection?: Evid
                         defaultValue={ssh?.host}
                         pattern={nonblank}
                         maxLength={255}
-                        hint="Enter an approved SSH hostname the VeriQ server can reach."
+                        hint="Enter an SSH hostname the VeriQ server can reach."
                         required
                     />
                     <ConnectionInput

@@ -38,16 +38,16 @@ async fn build(db: &mut Db, w: i64, rid: &str) -> Result<Value> {
     let rows=query("SELECT j.public_id job,j.state,a.public_id aid,a.outcome,a.evidence,a.fence,
       b.headless,p.is_sensitive,v.public_id case_version,e.public_id env,
       CAST(TIMESTAMPDIFF(MICROSECOND,a.created_at,a.closed_at) DIV 1000 AS SIGNED) elapsed,
-      CAST(EXISTS(SELECT 1 FROM execution_events x WHERE x.attempt_id=a.id AND x.deleted=0) AS SIGNED) events,
-      CAST(EXISTS(SELECT 1 FROM execution_events x WHERE x.attempt_id=a.id AND x.deleted=0 AND x.payload->>'$.type'='ARTIFACT' AND x.payload->>'$.name'='trace.zip') AS SIGNED) trace,
-      (SELECT COUNT(*) FROM attempt_sources x WHERE x.attempt_id=a.id) expected,
-      (SELECT COUNT(*) FROM attempt_sources x WHERE x.attempt_id=a.id AND x.state='READY' AND (x.evidence->>'$.kind'='GIT' OR JSON_LENGTH(x.evidence,'$.records')>0)) found,
-      (SELECT COUNT(*) FROM execution_events x WHERE x.attempt_id=a.id AND x.deleted=0 AND x.payload->>'$.type'='CASE_RESULT' AND x.payload->>'$.result.businessOutcome'=a.outcome) agrees,
-      (SELECT COUNT(*) FROM execution_events x WHERE x.attempt_id=a.id AND x.deleted=0 AND x.payload->>'$.type'='CASE_RESULT' AND x.payload->>'$.result.businessOutcome' IS NOT NULL) comparisons
-      FROM jobs j LEFT JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
-      LEFT JOIN attempt_browsers b ON b.attempt_id=a.id LEFT JOIN attempt_evidence_policies p ON p.attempt_id=a.id
-      LEFT JOIN execution_bindings eb ON eb.job_id=j.id AND eb.workspace_id=j.workspace_id AND eb.deleted=0
-      LEFT JOIN resource_versions v ON v.id=eb.case_version LEFT JOIN resource_versions e ON e.id=eb.environment_version
+      CAST(EXISTS(SELECT 1 FROM veriq_execution_events x WHERE x.attempt_id=a.id AND x.deleted=0) AS SIGNED) events,
+      CAST(EXISTS(SELECT 1 FROM veriq_execution_events x WHERE x.attempt_id=a.id AND x.deleted=0 AND x.payload->>'$.type'='ARTIFACT' AND x.payload->>'$.name'='trace.zip') AS SIGNED) trace,
+      (SELECT COUNT(*) FROM veriq_attempt_sources x WHERE x.attempt_id=a.id) expected,
+      (SELECT COUNT(*) FROM veriq_attempt_sources x WHERE x.attempt_id=a.id AND x.state='READY' AND (x.evidence->>'$.kind'='GIT' OR JSON_LENGTH(x.evidence,'$.records')>0)) found,
+      (SELECT COUNT(*) FROM veriq_execution_events x WHERE x.attempt_id=a.id AND x.deleted=0 AND x.payload->>'$.type'='CASE_RESULT' AND x.payload->>'$.result.businessOutcome'=a.outcome) agrees,
+      (SELECT COUNT(*) FROM veriq_execution_events x WHERE x.attempt_id=a.id AND x.deleted=0 AND x.payload->>'$.type'='CASE_RESULT' AND x.payload->>'$.result.businessOutcome' IS NOT NULL) comparisons
+      FROM veriq_jobs j LEFT JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
+      LEFT JOIN veriq_attempt_browsers b ON b.attempt_id=a.id LEFT JOIN veriq_attempt_evidence_policies p ON p.attempt_id=a.id
+      LEFT JOIN veriq_execution_bindings eb ON eb.job_id=j.id AND eb.workspace_id=j.workspace_id AND eb.deleted=0
+      LEFT JOIN veriq_resource_versions v ON v.id=eb.case_version LEFT JOIN veriq_resource_versions e ON e.id=eb.environment_version
       WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 ORDER BY j.id,a.fence").bind(w).bind(run).fetch_all(&mut *db).await?;
     let mut cases = BTreeMap::new();
     let mut refs = vec![];
@@ -80,9 +80,9 @@ async fn build(db: &mut Db, w: i64, rid: &str) -> Result<Value> {
     }
     // The declared scope is the distinct, versioned requirements linked to scheduled publications.
     // Unmapped runs have unknown coverage. A skipped case cannot supply coverage.
-    counts[0]=sqlx::query_as("SELECT COUNT(DISTINCT IF(j.state='CLOSED' AND EXISTS(SELECT 1 FROM attempts a WHERE a.job_id=j.id AND a.workspace_id=j.workspace_id AND a.deleted=0 AND a.outcome IN ('PASSED','FAILED')),v.id,NULL)),COUNT(DISTINCT v.id)
-     FROM jobs j JOIN case_links l ON l.publication_id=j.publication_id AND l.workspace_id=j.workspace_id AND l.deleted=0
-     JOIN asset_versions v ON v.id=l.version_id AND v.workspace_id=j.workspace_id AND v.kind='REQUIREMENT' AND v.deleted=0
+    counts[0]=sqlx::query_as("SELECT COUNT(DISTINCT IF(j.state='CLOSED' AND EXISTS(SELECT 1 FROM veriq_attempts a WHERE a.job_id=j.id AND a.workspace_id=j.workspace_id AND a.deleted=0 AND a.outcome IN ('PASSED','FAILED')),v.id,NULL)),COUNT(DISTINCT v.id)
+     FROM veriq_jobs j JOIN veriq_case_links l ON l.publication_id=j.publication_id AND l.workspace_id=j.workspace_id AND l.deleted=0
+     JOIN veriq_asset_versions v ON v.id=l.version_id AND v.workspace_id=j.workspace_id AND v.kind='REQUIREMENT' AND v.deleted=0
      WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0").bind(w).bind(run).fetch_one(&mut *db).await?;
 
     counts[1] = (
@@ -96,7 +96,7 @@ async fn build(db: &mut Db, w: i64, rid: &str) -> Result<Value> {
     for v in cases.values() {
         *totals.entry(v.clone()).or_default() += 1;
     }
-    let defects=query("SELECT d.public_id,d.title,d.state,a.public_id aid,a.outcome FROM defects d JOIN attempts a ON a.id=d.attempt_id AND a.workspace_id=d.workspace_id JOIN jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id WHERE d.workspace_id=? AND j.run_id=? AND d.deleted=0 AND a.deleted=0 ORDER BY d.id")
+    let defects=query("SELECT d.public_id,d.title,d.state,a.public_id aid,a.outcome FROM veriq_defects d JOIN veriq_attempts a ON a.id=d.attempt_id AND a.workspace_id=d.workspace_id JOIN veriq_jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id WHERE d.workspace_id=? AND j.run_id=? AND d.deleted=0 AND a.deleted=0 ORDER BY d.id")
         .bind(w).bind(run).fetch_all(&mut *db).await?;
     doc["defects"]=Value::Array(defects.iter().map(|d|json!({"id":d.get::<String,_>("public_id"),"title":d.get::<String,_>("title"),"attempt":d.get::<String,_>("aid"),"state":d.get::<String,_>("state"),"plan":if d.get::<Option<String>,_>("outcome").as_deref()==Some("ERROR"){"ENVIRONMENT"}else{"ASSERTION"}})).collect());
     doc["totals"] = json!(totals);
@@ -112,7 +112,7 @@ async fn build(db: &mut Db, w: i64, rid: &str) -> Result<Value> {
 async fn save(db: &mut Db, w: i64, run: i64, rid: &str, uid: i64, rev: i64) -> Result<Value> {
     let mut doc = build(db, w, rid).await?;
     doc["revision"] = json!(rev);
-    query("INSERT INTO run_documents(workspace_id,run_id,revision,document,created_by,updated_by) VALUES(?,?,?,?,?,?)")
+    query("INSERT INTO veriq_run_documents(workspace_id,run_id,revision,document,created_by,updated_by) VALUES(?,?,?,?,?,?)")
         .bind(w).bind(run).bind(rev).bind(&doc).bind(uid).bind(uid).execute(db).await?;
     Ok(doc)
 }
@@ -145,7 +145,7 @@ pub(crate) async fn handle(
         "FOR SHARE"
     };
     let run: i64 = query_scalar(&format!(
-        "SELECT id FROM runs WHERE workspace_id=? AND public_id=? AND deleted=0 {lock}"
+        "SELECT id FROM veriq_runs WHERE workspace_id=? AND public_id=? AND deleted=0 {lock}"
     ))
     .bind(a.w)
     .bind(rid)
@@ -162,7 +162,7 @@ pub(crate) async fn handle(
         return Ok(response(json!({"accepted":true})));
     }
     let latest: i64 = query_scalar(
-        "SELECT COALESCE(MAX(revision),0) FROM run_documents WHERE workspace_id=? AND run_id=?",
+        "SELECT COALESCE(MAX(revision),0) FROM veriq_run_documents WHERE workspace_id=? AND run_id=?",
     )
     .bind(a.w)
     .bind(run)
@@ -191,18 +191,18 @@ pub(crate) async fn handle(
         } else {
             let rev = view.revision.unwrap_or(latest);
             checked(rev >= 1, INVALID)?;
-            query_scalar::<_,Value>("SELECT document FROM run_documents WHERE workspace_id=? AND run_id=? AND revision=?").bind(a.w).bind(run).bind(rev).fetch_one(&mut *db).await?
+            query_scalar::<_,Value>("SELECT document FROM veriq_run_documents WHERE workspace_id=? AND run_id=? AND revision=?").bind(a.w).bind(run).bind(rev).fetch_one(&mut *db).await?
         }
     };
     doc["latest"] = json!(latest + i64::from(r.method == "POST"));
-    let archive=query("SELECT z.state,z.finished_at,u.public_id actor FROM run_archives z LEFT JOIN accounts u ON u.id=z.created_by WHERE z.workspace_id=? AND z.run_id=?").bind(a.w).bind(run).fetch_optional(&mut *db).await?;
+    let archive=query("SELECT z.state,z.finished_at,u.public_id actor FROM veriq_run_archives z LEFT JOIN veriq_accounts u ON u.id=z.created_by WHERE z.workspace_id=? AND z.run_id=?").bind(a.w).bind(run).fetch_optional(&mut *db).await?;
     if let Some(row) = archive {
         doc["archive"] = json!({"state":row.get::<&str,_>("state"),"actor":row.get::<Option<String>,_>("actor"),"at":row.get::<Option<PlainDateTime>,_>("finished_at").map(timestamp)});
     }
-    let bytes:i64=query_scalar("SELECT CAST(COALESCE(SUM(x.size_bytes),0) AS SIGNED) FROM jobs j JOIN attempts a ON a.job_id=j.id JOIN attempt_sources s ON s.attempt_id=a.id JOIN repository_snapshots x ON x.source_id=s.id WHERE j.workspace_id=? AND j.run_id=? AND x.cleaned_at IS NULL").bind(a.w).bind(run).fetch_one(&mut *db).await?;
+    let bytes:i64=query_scalar("SELECT CAST(COALESCE(SUM(x.size_bytes),0) AS SIGNED) FROM veriq_jobs j JOIN veriq_attempts a ON a.job_id=j.id JOIN veriq_attempt_sources s ON s.attempt_id=a.id JOIN veriq_repository_snapshots x ON x.source_id=s.id WHERE j.workspace_id=? AND j.run_id=? AND x.cleaned_at IS NULL").bind(a.w).bind(run).fetch_one(&mut *db).await?;
     doc["repositoryBytes"] = json!(bytes);
     if a.download && a.database_view && a.edit && !evidence::policy::sensitive(db,a.w).await? && doc["revision"].as_i64()==Some(latest) &&
-    let Some(analysis)=query_scalar::<_,Value>("SELECT analysis FROM assistant_tasks WHERE workspace_id=? AND run_id=? AND created_by=? AND state='COMPLETED' AND analysis IS NOT NULL AND deleted=0 ORDER BY id DESC LIMIT 1 FOR SHARE").bind(a.w).bind(run).bind(a.uid).fetch_optional(&mut *db).await?{
+    let Some(analysis)=query_scalar::<_,Value>("SELECT analysis FROM veriq_assistant_tasks WHERE workspace_id=? AND run_id=? AND created_by=? AND state='COMPLETED' AND analysis IS NOT NULL AND deleted=0 ORDER BY id DESC LIMIT 1 FOR SHARE").bind(a.w).bind(run).bind(a.uid).fetch_optional(&mut *db).await?{
     doc["analysis"]=analysis;
     }
     doc["manage"] = json!(a.workspace);
@@ -214,7 +214,7 @@ pub(crate) async fn poll(pool: &MySqlPool) -> Result<()> {
     let mut tx = pool.begin().await?;
     let reportable = archive::settled(true);
     let sql = format!(
-        "SELECT r.id,r.workspace_id,w.public_id wid,r.public_id,r.created_by FROM runs r JOIN workspaces w ON w.id=r.workspace_id AND w.deleted=0 LEFT JOIN agent_profiles p ON p.workspace_id=r.workspace_id WHERE r.deleted=0 AND COALESCE(p.settings->>'$.autoReport','true')='true' AND NOT EXISTS(SELECT 1 FROM run_documents d WHERE d.workspace_id=r.workspace_id AND d.run_id=r.id) AND {reportable} ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED"
+        "SELECT r.id,r.workspace_id,w.public_id wid,r.public_id,r.created_by FROM veriq_runs r JOIN veriq_workspaces w ON w.id=r.workspace_id AND w.deleted=0 LEFT JOIN veriq_agent_profiles p ON p.workspace_id=r.workspace_id WHERE r.deleted=0 AND COALESCE(p.settings->>'$.autoReport','true')='true' AND NOT EXISTS(SELECT 1 FROM veriq_run_documents d WHERE d.workspace_id=r.workspace_id AND d.run_id=r.id) AND {reportable} ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED"
     );
     if let Some(row) = query(&sql).fetch_optional(&mut *tx).await? {
         let run: i64 = row.get("id");
@@ -225,13 +225,13 @@ pub(crate) async fn poll(pool: &MySqlPool) -> Result<()> {
         let profile = skills::current(&mut tx, w).await?;
         if matches!(doc["run"]["outcome"].as_str(),Some("FAILED"|"ERROR"|"UNSTABLE"))
             && profile["autoAnalyze"]==true && user>0
-            && query("SELECT id FROM run_archives WHERE workspace_id=? AND run_id=? FOR SHARE")
+            && query("SELECT id FROM veriq_run_archives WHERE workspace_id=? AND run_id=? FOR SHARE")
                 .bind(w).bind(run).fetch_optional(&mut *tx).await?.is_none()
             && auth::access(&mut tx,user,row.get("wid")).await.is_ok_and(|a|a.edit)
-            && query("SELECT s.id FROM assistant_settings s JOIN workspace_providers p ON s.workspace_id=p.workspace_id AND p.public_id=COALESCE(s.agent_provider,s.default_provider) WHERE s.workspace_id=? AND p.enabled=1 AND p.deleted=0 AND s.deleted=0").bind(w).fetch_optional(&mut *tx).await?.is_some(){
-            let cid=query("INSERT INTO conversations(workspace_id,public_id,title,created_by,updated_by) VALUES(?,?,?,?,?)").bind(w).bind(id()).bind(format!("VeriQ · {rid}")).bind(user).bind(user).execute(&mut *tx).await?.last_insert_id();
-            query("INSERT INTO conversation_profiles(conversation_id,settings,created_by,updated_by) VALUES(?,?,?,?)").bind(cid).bind(profile).bind(user).bind(user).execute(&mut *tx).await?;
-            query("INSERT INTO assistant_tasks(workspace_id,public_id,conversation_id,request_key,run_id,analysis_requested,mode,state,next_at,created_by,updated_by) VALUES(?,?,?,?,?,1,'MANUAL','QUEUED',UTC_TIMESTAMP(6),?,?)").bind(w).bind(id()).bind(cid).bind(id()).bind(run).bind(user).bind(user).execute(&mut *tx).await?;
+            && query("SELECT s.id FROM veriq_assistant_settings s JOIN veriq_workspace_providers p ON s.workspace_id=p.workspace_id AND p.public_id=COALESCE(s.agent_provider,s.default_provider) WHERE s.workspace_id=? AND p.enabled=1 AND p.deleted=0 AND s.deleted=0").bind(w).fetch_optional(&mut *tx).await?.is_some(){
+            let cid=query("INSERT INTO veriq_conversations(workspace_id,public_id,title,created_by,updated_by) VALUES(?,?,?,?,?)").bind(w).bind(id()).bind(format!("VeriQ · {rid}")).bind(user).bind(user).execute(&mut *tx).await?.last_insert_id();
+            query("INSERT INTO veriq_conversation_profiles(conversation_id,settings,created_by,updated_by) VALUES(?,?,?,?)").bind(cid).bind(profile).bind(user).bind(user).execute(&mut *tx).await?;
+            query("INSERT INTO veriq_assistant_tasks(workspace_id,public_id,conversation_id,request_key,run_id,analysis_requested,mode,state,next_at,created_by,updated_by) VALUES(?,?,?,?,?,1,'MANUAL','QUEUED',UTC_TIMESTAMP(6),?,?)").bind(w).bind(id()).bind(cid).bind(id()).bind(run).bind(user).bind(user).execute(&mut *tx).await?;
         }
     }
     tx.commit().await?;

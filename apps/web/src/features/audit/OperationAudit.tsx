@@ -220,7 +220,6 @@ export function OperationAudit({
                         startDate: presetRange?.startDate ?? startDate,
                         endDate: presetRange?.endDate ?? endDate,
                     }}
-                    timeZone={timeZone}
                     signal={signal}
                     onClearDates={() => {
                         setFilters((current) => ({ ...current, preset: undefined, startDate: "", endDate: "" }));
@@ -287,13 +286,7 @@ export function OperationAudit({
                                         scope="col"
                                         className={caption === "Outcome" ? "vq-table-center" : undefined}
                                     >
-                                        {caption === "Audit time" ? (
-                                            <Tooltip content={timeZone}>
-                                                <span>{tx(caption)}</span>
-                                            </Tooltip>
-                                        ) : (
-                                            tx(caption)
-                                        )}
+                                        {tx(caption)}
                                     </th>
                                 ))}
                             </tr>

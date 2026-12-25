@@ -52,29 +52,222 @@ const version = {
     kind: "DATASET",
     content: { kind: "DATASET", document: { schemaVersion: "1.0", columns: { city: { type: "string" } }, rows: [] } },
 };
-if (options.has("recording") || options.has("columns")) {
+if (options.has("tools")) {
+    const user = {
+        id: "22222222-2222-4222-8222-222222222222",
+        email: "owner@example.com",
+        displayName: "Owner",
+        systemAdmin: false,
+        disabled: false,
+    };
+    const workspace = {
+        id: workspaceId,
+        name: "Demo",
+        role: "OWNER",
+        key: "demo",
+        archived: false,
+        revision: 1,
+        createdAt: "2026-01-01T00:00:00Z",
+    };
+    const origin = "https://veriq.example";
+    const data = { ...empty, totalPages: 1, total: 1, items: [workspace] };
+    if (!localStorage.getItem(`veriq.mode.${origin}/${user.id}`))
+        localStorage.setItem(`veriq.mode.${origin}/${user.id}`, "web");
     installHostTransport({
-        json: async (path) => (path.endsWith(workspaceId) ? version : empty),
+        json: async (path) => {
+            if (path === "/account") return user;
+            if (path === "/account/preferences") return { sorts: {} };
+            if (path.startsWith("/workspaces?")) return data;
+            if (path === "/workspaces/" + workspaceId) return workspace;
+            if (path.startsWith("/notifications"))
+                return { ...empty, unreadCount: 0, readThrough: workspace.createdAt };
+            return empty;
+        },
         binary: async () => {
             throw new Error("unexpected download");
         },
         stream: async () => {
-            throw new Error("unexpected stream");
+            throw new Error("no stream in fixture");
         },
     });
+    let reportReads = 0;
+    const agent = options.has("slots")
+        ? {
+              workspaceId,
+              node: "demo",
+              pid: 1,
+              online: true,
+              active: null,
+              historyCount: 0,
+              bundleCount: 0,
+              headedAvailable: false,
+              device: { id: "33333333-3333-4333-8333-333333333333", workspaceId },
+              browser: { available: true, source: "fixture", version: "158" },
+          }
+        : undefined;
+    let sequence = 0;
+    let paused = false;
+    let settings = { revision: 1, limit: 2, dynamic: false, memoryMiB: 256, diskMiB: 256, transfers: 1 };
+    Object.assign(window.veriq, {
+        state: async () => ({
+            origin,
+            workspace,
+            user: { user },
+            tray: true,
+            sourceWorkbench: false,
+            version: "test",
+            agent,
+        }),
+        attemptReport: async (_scope: unknown, attempt: string, generation: number) => {
+            if (generation !== 2 || attempt !== "44444444-4444-4444-8444-444444444444")
+                throw new Error("wrong attempt");
+            return {
+                attemptId: ++reportReads === 1 ? "unrelated" : attempt,
+                jobId: "33333333-3333-4333-8333-333333333333",
+                runId: workspaceId,
+                phase: "RUNNING",
+                evidence: "PENDING",
+                capacity: "ACTIVE",
+                eventCount: 12,
+            };
+        },
+        concurrency: async (
+            scope: import("../src/shared/concurrency").Scope,
+            command: import("../src/shared/concurrency").AgentRequest,
+        ) => {
+            if (command.op === "cancel") throw new Error("Unexpected cancellation");
+            if (command.op === "configure") settings = { ...command.settings, revision: settings.revision + 1 };
+            if (command.op === "pause" || command.op === "resume") paused = command.op === "pause";
+            return {
+                ...scope,
+                snapshotVersion: (++sequence).toString(16).padStart(32, "0"),
+                updatedAt: new Date().toISOString(),
+                online: true,
+                paused,
+                settings,
+                effective: settings.limit,
+                quota: 4,
+                running: 1,
+                available: 1,
+                quarantined: 0,
+                uploadBacklog: 0,
+                slots: [
+                    {
+                        slot: 1,
+                        state: "running",
+                        name: "Checkout",
+                        generation: 2,
+                        attempt: "44444444-4444-4444-8444-444444444444",
+                        ...(options.has("original") ? {} : { reportId: "report" }),
+                    },
+                    { slot: 2, state: "idle" },
+                ],
+            };
+        },
+        workspaces: async ({ q }: { q?: string }) => (q && q !== "Demo" ? empty : data),
+        select: async () => workspace,
+        cloud: async () => empty,
+        local: async () => empty,
+    });
+}
+if (options.has("recording") || options.has("columns") || options.has("tools")) {
+    const restored = options.has("resume");
+    const tableRows = new Map<string, unknown[]>();
+    const runtime = { id: workspaceId, name: "Test runtime", status: "ONLINE" };
+    if (!options.has("tools"))
+        installHostTransport({
+            json: async (path) => {
+                const url = new URL(path, "https://veriq.example");
+                if (options.has("versions") && url.pathname.endsWith("/resource-version-options")) {
+                    const page = Number(url.searchParams.get("page"));
+                    const term = url.searchParams.get("q");
+                    if (url.searchParams.get("kind") !== "FIXTURE" || (term && term !== "Demo")) return empty;
+                    const size = Number(url.searchParams.get("size"));
+                    const items = Array.from({ length: page === 1 ? size : 1 }, (_, i) => ({
+                        ...version,
+                        kind: "FIXTURE",
+                        id: page === 2 ? workspaceId : "22222222-2222-4222-8222-" + String(i + 1).padStart(12, "0"),
+                        resourceName: page === 2 ? "Demo final" : "Demo " + (i + 1),
+                    }));
+                    return { items, size, page, total: size + 1, totalPages: 2 };
+                }
+                return path.endsWith(workspaceId)
+                    ? options.has("versions")
+                        ? { ...version, resourceName: "Demo final", kind: "FIXTURE" }
+                        : version
+                    : empty;
+            },
+            binary: async () => {
+                throw new Error("unexpected download");
+            },
+            stream: async () => {
+                throw new Error("unexpected stream");
+            },
+        });
     Object.assign(window, { recording });
     Object.assign(window.veriq, {
-        cloud: async () => empty,
+        cloud: async ({ operation }: { operation: string }) => {
+            if (restored && operation === "listRuntimes")
+                return { ...empty, total: 1, totalPages: 1, items: [runtime] };
+            if (restored && operation === "getRuntime") return runtime;
+            return empty;
+        },
         recordingEvents: () => () => {},
-        recordingDraft: async ({ action, draft }: { action: string; draft: RecordingDraft }) => {
+        recordingDraft: async ({
+            action,
+            draft,
+            id,
+            query,
+        }: {
+            action: string;
+            draft: RecordingDraft;
+            id?: string;
+            query?: { q?: string };
+        }) => {
+            if (restored && action === "page" && query?.q === "Checkout") {
+                return { ...empty, total: 1, totalPages: 1, items: [{ id: workspaceId, label: "Checkout" }] };
+            }
+            if (restored && action === "get" && id === workspaceId) {
+                const { newRecordingDraft } = await import("../src/renderer/features/recording/draft-model");
+                return {
+                    ...newRecordingDraft(),
+                    id,
+                    title: "Checkout",
+                    steps: [{ step: { id: "city", action: "fill", target: "city", value: "Paris" } }],
+                } satisfies RecordingDraft;
+            }
             if (action === "page") return empty;
             if (action !== "put") return { version: 1 };
             recording.writes.push(draft);
+            if (restored) return;
             if (options.has("delay")) return deferred();
             if (recording.writes.length === 2) throw new Error("DRAFT_CONFLICT");
             if (recording.writes.length === 3) throw new Error("IO_FAILED");
         },
         localTable: async (request: TableCommand) => {
+            if (restored && (request.action === "create" || request.action === "replace")) {
+                const id = request.action === "create" ? crypto.randomUUID() : request.id;
+                const rows =
+                    request.rows instanceof Uint8Array
+                        ? JSON.parse(new TextDecoder().decode(request.rows))
+                        : request.rows;
+                tableRows.set(id, rows);
+                return {
+                    id,
+                    revision: request.action === "create" ? 1 : request.revision + 1,
+                    expiresAt: new Date(Date.now() + 60000).toISOString(),
+                };
+            }
+            if (restored && request.action === "query") {
+                const items = tableRows.get(request.id) ?? [];
+                return {
+                    ...empty,
+                    items,
+                    revision: request.revision,
+                    total: items.length,
+                    totalPages: Number(items.length > 0),
+                };
+            }
             if (request.action === "source") {
                 if (recording.failed) {
                     recording.failed = false;
@@ -130,7 +323,7 @@ function Recording() {
             <RecordingWorkspace
                 workspaceId={workspaceId}
                 owner="fixture"
-                language="en"
+                language={options.get("lang") === "zh" ? "zh" : "en"}
                 openReport={() => {}}
                 exit={exit}
             />

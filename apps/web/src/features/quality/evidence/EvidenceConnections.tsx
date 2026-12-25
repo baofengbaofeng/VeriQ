@@ -17,7 +17,8 @@ import { useAction } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { pageQueryString } from "../../../lib/page-query";
 import icons from "../../../styles/admin-icons.svg?no-inline";
-import { request } from "../../../transport/api";
+import { ApiError, request } from "../../../transport/api";
+import { qualityEvidenceMessages } from "./messages";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { CloudResourceAdapter } from "../../resources/adapters";
 import { EvidenceConnectionDialog } from "./EvidenceConnectionDialog";
@@ -207,6 +208,28 @@ function EvidencePolicy({ path, signal, archived }: { path: string; signal: Abor
     );
 }
 
+// The upstream response may contain a URL, credentials or log content. Only
+// translate known check errors and public connection metadata.
+function checkFailure(connection: EvidenceConnection, error: unknown) {
+    if (!(error instanceof ApiError)) return tx("Check NETWORK");
+    const code = error.code;
+    const specific = "Check " + code;
+    if (Object.hasOwn(qualityEvidenceMessages, specific)) return tx(specific);
+    if (code === "EVIDENCE_TARGET_NOT_APPROVED" && connection.kind !== "DATABASE") {
+        return tx("Check TARGET");
+    }
+    if (error.status === 401) return tx("Check SESSION");
+    if (error.status === 403) return tx("Check PERMISSION");
+    if (error.status === 404) return tx("Check MISSING");
+    if (error.status === 409) return tx("Check CHANGED");
+    if (error.status === 422) return tx("Check SETTINGS");
+    if (error.status === 429 || error.status === 503) return tx("Check BUSY");
+    if (error.status === 504) return tx("Check EVIDENCE_CHECK_TIMEOUT");
+    if (["EVIDENCE_SOURCE_UNAVAILABLE", "DATABASE_EVIDENCE_UNAVAILABLE", "SOURCE_UNAVAILABLE"].includes(code))
+        return tx("Check source " + connection.kind);
+    return tx("Check UNKNOWN");
+}
+
 function ConnectionList({
     sectionId,
     path,
@@ -283,7 +306,12 @@ function ConnectionList({
                         : tx("Connection check passed."),
                 );
             },
-            { signal, waitingFrom: trigger, dismissible: false },
+            {
+                signal,
+                waitingFrom: trigger,
+                dismissible: false,
+                failureMessage: (error) => checkFailure(connection, error),
+            },
         );
     };
 

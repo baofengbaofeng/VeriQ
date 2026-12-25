@@ -1,5 +1,6 @@
 import { requirePresent } from "@veriq/contracts/required";
-import { writableDatasetField, type ResourceDocumentV1 } from "@veriq/contracts";
+import type { ResourceDocumentV1 } from "@veriq/contracts";
+import { writableDatasetField } from "@veriq/web/adapters";
 import type { RecordingCandidate, RecordingTable } from "../../../shared/recording";
 import type { RecordingDraft } from "./draft-model";
 import type { PublishedVersion } from "./workspace-data";

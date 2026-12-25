@@ -1,0 +1,70 @@
+.vq-revision-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 22px;
+}
+
+.vq-revision-picker {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+}
+
+table.vq-revision-comparison {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.vq-revision-comparison col:first-child {
+    width: 132px;
+}
+
+:root table.vq-revision-comparison[data-vq-table] > tbody > tr > :is(th, td) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: transparent;
+}
+
+.vq-revision-comparison tbody tr[data-changed] {
+    background-color: var(--vq-brand-soft);
+}
+
+.vq-revision-comparison tbody tr:first-child td {
+    font-weight: 600;
+}
+
+.vq-profile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+}
+.vq-profile-actions > :first-child:not(button) {
+    flex: 1;
+    min-width: 160px;
+}
+.vq-profile-fields,
+.vq-profile-review {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.vq-profile-fields > * {
+    min-width: 0;
+}
+.vq-profile-wide {
+    grid-column: 1 / -1;
+}
+.vq-profile-review {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.vq-profile-row {
+    display: contents;
+}
+.vq-profile-row[data-changed] > :last-child {
+    font-weight: 600;
+}

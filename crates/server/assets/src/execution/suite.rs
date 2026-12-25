@@ -30,14 +30,14 @@ async fn members(db: &mut Db, w: i64, suite: &Case) -> Result<BTreeMap<String, M
     checked(!documents.is_empty() && documents.len() <= 1000, INVALID)?;
     let keys: Vec<_> = documents.keys().copied().collect();
     let rows=query("SELECT p.id AS publication,p.public_id,v.id,q.source_hash,d.document_hash
-        FROM publications p JOIN resource_versions v ON v.workspace_id=p.workspace_id AND v.public_id=p.public_id
-        JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
-        JOIN draft_validations q ON q.id=v.validation_id AND q.workspace_id=v.workspace_id AND q.compilation_id=p.compilation_id
-        JOIN authoring_drafts d ON d.id=q.draft_id AND d.workspace_id=q.workspace_id
+        FROM veriq_publications p JOIN veriq_resource_versions v ON v.workspace_id=p.workspace_id AND v.public_id=p.public_id
+        JOIN veriq_authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
+        JOIN veriq_draft_validations q ON q.id=v.validation_id AND q.workspace_id=v.workspace_id AND q.compilation_id=p.compilation_id
+        JOIN veriq_authoring_drafts d ON d.id=q.draft_id AND d.workspace_id=q.workspace_id
         WHERE p.workspace_id=? AND r.kind='CASE' AND p.deleted=0 AND v.deleted=0 AND r.deleted=0 AND r.archived=0 AND q.deleted=0 AND d.deleted=0
         AND p.public_id IN (SELECT vid FROM JSON_TABLE(?,'$[*]' COLUMNS(vid VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) AS selected)
         AND UNHEX(SHA2(p.script,256))=p.digest AND JSON_CONTAINS(p.inventory,'true','$.editor') ORDER BY p.id FOR SHARE")
-        .bind(w).bind(json!(keys)).fetch_all(db).await?;
+        .bind(w).bind(json!(keys)).fetch_all(&mut *db).await?;
     checked(rows.len() == keys.len(), CONFLICT)?;
     let mut members = BTreeMap::new();
     for row in rows {
@@ -47,7 +47,22 @@ async fn members(db: &mut Db, w: i64, suite: &Case) -> Result<BTreeMap<String, M
             doc["sha256"] == hex::encode(row.try_get::<Vec<u8>, _>("document_hash")?),
             CONFLICT,
         )?;
-        let source = json!({"sourceHash":hex::encode(row.try_get::<Vec<u8>,_>("source_hash")?),"assets":[doc]});
+        // Only a member's own flow dependencies may contribute file grants.
+        let source = if doc["document"]["steps"]
+            .as_array()
+            .is_some_and(|steps| steps.iter().any(|s| s["action"] == "callFlow"))
+        {
+            let case = load(db, w, row.try_get("publication")?)
+                .await?
+                .ok_or(CONFLICT)?;
+            checked(
+                case.source["sourceHash"] == hex::encode(row.try_get::<Vec<u8>, _>("source_hash")?),
+                CONFLICT,
+            )?;
+            case.source
+        } else {
+            json!({"sourceHash":hex::encode(row.try_get::<Vec<u8>,_>("source_hash")?),"assets":[doc]})
+        };
         members.insert(
             public.clone(),
             Member {

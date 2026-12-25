@@ -392,6 +392,9 @@ for (const [index, [source, category]] of malformedHtml.entries()) {
 
 test("tracked HTML preserves guide ranges and fixture digests", async () => {
     const expected = {
+        // The Tauri callback template has script and style placeholders filled by the host.
+        "apps/desktop/src-tauri/src/auth/callback.html":
+            "b5020dc24fd0120b36b9a81570098c2c7ef79d94113078b248171e7d75d1ee7d",
         "apps/desktop/tests/renderer-feedback.html": "bdd503b71e0f262d07b8bcb3e1727ce87b118f7479444d573911e3b2d549ead2",
         "apps/web/tests/agent-strict-fixture.html": "d7a8c188fddbc1f6e9a721ccb0889cdd140a77c37a8809a1ebf0e38084f8868d",
         "apps/web/tests/desktop-notifications-fixture.html":
@@ -429,7 +432,12 @@ test("tracked HTML preserves guide ranges and fixture digests", async () => {
         const raw = fs.readFileSync(join(root, path));
         assert.ok(raw.length > 0);
         assert.equal(createHash("sha256").update(raw).digest("hex"), digest);
-        assert.deepEqual(commentRanges(raw, "html", path), []);
+        if (path === "apps/desktop/src-tauri/src/auth/callback.html") {
+            assert.ok(raw.toString().includes("<script>{script}</script>"));
+            assert.throws(() => commentRanges(raw, "html", path), /Unsupported inline script/);
+        } else {
+            assert.deepEqual(commentRanges(raw, "html", path), []);
+        }
     }
 });
 

@@ -63,10 +63,6 @@
     white-space: nowrap;
 }
 
-/*
- * The action group does not rely on global adjacent-button margins; the drawer and reset delivery areas
- * can pack tightly, and table actions stay on one row for horizontal scanning.
- */
 .vq-admin-user-actions {
     display: flex;
     align-items: center;
@@ -133,24 +129,4 @@
 
 .vq-admin-user-create .vq-admin-user-actions {
     justify-content: flex-end;
-}
-
-.vq-admin-reset-link {
-    margin: 0 0 12px;
-    padding: 12px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
-}
-
-.vq-admin-reset-link :is(h2, p) {
-    margin: 0 0 6px;
-}
-
-.vq-admin-reset-link .vq-admin-user-actions {
-    flex-wrap: wrap;
-}
-
-.vq-admin-reset-link input {
-    flex: 1 1 15rem;
 }

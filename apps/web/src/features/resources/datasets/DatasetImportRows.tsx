@@ -11,6 +11,7 @@ import type { DataRowV2, DatasetV2 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../../components/Select";
 import { SearchCombobox } from "../../../components/SearchCombobox";
 import { Button } from "../../../components/Button";
+import { useOperationFeedback } from "../../../components/operation-feedback";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import {
     isIdentifierField,
@@ -33,9 +34,11 @@ import {
     datasetImportLimit,
     parseDatasetImport,
     renameDatasetImportField,
+    type DatasetImportIssue,
     type DatasetImportPlan,
     type DatasetImportResult,
 } from "./dataset-import";
+import { datasetTypeLabel } from "./field-type";
 
 const acceptedFile = { CSV: ".csv", JSON: ".json", EXCEL: ".xlsx" };
 type FileFormat = keyof typeof acceptedFile;
@@ -43,6 +46,21 @@ type ImportFormat = FileFormat | "TEXT";
 type ImportSource = { file: File; format: FileFormat } | { text: string; format: Exclude<ImportFormat, "EXCEL"> };
 const formatOptions = ["CSV", "JSON", "EXCEL", "TEXT"] as const;
 const importSizeMiB = datasetImportLimit / (1024 * 1024);
+
+function ImportIssues({ issues, inline = false }: { issues: DatasetImportIssue[]; inline?: boolean }) {
+    const messages = new Set(
+        issues.map(({ row, field, code }) =>
+            [row, field, code === "FIELD_NAME_TOO_LONG" ? tx("Correct overlong import field") : code].join(" · "),
+        ),
+    );
+    return (
+        <ul role={inline ? "alert" : undefined}>
+            {[...messages].map((message) => (
+                <li key={message}>{message}</li>
+            ))}
+        </ul>
+    );
+}
 
 function readImportFile(file: File, signal: AbortSignal, progress: (value: number) => void) {
     return new Promise<ArrayBuffer>((resolve, reject) => {
@@ -67,7 +85,6 @@ type ImportPreviewRow = { row: DataRowV2; index: number };
 type ImportMapping = DatasetImportPlan["columns"][number];
 type ImportPreviewColumn = TableExportColumn<ImportPreviewRow> & {
     id: string;
-    source: string;
     mapping?: ImportMapping;
 };
 
@@ -127,7 +144,7 @@ function ImportColumnName({
 }) {
     const [name, setName] = useState(mapping.field);
     const [invalid, setInvalid] = useState(false);
-    const editor = useRef<HTMLDivElement>(null);
+    const editor = useRef<HTMLFieldSetElement>(null);
     const input = useRef<HTMLInputElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const restoreFocus = useRef(false);
@@ -168,14 +185,28 @@ function ImportColumnName({
         }
     }
     return editing ? (
-        <div
+        <fieldset
             ref={editor}
+            aria-label={tx("Dataset field")}
             className="vq-dataset-import-column-editor vq-field"
             data-invalid={invalid ? "true" : undefined}
+            onBlur={(event) => {
+                const group = event.currentTarget;
+                if (busy || group.contains(event.relatedTarget)) return;
+                // Let Tab reach its destination before removing the focused control inside a Sheet.
+                requestAnimationFrame(() => {
+                    if (editor.current === group && !group.contains(document.activeElement)) onClose();
+                });
+            }}
+            onMouseDown={(event) => {
+                // Keep focus inside the editor until click, even when the browser doesn't focus buttons.
+                if (event.target instanceof Element && event.target.closest("button")) event.preventDefault();
+            }}
         >
             <input
                 ref={input}
                 value={name}
+                size={Math.max(1, name.length)}
                 disabled={busy}
                 aria-label={tx("Dataset field")}
                 aria-invalid={invalid || undefined}
@@ -215,13 +246,14 @@ function ImportColumnName({
                     <span aria-hidden="true">×</span>
                 </button>
             </Tooltip>
-        </div>
+        </fieldset>
     ) : (
         <button
             ref={trigger}
             type="button"
             className="vq-dataset-import-column-name"
             disabled={busy}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
                 setName(mapping.field);
                 setInvalid(false);
@@ -273,7 +305,6 @@ function ImportRowPreview({
     const fixedColumns: ImportPreviewColumn[] = [
         {
             id: "key",
-            source: plan ? (plan.rowKey ?? "") : "key",
             label: tx("数据行 Key / Row key"),
             value: ({ row }) => row.key,
         },
@@ -282,13 +313,11 @@ function ImportRowPreview({
         fixedColumns.push(
             {
                 id: "parent",
-                source: plan?.tree?.parentKey ?? "parentKey",
                 label: tx("Parent node"),
                 value: ({ row }) => ("parentKey" in row ? row.parentKey : undefined),
             },
             {
                 id: "order",
-                source: plan?.tree ? (plan.tree.order ?? "") : "order",
                 label: tx("Sibling order"),
                 value: ({ row }) => ("order" in row ? row.order : undefined),
             },
@@ -298,7 +327,6 @@ function ImportRowPreview({
         const { field } = mapping;
         return {
             id: `field:${mapping.header}`,
-            source: mapping.header,
             label: field,
             mapping,
             value: ({ row }) => {
@@ -386,13 +414,6 @@ function ImportRowPreview({
                 <Table aria-label={tx("Import preview")}>
                     <thead>
                         <tr>
-                            {columns.map(({ id, source }) => (
-                                <th key={id} scope="col">
-                                    {source}
-                                </th>
-                            ))}
-                        </tr>
-                        <tr>
                             {columns.map(({ id, label, mapping }) => (
                                 <th key={id} scope="col">
                                     {mapping ? (
@@ -419,7 +440,7 @@ function ImportRowPreview({
                                                     }}
                                                 />
                                             )}{" "}
-                                            <span>({mapping.type})</span>
+                                            <span>({datasetTypeLabel(mapping.type)})</span>
                                         </div>
                                     ) : (
                                         label
@@ -495,6 +516,8 @@ export function ImportRows({
     const guidanceId = useId();
     const uploadHintId = useId();
     const formatLabel = tx("Import format");
+    const { showFailure } = useOperationFeedback();
+    const chooseFile = useRef<HTMLButtonElement>(null);
     const transport = useTemporaryTableTransport();
     const previewRequest = useRef<AbortController>();
     const textTimer = useRef<number>();
@@ -547,15 +570,15 @@ export function ImportRows({
         clear();
         setSelectedFile(undefined);
         if (standalone && format === "EXCEL" && files.length === 1 && /\.xls$/iu.test(file.name)) {
-            setError(tx("For .xls files, save as .xlsx or export as CSV"));
+            showFailure(tx("For .xls files, save as .xlsx or export as CSV"), chooseFile.current);
             return;
         }
         if (files.length !== 1 || !file.name.toLowerCase().endsWith(extension)) {
-            setError(tx("Choose one {{extension}} file.", { extension }));
+            showFailure(tx("Choose one {{extension}} file.", { extension }), chooseFile.current);
             return;
         }
         if (file.size > datasetImportLimit) {
-            setError("DATASET_SIZE_LIMIT");
+            showFailure("DATASET_SIZE_LIMIT", chooseFile.current);
             return;
         }
         setSelectedFile(file);
@@ -607,7 +630,7 @@ export function ImportRows({
                         contents = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
                     } catch (error) {
                         if (!(error instanceof TypeError)) throw error;
-                        setError(tx("Save the file as UTF-8 and try again."));
+                        showFailure(tx("Save the file as UTF-8 and try again."), chooseFile.current);
                         return;
                     }
                     if (!standalone) setText(contents);
@@ -638,9 +661,23 @@ export function ImportRows({
                 );
                 if (decision.issues.length) candidate = { rows: [], issues: decision.issues };
             }
-            if (!signal.aborted) setPreview({ baseline, result: candidate });
+            if (signal.aborted) return;
+            // A file selection is a discrete action. Keep live text feedback inline while the user is typing.
+            if ("file" in source && candidate.issues.length) {
+                showFailure(
+                    candidate.issues.every((issue) => issue.code === "INVALID_EXCEL_HEADER")
+                        ? "Check the Excel header"
+                        : { text: "Check the import file", details: <ImportIssues issues={candidate.issues} /> },
+                    chooseFile.current,
+                );
+                return;
+            }
+            setPreview({ baseline, result: candidate });
         } catch (failure) {
-            if (!signal.aborted) setError(failure instanceof Error ? failure.message : "FILE_READ_FAILED");
+            if (signal.aborted) return;
+            const message = failure instanceof Error ? failure.message : "FILE_READ_FAILED";
+            if ("file" in source) showFailure(message, chooseFile.current);
+            else setError(message);
         } finally {
             if (!signal.aborted) setPending(undefined);
         }
@@ -705,213 +742,193 @@ export function ImportRows({
                 ]
                     .filter(Boolean)
                     .join(" ");
-    return (
-        <Section title={tx("Import rows")}>
-            <div className="vq-dataset-import-body">
-                <p id={guidanceId} className="vq-dataset-import-guidance">
-                    {guidance}
-                </p>
-                <div className={standalone ? "vq-dataset-import-radio-source" : "vq-dataset-import-sources"}>
-                    {standalone ? (
-                        <div
-                            className="vq-dataset-import-formats"
-                            role="radiogroup"
-                            aria-label={formatLabel}
-                            aria-describedby={guidanceId}
-                        >
-                            <div className="vq-dataset-import-options">
-                                {formatOptions.map((option) => (
-                                    <label key={option}>
-                                        <Radio
-                                            name={formatId}
-                                            value={option}
-                                            checked={format === option}
-                                            disabled={readOnly}
-                                            onChange={() => changeFormat(option)}
-                                        />
-                                        {option === "TEXT" ? tx("Text") : option === "EXCEL" ? "Excel" : option}
-                                    </label>
-                                ))}
-                            </div>
-                        </div>
-                    ) : (
-                        <label htmlFor={formatId}>
-                            {formatLabel}
-                            <Select
-                                id={formatId}
-                                aria-label={formatLabel}
-                                aria-describedby={guidanceId}
-                                appearance="default-dropdown"
-                                size="compact"
-                                disabled={readOnly}
-                                escapeClosesSelectOnly
-                                value={format}
-                                onValueChange={(value) => changeFormat(value as FileFormat)}
-                            >
-                                <SelectItem value="CSV">CSV</SelectItem>
-                                <SelectItem value="JSON">JSON</SelectItem>
-                                <SelectItem value="EXCEL">{tx("Excel (.xlsx)")}</SelectItem>
-                            </Select>
-                        </label>
-                    )}
-                    {fileExtension && (
-                        <div className="vq-dataset-import-file">
-                            {!standalone && <span>{tx("Import file")}</span>}
-                            <input
-                                key={format}
-                                {...getInputProps({
-                                    "aria-label": tx("Import file"),
-                                    disabled: readOnly,
-                                    accept: fileExtension,
-                                    hidden: true,
-                                    multiple: false,
-                                    style: undefined,
-                                })}
-                            />
-                            <fieldset
-                                {...getRootProps({
-                                    className: "vq-dataset-control-lock",
-                                    role: "group",
-                                    onDragOver: (event) => {
-                                        if (!event.dataTransfer.types.includes("Files")) return;
-                                        setDragging(true);
-                                    },
-                                    onDragLeave: (event) => {
-                                        const next = event.relatedTarget;
-                                        if (!(next instanceof Node) || !event.currentTarget.contains(next))
-                                            setDragging(false);
-                                    },
-                                })}
-                                onDragOverCapture={(event) => {
-                                    if (!isLocked() || !event.dataTransfer.types.includes("Files")) return;
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    event.dataTransfer.dropEffect = "none";
-                                    setDragging(false);
-                                }}
-                                onDropCapture={(event) => {
-                                    if (!isLocked() || !event.dataTransfer.types.includes("Files")) return;
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    setDragging(false);
-                                }}
-                            >
-                                <button
-                                    type="button"
-                                    className="vq-dataset-dropzone"
-                                    data-dragging={dragging || undefined}
-                                    aria-label={tx("Choose import file")}
-                                    aria-describedby={uploadHintId}
-                                    disabled={readOnly}
-                                    onClick={open}
-                                >
-                                    <span className="vq-dataset-upload-icon">
-                                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
-                                            <path
-                                                d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"
-                                                stroke="currentColor"
-                                                strokeWidth="1.5"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                            />
-                                        </svg>
-                                    </span>
-                                    <span
-                                        className="vq-dataset-upload-title"
-                                        data-selected={!!selectedFile || undefined}
-                                        aria-live="polite"
-                                    >
-                                        {selectedFile?.name ?? tx("Drop a file here or browse")}
-                                    </span>
-                                    <span id={uploadHintId} className="vq-dataset-upload-hint">
-                                        {tx("{{extension}} file · up to {{size}} MiB", {
-                                            extension: fileExtension,
-                                            size: importSizeMiB,
-                                        })}
-                                    </span>
-                                </button>
-                                {fileProgress !== undefined && (
-                                    <div className="vq-dataset-upload-progress" data-filled={fileProgress >= 60}>
-                                        <progress
-                                            aria-label={tx("Import file progress")}
-                                            value={fileProgress}
-                                            max={100}
-                                        />
-                                        <span aria-hidden="true">{fileProgress}%</span>
-                                    </div>
-                                )}
-                            </fieldset>
-                        </div>
-                    )}
-                </div>
-                {(format === "TEXT" || (!standalone && format !== "EXCEL")) && (
-                    <label className="vq-dataset-import-text">
-                        {!standalone && tx("Import text")}
-                        <textarea
-                            ref={textarea}
-                            disabled={readOnly}
-                            aria-label={tx("Import text")}
-                            aria-describedby={guidanceId}
-                            value={text}
-                            onChange={(e) => {
-                                const contents = e.target.value;
-                                clear();
-                                setSelectedFile(undefined);
-                                setText(contents);
-                                scheduleTextPreview(contents, format);
-                            }}
-                        />
-                    </label>
-                )}
-                {pending === "preview" && (fileProgress === undefined || fileProgress === 100) && (
-                    <Spinner label={tx("Checking import…")} size="compact" />
-                )}
-                {error && <p role="alert">{error}</p>}
-                {result &&
-                    (result.issues.length ? (
-                        <ul role="alert">
-                            {[
-                                ...new Set(
-                                    result.issues.map((issue) =>
-                                        [
-                                            issue.row,
-                                            issue.field,
-                                            issue.code === "FIELD_NAME_TOO_LONG"
-                                                ? tx("Correct overlong import field")
-                                                : issue.code,
-                                        ].join(" · "),
-                                    ),
-                                ),
-                            ].map((message) => (
-                                <li key={message}>{message}</li>
+    const body = (
+        <div className="vq-dataset-import-body">
+            <p id={guidanceId} className="vq-dataset-import-guidance">
+                {guidance}
+            </p>
+            <div className={standalone ? "vq-dataset-import-radio-source" : "vq-dataset-import-sources"}>
+                {standalone ? (
+                    <div
+                        className="vq-dataset-import-formats"
+                        role="radiogroup"
+                        aria-label={formatLabel}
+                        aria-describedby={guidanceId}
+                    >
+                        <div className="vq-dataset-import-options">
+                            {formatOptions.map((option) => (
+                                <label key={option}>
+                                    <Radio
+                                        name={formatId}
+                                        value={option}
+                                        checked={format === option}
+                                        disabled={readOnly}
+                                        onChange={() => changeFormat(option)}
+                                    />
+                                    {option === "TEXT" ? tx("Text") : option === "EXCEL" ? "Excel" : option}
+                                </label>
                             ))}
-                        </ul>
-                    ) : (
-                        <>
-                            {result.plan && <ImportPlanNotes plan={result.plan} />}
-                            <ImportRowPreview
-                                rows={result.rows}
-                                plan={result.plan}
-                                fields={dataset.fields}
-                                tree={dataset.shape === "TREE"}
-                                allowTableExport={allowTableExport && !readOnly}
-                                readOnly={readOnly}
-                                renaming={pending === "rename"}
-                                onRename={renameField}
-                                editing={editingColumn}
-                                setEditing={setEditingColumn}
-                            />
-                        </>
-                    ))}
-                {draftActions ? (
-                    <div className="vq-actions vq-dataset-draft-actions vq-dataset-import-actions">
-                        {applyButton}
-                        {draftActions}
+                        </div>
                     </div>
                 ) : (
-                    <div className="vq-dataset-import-actions">{applyButton}</div>
+                    <label htmlFor={formatId}>
+                        {formatLabel}
+                        <Select
+                            id={formatId}
+                            aria-label={formatLabel}
+                            aria-describedby={guidanceId}
+                            appearance="default-dropdown"
+                            size="compact"
+                            disabled={readOnly}
+                            escapeClosesSelectOnly
+                            value={format}
+                            onValueChange={(value) => changeFormat(value as FileFormat)}
+                        >
+                            <SelectItem value="CSV">CSV</SelectItem>
+                            <SelectItem value="JSON">JSON</SelectItem>
+                            <SelectItem value="EXCEL">{tx("Excel (.xlsx)")}</SelectItem>
+                        </Select>
+                    </label>
+                )}
+                {fileExtension && (
+                    <div className="vq-dataset-import-file">
+                        {!standalone && <span>{tx("Import file")}</span>}
+                        <input
+                            key={format}
+                            {...getInputProps({
+                                "aria-label": tx("Import file"),
+                                disabled: readOnly,
+                                accept: fileExtension,
+                                hidden: true,
+                                multiple: false,
+                                style: undefined,
+                            })}
+                        />
+                        <fieldset
+                            {...getRootProps({
+                                className: "vq-dataset-control-lock",
+                                role: "group",
+                                onDragOver: (event) => {
+                                    if (!event.dataTransfer.types.includes("Files")) return;
+                                    setDragging(true);
+                                },
+                                onDragLeave: (event) => {
+                                    const next = event.relatedTarget;
+                                    if (!(next instanceof Node) || !event.currentTarget.contains(next))
+                                        setDragging(false);
+                                },
+                            })}
+                            onDragOverCapture={(event) => {
+                                if (!isLocked() || !event.dataTransfer.types.includes("Files")) return;
+                                event.preventDefault();
+                                event.stopPropagation();
+                                event.dataTransfer.dropEffect = "none";
+                                setDragging(false);
+                            }}
+                            onDropCapture={(event) => {
+                                if (!isLocked() || !event.dataTransfer.types.includes("Files")) return;
+                                event.preventDefault();
+                                event.stopPropagation();
+                                setDragging(false);
+                            }}
+                        >
+                            <button
+                                ref={chooseFile}
+                                type="button"
+                                className="vq-dataset-dropzone"
+                                data-dragging={dragging || undefined}
+                                aria-label={tx("Choose import file")}
+                                aria-describedby={uploadHintId}
+                                disabled={readOnly}
+                                onClick={open}
+                            >
+                                <span className="vq-dataset-upload-icon">
+                                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
+                                        <path
+                                            d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"
+                                            stroke="currentColor"
+                                            strokeWidth="1.5"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                        />
+                                    </svg>
+                                </span>
+                                <span
+                                    className="vq-dataset-upload-title"
+                                    data-selected={!!selectedFile || undefined}
+                                    aria-live="polite"
+                                >
+                                    {selectedFile?.name ?? tx("Drop a file here or browse")}
+                                </span>
+                                <span id={uploadHintId} className="vq-dataset-upload-hint">
+                                    {tx("{{extension}} file · up to {{size}} MiB", {
+                                        extension: fileExtension,
+                                        size: importSizeMiB,
+                                    })}
+                                </span>
+                            </button>
+                            {fileProgress !== undefined && (
+                                <div className="vq-dataset-upload-progress" data-filled={fileProgress >= 60}>
+                                    <progress aria-label={tx("Import file progress")} value={fileProgress} max={100} />
+                                    <span aria-hidden="true">{fileProgress}%</span>
+                                </div>
+                            )}
+                        </fieldset>
+                    </div>
                 )}
             </div>
-        </Section>
+            {(format === "TEXT" || (!standalone && format !== "EXCEL")) && (
+                <label className="vq-dataset-import-text">
+                    {!standalone && tx("Import text")}
+                    <textarea
+                        ref={textarea}
+                        disabled={readOnly}
+                        aria-label={tx("Import text")}
+                        aria-describedby={guidanceId}
+                        value={text}
+                        onChange={(e) => {
+                            const contents = e.target.value;
+                            clear();
+                            setSelectedFile(undefined);
+                            setText(contents);
+                            scheduleTextPreview(contents, format);
+                        }}
+                    />
+                </label>
+            )}
+            {pending === "preview" && (fileProgress === undefined || fileProgress === 100) && (
+                <Spinner label={tx("Checking import…")} size="compact" />
+            )}
+            {error && <p role="alert">{error}</p>}
+            {result &&
+                (result.issues.length ? (
+                    <ImportIssues issues={result.issues} inline />
+                ) : (
+                    <>
+                        {result.plan && <ImportPlanNotes plan={result.plan} />}
+                        <ImportRowPreview
+                            rows={result.rows}
+                            plan={result.plan}
+                            fields={dataset.fields}
+                            tree={dataset.shape === "TREE"}
+                            allowTableExport={allowTableExport && !readOnly}
+                            readOnly={readOnly}
+                            renaming={pending === "rename"}
+                            onRename={renameField}
+                            editing={editingColumn}
+                            setEditing={setEditingColumn}
+                        />
+                    </>
+                ))}
+            {draftActions ? (
+                <div className="vq-actions vq-dataset-draft-actions vq-dataset-import-actions">
+                    {applyButton}
+                    {draftActions}
+                </div>
+            ) : (
+                <div className="vq-dataset-import-actions">{applyButton}</div>
+            )}
+        </div>
     );
+    return standalone ? body : <Section title={tx("Import rows")}>{body}</Section>;
 }

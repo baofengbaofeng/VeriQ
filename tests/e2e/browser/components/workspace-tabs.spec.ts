@@ -29,7 +29,7 @@ async function expectCompactSidebar(sidebar: Locator) {
 
     const nav = sidebar.getByRole("navigation");
     await expect(nav.getByText(/^(Menu|菜单)$/u)).toHaveCount(0);
-    await expect(nav).toHaveCSS("font-size", "14px");
+    await expect(nav).toHaveCSS("font-size", "12px");
     await expect(sidebar.locator(".vq-user-name")).toHaveCSS("font-size", "12px");
     const labels = nav.locator(".vq-nav-item > span:visible, .vq-nav-sub:visible > span");
     expect(await labels.count()).toBeGreaterThan(15);
@@ -47,7 +47,7 @@ async function expectCompactSidebar(sidebar: Locator) {
                 const left = Math.max(itemBounds.left, navBounds.left);
                 const right = Math.min(itemBounds.right, navBounds.right);
                 return (
-                    getComputedStyle(label).fontSize !== (label.closest(".vq-nav-sub") ? "12px" : "14px") ||
+                    getComputedStyle(label).fontSize !== "12px" ||
                     boxes.length !== 1 ||
                     boxes.some((box) => box.left < left - 0.5 || box.right > right + 0.5)
                 );
@@ -535,7 +535,10 @@ test("execution environments link to Workspace authentication and credentials", 
     const authenticationTab = page.getByRole("tab", { name: "Authentication and credentials" });
     await memberTab.click();
     await expect(memberTab).toHaveAttribute("aria-selected", "true");
+    const attachments = page.getByRole("tab", { name: "Attachment library", exact: true });
     await memberTab.press("ArrowRight");
+    await expect(attachments).toBeFocused();
+    await attachments.press("ArrowRight");
     await expect(authenticationTab).toBeFocused();
     await authenticationTab.press("Enter");
     await expect(page).toHaveURL("/workspaces?tab=auth-credentials");
@@ -640,6 +643,51 @@ test("Workspace viewers can open the credential tab without loading identity sum
     }
 });
 
+test("workspace attachment history preserves earlier uploads and cleans up unused versions", async ({ page }) => {
+    await installed(page);
+    await editorScope(page, `files-${randomUUID()}`, "/workspaces?tab=attachments");
+    await page.getByRole("tab", { name: "Attachment library", exact: true }).click();
+    const table = page.getByRole("table", { name: "Attachment library", exact: true });
+    const row = table.getByRole("row").filter({ hasText: "example.txt" });
+    for (const [label, value] of [
+        ["Upload attachment", "first"],
+        ["Upload new version", "second"],
+    ] as const) {
+        await (value === "first" ? page : row).getByRole("button", { name: label, exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: label, exact: true });
+        await dialog.locator('input[type="file"]').setInputFiles({
+            name: "example.txt",
+            mimeType: "text/plain",
+            buffer: Buffer.from(value),
+        });
+        await expect(dialog.getByRole("button", { name: "Attachment preview" })).toHaveCount(0);
+        await dialog.getByRole("button", { name: label, exact: true }).click();
+        await acknowledgeOperation(page, "File uploaded");
+        await expect(row).toHaveCount(1);
+    }
+    await expect(row.getByText("V2", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: "Version history" }).click();
+    const history = page.getByRole("dialog", { name: "Version history" });
+    const original = history.getByRole("row").filter({ hasText: "V1" });
+    const preview = original.getByRole("button", { name: "Attachment preview" });
+    await preview.click();
+    await expect(page.getByRole("dialog").last()).toContainText("first");
+    await page.keyboard.press("Escape");
+    await expect(preview).toBeFocused();
+    const download = page.waitForEvent("download");
+    await original.getByRole("link", { name: "Download", exact: true }).click();
+    const stream = await (await download).createReadStream();
+    let content = "";
+    for await (const chunk of stream) content += chunk.toString();
+    expect(content).toBe("first");
+    await history.getByRole("button", { name: "Close", exact: true }).click();
+    const cleanup = "Clean up unused file";
+    await row.getByRole("button", { name: cleanup }).click();
+    await page.getByRole("dialog", { name: cleanup }).getByRole("button", { name: cleanup }).click();
+    await acknowledgeOperation(page, "Unused file removed");
+    await expect(table.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
+});
+
 /**
  * Use the workspace settings directory, write forms, and confirmation dialog to maintain a disabled provider,
  * and verify that the separate AI page consumes only the same saved configuration.
@@ -662,6 +710,7 @@ test("workspace settings tabs isolate member management and provider configurati
     await expect(tabs.getByRole("tab")).toHaveText([
         "Basic information",
         "Members",
+        "Attachment library",
         "Authentication and credentials",
         "AI providers",
         "Agent settings",
@@ -799,11 +848,15 @@ test("workspace settings tabs isolate member management and provider configurati
         expect(listed.status()).toBe(200);
         const items: { id: string; name: string; enabled: boolean }[] = (await listed.json()).items;
         expect(items.map((item) => [item.id, item.name, item.enabled])).toEqual([[id, name, false]]);
-        const label = `${name} · Disabled`;
-        await expect(aiPicker).toContainText(label);
+        const label = `${name} Disabled`;
+        await expect(aiPicker).toContainText(`${name} · Disabled`);
         await aiPicker.click();
-        await expect(page.getByRole("option", { name: label, exact: true })).toHaveAttribute("aria-selected", "true");
+        const selected = page.getByRole("option", { name: label, exact: true });
+        await expect(selected).toHaveAttribute("aria-selected", "true");
+        await expect(selected).toBeFocused();
         await page.keyboard.press("Escape");
+        await expect(page.getByRole("listbox")).toHaveCount(0);
+        await expect(aiPicker).toBeFocused();
     };
     await openAiSection(page, "history");
     await expect(page.getByRole("region", { name: "Call history" })).toBeVisible();

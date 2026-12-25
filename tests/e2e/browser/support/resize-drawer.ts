@@ -20,5 +20,5 @@ export async function resizeDrawer(drawer: Locator, size: "wide" | "narrow") {
     }
     const pushed = await drawer.evaluate((element) => element.classList.contains("vq-sheet-push"));
     const maximum = pushed && viewport.width >= 1920 ? viewport.width - 1280 : viewport.width;
-    await expect(drawer).toHaveCSS("width", (size === "wide" ? maximum : 375) + "px");
+    await expect(drawer).toHaveCSS("width", (size === "wide" ? maximum : 425) + "px");
 }

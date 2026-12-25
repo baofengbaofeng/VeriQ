@@ -58,7 +58,6 @@ export function AuditFilterDialog({
     workspaceName,
     value,
     signal,
-    timeZone,
     onApply,
     onClose,
     onClearDates,
@@ -68,7 +67,6 @@ export function AuditFilterDialog({
     workspaceName?: string;
     value: AuditFilters;
     signal?: AbortSignal;
-    timeZone: string;
     onApply: (value: AuditFilters) => void;
     onClose: () => void;
     onClearDates: () => void;
@@ -176,7 +174,7 @@ export function AuditFilterDialog({
                     </Field>
                 </div>
                 <FilterDateRange
-                    label={tx("Audit date range ({{timeZone}})", { timeZone })}
+                    label={tx("Audit date range")}
                     startDate={draft.startDate}
                     endDate={draft.endDate}
                     onStartChange={(date) => changeDate("startDate", date)}

@@ -16,6 +16,8 @@ const purposes = [
     "BOUNDARY_SUGGESTION",
     "FAILURE_ANALYSIS",
     "CONNECTION_TEST",
+    "AGENT_CHAT",
+    "AGENT_TASK",
     "REQUIREMENT_PARSE",
 ] as const;
 const statuses = ["RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"] as const;
@@ -51,14 +53,12 @@ export function AiHistoryFilterDialog({
     value,
     workspaceId,
     signal,
-    timeZone,
     onApply,
     onClose,
 }: {
     value: AiHistoryFilters;
     workspaceId: string;
     signal: AbortSignal;
-    timeZone: string;
     onApply: (value: AiHistoryFilters) => void;
     onClose: () => void;
 }) {
@@ -132,22 +132,20 @@ export function AiHistoryFilterDialog({
                             (await workspaceApi.members(workspaceId, { userId, size: 1 }, request)).items[0]
                         }
                         rowId={(row) => row.userId}
-                        rowLabel={(row) => {
-                            const identity =
-                                row.displayName && row.displayName !== row.email
-                                    ? `${row.displayName} · ${row.email}`
-                                    : row.email;
-                            return row.userDisabled || row.status !== "ACTIVE"
-                                ? `${identity} · ${t("disabled")}`
-                                : identity;
-                        }}
+                        singleLineOptions
+                        columnHeaders={[tx("Display name"), tx("Email"), tx("Status")]}
+                        rowColumns={(row) => [
+                            row.displayName && row.displayName !== row.email ? row.displayName : "",
+                            row.email,
+                            row.userDisabled || row.status !== "ACTIVE" ? t("disabled") : "",
+                        ]}
                         onChange={(actorId) => set("actorId", actorId)}
                         signal={signal}
                         portal
                     />
                 </Field>
                 <FilterDateRange
-                    label={t("callDateRange", { timeZone })}
+                    label={t("callDateRange")}
                     startDate={draft.startDate}
                     endDate={draft.endDate}
                     onStartChange={(date) => set("startDate", date)}

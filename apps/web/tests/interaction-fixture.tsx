@@ -30,6 +30,7 @@ import { Field } from "../src/components/Field";
 import { Input, Textarea } from "../src/components/Input";
 import { Select, SelectItem } from "../src/components/Select";
 import { Sheet } from "../src/components/Sheet";
+import { StatusTag } from "../src/components/StatusTag";
 import { TableActionCell, TableActionHeader } from "../src/components/TableActions";
 import { AgentPreferences } from "../src/features/agent/AgentPreferences";
 import { CloudAgentAdapter } from "../src/features/agent/adapters";
@@ -179,13 +180,30 @@ const markdownMessages = Array.from({ length: 17 }, (_, i) =>
     ["| Heading |", "|---|", "| first-" + i + " |", "", "| Heading |", "|---|", "| second-" + i + " |"].join("\n"),
 );
 function ManyTablesFixture() {
+    const [queries, setQueries] = useState(false);
     const [open, setOpen] = useState(true);
     return (
         <TemporaryTableScope workspaceId="bindings">
             <button type="button" onClick={() => setOpen(false)}>
                 Close conversation
             </button>
-            {open && markdownMessages.map((message) => <Markdown key={message}>{message}</Markdown>)}
+            {open && (
+                <>
+                    {markdownMessages.map((message) => (
+                        <Markdown key={message}>{message}</Markdown>
+                    ))}
+                    <button type="button" onClick={() => setQueries(true)}>
+                        Open temporary queries
+                    </button>
+                    {queries &&
+                        markdownMessages.map((message) => (
+                            <div key={message}>
+                                <ReceiptTable />
+                                <ReceiptTable />
+                            </div>
+                        ))}
+                </>
+            )}
         </TemporaryTableScope>
     );
 }
@@ -215,24 +233,33 @@ function HttpFixture() {
     const form = useForm({ defaultValues: { content: { document: initial } } });
     const dataset = useWatch({ control: form.control, name: "content.document" });
     const [adapter] = useState(() => new CloudResourceAdapter("bindings"));
+    const [controller] = useState(() => new AbortController());
     if (dataset.source.kind !== "HTTP") throw Error("HTTP fixture source unavailable");
     return (
         <FormProvider {...form}>
             <TemporaryTableScope workspaceId="bindings">
                 <fieldset className="vq-editor-fields">
-                    <HttpDatasetFields
-                        dataset={dataset}
-                        source={dataset.source}
-                        readOnly={params.has("readOnly")}
-                        actions={
-                            <>
-                                <button type="button">Save draft</button>
-                                <button type="button">Compile check</button>
-                                <button type="button">Publish version</button>
-                            </>
-                        }
-                        preview={(body, signal) => adapter.httpPreview("dataset", body, signal)}
-                    />
+                    <VersionSelectionScope
+                        workspaceId="bindings"
+                        adapter={adapter}
+                        signal={controller.signal}
+                        searchable
+                        filters={{ excludeArchived: true }}
+                    >
+                        <HttpDatasetFields
+                            dataset={dataset}
+                            source={dataset.source}
+                            readOnly={params.has("readOnly")}
+                            actions={
+                                <>
+                                    <button type="button">Save draft</button>
+                                    <button type="button">Compile check</button>
+                                    <button type="button">Publish version</button>
+                                </>
+                            }
+                            preview={(body, signal) => adapter.httpPreview("dataset", body, signal)}
+                        />
+                    </VersionSelectionScope>
                 </fieldset>
                 <output aria-label="HTTP dataset document">{JSON.stringify(dataset)}</output>
             </TemporaryTableScope>
@@ -493,7 +520,7 @@ function PaginationFixture() {
 function DataTableFixture({ exportAllowed }: { exportAllowed: boolean }) {
     const collection = useCollectionPage({
         queryKey: ["example-table"],
-        queryFn: async ({ pageParam, signal }): Promise<Page<{ name: string; note: string }>> => {
+        queryFn: async ({ pageParam, signal }): Promise<Page<{ name: string; note: string; badges?: string[] }>> => {
             const response = await fetch("/fixture/data-table" + pageQueryString(pageParam), { signal });
             return response.json();
         },
@@ -513,7 +540,9 @@ function DataTableFixture({ exportAllowed }: { exportAllowed: boolean }) {
                     {view.rows.map((row) => (
                         <tr key={row.name}>
                             <td>{row.name}</td>
-                            <td>{row.note}</td>
+                            <td>
+                                {row.badges?.map((label) => <StatusTag key={label}>{label}</StatusTag>) ?? row.note}
+                            </td>
                             <TableActionCell>Open</TableActionCell>
                         </tr>
                     ))}
@@ -575,7 +604,7 @@ function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
             <button type="button" onClick={() => setOpen(true)}>
                 Edit {title.toLowerCase()}
             </button>
-            <Sheet open={open} onOpenChange={setOpen} title={title} size="narrow" resizable>
+            <Sheet open={open} onOpenChange={setOpen} title={title} resizable>
                 <FormProvider {...form}>
                     <SettingsTabList
                         tabs={[{ id: "form", label: "Data (Form)", icon: "design" }]}
@@ -626,8 +655,10 @@ function InteractionFixture() {
             <Button size="regular">Regular synthetic action</Button>
             <QueryClientProvider client={queryClient}>
                 <TemporaryTableScope workspaceId="bindings">
-                    <DatasetFixture />
-                    <DatasetFixture shape="TREE" />
+                    <OperationFeedbackProvider>
+                        <DatasetFixture />
+                        <DatasetFixture shape="TREE" />
+                    </OperationFeedbackProvider>
                 </TemporaryTableScope>
             </QueryClientProvider>
             <Sheet
@@ -635,7 +666,6 @@ function InteractionFixture() {
                 onOpenChange={setOpen}
                 title="Synthetic resource"
                 description="Component regression fixture"
-                size="narrow"
                 resizable
             >
                 <p role="status">Archive confirmations: {archives}</p>
@@ -734,7 +764,7 @@ if (params.has("sample"))
     });
 if (params.has("sample"))
     content = (
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
             <OperationFeedbackProvider>
                 <HttpFixture />
             </OperationFeedbackProvider>

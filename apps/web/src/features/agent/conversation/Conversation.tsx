@@ -2,7 +2,7 @@ import { SkillPicker } from "../AgentPreferences";
 import { requirePresent } from "@veriq/contracts/required";
 import { Tooltip } from "../../../components/Tooltip";
 import { Spinner } from "../../../components/Spinner";
-import { Button, ButtonPath } from "../../../components/Button";
+import { Button } from "../../../components/Button";
 import { ActionDialog } from "../../../components/ActionDialog";
 import { hasWorkspacePermission } from "../../workspaces/workspace-access";
 import { useConversationHistory } from "./useConversationHistory";
@@ -32,10 +32,9 @@ import { ApiError } from "../../../transport/api";
 import type { Workspace } from "../../workspaces/adapters";
 import type { FormLauncher } from "../forms/workspace-forms";
 import type { ReportAdapter } from "../../reports/adapters";
-import { ToolActivity, type Step } from "./ToolActivity";
+import { ActivityChevron, ToolActivity, type Step } from "./ToolActivity";
 import { agentErrorCode, observeAgentRead, type AgentSchemas, type CloudAgentAdapter } from "../adapters";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
-import { canExportWorkspaceTable } from "../../workspaces/workspace-access";
 import { agentSubmission, clearAgentSubmission, pendingAgentConfirmationTarget } from "./retry";
 import { originalAgentContext, type AgentContext, type AgentContextSummary } from "../domain-shortcut";
 import type { AgentDraftAttachment } from "../draft-attachment";
@@ -528,6 +527,10 @@ function Thread({
         signal.throwIfAborted();
         setUpdates((previous) => new Map(previous).set(turn.id, turn));
         if (turn.status === "COMPLETED") refreshTitles();
+        if (turn.status !== "RUNNING") {
+            void cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "ai", "history"] });
+            void cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "ai", "usage"] });
+        }
         // After receiving a turn, request the server's latest history page again; older turns loaded by scrolling up
         // remain in the current message area.
         void history.refetch();
@@ -801,7 +804,6 @@ function Thread({
         );
     }
 
-    const exportAllowed = canExportWorkspaceTable(workspace) && !signal.aborted;
     const messages = (
         <>
             <AgentError error={history.error ?? current.error} retry={() => void refresh()} />
@@ -854,9 +856,7 @@ function Thread({
                             onFocus={() => setFocusedHistoryId(turn.id)}
                         >
                             <AgentUserMessage ownerName={ownerName}>
-                                {turn.text && !turn.attachmentOnly && (
-                                    <Markdown exportAllowed={exportAllowed}>{turn.text}</Markdown>
-                                )}
+                                {turn.text && !turn.attachmentOnly && <Markdown>{turn.text}</Markdown>}
                                 <AgentAttachmentList
                                     historyPath={
                                         `/api/v1/workspaces/${workspace.id}/agent/sessions/${id}` +
@@ -946,20 +946,7 @@ function Thread({
                                                         )
                                                     }
                                                 >
-                                                    <svg
-                                                        aria-hidden="true"
-                                                        width="12"
-                                                        height="12"
-                                                        viewBox="0 0 16 16"
-                                                        fill="none"
-                                                        className="vq-agent-thinking-chevron"
-                                                        data-open={thinkingOpen}
-                                                    >
-                                                        <ButtonPath
-                                                            pending={turn.status === "RUNNING"}
-                                                            d="M6 12l4-4-4-4"
-                                                        />
-                                                    </svg>
+                                                    <ActivityChevron pending={turn.status === "RUNNING"} />
                                                     {tx("Reasoning summary")}
                                                 </button>
                                                 <div
@@ -977,7 +964,6 @@ function Thread({
                                             partial={partial}
                                             running={turn.status === "RUNNING"}
                                             error={turn.errorCode ? agentProblem(turn.errorCode) : undefined}
-                                            exportAllowed={exportAllowed}
                                             completedId={turn.status === "COMPLETED" ? turn.id : undefined}
                                             focusRef={turn.id === focusTurnId ? requestedReply : undefined}
                                         />
@@ -1328,27 +1314,28 @@ function Thread({
                         {messages}
                     </section>
                 </Viewport>
-                {execute && plan && (
-                    <SkillPicker
-                        workspace={workspace.id}
-                        text={text}
-                        selected={skills}
-                        change={setSkills}
-                        onText={setText}
-                    />
-                )}
                 {execute && (plan || canStageDraft || initialSourceAttachments !== undefined || canReviewProposal) && (
                     <AgentComposer
                         onSend={send}
-                        attachments={
-                            (plan || canStageDraft) && (
-                                <AgentAttachmentPicker
-                                    disabled={busy || !modelConfigured}
-                                    reattach={reattach}
-                                    onAdd={addFiles}
-                                    labeled={!!presentation}
-                                />
-                            )
+                        tools={
+                            <>
+                                {plan && (
+                                    <SkillPicker
+                                        workspace={workspace.id}
+                                        text={text}
+                                        selected={skills}
+                                        change={setSkills}
+                                        onText={setText}
+                                    />
+                                )}
+                                {(plan || canStageDraft) && (
+                                    <AgentAttachmentPicker
+                                        disabled={busy || !modelConfigured}
+                                        reattach={reattach}
+                                        onAdd={addFiles}
+                                    />
+                                )}
+                            </>
                         }
                         actions={
                             <>
@@ -1357,7 +1344,7 @@ function Thread({
                                     disabled={busy || isConfirmation || !modelConfigured}
                                     onChange={setDelegationMode}
                                 />
-                                <AgentSend disabled={busy || !canSend} labeled={!!presentation} />
+                                <AgentSend disabled={busy || !canSend} />
                             </>
                         }
                     >

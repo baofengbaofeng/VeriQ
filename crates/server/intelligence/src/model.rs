@@ -15,8 +15,11 @@ pub(super) struct Provider {
 }
 
 pub(super) fn providers() -> Result<BTreeMap<String, Provider>> {
-    let raw = std::env::var("VERIQ_AI_PROVIDERS").unwrap_or_else(|_| "{}".to_owned());
-    let providers: BTreeMap<String, Provider> = serde_json::from_str(&raw).map_err(|_| MODEL)?;
+    let raw = veriq_settings::read("VERIQ_AI_PROVIDERS").unwrap_or_else(|_| "{}".to_owned());
+    parse_providers(&raw)
+}
+pub(super) fn parse_providers(raw: &str) -> Result<BTreeMap<String, Provider>> {
+    let providers: BTreeMap<String, Provider> = serde_json::from_str(raw).map_err(|_| MODEL)?;
     for (name, p) in &providers {
         check(
             !name.is_empty()
@@ -117,10 +120,15 @@ impl Call {
             }
         };
         let mut tx = pool.begin().await?;
-        query("SELECT id FROM ai_budgets WHERE workspace_id=? FOR UPDATE")
+        query("SELECT id FROM veriq_ai_budgets WHERE workspace_id=? FOR UPDATE")
             .bind(a.w)
             .fetch_one(&mut *tx)
             .await?;
+        let state = if veriq_settings::lock_current(&mut tx).await {
+            state
+        } else {
+            "FAILED"
+        };
         turns::settle(&mut tx, a.w, self.turn, state, output.usage).await?;
         tx.commit().await?;
         Ok(())
@@ -132,7 +140,7 @@ impl Call {
             authorize(&mut tx, token, a.w, a.user).await?.revision == a.revision,
             FORBIDDEN,
         )?;
-        query("SELECT id FROM turns WHERE id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6) FOR SHARE")
+        query("SELECT id FROM veriq_turns WHERE id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6) FOR SHARE")
             .bind(self.turn).fetch_one(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
@@ -155,6 +163,7 @@ impl Call {
             })
             .await
             .map_err(|_| MODEL)?;
+        check(veriq_settings::current().await, MODEL)?;
         let mut request=client.post(&self.provider.endpoint).json(&json!({
             "model":self.provider.model,"messages":self.messages,"max_tokens":self.limit,"stream":true,
             "stream_options":{"include_usage":true}
@@ -195,8 +204,8 @@ impl Call {
                             out.bytes <= 1024 * 1024 && delta.len() < 65536 && out.cursor <= 32768,
                             MODEL,
                         )?;
-                        let saved=query("INSERT INTO turn_events(workspace_id,turn_id,ordinal,content,created_by,updated_by)
-                            SELECT workspace_id,id,?,?,?,? FROM turns WHERE id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6)")
+                        let saved=query("INSERT INTO veriq_turn_events(workspace_id,turn_id,ordinal,content,created_by,updated_by)
+                            SELECT workspace_id,id,?,?,?,? FROM veriq_turns WHERE id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6)")
                             .bind(out.cursor).bind(delta).bind(a.user).bind(a.user).bind(self.turn).execute(pool).await?;
                         check(saved.rows_affected() == 1, STALE)?;
                     }

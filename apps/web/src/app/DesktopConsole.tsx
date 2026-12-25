@@ -1,3 +1,4 @@
+import { NavigationIcon } from "../components/NavigationIcon";
 import { clearRequestIntents } from "../lib/request-intent";
 import { requirePresent } from "@veriq/contracts/required";
 import { useQuery } from "@tanstack/react-query";
@@ -149,23 +150,12 @@ function Connected({ host, docked, change }: { host: Host; docked: boolean; chan
             current = false;
         };
     }, [selected, select, bound, retry]);
-    const controls = (
-        <div className="vq-desktop-controls">
-            <Button
-                tone="ghost"
-                onClick={() => {
-                    if (docked && pathname === "/agent") void navigate("/account");
-                    if (!docked) void navigate("/agent");
-                    change(!docked);
-                }}
-            >
-                {tx(docked ? "Web mode" : "Agent mode")}
-            </Button>
-            <Button tone="ghost" onClick={host.tools}>
-                {tx("Desktop tools")}
-            </Button>
-        </div>
-    );
+    const changeAgentMode = (enabled: boolean) => {
+        if (enabled === docked) return;
+        if (enabled) void navigate("/agent");
+        else if (pathname === "/agent") void navigate("/account");
+        change(enabled);
+    };
     const logout = () =>
         void host
             .logout()
@@ -177,7 +167,7 @@ function Connected({ host, docked, change }: { host: Host; docked: boolean; chan
             <div className="vq-desktop-retry">
                 <WorkspaceStatus />
                 <Button onClick={() => setRetry(retry + 1)}>{tx("Retry Workspaces")}</Button>
-                {controls}
+                <Button onClick={host.tools}>{tx("Desktop tools")}</Button>
             </div>
         ) : (
             <PageLoading />
@@ -195,7 +185,8 @@ function Connected({ host, docked, change }: { host: Host; docked: boolean; chan
         <DesktopHost.Provider
             value={{
                 ...adapters,
-                controls,
+                changeAgentMode,
+                tools: host.tools,
                 settings: host.settings,
                 guide: Guide,
                 resume,
@@ -315,7 +306,12 @@ function AgentLayout({ children, onLogout }: { children: ReactNode; onLogout: ()
                         </div>
                     )}
                 </div>
-                {desktop.controls}
+                <div className="vq-desktop-controls">
+                    <button type="button" className="vq-nav-item" onClick={desktop.tools}>
+                        <NavigationIcon name="nav-device" />
+                        <span>{tx("Desktop tools")}</span>
+                    </button>
+                </div>
                 <div className="vq-sidebar-footer">
                     <UserMenu collapsed={false} onLogout={onLogout} />
                 </div>

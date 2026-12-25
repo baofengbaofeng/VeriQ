@@ -9,8 +9,9 @@ import { RoleTable } from "./RoleTable";
 import { IdentityVersions } from "./IdentityVersions";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { useId, type ReactNode } from "react";
-import { Field, List, StringList, useValue, useSet } from "../fields";
-import { Button, Section } from "@veriq/ui";
+import { Field, List, ResourceListSection, ResourceRowAction, StringList, useValue, useSet } from "../fields";
+import { Section } from "@veriq/ui";
+import { AddIcon, IconButton } from "../../../components/Button";
 /**
  * Edits authAdapter/secret version references and allowedIdentityIds under the given RHF path. When role=true, a
  * roleKey is additionally required; the comment warns against saving plaintext.
@@ -84,12 +85,13 @@ export function EnvironmentFields({
 }) {
     useAppLocale();
     const originHint = useId();
+    const addLabel = tx("添加独立 Fixture 身份 / Add fixture identity");
     const fixture = useValue<unknown>("content.document.fixtureIdentity"),
         set = useSet();
     return (
         <div className={authoring ? "vq-case-settings-fields vq-environment-fields" : undefined}>
             <Section title={tx("Environment connection settings")}>
-                <div className={authoring ? "vq-case-basics" : "vq-fields"}>
+                <div className={authoring ? "vq-case-basics vq-environment-connection" : "vq-fields"}>
                     <Field
                         name="content.document.baseURL"
                         label={tx("前端 URL / Frontend URL")}
@@ -159,8 +161,41 @@ export function EnvironmentFields({
                     </List>
                 </>
             )}
-            {fixture ? (
-                <Section title={tx("Fixture identity")}>
+            <ResourceListSection
+                title={tx("Fixture identity")}
+                action={
+                    authoring?.readOnly ? null : fixture ? (
+                        <ResourceRowAction
+                            label={tx("移除 Fixture 身份 / Remove fixture identity")}
+                            icon="remove"
+                            disabled={authoring?.busy}
+                            onClick={() => {
+                                set("content.document.fixtureIdentity", undefined);
+                                set("content.document.fixtureBaseURL", undefined);
+                            }}
+                        />
+                    ) : (
+                        <IconButton
+                            tone="ghost"
+                            aria-label={addLabel}
+                            tooltip={addLabel}
+                            disabled={authoring?.busy}
+                            onClick={() => {
+                                set("content.document.fixtureIdentity", {
+                                    authAdapterVersionId: "",
+                                    secretRef: "fixture",
+                                    secretVersionId: "",
+                                    allowedIdentityIds: [],
+                                });
+                                set("content.document.fixtureBaseURL", "http://localhost:3000");
+                            }}
+                        >
+                            <AddIcon />
+                        </IconButton>
+                    )
+                }
+            >
+                {fixture ? (
                     <div className={authoring ? "vq-case-basics" : "vq-fields"}>
                         <Field
                             name="content.document.fixtureBaseURL"
@@ -172,32 +207,8 @@ export function EnvironmentFields({
                             searchable={!!authoring && !authoring.readOnly}
                         />
                     </div>
-                    <Button
-                        tone="danger"
-                        onClick={() => {
-                            set("content.document.fixtureIdentity", undefined);
-                            set("content.document.fixtureBaseURL", undefined);
-                        }}
-                    >
-                        {tx("移除 Fixture 身份 / Remove fixture identity")}
-                    </Button>
-                </Section>
-            ) : (
-                <Button
-                    tone="secondary"
-                    onClick={() => {
-                        set("content.document.fixtureIdentity", {
-                            authAdapterVersionId: "",
-                            secretRef: "fixture",
-                            secretVersionId: "",
-                            allowedIdentityIds: [],
-                        });
-                        set("content.document.fixtureBaseURL", "http://localhost:3000");
-                    }}
-                >
-                    {tx("添加独立 Fixture 身份 / Add fixture identity")}
-                </Button>
-            )}
+                ) : null}
+            </ResourceListSection>
         </div>
     );
 }

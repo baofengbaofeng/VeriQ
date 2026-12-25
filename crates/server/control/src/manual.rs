@@ -59,7 +59,7 @@ async fn assign(db: &mut Db, a: &Access, r: &Request<'_>) -> Result<String> {
     let h = digest(veriq_crypto::canonical_json(parse(r.body)?));
     let request = input.request_id.to_string();
     query(
-        "INSERT INTO manual_sources(workspace_id,request_id,input_hash,created_by,updated_by)
+        "INSERT INTO veriq_manual_sources(workspace_id,request_id,input_hash,created_by,updated_by)
         VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id",
     )
     .bind(a.w)
@@ -69,8 +69,8 @@ async fn assign(db: &mut Db, a: &Access, r: &Request<'_>) -> Result<String> {
     .bind(a.uid)
     .execute(&mut *db)
     .await?;
-    let receipt=query("SELECT s.id,s.input_hash,m.public_id FROM manual_sources s
-        LEFT JOIN manual_tests m ON m.workspace_id=s.workspace_id AND m.id=s.manual_id
+    let receipt=query("SELECT s.id,s.input_hash,m.public_id FROM veriq_manual_sources s
+        LEFT JOIN veriq_manual_tests m ON m.workspace_id=s.workspace_id AND m.id=s.manual_id
         WHERE s.workspace_id=? AND s.created_by=? AND s.request_id=? AND s.deleted=0 FOR UPDATE OF s")
         .bind(a.w).bind(a.uid).bind(request).fetch_one(&mut *db).await?;
     checked(receipt.try_get::<Vec<u8>, _>("input_hash")? == h, CONFLICT)?;
@@ -81,28 +81,28 @@ async fn assign(db: &mut Db, a: &Access, r: &Request<'_>) -> Result<String> {
         Some(id) => id.to_string(),
         None => {
             checked(a.execute, FORBIDDEN)?;
-            query_scalar("SELECT public_id FROM accounts WHERE id=? AND deleted=0")
+            query_scalar("SELECT public_id FROM veriq_accounts WHERE id=? AND deleted=0")
                 .bind(a.uid)
                 .fetch_one(&mut *db)
                 .await?
         }
     };
     let document:Option<i64>=match input.document_id{
-        Some(id)=>Some(query_scalar("SELECT id FROM asset_versions WHERE workspace_id=? AND public_id=? AND kind='REQUIREMENT' AND deleted=0 FOR SHARE")
+        Some(id)=>Some(query_scalar("SELECT id FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND kind='REQUIREMENT' AND deleted=0 FOR SHARE")
             .bind(a.w).bind(id.to_string()).fetch_one(&mut *db).await?),None=>None,
     };
     let version = input.case_version_id.map(|id| id.to_string());
     if let Some(id) = &version {
-        query("SELECT p.id FROM publications p WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0
-            AND NOT EXISTS(SELECT 1 FROM resource_versions v JOIN authoring_resources ar ON ar.workspace_id=v.workspace_id AND ar.id=v.resource_id
+        query("SELECT p.id FROM veriq_publications p WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0
+            AND NOT EXISTS(SELECT 1 FROM veriq_resource_versions v JOIN veriq_authoring_resources ar ON ar.workspace_id=v.workspace_id AND ar.id=v.resource_id
             WHERE v.workspace_id=p.workspace_id AND v.public_id=p.public_id AND ar.kind<>'CASE') FOR SHARE")
             .bind(a.w).bind(id).fetch_one(&mut *db).await?;
     }
     let parent: Option<i64> = if let Some(id) = input.retest_of_id {
         let row = query(
-            "SELECT m.id,m.steps,s.document_id,p.public_id AS version,m.outcome FROM manual_tests m
-            LEFT JOIN manual_sources s ON s.workspace_id=m.workspace_id AND s.manual_id=m.id
-            LEFT JOIN publications p ON p.workspace_id=m.workspace_id AND p.id=m.publication_id
+            "SELECT m.id,m.steps,s.document_id,p.public_id AS version,m.outcome FROM veriq_manual_tests m
+            LEFT JOIN veriq_manual_sources s ON s.workspace_id=m.workspace_id AND s.manual_id=m.id
+            LEFT JOIN veriq_publications p ON p.workspace_id=m.workspace_id AND p.id=m.publication_id
             WHERE m.workspace_id=? AND m.public_id=? AND m.deleted=0 FOR SHARE",
         )
         .bind(a.w)
@@ -132,7 +132,7 @@ async fn assign(db: &mut Db, a: &Access, r: &Request<'_>) -> Result<String> {
     )
     .await?;
     let id = created["id"].as_str().ok_or(BUSY)?;
-    let saved=query("UPDATE manual_sources s JOIN manual_tests m ON m.workspace_id=s.workspace_id AND m.public_id=?
+    let saved=query("UPDATE veriq_manual_sources s JOIN veriq_manual_tests m ON m.workspace_id=s.workspace_id AND m.public_id=?
         SET s.manual_id=m.id,s.document_id=?,s.parent_id=? WHERE s.workspace_id=? AND s.id=? AND s.manual_id IS NULL")
         .bind(id).bind(document).bind(parent).bind(a.w).bind(receipt.try_get::<i64,_>("id")?).execute(&mut *db).await?;
     checked(saved.rows_affected() == 1, BUSY)?;
@@ -140,12 +140,12 @@ async fn assign(db: &mut Db, a: &Access, r: &Request<'_>) -> Result<String> {
     Ok(id.to_owned())
 }
 
-const SOURCE: &str = " FROM manual_tests m JOIN accounts u ON u.id=m.assignee_id
-    LEFT JOIN account_profiles profile ON profile.account_id=u.id AND profile.deleted=0
-    LEFT JOIN publications p ON p.id=m.publication_id AND p.workspace_id=m.workspace_id
-    LEFT JOIN manual_sources s ON s.workspace_id=m.workspace_id AND s.manual_id=m.id
-    LEFT JOIN manual_tests parent ON parent.workspace_id=m.workspace_id AND parent.id=s.parent_id
-    LEFT JOIN asset_versions v ON v.workspace_id=m.workspace_id AND v.id=s.document_id";
+const SOURCE: &str = " FROM veriq_manual_tests m JOIN veriq_accounts u ON u.id=m.assignee_id
+    LEFT JOIN veriq_account_profiles profile ON profile.account_id=u.id AND profile.deleted=0
+    LEFT JOIN veriq_publications p ON p.id=m.publication_id AND p.workspace_id=m.workspace_id
+    LEFT JOIN veriq_manual_sources s ON s.workspace_id=m.workspace_id AND s.manual_id=m.id
+    LEFT JOIN veriq_manual_tests parent ON parent.workspace_id=m.workspace_id AND parent.id=s.parent_id
+    LEFT JOIN veriq_asset_versions v ON v.workspace_id=m.workspace_id AND v.id=s.document_id";
 const STATE: &str = "COALESCE(m.outcome,IF(JSON_LENGTH(m.observations)=0,'PENDING','IN_PROGRESS'))";
 const FIELDS:&str="m.public_id,m.title,m.revision,m.created_at,u.public_id AS assignee,COALESCE(profile.display_name,u.email) AS label,
     JSON_LENGTH(m.steps) AS step_count,v.public_id AS document,CONCAT(v.asset_key,' v',v.revision) AS document_label,
@@ -196,6 +196,10 @@ struct Filter {
     states: Option<String>,
     from: Option<Date>,
     to: Option<Date>,
+    #[serde(default, with = "veriq_clock::option")]
+    from_at: Option<time::OffsetDateTime>,
+    #[serde(default, with = "veriq_clock::option")]
+    to_at: Option<time::OffsetDateTime>,
 }
 async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
     let f: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
@@ -207,10 +211,10 @@ async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
     )?;
     checked(
         (f.assignee_id.is_none() || f.assignee_ids.is_none())
-            && (f.state.is_none() || f.states.is_none())
-            && f.from.zip(f.to).is_none_or(|(lo, hi)| lo <= hi),
+            && (f.state.is_none() || f.states.is_none()),
         INVALID,
     )?;
+    let (from, to) = collection::date_range(f.from, f.to, f.from_at, f.to_at)?;
     let states = if let Some(state) = f.state {
         checked(!state.contains(',') && !state.is_empty(), INVALID)?;
         state
@@ -239,13 +243,13 @@ async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
     let rows=query(&format!("WITH matches AS (SELECT m.id,m.created_at,{STATE} AS state {SOURCE}
         WHERE m.workspace_id=? AND m.deleted=0 AND (?='' OR FIND_IN_SET(u.public_id,?)>0)
         AND (?='' OR FIND_IN_SET({STATE},?)>0)
-        AND (? IS NULL OR m.created_at>=?) AND (? IS NULL OR m.created_at<DATE_ADD(?,INTERVAL 1 DAY))
+        AND (? IS NULL OR m.created_at>=?) AND (? IS NULL OR m.created_at<?)
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',m.public_id,m.title,COALESCE(profile.display_name,u.email),u.public_id,
             p.title,p.public_id,v.asset_key,v.public_id,{STATE})))>0),
         selected AS (SELECT id,state,ROW_NUMBER() OVER(ORDER BY {sort}) AS pos FROM matches ORDER BY {sort} LIMIT ? OFFSET ?),
         details AS (SELECT x.pos,x.state,{FIELDS} {SOURCE} JOIN selected x ON x.id=m.id)
         SELECT counts.n,d.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN details d ON TRUE ORDER BY d.pos"))
-        .bind(w).bind(&owners).bind(&owners).bind(&states).bind(&states).bind(f.from).bind(f.from).bind(f.to).bind(f.to)
+        .bind(w).bind(&owners).bind(&owners).bind(&states).bind(&states).bind(from).bind(from).bind(to).bind(to)
         .bind(f.q).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
     let total = rows.first().ok_or(BUSY)?.try_get("n")?;
     let mut items = vec![];

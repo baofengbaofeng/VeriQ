@@ -18,8 +18,8 @@ pub(super) async fn register(
     }
     let (script, resource, inventory) = compile_case(a, s, bundle)?;
     let doc = &asset["document"];
-    let result=query("INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by,updated_by)
-        SELECT workspace_id,candidate_id,compilation_id,?,?,?,?,?,JSON_ARRAY(),?,120000,?,?,? FROM draft_validations WHERE workspace_id=? AND id=?")
+    let result=query("INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by,updated_by)
+        SELECT workspace_id,candidate_id,compilation_id,?,?,?,?,?,JSON_ARRAY(),?,120000,?,?,? FROM veriq_draft_validations WHERE workspace_id=? AND id=?")
         .bind(version_no).bind(doc["title"].as_str().unwrap_or(&s.name)).bind(&script).bind(digest(&script)).bind(inventory)
         .bind(resource).bind(editor_engine()).bind(a.uid).bind(a.uid).bind(a.w).bind(proof).execute(db).await?;
     checked(result.rows_affected() == 1, CONFLICT)

@@ -50,7 +50,7 @@ struct Replace {
 
 async fn lock(db: &mut Db, a: &Access, id: &str) -> Result<MySqlRow> {
     let row=query("SELECT id,kind,step_count,revision,CAST(expires_at<=UTC_TIMESTAMP(6) AS SIGNED) AS expired
-        FROM editor_queries WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0 FOR UPDATE")
+        FROM veriq_editor_queries WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0 FOR UPDATE")
         .bind(a.w).bind(a.uid).bind(id).fetch_optional(db).await?.ok_or(LOST)?;
     checked(
         row.try_get::<i64, _>("expired")? == 0,
@@ -61,8 +61,8 @@ async fn lock(db: &mut Db, a: &Access, id: &str) -> Result<MySqlRow> {
 
 async fn snapshot(r: &Request<'_>, a: &Access, draft: &Draft) -> Result<Vec<Entry>> {
     checked(draft.revision > 0 && !draft.resource_id.is_nil(), INVALID)?;
-    let data:Value=query_scalar("SELECT d.content->'$.document.source.rows' FROM authoring_resources ar
-        JOIN authoring_drafts d ON d.workspace_id=ar.workspace_id AND d.resource_id=ar.id
+    let data:Value=query_scalar("SELECT d.content->'$.document.source.rows' FROM veriq_authoring_resources ar
+        JOIN veriq_authoring_drafts d ON d.workspace_id=ar.workspace_id AND d.resource_id=ar.id
         WHERE ar.workspace_id=? AND ar.public_id=? AND ar.kind='DATASET' AND ar.archived=0 AND ar.deleted=0
         AND d.revision=? AND d.deleted=0 AND d.content->>'$.document.source.kind'='STATIC'")
         .bind(a.w).bind(draft.resource_id.to_string()).bind(draft.revision)
@@ -104,32 +104,32 @@ async fn replace(
         Some(row.try_get::<i64, _>("id")?)
     };
     let (count,bytes):(i64,i64)=sqlx::query_as("SELECT COUNT(*),CAST(COALESCE(SUM(byte_count),0) AS SIGNED)
-        FROM editor_queries WHERE created_by=? AND expires_at>UTC_TIMESTAMP(6) AND deleted=0 AND id<>?")
+        FROM veriq_editor_queries WHERE created_by=? AND expires_at>UTC_TIMESTAMP(6) AND deleted=0 AND id<>?")
         .bind(a.uid).bind(original.unwrap_or(0)).fetch_one(&mut *db).await?;
     checked(
         count < 32 && bytes + projection.bytes <= 128 * 1024 * 1024,
         QUOTA,
     )?;
     let pk = if let Some(pk) = original {
-        query("DELETE FROM editor_query_parts WHERE workspace_id=? AND query_id=?")
+        query("DELETE FROM veriq_editor_query_parts WHERE workspace_id=? AND query_id=?")
             .bind(a.w)
             .bind(pk)
             .execute(&mut *db)
             .await?;
-        query("UPDATE editor_queries SET revision=revision+1,expires_at=UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,
+        query("UPDATE veriq_editor_queries SET revision=revision+1,expires_at=UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,
             byte_count=?,step_count=? WHERE id=?").bind(projection.bytes).bind(projection.steps).bind(pk).execute(&mut *db).await?;
         pk
     } else {
-        query("INSERT INTO editor_queries(workspace_id,public_id,kind,revision,expires_at,byte_count,step_count,created_by,updated_by)
+        query("INSERT INTO veriq_editor_queries(workspace_id,public_id,kind,revision,expires_at,byte_count,step_count,created_by,updated_by)
             VALUES(?,?,?,1,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,?,?,?,?)")
             .bind(a.w).bind(id).bind(kind).bind(projection.bytes).bind(projection.steps).bind(a.uid).bind(a.uid)
             .execute(&mut *db).await?.last_insert_id() as i64
     };
     for (pos, block) in projection.parts {
-        query("INSERT INTO editor_query_parts(workspace_id,query_id,first_position,entries,created_by,updated_by)
+        query("INSERT INTO veriq_editor_query_parts(workspace_id,query_id,first_position,entries,created_by,updated_by)
             VALUES(?,?,?,?,?,?)").bind(a.w).bind(pk).bind(pos).bind(block).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     }
-    let expiry = query_scalar("SELECT expires_at FROM editor_queries WHERE id=?")
+    let expiry = query_scalar("SELECT expires_at FROM veriq_editor_queries WHERE id=?")
         .bind(pk)
         .fetch_one(db)
         .await?;
@@ -178,7 +178,7 @@ pub(super) async fn write(
                 .await
                 .map_err(|_| BUSY)??;
             checked(data.revision > 0, INVALID)?;
-            let kind=query_scalar("SELECT kind FROM editor_queries WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0")
+            let kind=query_scalar("SELECT kind FROM veriq_editor_queries WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0")
                 .bind(prior.w).bind(prior.uid).bind(id).fetch_optional(&r.app.pool).await?.ok_or(LOST)?;
             (id.to_string(), data.revision, kind, data.rows, None)
         }
@@ -191,7 +191,7 @@ pub(super) async fn write(
     r.recheck().await?;
     let mut tx = r.app.pool.begin().await?;
     // Acquire the exclusive quota lock before actor() requests its shared account lock.
-    query("SELECT id FROM accounts WHERE id=? AND deleted=0 FOR UPDATE")
+    query("SELECT id FROM veriq_accounts WHERE id=? AND deleted=0 FOR UPDATE")
         .bind(prior.uid)
         .fetch_one(&mut *tx)
         .await?;
@@ -199,9 +199,9 @@ pub(super) async fn write(
     let a = auth::access(&mut tx, uid, wid).await?;
     checked(uid == prior.uid && a.w == prior.w, FORBIDDEN)?;
     if let Some(draft) = draft {
-        let resource:i64=query_scalar("SELECT id FROM authoring_resources WHERE workspace_id=? AND public_id=? AND archived=0 AND deleted=0 FOR SHARE")
+        let resource:i64=query_scalar("SELECT id FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND archived=0 AND deleted=0 FOR SHARE")
             .bind(a.w).bind(draft.resource_id.to_string()).fetch_optional(&mut *tx).await?.ok_or(OUTDATED)?;
-        let revision:Option<i64>=query_scalar("SELECT MAX(revision) FROM authoring_drafts WHERE workspace_id=? AND resource_id=? AND deleted=0")
+        let revision:Option<i64>=query_scalar("SELECT MAX(revision) FROM veriq_authoring_drafts WHERE workspace_id=? AND resource_id=? AND deleted=0")
             .bind(a.w).bind(resource).fetch_one(&mut *tx).await?;
         checked(revision == Some(draft.revision), OUTDATED)?;
     }
@@ -220,18 +220,12 @@ pub(super) async fn cleanup(pool: &MySqlPool) -> Result<()> {
     {
         return Ok(());
     }
-    if evidence::observations::expire_sources(pool).await.is_err() {
-        tracing::warn!(target:"veriq",event="evidence.source_expiry_failed");
-    }
-    if evidence::observations::expire(pool).await.is_err() {
-        tracing::warn!(target:"veriq",event="evidence.observation_expiry_failed");
-    }
     let mut tx = pool.begin().await?;
-    query("DELETE FROM http_preview_samples WHERE expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 32").execute(&mut *tx).await?;
-    let expired:Vec<i64>=query_scalar("SELECT id FROM editor_queries WHERE expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 8 FOR UPDATE SKIP LOCKED")
+    query("DELETE FROM veriq_http_preview_samples WHERE expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 32").execute(&mut *tx).await?;
+    let expired:Vec<i64>=query_scalar("SELECT id FROM veriq_editor_queries WHERE expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 8 FOR UPDATE SKIP LOCKED")
         .fetch_all(&mut *tx).await?;
     for id in expired {
-        query("DELETE FROM editor_queries WHERE id=?")
+        query("DELETE FROM veriq_editor_queries WHERE id=?")
             .bind(id)
             .execute(&mut *tx)
             .await?;

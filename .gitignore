@@ -61,6 +61,12 @@ node_modules/
 /apps/web/dist/
 /apps/web/dist-desktop/
 /apps/desktop/out/
+# Local renderer builds and guides emitted by the development launchers.
+/desktop/out/
+/desktop/out-source/
+/web/dist/
+/var/local-desktop/web/
+/var/veriq/frontend-*/dist/
 /_site/
 /output/
 /work/

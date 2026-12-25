@@ -1,15 +1,11 @@
 import { inspectMaterials } from "./assistant-files.mjs";
 import { reply } from "./assistant-approval.mjs";
 import { answer, workspaceGeneration } from "./workspace-generation.mjs";
-// Both APIs share only the MySQL ledger. A private CA and a randomized key keep this fixture local.
+// Both APIs share only the MySQL ledger. The provider listens on loopback with randomized keys.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from "node:https";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { certificate } from "../assets/loopback-cert.mjs";
+import { createServer } from "node:http";
 import { isolatedApi } from "../distributed/isolated-api.mjs";
 
 const login = async (origin) => {
@@ -25,14 +21,12 @@ const session = await login(process.env.VERIQ_A);
 const { workspaceId, name: workspaceName } = session.workspaces.find(
     (w) => w.role === "OWNER" && (!process.argv[2] || w.workspaceId === process.argv[2]),
 );
-const root = mkdtempSync(join(tmpdir(), "workspace-model-"));
-const file = certificate(root);
 const secrets = [randomUUID(), randomUUID()];
 let calls = 0,
     wait,
     mode = "ok";
 const sockets = new Set();
-const provider = createServer({ key: file("site.key"), cert: file("site.pem") }, async (req, res) => {
+const provider = createServer(async (req, res) => {
     calls++;
     sockets.add(req.socket);
     const anthropic = req.url === "/v1/messages";
@@ -62,7 +56,7 @@ const provider = createServer({ key: file("site.key"), cert: file("site.pem") },
     }
     const text = Array.isArray(body.messages[0].content)
         ? inspectMaterials(body.messages[0].content, anthropic)
-        : body.messages[0].content.startsWith("Follow workspaceAgent definition")
+        : body.messages[0].content.startsWith("Follow the workspaceAgent definition")
           ? reply(body)
           : answer(body, secrets[0]);
     res.setHeader("content-type", "application/json");
@@ -76,14 +70,7 @@ const provider = createServer({ key: file("site.key"), cert: file("site.pem") },
 });
 provider.listen(0, "127.0.0.1");
 await once(provider, "listening");
-const baseURL = "https://127.0.0.1:" + provider.address().port + "/v1";
-const targets = ["ANTHROPIC", "OPENAI_COMPATIBLE"].map((adapter) => ({
-    workspaceId,
-    baseURL,
-    adapter,
-    caPem: file("ca.pem"),
-}));
-process.env.VERIQ_AI_TARGETS = JSON.stringify(targets);
+const baseURL = "http://127.0.0.1:" + provider.address().port + "/v1";
 process.env.VERIQ_MYSQL_POOLS = JSON.stringify({ ai: 1, api: 4, runtime: 2, transfer: 1 });
 let logged = false;
 const checkLog = (line) => {
@@ -252,11 +239,10 @@ try {
     }, checkLog);
     assert.equal(logged, false);
     console.log(
-        "PASS two model protocols, pooled HTTPS, single SQL slot, concurrent idempotency, budget holds, revocation, no redirect or retry and key rotation",
+        "PASS two model protocols, pooled HTTP, single SQL slot, concurrent idempotency, budget holds, revocation, no redirect or retry and key rotation",
     );
 } finally {
     resume();
     provider.closeAllConnections();
     provider.close();
-    rmSync(root, { recursive: true, force: true });
 }

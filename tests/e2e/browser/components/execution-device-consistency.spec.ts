@@ -1,5 +1,4 @@
 import { identityFixture } from "../support/control-session";
-import { expectTabContentGap } from "../support/console-controls";
 /**
  * The execution plan and device pages use real routes, production components, and a fully intercepted HTTP
  * boundary; any undeclared write fails, avoiding contact with manual acceptance data.
@@ -109,9 +108,15 @@ async function isolatedApi(
             [`/workspaces/${workspaceId}`]: workspace,
             [`/workspaces/${workspaceId}/execution-plans`]: paged([plan]),
             [`/workspaces/${workspaceId}/execution-plans/${plan.id}`]: plan,
+            [`/workspaces/${workspaceId}/execution-plans/${plan.id}/step-files`]: {
+                revision: plan.revision,
+                files: {},
+            },
             [`/workspaces/${workspaceId}/service-accounts`]: paged([account]),
             [`/workspaces/${workspaceId}/devices`]: paged([shownRuntime]),
             [`/workspaces/${workspaceId}/devices/${runtime.id}`]: shownRuntime,
+            [`/workspaces/${workspaceId}/devices/${runtime.id}/browser`]: { health: "UNKNOWN" },
+            [`/workspaces/${workspaceId}/devices/${runtime.id}/quota`]: { quota: 2, revision: 1 },
             [`/workspaces/${workspaceId}/resource-version-options/suite-version`]: {
                 id: "suite-version",
                 kind: "SUITE",
@@ -180,7 +185,17 @@ test("plan service accounts and tokens are separate tasks and failed creation re
     await page.goto("/execution-plans");
     await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Service account name", exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "Create account", exact: true }).click();
+    const toolbar = page
+        .getByRole("tabpanel", { name: "Service accounts", exact: true })
+        .locator(".vq-data-table-toolbar");
+    const download = toolbar.getByRole("button", { name: "Download", exact: true });
+    const create = toolbar.getByRole("button", { name: "Create account", exact: true });
+    await expect(create).toBeVisible();
+    const left = requirePresent(await download.boundingBox());
+    const right = requirePresent(await create.boundingBox());
+    expect(right.x).toBeGreaterThan(left.x + left.width);
+    expect(right.y).toBeCloseTo(left.y, 0);
+    await create.click();
     const dialog = page.getByRole("dialog", { name: "Create account", exact: true });
     await dialog.getByRole("textbox", { name: "Service account name", exact: true }).fill("Retained account input");
     await dialog.getByRole("button", { name: "Create account", exact: true }).click();
@@ -193,14 +208,88 @@ test("plan service accounts and tokens are separate tasks and failed creation re
     await expect(dialog.getByRole("button", { name: "Create account", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await page.getByRole("tab", { name: "Service tokens", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Synthetic service", exact: true })).toHaveAttribute(
-        "aria-selected",
-        "true",
-    );
     const tokens = page.getByRole("tabpanel", { name: "Service tokens", exact: true });
-    await expectTabContentGap(tokens.getByRole("tablist"), tokens.getByRole("tabpanel"));
+    await expect(tokens.getByRole("combobox", { name: "Service account", exact: true })).toHaveValue(
+        `${account.name} Enabled`,
+    );
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 });
+
+for (const locale of ["en", "zh"])
+    test(`token account picker stays beside actions and switches history on selection (${locale})`, async ({
+        page,
+    }) => {
+        const zh = locale === "zh";
+        const disabled = { id: "account-disabled", name: "Archived service", disabled: true };
+        const history: string[] = [];
+        const writes = await isolatedApi(page, "OWNER", locale, undefined, undefined, async (path, params) => {
+            if (path.endsWith("/tokens")) history.push(path);
+            if (!path.endsWith("/service-accounts")) return;
+            const match = params.get("q") === "Archived" || params.get("id") === disabled.id;
+            const items = match
+                ? [disabled]
+                : [account, { ...disabled, id: "previous", name: "Previous service ".repeat(9) }];
+            return { items, page: 1, size: 100, total: items.length, totalPages: 1 };
+        });
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.goto("/execution-plans");
+        await page.getByRole("tab", { name: zh ? "服务令牌" : "Service tokens", exact: true }).click();
+        const picker = page.getByRole("combobox", { name: zh ? "服务账号" : "Service account", exact: true });
+        const issue = page.getByRole("button", { name: zh ? "签发令牌" : "Issue token", exact: true });
+        const disable = page.getByRole("button", { name: zh ? "禁用账号" : "Disable account", exact: true });
+        const enabledLabel = zh ? "已启用" : "Enabled";
+        const disabledLabel = zh ? "已禁用" : "Disabled";
+        const selection = picker.locator("..").locator(".vq-option-summary");
+        await expect(picker).toHaveValue(`${account.name} ${enabledLabel}`);
+        await expect(selection.locator('[data-tone="success"]')).toHaveText(enabledLabel);
+        await expect(issue).toBeVisible();
+        const left = requirePresent(await picker.boundingBox());
+        const middle = requirePresent(await issue.boundingBox());
+        const right = requirePresent(await disable.boundingBox());
+        expect(left.x + left.width).toBeLessThan(middle.x);
+        expect(middle.x + middle.width).toBeLessThan(right.x);
+        expect(left.y + left.height / 2).toBeCloseTo(middle.y + middle.height / 2, 0);
+        expect(middle.y).toBeCloseTo(right.y, 0);
+        await picker.click();
+        const options = page.getByRole("listbox", { name: zh ? "服务账号" : "Service account", exact: true });
+        const headers = options.locator(".vq-option-header > span");
+        await expect(headers).toHaveText([zh ? "账号名称" : "Account name", zh ? "状态" : "Status", ""]);
+        await expect(headers.last()).toHaveCSS("width", "50px");
+        const active = options.getByRole("option", { name: `${account.name} ${enabledLabel}`, exact: true });
+        await expect(active).toHaveAttribute("aria-selected", "true");
+        await expect(active.locator(":scope > span")).toHaveText([account.name, enabledLabel]);
+        await expect(active.locator('[data-tone="success"]')).toHaveText(enabledLabel);
+        expect(
+            await active
+                .locator(":scope > span")
+                .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().x)),
+        ).toEqual(
+            await headers.evaluateAll((cells) => cells.slice(0, 2).map((cell) => cell.getBoundingClientRect().x)),
+        );
+        const badge = options.getByRole("option", { name: /Previous service/ }).locator('[data-tone="neutral"]');
+        await expect(badge).toHaveText(disabledLabel);
+        expect(
+            await badge.evaluate((el) => el.getBoundingClientRect().width <= (el.parentElement?.clientWidth ?? 0)),
+        ).toBe(true);
+        await picker.fill("Archived");
+        await expect(page.getByRole("option", { name: /Archived service/ })).toBeVisible();
+        expect(history.at(-1)).toContain(`/${account.id}/tokens`);
+        await picker.press("ArrowDown");
+        await picker.press("Enter");
+        await expect(picker).toHaveValue(`${disabled.name} ${disabledLabel}`);
+        await expect(selection.locator(".vq-option-name")).toHaveText(disabled.name);
+        await expect(selection.locator('[data-tone="neutral"]')).toHaveText(disabledLabel);
+        await expect.poll(() => history.at(-1)).toContain(`/${disabled.id}/tokens`);
+        await expect(issue).toHaveCount(0);
+        await expect(disable).toHaveCount(0);
+        await picker.click();
+        await active.click();
+        await expect.poll(() => history.at(-1)).toContain(`/${account.id}/tokens`);
+        await expect(issue).toBeVisible();
+        await expect(disable).toBeVisible();
+        expect(writes).toEqual([]);
+    });
 
 for (const locale of ["en", "zh"])
     test(`device page starts with registered devices and approval is a short dialog (${locale})`, async ({ page }) => {
@@ -258,8 +347,14 @@ for (const locale of ["en", "zh"])
         });
         await viewDetails.press("Enter");
         const detail = page.getByRole("dialog", { name: runtime.name, exact: true });
-        await expect(detail).toHaveAttribute("data-vq-dialog", "center");
+        await expect(detail).toHaveAttribute("data-vq-dialog", "sheet");
+        await expect(detail).toHaveCSS("width", "425px");
+        await expect(detail.locator(".vq-sheet-resizer")).toBeVisible();
         await expect(detail).toBeFocused();
+        await expect(detail.getByRole("spinbutton")).toHaveValue("2");
+        await detail.getByRole("button", { name: locale === "en" ? "Refresh" : "刷新", exact: true }).click();
+        await expect(detail.getByRole("spinbutton")).toBeEnabled();
+        await expect(detail.getByRole("spinbutton")).toHaveValue("2");
         await detail.press("Escape");
         await expect(viewDetails).toBeFocused();
         await page.getByRole("button", { name: locale === "en" ? "Help" : "帮助", exact: true }).click();
@@ -373,7 +468,7 @@ test("registered device table keeps its columns and resets the backend query", a
     await expect(table.getByRole("button", { name: "Device sharing" })).toHaveCount(0);
     await details.click();
     const dialog = page.getByRole("dialog", { name: runtime.name });
-    await expect(dialog).toHaveAttribute("data-vq-dialog", "center");
+    await expect(dialog).toHaveAttribute("data-vq-dialog", "sheet");
     await expect(dialog).toBeFocused();
     await expect(dialog.getByRole("rowheader", { name: "Status:" })).toBeVisible();
     await expect(dialog.getByText(runtime.id, { exact: true })).toHaveCSS("font-weight", "400");
@@ -571,7 +666,9 @@ test("deployment enrollment token uses progress and acknowledged one-time delive
     await expect(delivery.getByRole("textbox", { name: "One-time enrollment token", exact: true })).toHaveValue(
         "isolated-secret-value",
     );
-    await delivery.getByRole("button", { name: "Dismiss token", exact: true }).click();
+    await expect(delivery.getByRole("button")).toHaveCount(2);
+    await expect(delivery.getByRole("button", { name: "Copy", exact: true })).toBeEnabled();
+    await delivery.getByRole("button", { name: "Close", exact: true }).click();
     await expect(delivery).toHaveCount(0);
     await expect(issue).toBeFocused();
 });
@@ -585,4 +682,64 @@ test("workspace administrators can inspect credential approval for devices share
     const dialog = page.getByRole("dialog", { name: "Workspace credential delivery", exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Save credential delivery", exact: true })).toBeDisabled();
+});
+
+test("plan and account confirmations return to the opener without submitting", async ({ page }) => {
+    const writes = await isolatedApi(page);
+    await page.goto("/execution-plans");
+    const cancel = async (name: string) => {
+        const opener = page.getByRole("button", { name, exact: true }).first();
+        await opener.click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toHaveAccessibleName(/.+/);
+        await page.keyboard.press("Escape");
+        await expect(opener).toBeFocused();
+    };
+    await cancel("Archive");
+    await page.getByRole("tab", { name: "Service tokens", exact: true }).click();
+    await cancel("Disable account");
+    await page.goto("/runtimes");
+    await page.getByRole("tab", { name: "Deployment service accounts", exact: true }).click();
+    await cancel("Disable service account");
+    expect(writes).toEqual([]);
+});
+
+test("execution file defaults and local replacements open separate previews without triggering a run", async ({
+    page,
+}) => {
+    const writes = await isolatedApi(page);
+    const versionId = "00000000-0000-4000-8000-000000000023";
+    await page.route("**/execution-plans/*/step-files", (route) =>
+        route.fulfill({
+            json: { revision: plan.revision, files: { [versionId]: { versionId, name: "default.txt" } } },
+        }),
+    );
+    await page.route("**/attachment-library/*/content", (route) =>
+        route.fulfill({ contentType: "text/plain", body: "Example default" }),
+    );
+    await page.goto("/execution-plans");
+    await page.getByRole("button", { name: "Trigger", exact: true }).click();
+    const files = page.getByRole("dialog").first();
+    await expect(files).toContainText("default.txt");
+    const preview = async (text: string) => {
+        await files.getByRole("button", { name: "Attachment preview" }).last().click();
+        await expect(page.getByRole("dialog").last()).toContainText(text);
+        await page.keyboard.press("Escape");
+        await expect(files).toBeVisible();
+    };
+    await preview("Example default");
+    const library = files.getByRole("button", { name: "Select from library" });
+    await library.click();
+    await expect(page.getByRole("dialog", { name: "Select from library" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(library).toBeFocused();
+    await files
+        .locator("input[type=file]")
+        .first()
+        .setInputFiles({ name: "replacement.txt", mimeType: "text/plain", buffer: Buffer.from("Example replacement") });
+    await preview("Example replacement");
+    await page.keyboard.press("Escape");
+    await expect(files).toBeHidden();
+    expect(writes).toEqual([]);
 });

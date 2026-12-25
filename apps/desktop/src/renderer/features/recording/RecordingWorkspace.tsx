@@ -9,11 +9,11 @@ import { localTables } from "../../ipc/local-query";
 import { VersionPicker, usePinnedVersion } from "./VersionPicker";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+    Button,
     ResourceSelect,
     ResourceSelectItem,
     TemporaryTableScope,
-    CollectionControls,
-    useCollectionPage,
+    PagedSearchCombobox,
     useOperationFeedback,
     validateRecordingCase,
 } from "@veriq/web/desktop";
@@ -79,24 +79,26 @@ const targetKinds: Record<SelectedTarget["kind"], readonly [string, string]> = {
     list: ["列表", "List"],
 };
 
-const notices: Record<RecordingNotice, string> = {
-    NAVIGATION_BLOCKED: "导航超出环境批准范围 / Navigation outside approved environment",
-    FRAME_BLOCKED: "未录入子页面操作 / Frame action was not recorded",
-    POPUP_BLOCKED: "新窗口已阻止 / New window blocked",
-    DOWNLOAD_BLOCKED: "下载已阻止 / Download blocked",
-    LOAD_FAILED: "页面加载失败 / Page load failed",
-    VIEW_CLOSED: "录制浏览器已关闭 / Recording browser closed",
-    OPTIONS_UNAVAILABLE:
-        "请确认下拉框仍可用，选项最多 200 项，每项文字和值最多 256 字符。 / " +
+const notices: Record<RecordingNotice, readonly [string, string]> = {
+    NAVIGATION_BLOCKED: ["导航超出环境批准范围", "Navigation outside approved environment"],
+    FRAME_BLOCKED: ["未录入子页面操作", "Frame action was not recorded"],
+    POPUP_BLOCKED: ["新窗口已阻止", "New window blocked"],
+    DOWNLOAD_BLOCKED: ["下载已阻止", "Download blocked"],
+    LOAD_FAILED: ["页面加载失败", "Page load failed"],
+    VIEW_CLOSED: ["录制浏览器已关闭", "Recording browser closed"],
+    OPTIONS_UNAVAILABLE: [
+        "请确认下拉框仍可用，选项最多 200 项，每项文字和值最多 256 字符。",
         "Check that the dropdown is available, with at most 200 options and 256 characters per label or value.",
-    DATA_UNAVAILABLE:
-        "数据结构已变更或超出采集上限。请重新选择表格或列表。 / " +
+    ],
+    DATA_UNAVAILABLE: [
+        "数据结构已变更或超出采集上限。请重新选择表格或列表。",
         "The data changed or exceeded the capture limit. Select the table or list again.",
+    ],
 };
-const modeLabels: Record<RecordingMode, string> = {
-    record: "录制 / Record",
-    annotate: "标注 / Annotate",
-    paused: "暂停 / Pause",
+const modeLabels: Record<RecordingMode, readonly [string, string]> = {
+    record: ["录制", "Record"],
+    annotate: ["标注", "Annotate"],
+    paused: ["暂停", "Pause"],
 };
 const defaultBrowser = "chromium";
 const refOf = ({ resourceId, revision }: S["DraftDTO"]): DraftReference => ({ resourceId, revision });
@@ -146,19 +148,15 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     const latestWrite = useRef<Promise<string>>();
     const [exportNotice, setExportNotice] = useState("");
     const queries = useQueryClient();
-    const runtimePage = useCollectionPage({
-        queryKey: ["workspace", workspaceId, "recording-runtimes"],
-        queryFn: ({ pageParam, signal }) => services.runtimes(pageParam, signal),
-    });
     const runtimeSelection = useQuery({
         queryKey: ["workspace", workspaceId, "recording-runtime", draft.runtimeId],
         enabled: !!draft.runtimeId,
         queryFn: ({ signal }) => services.runtime(requirePresent(draft.runtimeId), signal),
     });
-    const runtimes = runtimePage.data?.items ?? [];
     const recordingVersions = useMemo(
         () => ({
             versionOption: services.resources.versionOption,
+            httpConnections: services.resources.httpConnections,
             versionOptions: (query: Parameters<typeof services.resources.versionOptions>[0], signal?: AbortSignal) =>
                 services.resources.versionOptions({ ...query, excludeArchived: true }, signal),
         }),
@@ -184,17 +182,6 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
             }
         },
     });
-    const draftChoices = useCollectionPage({
-        queryKey: ["workspace", workspaceId, "recording-drafts", owner, migration.data],
-        queryFn: async ({ pageParam }) =>
-            (await bridge.recordingDraft({ workspaceId, owner, action: "page", query: pageParam })) as {
-                items: { id: string; label: string }[];
-                page: number;
-                size: number;
-                total: number;
-                totalPages: number;
-            },
-    });
     const [session, setSession] = useState("");
     const sessionRef = useRef("");
     const lifetime = useRef<AbortController>();
@@ -207,7 +194,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     const [busy, setBusy] = useState(false);
     const actionLock = useRef(false);
     const [status, setStatus] = useState("");
-    const [browserNotice, setBrowserNotice] = useState("");
+    const [browserNotice, setBrowserNotice] = useState<RecordingNotice | "">("");
     const [error, setError] = useState("");
     const [report, setReport] = useState<S["RunReportDTO"]>();
     const [reportError, setReportError] = useState("");
@@ -283,7 +270,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     const refreshDrafts = useCallback(() => {
         void queries
             .invalidateQueries({ queryKey: ["workspace", workspaceId, "recording-drafts", owner] })
-            .catch(() => setError("草稿目录刷新失败 / Draft list refresh failed"));
+            .catch(() => setError(languageRef.current === "zh" ? "草稿目录刷新失败" : "Draft list refresh failed"));
     }, [queries, workspaceId, owner]);
 
     const change = useCallback(
@@ -328,7 +315,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const unsubscribe = bridge.recordingEvents((event) => {
             if (event.sessionId !== sessionRef.current || signal.aborted) return;
             if (event.type === "notice") {
-                setBrowserNotice(notices[event.code]);
+                setBrowserNotice(event.code);
                 if (event.code === "VIEW_CLOSED") {
                     sessionRef.current = "";
                     setSession("");
@@ -370,7 +357,11 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     requestAnimationFrame(() => proposalInput.current?.focus());
                 } else if (event.action === "click" || event.action === "fill") {
                     if (draftRef.current.steps.length >= 500) {
-                        setAnnotationStatus("操作步骤已达 500 项上限 / The case already has 500 action steps.");
+                        setAnnotationStatus(
+                            languageRef.current === "zh"
+                                ? "操作步骤已达 500 项上限"
+                                : "The case already has 500 action steps.",
+                        );
                         return;
                     }
                     change((item) => applyRecordingEvent(item, { ...event, candidates }));
@@ -399,11 +390,21 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const element = nativeView.current;
         if (!element || !session) return;
         const sync = () => {
-            if (document.querySelector('[role="dialog"][data-state="open"]')) {
+            const bounds = element.getBoundingClientRect();
+            const overlaps = Array.from(document.querySelectorAll('[role="listbox"]')).some((list) => {
+                const menu = list.getBoundingClientRect();
+                return (
+                    menu.width > 0 &&
+                    menu.left < bounds.right &&
+                    menu.right > bounds.left &&
+                    menu.top < bounds.bottom &&
+                    menu.bottom > bounds.top
+                );
+            });
+            if (overlaps || document.querySelector('[role="dialog"][data-state="open"]')) {
                 void bridge.recordingBounds(session, null).catch(() => undefined);
                 return;
             }
-            const bounds = element.getBoundingClientRect();
             const x = Math.max(0, Math.ceil(bounds.left));
             const y = Math.max(0, Math.ceil(bounds.top));
             const width = Math.max(0, Math.floor(Math.min(innerWidth, bounds.right) - x));
@@ -518,12 +519,14 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     id,
                     resume: () => {
                         setOffer(undefined);
-                        void action(work, "已选用已有版本 / Existing version selected", id);
+                        void action(work, language === "zh" ? "已选用已有版本" : "Existing version selected", id);
                     },
                 });
                 pending?.complete(
                     "success",
-                    "此草稿已有发布版本，请确认是否使用 / This draft already has a version. Choose whether to use it.",
+                    language === "zh"
+                        ? "此草稿已有发布版本，请确认是否使用"
+                        : "This draft already has a version. Choose whether to use it.",
                 );
             } else if (!signal.aborted) {
                 if (pending) pending.complete("failure", desktopErrorMessage(failure, language));
@@ -574,9 +577,9 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         setRevealStepId("");
         try {
             await bridge.recordingClose(id);
-            setExportNotice("录制脚本已导出 / Recording script exported");
+            setExportNotice(language === "zh" ? "录制脚本已导出" : "Recording script exported");
         } catch {
-            setExportNotice("脚本导出未确认 / Script export unconfirmed");
+            setExportNotice(language === "zh" ? "脚本导出未确认" : "Script export unconfirmed");
             throw new Error("RECORDING_EXPORT_FAILED");
         }
         signal.throwIfAborted();
@@ -618,7 +621,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const content = build.content;
         const current = draftRef.current;
         let existing = current.existing;
-        publishStatus("正在保存草稿 / Saving draft");
+        publishStatus(language === "zh" ? "正在保存草稿" : "Saving draft");
         const remember = (saved: S["DraftDTO"]) => {
             change((previous) => {
                 const { pendingCaseCreate: _initial, ...rest } = previous;
@@ -665,7 +668,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         signal.throwIfAborted();
         if (draftRef.current !== saving) throw new Error("DRAFT_CONFLICT");
         remember(saved);
-        publishStatus(`草稿已保存 / Draft saved · r${saved.revision}`);
+        publishStatus(`${language === "zh" ? "草稿已保存" : "Draft saved"} · r${saved.revision}`);
         return saved;
     }
 
@@ -681,7 +684,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const clientDraftId = recover?.clientDraftId ?? current.catalogClientId ?? crypto.randomUUID();
         change((item) => ({ ...item, catalogClientId: clientDraftId }));
         const saving = draftRef.current;
-        publishStatus("正在保存元素目录草稿 / Saving element catalog draft");
+        publishStatus(language === "zh" ? "正在保存元素目录草稿" : "Saving element catalog draft");
         const saved = await services.saveDraft(
             {
                 clientDraftId,
@@ -698,7 +701,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         signal.throwIfAborted();
         if (draftRef.current !== saving) throw new Error("DRAFT_CONFLICT");
         change((item) => ({ ...item, catalogDraft: { ...refOf(saved), baseVersionId, clientDraftId } }));
-        publishStatus(`元素目录草稿已保存 / Catalog draft saved · r${saved.revision}`);
+        publishStatus(`${language === "zh" ? "元素目录草稿已保存" : "Catalog draft saved"} · r${saved.revision}`);
         return saved;
     }
 
@@ -707,7 +710,10 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const { id } = annotation;
         if (!annotation.preview?.count) return;
         void action(async (signal) => {
-            const pending = showPending("正在保存数据集草稿 / Saving dataset draft", { trigger, onClose: () => {} });
+            const pending = showPending(language === "zh" ? "正在保存数据集草稿" : "Saving dataset draft", {
+                trigger,
+                onClose: () => {},
+            });
             try {
                 const { options, table } = await bridge.recordingCapture(annotation.sessionId, id);
                 signal.throwIfAborted();
@@ -721,7 +727,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     signal,
                 );
                 signal.throwIfAborted();
-                const message = `已保存数据集草稿 / Dataset draft saved · ${name} · r${saved.revision}`;
+                const message = `${language === "zh" ? "已保存数据集草稿" : "Dataset draft saved"} · ${name} · r${saved.revision}`;
                 setAnnotation((current) => (current?.id === id ? undefined : current));
                 if (selection.current?.target.id === annotation.targetId) setAnnotationStatus(message);
                 pending.complete("success", message);
@@ -748,10 +754,16 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
             const code = failure instanceof Error ? failure.message : "";
             setAnnotationStatus(
                 code === "DATASET_VERSION_CONFLICT"
-                    ? "请选择用例当前的矩阵版本 / Choose the matrix version already used by this case."
+                    ? language === "zh"
+                        ? "请选择用例当前的矩阵版本"
+                        : "Choose the matrix version already used by this case."
                     : code === "STEP_LIMIT"
-                      ? "操作步骤已达 500 项上限 / The case already has 500 action steps."
-                      : "请选择已发布静态数据集的文本列 / Choose a text column from a published static dataset.",
+                      ? language === "zh"
+                          ? "操作步骤已达 500 项上限"
+                          : "The case already has 500 action steps."
+                      : language === "zh"
+                        ? "请选择已发布静态数据集的文本列"
+                        : "Choose a text column from a published static dataset.",
             );
         }
     }
@@ -771,7 +783,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     async function publishCatalog(signal: AbortSignal, choice?: string) {
         const saved = await saveCatalogDraft(signal);
         if (!saved) return;
-        publishStatus("正在发布元素目录 / Publishing element catalog");
+        publishStatus(language === "zh" ? "正在发布元素目录" : "Publishing element catalog");
         const source = draftRef.current;
         const published = await publishSaved(saved, signal, choice);
         await refreshVersions(signal);
@@ -781,7 +793,9 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
             const { catalogDraft: _published, catalogClientId: _id, ...rest } = item;
             return { ...rest, catalogVersionId: published.id, proposals: [] };
         });
-        publishStatus(`元素目录已发布 / Element catalog published · v${published.versionNo}`);
+        publishStatus(
+            `${language === "zh" ? "元素目录已发布" : "Element catalog published"} · v${published.versionNo}`,
+        );
     }
 
     async function startTrial(signal: AbortSignal) {
@@ -803,7 +817,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const pending = current.pendingTrial;
         let jobId = pending?.revision === saved.revision && pending.selection === selection ? pending.jobId : "";
         let key = jobId ? (pending?.key ?? "") : "";
-        publishStatus("等待编译 / Waiting for compilation");
+        publishStatus(language === "zh" ? "等待编译" : "Waiting for compilation");
         if (!jobId || !key) {
             const job = await services.validateDraft(saved.resourceId, saved.revision, signal);
             jobId = job.id;
@@ -827,7 +841,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
             const { pendingTrial: _finished, ...rest } = item;
             return { ...rest, run: { runId: result.id, revision: saved.revision, validationJobId: jobId } };
         });
-        publishStatus("试跑已提交 / Trial submitted");
+        publishStatus(language === "zh" ? "试跑已提交" : "Trial submitted");
     }
 
     async function publishSuite(signal: AbortSignal, choice?: string) {
@@ -837,7 +851,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         let caseVersionId = previous?.revision === saved.revision ? previous.id : "";
         const suiteChoice = caseVersionId ? choice : undefined;
         if (!caseVersionId) {
-            publishStatus("正在发布用例 / Publishing case");
+            publishStatus(language === "zh" ? "正在发布用例" : "Publishing case");
             const published = await publishSaved(saved, signal, choice);
             signal.throwIfAborted();
             caseVersionId = published.id;
@@ -852,14 +866,14 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         }
         const oldSuite = draftRef.current.suitePublication;
         if (oldSuite?.caseVersionId === caseVersionId) {
-            publishStatus("套件版本已发布 / Suite version already published");
+            publishStatus(language === "zh" ? "套件版本已发布" : "Suite version already published");
             return;
         }
         const current = draftRef.current;
         const existing = current.suiteDraft;
         const clientDraftId = current.suiteClientId ?? crypto.randomUUID();
         change((item) => ({ ...item, suiteClientId: clientDraftId }));
-        publishStatus("正在发布套件 / Publishing suite");
+        publishStatus(language === "zh" ? "正在发布套件" : "Publishing suite");
         const saving = draftRef.current;
         const savedSuite = await services.saveDraft(
             {
@@ -877,7 +891,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const published = await publishSaved(savedSuite, signal, suiteChoice);
         signal.throwIfAborted();
         change((item) => ({ ...item, suitePublication: { id: published.id, caseVersionId } }));
-        publishStatus(`套件已发布 / Suite published · v${published.versionNo}`);
+        publishStatus(`${language === "zh" ? "套件已发布" : "Suite published"} · v${published.versionNo}`);
     }
 
     async function launchPlan(signal: AbortSignal) {
@@ -890,7 +904,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const selection = JSON.stringify([suite.id, configuration, overlapPolicy, maxCaseRetries, variables]);
         let plan = current.plan;
         if (plan?.selection !== selection) {
-            publishStatus("正在创建计划 / Creating execution plan");
+            publishStatus(language === "zh" ? "正在创建计划" : "Creating execution plan");
             const created = await services.createPlan(
                 {
                     name: `${current.title} plan`,
@@ -914,7 +928,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         const result = await services.launchPlan(plan.id, {}, plan.launchKey, signal);
         const launched = { ...plan, launchKey: crypto.randomUUID(), lastRunId: result.runId };
         change((item) => ({ ...item, plan: launched }));
-        publishStatus(`计划已启动 / Plan launched · ${plan.name}`);
+        publishStatus(`${language === "zh" ? "计划已启动" : "Plan launched"} · ${plan.name}`);
         await closeBrowser();
         openReport(result.runId);
     }
@@ -1027,16 +1041,42 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         settings: (
             <section className="panel recording-settings">
                 <div className="header-actions">
-                    <label htmlFor={controlId + "-draft"}>
-                        本机草稿 / Local draft
-                        <ResourceSelect
+                    <div className="vq-field recording-draft-picker" data-testid="recording-draft-select">
+                        <label htmlFor={controlId + "-draft"}>{language === "zh" ? "本机草稿" : "Local draft"}</label>
+                        <PagedSearchCombobox<{ id: string; label: string }>
                             id={controlId + "-draft"}
-                            placeholder="选择草稿 / Choose draft"
-                            data-testid="recording-draft-select"
+                            placeholder={language === "zh" ? "选择草稿" : "Choose draft"}
+                            toggleLabel={language === "zh" ? "本机草稿" : "Local draft"}
+                            queryKey={["workspace", workspaceId, "recording-drafts", owner, migration.data]}
+                            read={async (query) =>
+                                (await bridge.recordingDraft({ workspaceId, owner, action: "page", query })) as {
+                                    items: { id: string; label: string }[];
+                                    totalPages: number;
+                                }
+                            }
+                            rowId={(row) => row.id}
+                            columnHeaders={["ID", language === "zh" ? "用例名称" : "Case title"]}
+                            rowColumns={(row) => [
+                                row.id.slice(-12),
+                                row.label || (language === "zh" ? "未命名" : "Untitled"),
+                            ]}
+                            rowTooltip={(row) => [row.id, row.label].filter(Boolean).join(" · ")}
+                            fallbackLabel={draftSaved ? draft.title || draft.id.slice(-12) : ""}
+                            {...(draftSaved
+                                ? {
+                                      fallbackColumns: [
+                                          draft.id.slice(-12),
+                                          draft.title || (language === "zh" ? "未命名" : "Untitled"),
+                                      ],
+                                  }
+                                : {})}
+                            emptyLabel={language === "zh" ? "没有匹配的本机草稿" : "No matching local drafts"}
+                            loadingLabel={language === "zh" ? "正在加载…" : "Loading…"}
+                            portal
                             value={draftSaved ? draft.id : ""}
                             disabled={busy}
-                            onValueChange={(selectedValue) => {
-                                const id = selectedValue;
+                            onChange={(id) => {
+                                if (!id) return;
                                 void action(async () => {
                                     await closeBrowser();
                                     const restored = (await bridge.recordingDraft({
@@ -1050,47 +1090,32 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                         draftRef.current = restored;
                                         setDraft(restored);
                                         setDraftSaved(true);
-                                        publishStatus("已恢复本机草稿 / Local draft restored");
+                                        publishStatus(language === "zh" ? "已恢复本机草稿" : "Local draft restored");
                                     }
                                 });
                             }}
-                        >
-                            <ResourceSelectItem value="" disabled>
-                                选择草稿 / Choose draft
-                            </ResourceSelectItem>
-                            {draftSaved && !(draftChoices.data?.items ?? []).some((item) => item.id === draft.id) && (
-                                <ResourceSelectItem value={draft.id}>{draft.title || draft.id}</ResourceSelectItem>
-                            )}
-                            {(draftChoices.data?.items ?? []).map((item) => (
-                                <ResourceSelectItem key={item.id} value={item.id}>
-                                    {item.label || "未命名 / Untitled"} · {item.id}
-                                </ResourceSelectItem>
-                            ))}
-                        </ResourceSelect>
-                    </label>
-                    <CollectionControls
-                        view={draftChoices.view}
-                        label="本机草稿 / Local drafts"
-                        busy={draftChoices.isFetching}
-                    />
+                        />
+                    </div>
                     {!!migration.data?.unreadable && (
                         <p role="status">
-                            未能恢复的旧草稿 / Unreadable legacy drafts · {migration.data.unreadable}
-                            。本机保留了原件 / Originals retained on this device.
+                            {language === "zh" ? "未能恢复的旧草稿" : "Unreadable legacy drafts"} ·{" "}
+                            {migration.data.unreadable}
+                            {language === "zh" ? "。本机保留了原件" : ". Originals retained on this device."}
                         </p>
                     )}
-                    {(migration.error || draftChoices.error) && (
-                        <button
+                    {migration.error && (
+                        <Button
+                            tone="secondary"
                             type="button"
                             onClick={() => {
                                 void migration.refetch();
-                                void draftChoices.refetch();
                             }}
                         >
-                            重试读取草稿 / Retry local drafts
-                        </button>
+                            {language === "zh" ? "重试读取草稿" : "Retry local drafts"}
+                        </Button>
                     )}
-                    <button
+                    <Button
+                        tone="secondary"
                         type="button"
                         disabled={busy}
                         onClick={() =>
@@ -1101,40 +1126,42 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             })
                         }
                     >
-                        新建草稿 / New draft
-                    </button>
-                    <button
+                        {language === "zh" ? "新建草稿" : "New draft"}
+                    </Button>
+                    <Button
+                        tone="secondary"
                         type="button"
                         disabled={busy || (!draftSaved && !latestWrite.current && !session)}
                         onClick={() =>
                             void action(async () => {
                                 await closeBrowser(true);
-                                publishStatus("已保留原草稿 / Original draft retained");
+                                publishStatus(language === "zh" ? "已保留原草稿" : "Original draft retained");
                             })
                         }
                     >
-                        复制为新草稿 / Copy as new draft
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => void action(refreshVersions)}>
-                        刷新已发布版本 / Refresh published versions
-                    </button>
+                        {language === "zh" ? "复制为新草稿" : "Copy as new draft"}
+                    </Button>
+                    <Button tone="secondary" type="button" disabled={busy} onClick={() => void action(refreshVersions)}>
+                        {language === "zh" ? "刷新已发布版本" : "Refresh published versions"}
+                    </Button>
                 </div>
                 {draft.pendingCaseCreate?.document.caseKey.startsWith("case_") && (
                     <p role="status">
-                        旧版创建请求尚未确认。请重试原请求并核对云端，仅在确认未创建后复制为新草稿。 / A previous create
-                        request is unconfirmed. Retry it and check the cloud. Copy as a new draft only if the original
-                        was never created.
+                        {language === "zh"
+                            ? "旧版创建请求尚未确认。请重试原请求并核对云端，仅在确认未创建后复制为新草稿。"
+                            : "A previous create request is unconfirmed. Retry it and check the cloud. Copy as a new draft only if the original was never created."}
                     </p>
                 )}
                 <fieldset disabled={busy}>
-                    <legend>用例设置 / Case settings</legend>
+                    <legend>{language === "zh" ? "用例设置" : "Case settings"}</legend>
                     <label>
                         <span className="field-required" aria-hidden="true">
                             *
                         </span>
-                        用例标题 / Case title
+                        {language === "zh" ? "用例标题" : "Case title"}
                         <input
                             required
+                            placeholder={language === "zh" ? "例如，员工姓名录入" : "Example: Employee name entry"}
                             data-testid="recording-title"
                             maxLength={160}
                             value={draft.title}
@@ -1145,7 +1172,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         <span className="field-required" aria-hidden="true">
                             *
                         </span>
-                        用例类型 / Case kind
+                        {language === "zh" ? "用例类型" : "Case kind"}
                         <select
                             required
                             value={draft.kind}
@@ -1163,7 +1190,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     {versionControl(
                         "ENVIRONMENT",
                         draft.environmentVersionId,
-                        "环境版本 / Environment version",
+                        language === "zh" ? "环境版本" : "Environment version",
                         (environmentVersionId) => {
                             void action(async () => {
                                 await closeBrowser();
@@ -1176,14 +1203,14 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         <span className="field-required" aria-hidden="true">
                             *
                         </span>
-                        业务角色 / Business role
+                        {language === "zh" ? "业务角色" : "Business role"}
                         <select
                             required
                             data-testid="recording-role"
                             value={draft.roleKey}
                             onChange={(event) => change((item) => ({ ...item, roleKey: event.target.value }))}
                         >
-                            <option value="">选择角色 / Choose role</option>
+                            <option value="">{language === "zh" ? "选择角色" : "Choose role"}</option>
                             {draft.roleKey && !roleChoices.view.rows.some((row) => row.id === draft.roleKey) && (
                                 <option value={draft.roleKey}>{draft.roleKey}</option>
                             )}
@@ -1194,15 +1221,18 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             ))}
                         </select>
                         <small>
-                            试跑使用该角色已配置的凭据引用。 / Trials use the credential reference configured for this
-                            role.
+                            {language === "zh"
+                                ? "试跑使用该角色已配置的凭据引用。"
+                                : "Trials use the credential reference configured for this role."}
                         </small>
                     </label>
-                    {roles.length > 0 && <ChoiceControls state={roleChoices} label="业务角色 / Business roles" />}
+                    {roles.length > 0 && (
+                        <ChoiceControls state={roleChoices} label={language === "zh" ? "业务角色" : "Business roles"} />
+                    )}
                     {versionControl(
                         "ELEMENT_CATALOG",
                         draft.catalogVersionId,
-                        "元素目录版本 / Element catalog version",
+                        language === "zh" ? "元素目录版本" : "Element catalog version",
                         (catalogVersionId) => {
                             change((item) => {
                                 const { catalogClientId: _previousIdentity, ...rest } = item;
@@ -1211,43 +1241,61 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         },
                         "recording-catalog",
                     )}
-                    {versionControl("FIXTURE", draft.fixtureVersionId ?? "", "Fixture version", (fixtureVersionId) =>
-                        change((item) => ({ ...item, fixtureVersionId })),
+                    {versionControl(
+                        "FIXTURE",
+                        draft.fixtureVersionId ?? "",
+                        language === "zh" ? "夹具版本" : "Fixture version",
+                        (fixtureVersionId) => change((item) => ({ ...item, fixtureVersionId })),
                     )}
                     {draft.fixtureVersionId && (
                         <label>
-                            Fixture 输入绑定（JSON） / Fixture input bindings (JSON)
+                            {language === "zh" ? "夹具输入绑定（JSON）" : "Fixture input bindings (JSON)"}
                             <textarea
+                                aria-describedby={controlId + "-fixture-help"}
                                 placeholder="{}"
                                 value={draft.fixtureInput ?? ""}
                                 onChange={(event) => change((item) => ({ ...item, fixtureInput: event.target.value }))}
                             />
                         </label>
                     )}
+                    {draft.fixtureVersionId && (
+                        <small id={controlId + "-fixture-help"}>
+                            {language === "zh"
+                                ? "用 JSON 对象填写所选夹具的输入绑定。"
+                                : "Enter the selected fixture’s input bindings as a JSON object."}
+                        </small>
+                    )}
                     <label>
-                        初始变量类型（JSON） / Initial variable types (JSON)
+                        {language === "zh" ? "初始变量类型（JSON）" : "Initial variable types (JSON)"}
                         <textarea
+                            aria-describedby={controlId + "-variables-help"}
                             placeholder="{}"
                             value={draft.initialVariables ?? ""}
                             onChange={(event) => change((item) => ({ ...item, initialVariables: event.target.value }))}
                         />
                     </label>
+                    <small id={controlId + "-variables-help"}>
+                        {language === "zh" ? "用 JSON 声明变量类型，例如 " : "Declare variable types in JSON, such as "}
+                        <code>{'{"name":"string"}'}</code>
+                    </small>
                     {draft.kind === "WRITE" && (
                         <label htmlFor={controlId + "-checkpoint"}>
                             <span className="field-required" aria-hidden="true">
                                 *
                             </span>
-                            持久化检查点 / Persistence checkpoint
+                            {language === "zh" ? "持久化检查点" : "Persistence checkpoint"}
                             <ResourceSelect
                                 id={controlId + "-checkpoint"}
-                                placeholder="选择步骤 / Choose action"
+                                placeholder={language === "zh" ? "选择步骤" : "Choose action"}
                                 required
                                 value={draft.persistenceCheckpointStepId ?? ""}
                                 onValueChange={(selectedValue) =>
                                     change((item) => ({ ...item, persistenceCheckpointStepId: selectedValue }))
                                 }
                             >
-                                <ResourceSelectItem value="">选择步骤 / Choose action</ResourceSelectItem>
+                                <ResourceSelectItem value="">
+                                    {language === "zh" ? "选择步骤" : "Choose action"}
+                                </ResourceSelectItem>
                                 {draft.persistenceCheckpointStepId &&
                                     !checkpoints.view.rows.some(
                                         (row) => row.id === draft.persistenceCheckpointStepId,
@@ -1264,7 +1312,9 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             </ResourceSelect>
                         </label>
                     )}
-                    {draft.kind === "WRITE" && <ChoiceControls state={checkpoints} label="持久化检查点 / Checkpoint" />}
+                    {draft.kind === "WRITE" && (
+                        <ChoiceControls state={checkpoints} label={language === "zh" ? "持久化检查点" : "Checkpoint"} />
+                    )}
                 </fieldset>
             </section>
         ),
@@ -1306,10 +1356,14 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                     ))}
                                 </ResourceSelect>
                             </label>
-                            <SourceControls page={locatorPage} label="定位候选 / Locator choices" />
+                            <SourceControls
+                                page={locatorPage}
+                                label={language === "zh" ? "定位候选" : "Locator choices"}
+                            />
                             <div className="recording-context-actions">
                                 {selected.actions.map((command) => (
-                                    <button
+                                    <Button
+                                        tone="secondary"
                                         type="button"
                                         key={command}
                                         disabled={busy}
@@ -1333,7 +1387,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                         }
                                     >
                                         {toolLabels[command][language === "zh" ? 0 : 1]}
-                                    </button>
+                                    </Button>
                                 ))}
                             </div>
                         </>
@@ -1370,7 +1424,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         ),
         catalog: (
             <section className="panel">
-                <h2>元素目录草稿 / Element catalog draft</h2>
+                <h2>{language === "zh" ? "元素目录草稿" : "Element catalog draft"}</h2>
                 {annotationRows.view.rows.map(({ id }) => {
                     const candidates = draft.annotations.find((row) => row.id === id)?.candidates ?? [];
                     return (
@@ -1379,29 +1433,32 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                 ? candidates.map(({ locator, matches }) => (
                                       <span key={locatorLabel(locator)}>
                                           {locatorLabel(locator)} · {matches} matches{" "}
-                                          <button
+                                          <Button
+                                              tone="secondary"
                                               type="button"
                                               disabled={busy || matches !== 1}
                                               onClick={() => propose(locator)}
                                           >
-                                              采用 / Use locator
-                                          </button>{" "}
+                                              {language === "zh" ? "采用" : "Use locator"}
+                                          </Button>{" "}
                                       </span>
                                   ))
-                                : "无可用定位 / No usable locator"}
+                                : language === "zh"
+                                  ? "无可用定位"
+                                  : "No usable locator"}
                         </p>
                     );
                 })}
                 {draft.annotations.length > 0 && (
-                    <ChoiceControls state={annotationRows} label="已标注元素 / Annotations" />
+                    <ChoiceControls state={annotationRows} label={language === "zh" ? "已标注元素" : "Annotations"} />
                 )}
                 <fieldset disabled={busy}>
-                    <legend>定位配置 / Locator configuration</legend>
+                    <legend>{language === "zh" ? "定位配置" : "Locator configuration"}</legend>
                     <label>
                         <span className="vq-field-required" aria-hidden="true">
                             *
                         </span>
-                        元素键 / Element key
+                        {language === "zh" ? "元素键" : "Element key"}
                         <input
                             required
                             ref={proposalInput}
@@ -1412,7 +1469,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         />
                     </label>
                     <LocatorEditor locator={proposal} change={setProposal} />
-                    <button
+                    <Button
+                        tone="secondary"
                         type="button"
                         data-testid="recording-proposal-add"
                         disabled={!validProposal}
@@ -1425,12 +1483,13 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             setProposal({ by: "veriqId", value: "" });
                         }}
                     >
-                        添加定位 / Add locator
-                    </button>
+                        {language === "zh" ? "添加定位" : "Add locator"}
+                    </Button>
                     {proposalRows.view.rows.map(({ id: key, label }) => (
                         <p key={key}>
                             {key} · {label}{" "}
-                            <button
+                            <Button
+                                tone="danger"
                                 type="button"
                                 onClick={() =>
                                     change((item) => ({
@@ -1439,51 +1498,63 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                     }))
                                 }
                             >
-                                移除 / Remove
-                            </button>
+                                {language === "zh" ? "移除" : "Remove"}
+                            </Button>
                         </p>
                     ))}
                     {draft.proposals.length > 0 && (
-                        <ChoiceControls state={proposalRows} label="目录草稿 / Catalog entries" />
+                        <ChoiceControls
+                            state={proposalRows}
+                            label={language === "zh" ? "目录草稿" : "Catalog entries"}
+                        />
                     )}
-                    <button
+                    <Button
+                        tone="secondary"
                         type="button"
                         data-testid="recording-catalog-save"
-                        className="vq-btn vq-btn-primary"
                         disabled={!draft.proposals.length}
                         onClick={() =>
-                            void action(async (signal) => {
-                                await saveCatalogDraft(signal);
-                            }, "元素目录草稿已保存 / Element catalog draft saved")
+                            void action(
+                                async (signal) => {
+                                    await saveCatalogDraft(signal);
+                                },
+                                language === "zh" ? "元素目录草稿已保存" : "Element catalog draft saved",
+                            )
                         }
                     >
-                        保存目录草稿 / Save catalog draft
-                    </button>
-                    <button
+                        {language === "zh" ? "保存目录草稿" : "Save catalog draft"}
+                    </Button>
+                    <Button
+                        tone="primary"
                         type="button"
                         data-testid="recording-catalog-publish"
-                        className="vq-btn vq-btn-primary"
                         disabled={!draft.proposals.length}
-                        onClick={() => void action(publishCatalog, "元素目录已发布 / Element catalog published")}
+                        onClick={() =>
+                            void action(
+                                publishCatalog,
+                                language === "zh" ? "元素目录已发布" : "Element catalog published",
+                            )
+                        }
                     >
-                        发布新目录版本 / Publish new catalog version
-                    </button>
+                        {language === "zh" ? "发布新目录版本" : "Publish new catalog version"}
+                    </Button>
                     <small>
-                        已发布版本固定。新版本发布后需要重新确认各步骤所用的元素。 / Confirm step targets after
-                        publishing a new catalog.
+                        {language === "zh"
+                            ? "已发布版本固定。新版本发布后需要重新确认各步骤所用的元素。"
+                            : "Confirm step targets after publishing a new catalog."}
                     </small>
                 </fieldset>
             </section>
         ),
         data: (
             <section className="panel">
-                <h2>数据 / Data</h2>
+                <h2>{language === "zh" ? "数据" : "Data"}</h2>
                 <fieldset disabled={busy}>
-                    <legend>冻结数据 / Frozen data</legend>
+                    <legend>{language === "zh" ? "冻结数据" : "Frozen data"}</legend>
                     {versionControl(
                         "DATASET",
                         draft.datasetVersionId,
-                        "静态矩阵版本 / Static matrix version",
+                        language === "zh" ? "静态矩阵版本" : "Static matrix version",
                         (datasetVersionId) => {
                             change((item) => ({ ...item, datasetVersionId, dataRowKeys: [] }));
                         },
@@ -1491,14 +1562,19 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     )}
                     {dataset?.schemaVersion === "2.0" && dataset.source.kind === "HTTP" && (
                         <p role="status">
-                            HTTP 数据集请作为命名数据集配置，不支持选择试跑行。 / Bind HTTP datasets by name. Trial rows
-                            are unavailable.
+                            {language === "zh"
+                                ? "HTTP 数据集请作为命名数据集配置，不支持选择试跑行。"
+                                : "Bind HTTP datasets by name. Trial rows are unavailable."}
                         </p>
                     )}
                     {rowKeys.length > 0 && (
                         <fieldset data-testid="recording-data-rows">
-                            <legend>试跑行 / Trial rows</legend>
-                            <p>未选中时使用全部已冻结行。 / An empty selection uses all frozen rows.</p>
+                            <legend>{language === "zh" ? "试跑行" : "Trial rows"}</legend>
+                            <p>
+                                {language === "zh"
+                                    ? "未选中时使用全部已冻结行。"
+                                    : "An empty selection uses all frozen rows."}
+                            </p>
                             {rowChoices.view.rows.map(({ id: key }) => (
                                 <label className="recording-inline" key={key}>
                                     <Checkbox
@@ -1515,13 +1591,14 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                     {key}
                                 </label>
                             ))}
-                            <ChoiceControls state={rowChoices} label="试跑行 / Trial rows" />
+                            <ChoiceControls state={rowChoices} label={language === "zh" ? "试跑行" : "Trial rows"} />
                         </fieldset>
                     )}
                     {bindingRows.view.rows.map(({ id: alias, label: id }) => (
                         <p key={alias}>
                             {alias} · {id}{" "}
-                            <button
+                            <Button
+                                tone="danger"
                                 type="button"
                                 onClick={() =>
                                     change((item) => ({
@@ -1532,23 +1609,32 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                     }))
                                 }
                             >
-                                移除 / Remove
-                            </button>
+                                {language === "zh" ? "移除" : "Remove"}
+                            </Button>
                         </p>
                     ))}
                     {bindingEntries.length > 0 && (
-                        <ChoiceControls state={bindingRows} label="命名数据集 / Dataset bindings" />
+                        <ChoiceControls
+                            state={bindingRows}
+                            label={language === "zh" ? "命名数据集" : "Dataset bindings"}
+                        />
                     )}
                     <label>
-                        命名数据集别名 / Dataset alias
+                        {language === "zh" ? "命名数据集别名" : "Dataset alias"}
                         <input
                             value={bindAlias}
                             maxLength={160}
                             onChange={(event) => setBindAlias(event.target.value)}
                         />
                     </label>
-                    {versionControl("DATASET", bindDataset, "命名数据集版本 / Named dataset version", setBindDataset)}
-                    <button
+                    {versionControl(
+                        "DATASET",
+                        bindDataset,
+                        language === "zh" ? "命名数据集版本" : "Named dataset version",
+                        setBindDataset,
+                    )}
+                    <Button
+                        tone="secondary"
                         type="button"
                         disabled={
                             !bindDataset ||
@@ -1564,16 +1650,16 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             setBindDataset("");
                         }}
                     >
-                        添加命名数据集 / Add named dataset
-                    </button>
+                        {language === "zh" ? "添加命名数据集" : "Add named dataset"}
+                    </Button>
                 </fieldset>
             </section>
         ),
         steps: (
             <section className="panel">
-                <h2>步骤 / Steps</h2>
+                <h2>{language === "zh" ? "步骤" : "Steps"}</h2>
                 <fieldset disabled={busy}>
-                    <legend>执行顺序 / Execution order</legend>
+                    <legend>{language === "zh" ? "执行顺序" : "Execution order"}</legend>
                     {stepPhases.map((phase) => (
                         <PagedRecordingStepList
                             key={`${draft.id}:${phase}`}
@@ -1591,14 +1677,14 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         ),
         run: (
             <section className="panel">
-                <h2>验证、试跑与发布 / Validation, trial and publish</h2>
+                <h2>{language === "zh" ? "验证、试跑与发布" : "Validation, trial and publish"}</h2>
                 <fieldset disabled={busy}>
-                    <legend>执行配置 / Execution settings</legend>
+                    <legend>{language === "zh" ? "执行配置" : "Execution settings"}</legend>
                     <label>
                         <span className="field-required" aria-hidden="true">
                             *
                         </span>
-                        浏览器 / Browser
+                        {language === "zh" ? "浏览器" : "Browser"}
                         <select
                             required
                             value={draft.browser ?? defaultBrowser}
@@ -1616,45 +1702,55 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         </select>
                     </label>
                     {!supportedBrowser && (
-                        <p role="alert">请选择 Chromium 后再试跑或启动计划 / Choose Chromium to run a trial or plan</p>
+                        <p role="alert">
+                            {language === "zh"
+                                ? "请选择 Chromium 后再试跑或启动计划"
+                                : "Choose Chromium to run a trial or plan"}
+                        </p>
                     )}
-                    <label htmlFor={controlId + "-runtime"}>
-                        <span className="field-required" aria-hidden="true">
-                            *
-                        </span>
-                        Runtime
-                        <ResourceSelect
+                    <div className="vq-field" data-testid="recording-runtime">
+                        <label htmlFor={controlId + "-runtime"}>
+                            <span className="field-required" aria-hidden="true">
+                                *
+                            </span>
+                            Runtime
+                        </label>
+                        <PagedSearchCombobox
                             id={controlId + "-runtime"}
-                            placeholder="选择 Runtime / Choose Runtime"
+                            placeholder={language === "zh" ? "选择 Runtime" : "Choose Runtime"}
+                            toggleLabel="Runtime"
                             required
-                            data-testid="recording-runtime"
+                            portal
+                            queryKey={["workspace", workspaceId, "recording-runtimes"]}
+                            read={services.runtimes}
+                            rowId={(row) => row.id}
+                            columnHeaders={[language === "zh" ? "名称" : "Name", language === "zh" ? "状态" : "Status"]}
+                            rowColumns={(row) => [row.name, desktopEnumLabel(row.status, language)]}
+                            rowTooltip={(row) => row.id + " · " + row.name}
+                            fallbackLabel={runtimeSelection.data?.name ?? draft.runtimeId?.slice(-12) ?? ""}
+                            {...(runtimeSelection.data
+                                ? {
+                                      fallbackColumns: [
+                                          runtimeSelection.data.name,
+                                          desktopEnumLabel(runtimeSelection.data.status, language),
+                                      ],
+                                  }
+                                : {})}
+                            emptyLabel={language === "zh" ? "没有匹配的 Runtime" : "No matching runtimes"}
+                            loadingLabel={language === "zh" ? "正在加载…" : "Loading…"}
+                            emptyOption={{
+                                label: language === "zh" ? "选择 Runtime" : "Choose Runtime",
+                                when: "unfiltered",
+                            }}
                             value={draft.runtimeId ?? ""}
-                            onValueChange={(selectedValue) =>
-                                change((item) => ({
-                                    ...item,
-                                    runtimeId: selectedValue,
-                                }))
-                            }
-                        >
-                            <ResourceSelectItem value="">选择 Runtime / Choose Runtime</ResourceSelectItem>
-                            {runtimes.map(({ id, name, status }) => (
-                                <ResourceSelectItem key={id} value={id}>
-                                    {name} · {desktopEnumLabel(status, language)}
-                                </ResourceSelectItem>
-                            ))}
-                            {draft.runtimeId && !runtimes.some(({ id }) => id === draft.runtimeId) && (
-                                <ResourceSelectItem value={draft.runtimeId}>
-                                    {runtimeSelection.data?.name ?? draft.runtimeId}
-                                </ResourceSelectItem>
-                            )}
-                        </ResourceSelect>
-                    </label>
-                    <CollectionControls label="Runtime" view={runtimePage.view} busy={runtimePage.isFetching} />
+                            onChange={(runtimeId) => change((item) => ({ ...item, runtimeId }))}
+                        />
+                    </div>
                     <label>
                         <span className="field-required" aria-hidden="true">
                             *
                         </span>
-                        计划并发策略 / Plan overlap policy
+                        {language === "zh" ? "计划并发策略" : "Plan overlap policy"}
                         <select
                             required
                             value={draft.overlapPolicy ?? "QUEUE"}
@@ -1673,7 +1769,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         <span className="field-required" aria-hidden="true">
                             *
                         </span>
-                        计划重试次数 / Plan case retries
+                        {language === "zh" ? "计划重试次数" : "Plan case retries"}
                         <input
                             required
                             type="number"
@@ -1688,7 +1784,9 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         />
                     </label>
                     <label>
-                        试跑与计划的初始变量值（JSON） / Trial and plan initial variable values (JSON)
+                        {language === "zh"
+                            ? "试跑与计划的初始变量值（JSON）"
+                            : "Trial and plan initial variable values (JSON)"}
                         <textarea
                             placeholder="{}"
                             value={draft.planVariables ?? ""}
@@ -1696,48 +1794,60 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         />
                     </label>
                     <div className="header-actions">
-                        <button
+                        <Button
+                            tone="secondary"
                             type="button"
                             data-testid="recording-save"
-                            className="vq-btn vq-btn-primary"
                             disabled={!build.content}
                             onClick={() =>
-                                void action(async (signal) => {
-                                    await saveCase(signal);
-                                }, "云端草稿已保存 / Cloud draft saved")
+                                void action(
+                                    async (signal) => {
+                                        await saveCase(signal);
+                                    },
+                                    language === "zh" ? "云端草稿已保存" : "Cloud draft saved",
+                                )
                             }
                         >
-                            保存云端草稿 / Save cloud draft
-                        </button>
-                        <button
+                            {language === "zh" ? "保存云端草稿" : "Save cloud draft"}
+                        </Button>
+                        <Button
+                            tone="secondary"
                             type="button"
                             data-testid="recording-trial"
-                            className="vq-btn vq-btn-primary"
                             disabled={!build.content || !readyForRun}
                             onClick={() => void action(startTrial)}
                         >
-                            试跑 / Run trial
-                        </button>
-                        <button
+                            {language === "zh" ? "试跑" : "Run trial"}
+                        </Button>
+                        <Button
+                            tone="secondary"
                             type="button"
                             data-testid="recording-publish"
-                            className="vq-btn vq-btn-primary"
                             disabled={!build.content}
-                            onClick={() => void action(publishSuite, "用例及套件已发布 / Case and suite published")}
+                            onClick={() =>
+                                void action(
+                                    publishSuite,
+                                    language === "zh" ? "用例及套件已发布" : "Case and suite published",
+                                )
+                            }
                         >
-                            发布用例及套件 / Publish case and suite
-                        </button>
-                        <button
+                            {language === "zh" ? "发布用例及套件" : "Publish case and suite"}
+                        </Button>
+                        <Button
+                            tone="primary"
                             type="button"
                             data-testid="recording-launch"
-                            className="vq-btn vq-btn-primary"
                             disabled={!readyForRun || !publicationCurrent}
                             onClick={() => void action(launchPlan)}
                         >
                             {draft.plan?.lastRunId
-                                ? "再次启动计划 / Launch plan again"
-                                : "创建并启动计划 / Create and launch plan"}
-                        </button>
+                                ? language === "zh"
+                                    ? "再次启动计划"
+                                    : "Launch plan again"
+                                : language === "zh"
+                                  ? "创建并启动计划"
+                                  : "Create and launch plan"}
+                        </Button>
                     </div>
                 </fieldset>
                 {build.diagnostics.length > 0 && (
@@ -1749,30 +1859,46 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         ))}
                     </ul>
                 )}
-                {messages.length > 0 && <ChoiceControls state={diagnosticRows} label="诊断 / Diagnostics" />}
-                {draft.casePublication && <p>已发布用例版本 / Published case version · {draft.casePublication.id}</p>}
+                {messages.length > 0 && (
+                    <ChoiceControls state={diagnosticRows} label={language === "zh" ? "诊断" : "Diagnostics"} />
+                )}
+                {draft.casePublication && (
+                    <p>
+                        {language === "zh" ? "已发布用例版本" : "Published case version"} · {draft.casePublication.id}
+                    </p>
+                )}
                 {draft.suitePublication && (
                     <p data-testid="recording-suite-version">
-                        已发布套件版本 / Published suite version · {draft.suitePublication.id}
+                        {language === "zh" ? "已发布套件版本" : "Published suite version"} · {draft.suitePublication.id}
                     </p>
                 )}
                 {draft.suitePublication && !publicationCurrent && (
-                    <p role="status">当前编辑需要重新发布 / Publish current edits before launching</p>
+                    <p role="status">
+                        {language === "zh" ? "当前编辑需要重新发布" : "Publish current edits before launching"}
+                    </p>
                 )}
                 {draft.run && (
                     <div className="recording-trial">
                         <p role="status">
-                            试跑 / Trial · r{draft.run.revision}
+                            {language === "zh" ? "试跑" : "Trial"} · r{draft.run.revision}
                             {" · "}
                             {report?.run.state === "FINISHED"
                                 ? (report.run.outcome ?? report.run.state)
                                 : report?.run.state === "RUNNING"
-                                  ? "执行中 / Running"
+                                  ? language === "zh"
+                                      ? "执行中"
+                                      : "Running"
                                   : report?.run.state === "CANCEL_REQUESTED"
-                                    ? "取消中 / Cancelling"
+                                    ? language === "zh"
+                                        ? "取消中"
+                                        : "Cancelling"
                                     : validationJobId && validation?.state !== "FINISHED"
-                                      ? "等待编译 / Waiting for compilation"
-                                      : "等待 Runtime / Waiting for Runtime"}
+                                      ? language === "zh"
+                                          ? "等待编译"
+                                          : "Waiting for compilation"
+                                      : language === "zh"
+                                        ? "等待 Runtime"
+                                        : "Waiting for Runtime"}
                         </p>
                         {report && (
                             <p>
@@ -1780,7 +1906,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             </p>
                         )}
                         {reportError && <p role="alert">{reportError}</p>}
-                        <button
+                        <Button
+                            tone="secondary"
                             type="button"
                             data-testid="recording-open-report"
                             onClick={() =>
@@ -1790,10 +1917,11 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                 })
                             }
                         >
-                            打开试跑报告 / Open trial report
-                        </button>
+                            {language === "zh" ? "打开试跑报告" : "Open trial report"}
+                        </Button>
                         {report?.run.state !== "FINISHED" && (
-                            <button
+                            <Button
+                                tone="danger"
                                 type="button"
                                 disabled={busy}
                                 onClick={() =>
@@ -1802,8 +1930,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                     })
                                 }
                             >
-                                取消试跑 / Cancel trial
-                            </button>
+                                {language === "zh" ? "取消试跑" : "Cancel trial"}
+                            </Button>
                         )}
                     </div>
                 )}
@@ -1815,12 +1943,16 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     return (
         <RecordingChoiceContext.Provider value={choiceSource.reader}>
             {choiceSource.error && (
-                <button type="button" onClick={choiceSource.retry}>
-                    重试候选查询 / Retry choices
-                </button>
+                <Button tone="secondary" type="button" onClick={choiceSource.retry}>
+                    {language === "zh" ? "重试候选查询" : "Retry choices"}
+                </Button>
             )}
             <RecordingVersionScope owner={owner} workspaceId={workspaceId} adapter={recordingVersions}>
-                <section className="recording-workspace" data-testid="recording-workspace">
+                <section
+                    className="recording-workspace"
+                    data-resources={tab === "resources" || undefined}
+                    data-testid="recording-workspace"
+                >
                     <aside
                         className="recording-toolbox"
                         data-testid="recording-toolbox"
@@ -1856,22 +1988,17 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         {offer?.draft === draft && (
                             <div className="header-actions">
                                 <UuidText>{offer.id}</UuidText>
-                                <button
-                                    className="vq-btn vq-btn-primary"
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={offer.resume}
-                                >
-                                    使用已有版本并继续 / Use existing version and continue
-                                </button>
-                                <button
-                                    className="vq-btn"
+                                <Button tone="primary" type="button" disabled={busy} onClick={offer.resume}>
+                                    {language === "zh" ? "使用已有版本并继续" : "Use existing version and continue"}
+                                </Button>
+                                <Button
+                                    tone="secondary"
                                     type="button"
                                     disabled={busy}
                                     onClick={() => setOffer(undefined)}
                                 >
-                                    取消 / Cancel
-                                </button>
+                                    {language === "zh" ? "取消" : "Cancel"}
+                                </Button>
                             </div>
                         )}
                         {exportNotice && <p role="status">{exportNotice}</p>}
@@ -1890,11 +2017,11 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             </div>
                         )}
                     </aside>
-                    <section className="panel recording-browser">
-                        <h2>录制浏览器 / Recording browser</h2>
+                    <section className="panel recording-browser" hidden={tab === "resources"}>
+                        <h2>{language === "zh" ? "录制浏览器" : "Recording browser"}</h2>
                         <div className="header-actions">
                             <label>
-                                目标准备路径 / Target path
+                                {language === "zh" ? "目标路径" : "Target path"}
                                 <input
                                     value={target}
                                     placeholder="/"
@@ -1905,7 +2032,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             </label>
                             {session ? (
                                 <>
-                                    <button
+                                    <Button
+                                        tone="secondary"
                                         type="button"
                                         disabled={busy || !target}
                                         onClick={() =>
@@ -1914,34 +2042,37 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                             })
                                         }
                                     >
-                                        前往 / Go
-                                    </button>
-                                    <button
+                                        {language === "zh" ? "前往" : "Go"}
+                                    </Button>
+                                    <Button
+                                        tone="secondary"
                                         type="button"
                                         data-testid="recording-browser-close"
                                         disabled={busy}
                                         onClick={() => void action(() => closeBrowser())}
                                     >
-                                        关闭浏览器 / Close browser
-                                    </button>
+                                        {language === "zh" ? "关闭浏览器" : "Close browser"}
+                                    </Button>
                                 </>
                             ) : (
-                                <button
+                                <Button
+                                    tone="secondary"
                                     type="button"
                                     data-testid="recording-browser-open"
                                     disabled={busy || !environment}
                                     onClick={() => void action(openBrowser)}
                                 >
-                                    打开录制浏览器 / Open recording browser
-                                </button>
+                                    {language === "zh" ? "打开录制浏览器" : "Open recording browser"}
+                                </Button>
                             )}
                         </div>
                         {session && (
                             <>
                                 <fieldset className="recording-mode">
-                                    <legend>录制模式 / Recording mode</legend>
+                                    <legend>{language === "zh" ? "录制模式" : "Recording mode"}</legend>
                                     {(Object.keys(modeLabels) as RecordingMode[]).map((value) => (
-                                        <button
+                                        <Button
+                                            tone="secondary"
                                             key={value}
                                             type="button"
                                             data-testid={`recording-mode-${value}`}
@@ -1970,20 +2101,20 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                                 })
                                             }
                                         >
-                                            {modeLabels[value]}
-                                        </button>
+                                            {modeLabels[value][language === "zh" ? 0 : 1]}
+                                        </Button>
                                     ))}
                                 </fieldset>
                                 {path && <p data-testid="recording-current-path">{path}</p>}
                                 <section
                                     className="recording-viewport"
                                     data-testid="recording-viewport"
-                                    aria-label="被测页面 / Target page"
+                                    aria-label={language === "zh" ? "被测页面" : "Target page"}
                                     ref={nativeView}
                                 />
                             </>
                         )}
-                        {browserNotice && <p role="status">{browserNotice}</p>}
+                        {browserNotice && <p role="status">{notices[browserNotice][language === "zh" ? 0 : 1]}</p>}
                     </section>
                 </section>
             </RecordingVersionScope>

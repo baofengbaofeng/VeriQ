@@ -39,7 +39,7 @@ pub(super) async fn events(
         SELECT e.sequence_no AS seq,e.created_at,e.payload->>'$.type' AS kind,
         CASE WHEN e.payload->>'$.outcome' IN ('PASSED','FAILED','INCOMPLETE','ERROR','CANCELLED','SKIPPED') THEN e.payload->>'$.outcome' END AS outcome,
         IF(e.payload->>'$.type'='CASE_RESULT',e.payload->'$.result',NULL) AS summary
-        FROM execution_events e WHERE e.attempt_id=? AND e.deleted=0),
+        FROM veriq_execution_events e WHERE e.attempt_id=? AND e.deleted=0),
         steps AS (
             SELECT f.seq,f.created_at,s.idx,0 AS child_idx,s.status,s.duration_ms,s.checks
             FROM frames f JOIN JSON_TABLE(CAST(f.summary AS JSON),'$.steps[*]' COLUMNS(
@@ -64,7 +64,7 @@ pub(super) async fn events(
             CAST(n.duration_ms AS SIGNED) AS duration_ms,CAST(n.cleanup AS CHAR(32) CHARACTER SET utf8mb4) AS cleanup,totals.total,
         (SELECT JSON_OBJECT('sourceVersionId',d.dataset_version,'policy',d.policy,'responseSha256',LOWER(HEX(d.response_hash)),
             'fetchedAt',DATE_FORMAT(d.observed_at,'%Y-%m-%dT%H:%i:%s.%fZ'),'replayable',CAST('false' AS JSON))
-         FROM execution_events e JOIN dataset_reads d ON d.attempt_id=e.attempt_id AND d.deleted=0
+         FROM veriq_execution_events e JOIN veriq_dataset_reads d ON d.attempt_id=e.attempt_id AND d.deleted=0
           AND d.request_key=e.payload->>'$.datasetRequestId' WHERE e.attempt_id=? AND e.sequence_no=n.seq AND n.kind='LOG') AS sample
         FROM (SELECT COUNT(*) AS total FROM numbered) totals LEFT JOIN numbered n ON n.position_no>? ORDER BY n.position_no LIMIT ?")
         .bind(pk).bind(pk).bind(after).bind(limit).fetch_all(db).await?;
@@ -184,18 +184,19 @@ pub(super) async fn artifacts(
         IF(f.deleted=1 OR a.evidence IN ('RETIRING','RETIRED'),'EXPIRED','AVAILABLE') AS state,
         JSON_LENGTH(c.manifest,'$.artifacts') AS declared,
         JSON_UNQUOTE(JSON_SEARCH(c.manifest,'one',LOWER(HEX(f.digest)),NULL,'$.artifacts[*]')) AS position_path
-        FROM artifacts f JOIN attempts a ON a.workspace_id=f.workspace_id AND a.id=f.attempt_id
-        JOIN jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
-        LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
-        JOIN completion_receipts c ON c.attempt_id=a.id AND c.workspace_id=a.workspace_id AND c.deleted=0
+        FROM veriq_artifacts f JOIN veriq_attempts a ON a.workspace_id=f.workspace_id AND a.id=f.attempt_id
+        JOIN veriq_jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
+        LEFT JOIN veriq_publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN veriq_draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
+        JOIN veriq_completion_receipts c ON c.attempt_id=a.id AND c.workspace_id=a.workspace_id AND c.deleted=0
         WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND a.deleted=0
         AND (? IS NULL OR a.id=?) AND (? IS NULL OR j.public_id=?)),
-        names AS (SELECT e.attempt_id,e.payload->>'$.name' AS filename,
+        names AS (SELECT e.attempt_id,IF(JSON_TYPE(e.payload->'$.name')='STRING',e.payload->>'$.name',NULL) AS filename,
             ROW_NUMBER() OVER(PARTITION BY e.attempt_id ORDER BY e.sequence_no)-1 AS idx,
             COUNT(*) OVER(PARTITION BY e.attempt_id) AS announced
-            FROM execution_events e JOIN (SELECT DISTINCT aid FROM records) ids ON ids.aid=e.attempt_id
+            FROM veriq_execution_events e JOIN (SELECT DISTINCT aid FROM records) ids ON ids.aid=e.attempt_id
             WHERE e.payload->>'$.type'='ARTIFACT' AND e.deleted=0),
-        files AS (SELECT r.*,CASE b.filename WHEN 'trace.zip' THEN 'TRACE' WHEN 'screenshot.png' THEN 'SCREENSHOT' WHEN 'video.webm' THEN 'VIDEO'
+        files AS (SELECT r.*,b.filename COLLATE utf8mb4_0900_as_cs AS filename,
+            CASE b.filename WHEN 'trace.zip' THEN 'TRACE' WHEN 'screenshot.png' THEN 'SCREENSHOT' WHEN 'video.webm' THEN 'VIDEO'
             WHEN 'downloads.tar' THEN 'DOWNLOAD' ELSE 'BINARY' END AS kind
             FROM records r LEFT JOIN names b ON b.attempt_id=r.aid AND b.announced=r.declared AND CONCAT('$.artifacts[',b.idx,']')=r.position_path),
         matching AS (SELECT * FROM files WHERE (?='' OR FIND_IN_SET(state,?)) AND (?='' OR FIND_IN_SET(kind,?))

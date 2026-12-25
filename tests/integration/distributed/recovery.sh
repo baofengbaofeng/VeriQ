@@ -45,18 +45,18 @@ while IFS=$'\t' read -r version _; do
     source_db veriq_dr_test < "$root/sql/$version.register"
 done < database/mysql/versions.tsv
 source_db veriq_dr_test <<SQL
-INSERT INTO workspaces(name,public_id) VALUES ('base',UUID());
+INSERT INTO veriq_workspaces(name,public_id) VALUES ('base',UUID());
 SET @w=LAST_INSERT_ID(), @file=UUID(), @sha=SHA2('offline proof',256);
-INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine)
+INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine)
     VALUES(@w,UUID(),'offline',UNHEX(SHA2(UUID(),256)),'fixture');
 SET @d=LAST_INSERT_ID();
-INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,proof,outcome,digest)
+INSERT INTO veriq_offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,proof,outcome,digest)
     VALUES(@w,UUID(),@d,UUID(),UUID(),JSON_OBJECT(),JSON_OBJECT(),'PASSED',UNHEX(@sha));
-INSERT INTO offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,confirmed_bytes,chunks,sealed,object_key,created_by,updated_by)
+INSERT INTO veriq_offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,confirmed_bytes,chunks,sealed,object_key,created_by,updated_by)
     VALUES(@w,@file,LAST_INSERT_ID(),UNHEX(@sha),13,13,JSON_ARRAY(@sha),1,CONCAT(@w,'/',@file,'/',@sha),@d,@d);
 SQL
 mkdir "$root/kit" "$root/store"
-offline_key=$(source_db -N veriq_dr_test -e 'SELECT object_key FROM offline_uploads')
+offline_key=$(source_db -N veriq_dr_test -e 'SELECT object_key FROM veriq_offline_uploads')
 mkdir -p "$root/store/${offline_key%/*}"
 printf 'offline proof' > "$root/store/$offline_key"
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$root/sign.pem"
@@ -64,9 +64,9 @@ openssl pkey -in "$root/sign.pem" -pubout -out "$root/verify.pem"
 recovery=deploy/recovery/veriq-recovery
 "$recovery" backup "$root/source.cnf" veriq_dr_test "$root/store" "$root/kit" "$root/sign.pem" "$root/full"
 source_db veriq_dr_test <<'SQL'
-UPDATE workspaces SET name='after backup' WHERE name='base';
+UPDATE veriq_workspaces SET name='after backup' WHERE name='base';
 FLUSH BINARY LOGS;
-UPDATE workspaces SET name='after rotation' WHERE name='after backup';
+UPDATE veriq_workspaces SET name='after rotation' WHERE name='after backup';
 SQL
 "$recovery" checkpoint "$root/source.cnf" veriq_dr_test "$root/store" "$root/sign.pem" "$root/point"
 destination="$root/recovered"
@@ -95,6 +95,6 @@ if [[ $destination = s3://* ]]; then
 else
     cmp "$root/store/$offline_key" "$root/recovered/$offline_key"
 fi
-[[ $(target_db -N veriq_restore_check -e 'SELECT object_key FROM offline_uploads') = "$offline_key" ]]
-[[ $(target_db -N veriq_restore_check -e 'SELECT name FROM workspaces') = 'after rotation' ]]
+[[ $(target_db -N veriq_restore_check -e 'SELECT object_key FROM veriq_offline_uploads') = "$offline_key" ]]
+[[ $(target_db -N veriq_restore_check -e 'SELECT name FROM veriq_workspaces') = 'after rotation' ]]
 echo 'PASS signed recovery across log rotation and rejection of a mismatched checkpoint'

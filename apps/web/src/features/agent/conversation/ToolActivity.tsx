@@ -1,4 +1,5 @@
 import { requirePresent } from "@veriq/contracts/required";
+import { ButtonPath } from "../../../components/Button";
 import { keyedItems } from "../../../components/keyed-items";
 import type { AgentSchemas } from "../adapters";
 import { tx } from "../../../i18n/locale";
@@ -63,6 +64,21 @@ function StepDetails({ step }: { step: Step }) {
     );
 }
 
+export function ActivityChevron({ pending = false }: { pending?: boolean }) {
+    return (
+        <svg
+            aria-hidden="true"
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="none"
+            className="vq-agent-activity-chevron"
+        >
+            <ButtonPath pending={pending} d="M5 14l6-6-6-6" />
+        </svg>
+    );
+}
+
 export function ToolActivity({ steps }: { steps: Step[] }) {
     return (
         <ol className="vq-agent-steps" aria-label={tx("Tool activity")} aria-live="polite">
@@ -87,7 +103,10 @@ export function ToolActivity({ steps }: { steps: Step[] }) {
                     <li className="vq-agent-step" data-status={step.status} key={step.id ?? index}>
                         {details ? (
                             <details open>
-                                <summary className="vq-agent-step-heading">{label}</summary>
+                                <summary className="vq-agent-step-heading">
+                                    <ActivityChevron />
+                                    {label}
+                                </summary>
                                 <div className="vq-agent-step-details">
                                     <StepDetails step={step} />
                                 </div>

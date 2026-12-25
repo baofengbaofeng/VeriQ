@@ -165,14 +165,14 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     assert!(url.ends_with("_test"));
     let pool = MySqlPool::connect(&url).await.unwrap();
     let wid = Uuid::new_v4();
-    let w = query("INSERT INTO workspaces(public_id,name) VALUES(?,'Delivery test')")
+    let w = query("INSERT INTO veriq_workspaces(public_id,name) VALUES(?,'Delivery test')")
         .bind(wid.to_string())
         .execute(&pool)
         .await
         .unwrap()
         .last_insert_id();
     let eid = query(
-        "INSERT INTO audit_events(workspace_id,public_id,actor,operation,request_key,target)
+        "INSERT INTO veriq_audit_events(workspace_id,public_id,actor,operation,request_key,target)
         VALUES(?,UUID(),'private','run.completed','private','private')",
     )
     .bind(w)
@@ -180,7 +180,7 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     .await
     .unwrap()
     .last_insert_id();
-    query("INSERT INTO outbox(workspace_id,event_id,topic,state,next_at) VALUES(?,?,'workspace','PENDING',UTC_TIMESTAMP(6))")
+    query("INSERT INTO veriq_outbox(workspace_id,event_id,topic,state,next_at) VALUES(?,?,'workspace','PENDING',UTC_TIMESTAMP(6))")
         .bind(w).bind(eid).execute(&pool).await.unwrap();
     let route = Route {
         workspace: wid,
@@ -189,7 +189,7 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
         fingerprint: vec![1; 32],
     };
     assert!(claim(&pool, &route).await.unwrap().is_none());
-    query("UPDATE outbox SET state='SENT' WHERE workspace_id=?")
+    query("UPDATE veriq_outbox SET state='SENT' WHERE workspace_id=?")
         .bind(w)
         .execute(&pool)
         .await
@@ -202,7 +202,7 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     finish(&pool, &first, Outcome::Retry).await.unwrap();
     assert!(claim(&pool, &route).await.unwrap().is_none());
     for i in 2..=5 {
-        query("UPDATE deliveries SET next_at=UTC_TIMESTAMP(6) WHERE id=?")
+        query("UPDATE veriq_deliveries SET next_at=UTC_TIMESTAMP(6) WHERE id=?")
             .bind(first.id)
             .execute(&pool)
             .await
@@ -212,7 +212,7 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
         finish(&pool, &first, Outcome::Sent).await.unwrap();
         finish(&pool, &n, Outcome::Retry).await.unwrap();
     }
-    let state: String = query_scalar("SELECT state FROM deliveries WHERE id=?")
+    let state: String = query_scalar("SELECT state FROM veriq_deliveries WHERE id=?")
         .bind(first.id)
         .fetch_one(&pool)
         .await
@@ -224,7 +224,7 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
         ..route
     };
     let late = claim(&pool, &route).await.unwrap().unwrap();
-    query("UPDATE deliveries SET next_at=UTC_TIMESTAMP(6) WHERE id=?")
+    query("UPDATE veriq_deliveries SET next_at=UTC_TIMESTAMP(6) WHERE id=?")
         .bind(late.id)
         .execute(&pool)
         .await
@@ -232,7 +232,7 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     assert!(expire(&pool).await.unwrap());
     finish(&pool, &late, Outcome::Sent).await.unwrap();
     assert!(claim(&pool, &route).await.unwrap().is_none());
-    let facts:i64=query_scalar("SELECT COUNT(*) FROM audit_events WHERE workspace_id=? AND operation IN ('delivery.UNKNOWN','delivery.DEAD')")
+    let facts:i64=query_scalar("SELECT COUNT(*) FROM veriq_audit_events WHERE workspace_id=? AND operation IN ('delivery.UNKNOWN','delivery.DEAD')")
         .bind(w).fetch_one(&pool).await.unwrap();
     assert_eq!(facts, 2);
 
@@ -263,12 +263,13 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     .unwrap();
     assert!(sent.unwrap());
     assert!(!process(&pool, &targets).await.unwrap());
-    let unknown: i64 =
-        query_scalar("SELECT COUNT(*) FROM deliveries WHERE workspace_id=? AND state='UNKNOWN'")
-            .bind(w)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let unknown: i64 = query_scalar(
+        "SELECT COUNT(*) FROM veriq_deliveries WHERE workspace_id=? AND state='UNKNOWN'",
+    )
+    .bind(w)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(unknown, 2);
 }
 

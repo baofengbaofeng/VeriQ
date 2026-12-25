@@ -3,16 +3,7 @@ import { Tooltip } from "./Tooltip";
  * Tables group filters into one keyboard menu, while the caller owns the
  * selected conditions, query scope, and page-reset behavior.
  */
-import {
-    useCallback,
-    useId,
-    useLayoutEffect,
-    useRef,
-    useState,
-    type MutableRefObject,
-    type ReactNode,
-    type RefObject,
-} from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import icons from "../styles/admin-icons.svg?no-inline";
 import { Button } from "./Button";
@@ -25,8 +16,6 @@ import { tx, useAppLocale } from "../i18n/locale";
 type Choices = readonly (readonly [string, string])[];
 type TableFilter = { label: string; priority?: number; id?: string; disabled?: boolean } & (
     | { multiple: true; value: readonly string[]; choices: Choices; onChange: (values: string[]) => void }
-    // Paged submenus load their own choices only while open.
-    | { multiple: true; value: readonly string[]; choices?: never; options: ReactNode }
     | { multiple?: false; value: string; choices: Choices; onChange: (value: string) => void }
 );
 
@@ -89,7 +78,7 @@ export function TableFilters({
 
     return (
         <>
-            <DropdownMenu.Root open={open} onOpenChange={updateOpen}>
+            <DropdownMenu.Root modal={false} open={open} onOpenChange={updateOpen}>
                 <DropdownMenu.Trigger asChild>
                     <Button ref={trigger} size="regular" tone="secondary" className="vq-table-filter-button">
                         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -225,7 +214,7 @@ function FilterSection({
         };
     }, [open, submenu, triggerRef]);
     const selected = filter.choices
-        ?.filter(([value]) => value && (filter.multiple ? filter.value.includes(value) : filter.value === value))
+        .filter(([value]) => value && (filter.multiple ? filter.value.includes(value) : filter.value === value))
         .map(([, label]) => label)
         .join(", ");
     return (
@@ -291,15 +280,21 @@ function FilterSection({
  */
 function FilterOptions({ filter }: { filter: TableFilter }) {
     if (filter.multiple) {
-        if ("options" in filter) return filter.options;
         return filter.choices.map(([value, label]) => (
-            <TableFilterCheckbox
+            <DropdownMenu.CheckboxItem
                 key={value}
-                value={value}
-                label={label}
-                selected={filter.value}
-                onChange={filter.onChange}
-            />
+                className="vq-dropdown-item"
+                checked={filter.value.includes(value)}
+                onCheckedChange={(checked) =>
+                    filter.onChange(
+                        checked ? [...filter.value, value] : filter.value.filter((current) => current !== value),
+                    )
+                }
+                onSelect={(event) => event.preventDefault()}
+            >
+                <span>{label}</span>
+                <FilterCheck />
+            </DropdownMenu.CheckboxItem>
         ));
     }
     return (
@@ -326,43 +321,5 @@ function FilterCheck() {
                 <use href={`${icons}#check`} />
             </svg>
         </DropdownMenu.ItemIndicator>
-    );
-}
-
-export function TableFilterCheckbox({
-    value,
-    label,
-    selected,
-    onChange,
-    tooltip,
-    disabled,
-}: {
-    value: string;
-    label: string;
-    selected: readonly string[];
-    onChange: (values: string[]) => void;
-    tooltip?: string;
-    disabled?: boolean;
-}) {
-    const item = (
-        <DropdownMenu.CheckboxItem
-            className="vq-dropdown-item"
-            disabled={disabled}
-            checked={selected.includes(value)}
-            onCheckedChange={(checked) =>
-                onChange(checked ? [...selected, value] : selected.filter((current) => current !== value))
-            }
-            onSelect={(event) => event.preventDefault()}
-        >
-            <span>{label}</span>
-            <FilterCheck />
-        </DropdownMenu.CheckboxItem>
-    );
-    return tooltip ? (
-        <Tooltip content={tooltip} disableHoverableContent>
-            {item}
-        </Tooltip>
-    ) : (
-        item
     );
 }

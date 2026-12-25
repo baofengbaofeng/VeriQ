@@ -20,6 +20,10 @@ import "monaco-editor/language/json/monaco.contribution";
  * TypeScript model and starts the matching local language worker.
  */
 import "monaco-editor/languages/definitions/typescript/register";
+import "monaco-editor/languages/definitions/javascript/register";
+import "monaco-editor/languages/definitions/python/register";
+import "monaco-editor/languages/definitions/yaml/register";
+import "monaco-editor/languages/definitions/html/register";
 import "monaco-editor/languages/definitions/xml/register";
 import "monaco-editor/languages/definitions/markdown/register";
 import "monaco-editor/language/typescript/monaco.contribution";
@@ -108,6 +112,8 @@ export function SourceEditor({
     label = "JSON source",
     automaticTabNavigation = false,
     compact = false,
+    sourceLineNumbers,
+    selectLineOnDoubleClick = false,
     footer,
 }: {
     value: string;
@@ -122,6 +128,8 @@ export function SourceEditor({
     label?: string;
     automaticTabNavigation?: boolean;
     compact?: boolean;
+    sourceLineNumbers?: readonly (number | undefined)[] | false;
+    selectLineOnDoubleClick?: boolean;
     footer?: ReactNode;
 }) {
     useAppLocale();
@@ -158,15 +166,38 @@ export function SourceEditor({
             tabSize: 2,
             tabFocusMode: automaticTabNavigation,
             wordWrap,
-            ...(compact && {
-                lineNumbers: "off",
+            ...((compact || sourceLineNumbers !== undefined) && {
+                lineNumbers: sourceLineNumbers
+                    ? (index: number) => {
+                          const number = sourceLineNumbers[index - 1];
+                          return Number.isSafeInteger(number) ? String(number) : "";
+                      }
+                    : "off",
+                lineNumbersMinChars: sourceLineNumbers
+                    ? sourceLineNumbers.reduce<number>(
+                          (width, line) => Math.max(width, String(line ?? "").length + 1),
+                          3,
+                      )
+                    : 1,
                 folding: false,
-                lineDecorationsWidth: 8,
+                lineDecorationsWidth: sourceLineNumbers ? 12 : 8,
                 renderLineHighlight: "none",
                 padding: { top: 8, bottom: 8 },
             }),
         });
         instance.current = editor;
+        const selectLine =
+            selectLineOnDoubleClick &&
+            editor.onMouseUp(({ event, target }) => {
+                if (event.detail !== 2 || event.browserEvent.button !== 0 || !target.position) return;
+                if (
+                    target.type !== monaco.editor.MouseTargetType.CONTENT_TEXT &&
+                    target.type !== monaco.editor.MouseTargetType.CONTENT_EMPTY
+                )
+                    return;
+                const line = target.position.lineNumber;
+                editor.setSelection(new monaco.Range(line, 1, line, model.getLineMaxColumn(line)));
+            });
         const unbindTabNavigation = automaticTabNavigation ? bindSourceTabNavigation(editor) : undefined;
         const subscription = editor.onDidChangeModelContent(() => change.current?.(editor.getValue()));
         const resizeToContent = () => {
@@ -175,6 +206,7 @@ export function SourceEditor({
         const contentSize = compact ? editor.onDidContentSizeChange(resizeToContent) : undefined;
         if (compact) resizeToContent();
         return () => {
+            if (selectLine) selectLine.dispose();
             contentSize?.dispose();
             container.style.removeProperty("block-size");
             unbindTabNavigation?.();
@@ -183,7 +215,7 @@ export function SourceEditor({
             model.dispose();
             instance.current = undefined;
         };
-    }, [language, automaticTabNavigation, compact, wordWrap]);
+    }, [language, automaticTabNavigation, compact, wordWrap, sourceLineNumbers, selectLineOnDoubleClick]);
     useEffect(() => {
         instance.current?.updateOptions({ readOnly });
     }, [readOnly]);

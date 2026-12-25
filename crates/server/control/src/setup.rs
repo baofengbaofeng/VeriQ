@@ -15,7 +15,7 @@ struct Install {
 const INSTALLED: Fault = Fault(409, "ALREADY_INITIALIZED");
 
 async fn initialized(app: &App) -> Result<bool> {
-    Ok(query("SELECT id FROM accounts LIMIT 1")
+    Ok(query("SELECT id FROM veriq_accounts LIMIT 1")
         .fetch_optional(&app.pool)
         .await?
         .is_some())
@@ -132,35 +132,36 @@ async fn initialize(
     doctor(app).await.map_err(|_| BUSY)?;
     let hash = employees::password_hash(app, password).await?;
     let mut tx = app.pool.begin().await?;
-    query("SELECT id FROM schema_versions WHERE version=1 FOR UPDATE")
+    query("SELECT id FROM veriq_schema_versions WHERE version=1 FOR UPDATE")
         .fetch_one(&mut *tx)
         .await?;
-    let n: i64 = query_scalar("SELECT COUNT(*) FROM accounts")
+    let n: i64 = query_scalar("SELECT COUNT(*) FROM veriq_accounts")
         .fetch_one(&mut *tx)
         .await?;
     checked(n == 0, INSTALLED)?;
     let uid = id();
     let wid = id();
-    let account = query("INSERT INTO accounts(public_id,email,password_hash) VALUES(?,?,?)")
+    let account = query("INSERT INTO veriq_accounts(public_id,email,password_hash) VALUES(?,?,?)")
         .bind(&uid)
         .bind(&email)
         .bind(hash)
         .execute(&mut *tx)
         .await?
         .last_insert_id();
-    query("INSERT INTO account_profiles(account_id,display_name,system_admin,created_by) VALUES(?,?,1,?)")
+    query("INSERT INTO veriq_account_profiles(account_id,display_name,system_admin,created_by) VALUES(?,?,1,?)")
         .bind(account)
         .bind((!display_name.is_empty()).then_some(display_name))
         .bind(account)
         .execute(&mut *tx)
         .await?;
-    let workspace = query("INSERT INTO workspaces(public_id,name,created_by) VALUES(?,'VeriQ',?)")
-        .bind(&wid)
-        .bind(account)
-        .execute(&mut *tx)
-        .await?
-        .last_insert_id();
-    query("INSERT INTO memberships(account_id,workspace_id,role,created_by) VALUES(?,?,'OWNER',?)")
+    let workspace =
+        query("INSERT INTO veriq_workspaces(public_id,name,created_by) VALUES(?,'VeriQ',?)")
+            .bind(&wid)
+            .bind(account)
+            .execute(&mut *tx)
+            .await?
+            .last_insert_id();
+    query("INSERT INTO veriq_memberships(account_id,workspace_id,role,created_by) VALUES(?,?,'OWNER',?)")
         .bind(account)
         .bind(workspace)
         .bind(account)

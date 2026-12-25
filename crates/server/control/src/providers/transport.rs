@@ -1,21 +1,14 @@
-//! Public HTTP and HTTPS endpoints work without an installation entry. Private routes require explicit trust.
-//! Pool identities include the trust root, address pin and workspace. No request
-//! headers live on the client and in-flight pools cannot be evicted.
+//! Workspace providers use their configured endpoint, including intranet routes.
+//! Resolve once at connect time and keep the workspace in the pool identity.
 use super::*;
 use reqwest::{Client, Url};
 use std::{collections::VecDeque, net::IpAddr, sync::Mutex};
 use tokio::sync::Semaphore;
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[derive(Clone, PartialEq)]
 pub(super) struct Target {
     workspace_id: String,
     adapter: String,
-    #[serde(rename = "baseURL")]
     base: String,
-    address: Option<IpAddr>,
-    ca_pem: Option<String>,
-    #[serde(skip)]
-    public_only: bool,
 }
 
 pub(super) fn endpoint(base: &str) -> Result<Url> {
@@ -36,93 +29,155 @@ pub(super) fn endpoint(base: &str) -> Result<Url> {
 pub(super) fn approved(wid: &str, cfg: &Value) -> Result<Target> {
     let base = cfg["baseURL"].as_str().ok_or(INVALID)?;
     let url = endpoint(base)?;
-    const DENIED: Fault = Fault(403, "AI_ENDPOINT_DENIED");
-    // A deployment may atomically replace an operator-owned file as workspaces
-    // are provisioned. The path never comes from the request or the provider.
-    let raw = match (
-        std::env::var_os("VERIQ_AI_TARGETS_FILE"),
-        std::env::var_os("VERIQ_AI_TARGETS"),
-    ) {
-        (Some(file), None) => {
-            use std::io::Read;
-            let mut text = String::new();
-            let file = std::fs::File::open(file).map_err(|_| BUSY)?;
-            checked(file.metadata().map_err(|_| BUSY)?.is_file(), BUSY)?;
-            file.take(1_048_577)
-                .read_to_string(&mut text)
-                .map_err(|_| BUSY)?;
-            checked(text.len() <= 1_048_576, BUSY)?;
-            text
-        }
-        (None, Some(raw)) => raw.into_string().map_err(|_| BUSY)?,
-        (None, None) => "[]".to_owned(),
-        _ => return Err(BUSY),
-    };
-    let entries: Vec<Target> = serde_json::from_str(&raw).map_err(|_| BUSY)?;
-    checked(entries.len() <= 256, BUSY)?;
-    let mut matched = entries
-        .into_iter()
-        .filter(|v| v.workspace_id == wid && cfg["adapter"] == v.adapter && base == v.base);
-    let Some(target) = matched.next() else {
-        let host = url.host_str().ok_or(INVALID)?.trim_matches(['[', ']']);
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            checked(public_address(ip), DENIED)?;
-        }
-        return Ok(Target {
-            workspace_id: wid.to_owned(),
-            adapter: cfg["adapter"].as_str().ok_or(INVALID)?.to_owned(),
-            base: base.to_owned(),
-            address: None,
-            ca_pem: None,
-            public_only: true,
-        });
-    };
-    checked(matched.next().is_none(), BUSY)?;
-    Ok(target)
+    if let Ok(ip) = url
+        .host_str()
+        .ok_or(INVALID)?
+        .trim_matches(['[', ']'])
+        .parse::<IpAddr>()
+    {
+        checked(usable_address(ip), Fault(403, "AI_ENDPOINT_DENIED"))?;
+    }
+    Ok(Target {
+        workspace_id: wid.into(),
+        adapter: cfg["adapter"].as_str().ok_or(INVALID)?.into(),
+        base: base.into(),
+    })
 }
-// Filter the socket addresses used by the connection itself. A preliminary
-// DNS check followed by another lookup would leave a rebinding window.
-fn public_address(ip: IpAddr) -> bool {
+
+fn usable_address(ip: IpAddr) -> bool {
     match ip.to_canonical() {
-        IpAddr::V4(v) => {
-            !v.is_private()
-                && !v.is_loopback()
-                && !v.is_link_local()
-                && !v.is_documentation()
-                && !matches!(
-                    v.octets(),
-                    [0, ..]
-                        | [224..=255, ..]
-                        | [100, 64..=127, ..]
-                        | [198, 18..=19, ..]
-                        | [192, 0, 0, _]
-                        | [192, 88, 99, _]
-                )
-        }
-        IpAddr::V6(v) => {
-            matches!(v.segments()[0], 0x2000..=0x3fff)
-                && !matches!(
-                    v.segments(),
-                    [0x2001, 0..=0x1ff, ..] | [0x2001, 0xdb8, ..] | [0x2002, ..] | [0x3fff, ..]
-                )
-        }
+        IpAddr::V4(v) => !v.is_link_local() && !matches!(v.octets(), [0, ..] | [224..=255, ..]),
+        IpAddr::V6(v) => !v.is_unicast_link_local() && !v.is_multicast() && !v.is_unspecified(),
     }
 }
-struct PublicDns;
-impl reqwest::dns::Resolve for PublicDns {
+// Only fixed diagnostic codes may cross the transport boundary. Never include
+// a resolver error, address, credential, response body or URL in a receipt.
+#[derive(Debug)]
+struct DnsFailure(&'static str);
+impl std::fmt::Display for DnsFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for DnsFailure {}
+
+fn provider_answers(
+    answers: impl IntoIterator<Item = std::net::SocketAddr>,
+) -> std::result::Result<reqwest::dns::Addrs, Box<dyn std::error::Error + Send + Sync>> {
+    let mut allowed = Vec::new();
+    let mut blocked = None;
+    for addr in answers {
+        let ip = addr.ip().to_canonical();
+        if usable_address(ip) {
+            allowed.push(addr);
+        } else {
+            blocked = Some("AI_DNS_RESTRICTED");
+        }
+    }
+    if allowed.is_empty() {
+        return Err(DnsFailure(blocked.unwrap_or("AI_DNS_FAILED")).into());
+    }
+    Ok(Box::new(allowed.into_iter()))
+}
+
+struct ProviderDns;
+impl reqwest::dns::Resolve for ProviderDns {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         Box::pin(async move {
-            let addresses: Vec<_> = tokio::net::lookup_host((name.as_str(), 0))
-                .await?
-                .filter(|addr| public_address(addr.ip()))
-                .collect();
-            if addresses.is_empty() {
-                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
-            }
-            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+            let answers = tokio::net::lookup_host((name.as_str(), 0))
+                .await
+                .map_err(|_| DnsFailure("AI_DNS_FAILED"))?;
+            provider_answers(answers)
         })
     }
 }
+
+pub(super) fn request_failure(error: &reqwest::Error) -> &'static str {
+    use std::{error::Error, io::ErrorKind};
+    if error.is_timeout() {
+        return if error.is_connect() {
+            "AI_PROVIDER_CONNECT_TIMEOUT"
+        } else {
+            "AI_PROVIDER_TIMEOUT"
+        };
+    }
+    let mut cause = error.source();
+    while let Some(source) = cause {
+        if let Some(dns) = source.downcast_ref::<DnsFailure>() {
+            return dns.0;
+        }
+        if error.is_connect()
+            && let Some(io) = source.downcast_ref::<std::io::Error>()
+        {
+            match io.kind() {
+                ErrorKind::ConnectionRefused => return "AI_PROVIDER_REFUSED",
+                // The rustls connector reports invalid handshake data before HTTP.
+                ErrorKind::InvalidData | ErrorKind::UnexpectedEof => return "AI_PROVIDER_TLS",
+                _ => {}
+            }
+        }
+        cause = source.source();
+    }
+    if error.is_builder() {
+        "AI_KEY_INVALID"
+    } else if error.is_connect() {
+        "AI_PROVIDER_CONNECT"
+    } else {
+        "AI_PROVIDER_INTERRUPTED"
+    }
+}
+
+// Only errors from request construction, resolution or connection establishment
+// prove that this HTTP request could not have reached the provider.
+pub(super) fn unsent(code: &str) -> bool {
+    matches!(
+        code,
+        "AI_KEY_INVALID"
+            | "AI_DNS_FAILED"
+            | "AI_DNS_BENCHMARK"
+            | "AI_DNS_RESTRICTED"
+            | "AI_PROVIDER_REFUSED"
+            | "AI_PROVIDER_CONNECT"
+            | "AI_PROVIDER_CONNECT_TIMEOUT"
+            | "AI_PROVIDER_TLS"
+    )
+}
+
+fn status_failure(status: reqwest::StatusCode) -> &'static str {
+    match status.as_u16() {
+        300..=399 => "AI_PROVIDER_REDIRECT",
+        400 | 422 => "AI_PROVIDER_REQUEST",
+        401 => "AI_PROVIDER_AUTH",
+        402 => "AI_PROVIDER_PAYMENT",
+        403 => "AI_PROVIDER_FORBIDDEN",
+        404 => "AI_PROVIDER_NOT_FOUND",
+        405 => "AI_PROVIDER_METHOD",
+        408 | 504 => "AI_PROVIDER_TIMEOUT",
+        429 => "AI_PROVIDER_RATE_LIMIT",
+        500..=599 => "AI_PROVIDER_UNAVAILABLE",
+        _ => "AI_PROVIDER_REJECTED",
+    }
+}
+
+// Only read short structured codes to distinguish an absent model from
+// a missing route and exhausted quota from temporary throttling.
+async fn provider_failure(res: &mut reqwest::Response) -> Option<&'static str> {
+    let mut raw = Vec::new();
+    while let Some(chunk) = res.chunk().await.ok()? {
+        if raw.len() + chunk.len() > 8192 {
+            return None;
+        }
+        raw.extend_from_slice(&chunk);
+    }
+    let body: Value = serde_json::from_slice(&raw).ok()?;
+    let error = &body["error"];
+    match error["code"].as_str().or_else(|| error["type"].as_str())? {
+        "model_not_found" => Some("AI_PROVIDER_MODEL"),
+        "insufficient_quota" => Some("AI_PROVIDER_QUOTA"),
+        _ => None,
+    }
+}
+
 struct Pool {
     key: Vec<u8>,
     origin: String,
@@ -141,17 +196,7 @@ impl Target {
         let permit = CAP.try_acquire().map_err(|_| BUSY)?;
         let parsed = endpoint(&self.base)?;
         let origin = parsed.origin().ascii_serialization();
-        let key = digest(
-            json!([
-                self.workspace_id,
-                self.adapter,
-                self.base,
-                self.address,
-                self.ca_pem,
-                self.public_only
-            ])
-            .to_string(),
-        );
+        let key = digest(json!([self.workspace_id, self.adapter, self.base]).to_string());
         let mut pools = POOLS.lock().map_err(|_| BUSY)?;
         let active: usize = pools
             .iter()
@@ -162,7 +207,8 @@ impl Target {
         let pool = if let Some(i) = pools.iter().position(|p| p.key == key) {
             pools.remove(i).ok_or(BUSY)?
         } else {
-            let mut builder = Client::builder()
+            let builder = Client::builder()
+                .dns_resolver(Arc::new(ProviderDns))
                 .https_only(parsed.scheme() == "https")
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
@@ -171,25 +217,6 @@ impl Target {
                 .connect_timeout(Duration::from_secs(5))
                 .pool_idle_timeout(Duration::from_secs(60))
                 .pool_max_idle_per_host(4);
-            if self.public_only {
-                builder = builder.dns_resolver(Arc::new(PublicDns));
-            }
-            if let Some(ip) = self.address {
-                let host = parsed.host_str().ok_or(INVALID)?;
-                if let Ok(literal) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
-                    checked(literal == ip, BUSY)?;
-                } else {
-                    builder = builder.resolve(
-                        host,
-                        (ip, parsed.port_or_known_default().ok_or(INVALID)?).into(),
-                    );
-                }
-            }
-            if let Some(pem) = self.ca_pem {
-                builder = builder.tls_built_in_root_certs(false).add_root_certificate(
-                    reqwest::Certificate::from_pem(pem.as_bytes()).map_err(|_| BUSY)?,
-                );
-            }
             let client = builder.build().map_err(|_| BUSY)?;
             if pools.len() >= 16 {
                 let index = pools
@@ -229,10 +256,26 @@ pub(super) struct Reply {
     pub output: i64,
 }
 impl Lease {
-    pub(super) async fn invoke(self, key: &str, body: Value) -> Option<Reply> {
-        let request = self.pool.client.post(&self.url).json(&body);
+    pub(super) async fn invoke_checked(
+        self,
+        key: &str,
+        body: Value,
+        connection_test: bool,
+    ) -> std::result::Result<Reply, &'static str> {
+        let mut res = self.send(key, &body, connection_test).await?;
+        self.read_reply(&mut res).await
+    }
+
+    pub(super) async fn send(
+        &self,
+        key: &str,
+        body: &Value,
+        diagnostics: bool,
+    ) -> std::result::Result<reqwest::Response, &'static str> {
+        let request = self.pool.client.post(&self.url).json(body);
         let request = if self.anthropic {
-            let mut value = reqwest::header::HeaderValue::from_str(key).ok()?;
+            let mut value =
+                reqwest::header::HeaderValue::from_str(key).map_err(|_| "AI_KEY_INVALID")?;
             value.set_sensitive(true);
             request
                 .header("x-api-key", value)
@@ -240,18 +283,35 @@ impl Lease {
         } else {
             request.bearer_auth(key)
         };
-        let mut res = request.send().await.ok()?;
-        if !res.status().is_success() {
-            return None;
+        if !veriq_settings::current().await {
+            return Err("AI_PROVIDER_CHANGED");
         }
+        let mut res = request.send().await.map_err(|e| request_failure(&e))?;
+        if !res.status().is_success() {
+            if diagnostics
+                && matches!(res.status().as_u16(), 400 | 404 | 429)
+                && let Ok(Some(code)) =
+                    tokio::time::timeout(Duration::from_secs(1), provider_failure(&mut res)).await
+            {
+                return Err(code);
+            }
+            return Err(status_failure(res.status()));
+        }
+        Ok(res)
+    }
+
+    async fn read_reply(
+        &self,
+        res: &mut reqwest::Response,
+    ) -> std::result::Result<Reply, &'static str> {
         let mut raw = Vec::new();
-        while let Some(chunk) = res.chunk().await.ok()? {
+        while let Some(chunk) = res.chunk().await.map_err(|e| request_failure(&e))? {
             if raw.len() + chunk.len() > 1048576 {
-                return None;
+                return Err("AI_RESPONSE_LIMIT");
             }
             raw.extend_from_slice(&chunk);
         }
-        let v: Value = serde_json::from_slice(&raw).ok()?;
+        let v: Value = serde_json::from_slice(&raw).map_err(|_| "AI_INVALID_JSON")?;
         let (text, input, output) = if self.anthropic {
             (&v["content"][0]["text"], "input_tokens", "output_tokens")
         } else {
@@ -261,10 +321,13 @@ impl Lease {
                 "completion_tokens",
             )
         };
-        Some(Reply {
+        if !veriq_settings::current().await {
+            return Err("AI_PROVIDER_CHANGED");
+        }
+        Ok(Reply {
             text: text.as_str().unwrap_or_default().to_string(),
-            input: v["usage"][input].as_i64()?,
-            output: v["usage"][output].as_i64()?,
+            input: v["usage"][input].as_i64().ok_or("AI_PROVIDER_USAGE")?,
+            output: v["usage"][output].as_i64().ok_or("AI_PROVIDER_USAGE")?,
         })
     }
 }
@@ -272,6 +335,29 @@ impl Lease {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_pre_delivery_failures_release_the_hold() {
+        for code in [
+            "AI_PROVIDER_CONNECT",
+            "AI_PROVIDER_REFUSED",
+            "AI_PROVIDER_TLS",
+            "AI_PROVIDER_CONNECT_TIMEOUT",
+            "AI_DNS_FAILED",
+        ] {
+            assert!(unsent(code));
+        }
+        for code in [
+            "AI_PROVIDER_TIMEOUT",
+            "AI_PROVIDER_INTERRUPTED",
+            "AI_PROVIDER_USAGE",
+            "AI_OUTPUT_INVALID",
+            "AI_PROVIDER_ERROR",
+            status_failure(reqwest::StatusCode::GATEWAY_TIMEOUT),
+        ] {
+            assert!(!unsent(code));
+        }
+    }
+
     #[test]
     fn endpoint_is_not_a_credential_or_redirect_channel() {
         for url in [
@@ -288,22 +374,55 @@ mod tests {
         assert!(endpoint("http://localhost:11434/v1").is_ok());
         for address in [
             "127.0.0.1",
-            "169.254.169.254",
             "::1",
             "::ffff:10.0.0.1",
             "fc00::1",
+            "192.168.0.2",
         ] {
-            assert!(!public_address(address.parse().unwrap()));
+            assert!(usable_address(address.parse().unwrap()));
         }
-        assert!(public_address("8.8.8.8".parse().unwrap()));
-        let config =
-            json!({"adapter":"OPENAI_COMPATIBLE","baseURL":"https://models.example.org/custom"});
-        assert!(approved("unlisted", &config).unwrap().public_only);
-        let mut http = config;
-        http["baseURL"] = json!("http://models.example.org/custom");
-        assert!(approved("unlisted", &http).unwrap().public_only);
-        http["baseURL"] = json!("http://127.0.0.1:11434/v1");
-        assert!(approved("unlisted", &http).is_err());
+        for address in ["169.254.169.254", "fe80::1", "0.0.0.0"] {
+            assert!(!usable_address(address.parse().unwrap()));
+        }
+        assert!(
+            approved(
+                "internal",
+                &json!({"adapter":"OPENAI_COMPATIBLE","baseURL":"http://127.0.0.1:11434/v1"})
+            )
+            .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn connection_test_identifies_filtered_dns_without_a_second_lookup() {
+        use reqwest::dns::{Name, Resolve, Resolving};
+        struct FixedDns(&'static str);
+        impl Resolve for FixedDns {
+            fn resolve(&self, _: Name) -> Resolving {
+                let addr = self.0.parse().unwrap();
+                Box::pin(async move { provider_answers([addr]) })
+            }
+        }
+        for (address, code) in [
+            ("169.254.169.254:0", "AI_DNS_RESTRICTED"),
+            ("[fe80::1]:0", "AI_DNS_RESTRICTED"),
+        ] {
+            let client = Client::builder()
+                .no_proxy()
+                .dns_resolver(Arc::new(FixedDns(address)))
+                .build()
+                .unwrap();
+            let err = client
+                .get("https://model.invalid")
+                .send()
+                .await
+                .unwrap_err();
+            assert_eq!(request_failure(&err), code);
+        }
+        let public = "8.8.8.8:0".parse().unwrap();
+        let answers = provider_answers(["169.254.169.254:0".parse().unwrap(), public]).unwrap();
+        assert_eq!(answers.collect::<Vec<_>>(), [public]);
+        assert!(provider_answers([]).is_err());
     }
 
     #[tokio::test]
@@ -319,6 +438,36 @@ mod tests {
                 }),
             )
             .route(
+                "/denied/chat/completions",
+                post(|| async {
+                    (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        "private upstream detail",
+                    )
+                }),
+            )
+            .route(
+                "/model/chat/completions",
+                post(|| async {
+                    (
+                        axum::http::StatusCode::NOT_FOUND,
+                        Json(
+                            json!({"error":{"code":"model_not_found","message":"private detail"}}),
+                        ),
+                    )
+                }),
+            )
+            .route(
+                "/quota/chat/completions",
+                post(|| async {
+                    (
+                        axum::http::StatusCode::TOO_MANY_REQUESTS,
+                        Json(json!({"error":{"type":"insufficient_quota"}})),
+                    )
+                }),
+            )
+            .route("/invalid/chat/completions", post(|| async { "not JSON" }))
+            .route(
                 "/other/chat/completions",
                 post(|| async { Redirect::temporary("/v1/chat/completions") }),
             );
@@ -330,21 +479,28 @@ mod tests {
                 workspace_id: "test".into(),
                 adapter: "OPENAI_COMPATIBLE".into(),
                 base: format!("http://{address}/{path}"),
-                address: Some(address.ip()),
-                ca_pem: None,
-                public_only: false,
             }
             .acquire()
             .unwrap()
         };
-        let reply = client("v1").invoke("local-test", json!({})).await.unwrap();
+        let reply = client("v1")
+            .invoke_checked("local-test", json!({}), false)
+            .await
+            .unwrap();
         assert_eq!(reply.text, "ok");
-        assert!(
-            client("other")
-                .invoke("local-test", json!({}))
-                .await
-                .is_none()
-        );
+        for (path, code) in [
+            ("other", "AI_PROVIDER_REDIRECT"),
+            ("denied", "AI_PROVIDER_AUTH"),
+            ("invalid", "AI_INVALID_JSON"),
+            ("missing", "AI_PROVIDER_NOT_FOUND"),
+            ("model", "AI_PROVIDER_MODEL"),
+            ("quota", "AI_PROVIDER_QUOTA"),
+        ] {
+            let result = client(path)
+                .invoke_checked("local-test", json!({}), true)
+                .await;
+            assert_eq!(result.err(), Some(code));
+        }
         server.abort();
     }
 }

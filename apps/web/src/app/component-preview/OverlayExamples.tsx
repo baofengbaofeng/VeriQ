@@ -186,22 +186,27 @@ export function FormExample({ active }: { active: boolean }) {
 export function DrawerExample({ active }: { active: boolean }) {
     const t = usePreviewCopy();
     const [open, setOpen] = useExampleDialog(active);
+    const note = useRef<HTMLTextAreaElement>(null);
     const [draft, setDraft] = useState("");
     return (
         <>
             <Button size="regular" onClick={() => setOpen(true)}>
                 {t("openDrawer")}
             </Button>
-            <Sheet open={open} onOpenChange={setOpen} title={t("drawerTitle")} size="narrow" resizable>
+            <Sheet open={open} onOpenChange={setOpen} title={t("drawerTitle")} resizable>
                 <div className="vq-preview-stack">
                     <Field label={t("draft")} hint={t("draftHint")}>
-                        <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
+                        <Textarea ref={note} value={draft} onChange={(event) => setDraft(event.target.value)} />
                     </Field>
                     <ConfirmDialog
                         title={t("resetDraft")}
                         trigger={t("resetDraft")}
                         disabled={!draft}
-                        onConfirm={() => setDraft("")}
+                        confirmAfterClose
+                        onConfirm={() => {
+                            setDraft("");
+                            note.current?.focus();
+                        }}
                     >
                         {t("resetDraftHint")}
                     </ConfirmDialog>

@@ -24,8 +24,8 @@
                 </dd>
                 <dt>Elements (JSON)</dt>
                 <dd>
-                    Apply JSON places source edits into the draft editor. Save draft persists edits. Compile and
-                    validate is available in the source toolbar.
+                    Apply JSON places source edits into the draft editor. Save draft persists edits. Publish version
+                    automatically validates the saved draft.
                 </dd>
                 <dt>Versions and Settings &amp; references</dt>
                 <dd>
@@ -33,6 +33,23 @@
                     Resource settings to rename, archive, or restore the catalog when permitted.
                 </dd>
             </dl>
+            <h2>Edit a locator</h2>
+            <p>
+                Add and edit open a drawer. Select Text, Label or Placeholder to reveal Exact match. Leave Parent scope
+                blank to start at the page, or enter the parent element key. Apply returns to the
+                table. Cancel discards the changes in the drawer.
+            </p>
+            <h2>From source edits to a published version</h2>
+            <p>
+                In the JSON tab, choose Apply JSON to use your changes or Discard JSON changes to return to the form
+                data. Save the draft before publishing. Under Settings &amp; references, check
+                Reference impact before renaming or archiving a resource in Resource settings.
+            </p>
+            <p>
+                Under Versions, use Immutable versions and diff to compare content. To inspect generated code, choose
+                Actual generated JavaScript (read only), select the base version and open a file with
+                View source. Close the drawer to return to the file list.
+            </p>
             <h2>Example and steps</h2>
             <p>
                 In the synthetic employee directory, the application assigns VeriQ-ID <code>employee.form</code> to the
@@ -49,8 +66,9 @@
                     <code>employee.form</code>. Apply the change and review the starter row if it is still present.
                 </li>
                 <li>
-                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
-                    passes, choose <strong>Publish version</strong>. Confirm the entry in <strong>Versions</strong>.
+                    Choose <strong>Save draft</strong>, then <strong>Publish version</strong>. Publication proceeds only
+                    after compilation passes and the receipt is verified. If compilation fails, correct the reported
+                    issues, save and try again. Confirm the entry in <strong>Versions</strong>.
                 </li>
             </ol>
             <h2>Result and impact</h2>
@@ -71,11 +89,20 @@
                     可匹配当前元素自身的 <code>data-record-key</code>。支持文本匹配的定位方式可设置精确匹配。
                 </dd>
                 <dt>元素（JSON）</dt>
-                <dd>应用 JSON 将源码修改带入草稿编辑器，保存草稿才持久化修改。源码工具栏提供编译校验。</dd>
+                <dd>
+                    应用 JSON 将源码修改带入草稿编辑器，保存草稿才持久化修改。发布版本时会自动编译校验已保存的草稿。
+                </dd>
                 <dt>版本和设置与引用</dt>
-                <dd>查看已发布版本，在引用影响中按类型和状态筛选引用方。有权限时可在资源设置中更新名称、
-                归档或恢复目录。</dd>
+                <dd>
+                    查看已发布版本，在引用影响中按类型和状态筛选引用方。有权限时可在资源设置中更新名称、
+                    归档或恢复目录。
+                </dd>
             </dl>
+            <h2>编辑定位规则</h2>
+            <p>点击表格工具栏中的加号或行末的编辑图标，打开右侧抽屉。定位方式选文本、标签或占位符时，可以设置精确匹配。父作用域留空时从页面开始查找。点击「应用」返回表格，点击「取消」放弃抽屉内的修改。</p>
+            <h2>从源码修改到版本核对</h2>
+            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
             <h2>填写示例与操作步骤</h2>
             <p>
                 演示员工目录应用为表单设置了 VeriQ-ID <code>employee.form</code>，为表单内的姓名输入框设置了
@@ -88,12 +115,11 @@
                     <code>employee.form</code>，点击<strong>应用</strong>。
                 </li>
                 <li>
-                    再添加 <code>employee.form.name</code>，VeriQ-ID 填 <code>name</code>，父作用域 Key 选
+                    再添加 <code>employee.form.name</code>，VeriQ-ID 填 <code>name</code>，父作用域 Key 填
                     <code>employee.form</code>。应用修改，并检查是否还保留着初始示例行。
                 </li>
                 <li>
-                    点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong
-                    >。在<strong>版本</strong>中确认新记录。
+                    点击<strong>保存草稿</strong>，再点击<strong>发布版本</strong>。编译校验通过并核对回执后，系统才会发布。若校验失败，请按提示修改并保存后重试。可在<strong>版本</strong>中确认新记录。
                 </li>
             </ol>
             <h2>结果与影响</h2>

@@ -53,3 +53,24 @@ test("dataset IPC serializes concurrent lookups, rejects substitutions and ignor
     channel.reply(outbound[1]!.id, { rows: [] });
     assert.deepEqual(await two, { rows: [] });
 });
+test("file part zero travels separately from dataset parameters and uses the same single pending request", async () => {
+    const requests: Extract<Event, { type: "DATASET_REQUEST" }>[] = [];
+    const channel = new DatasetChannel((event) => {
+        if (event.type === "DATASET_REQUEST") requests.push(event);
+    });
+    const version = randomUUID();
+    const signal = new AbortController().signal;
+    const data = channel.read(version, { filePart: 1 }, signal);
+    const file = channel.read(version, {}, signal, 0);
+    await setImmediate();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]!.filePart, undefined);
+    channel.reply(requests[0]!.id, { rows: [] });
+    await data;
+    await setImmediate();
+    assert.equal(requests[1]!.filePart, 0);
+    assert.equal(requests[1]!.version, version);
+    const result = { part: 0, dataBase64: "AQ==" };
+    channel.reply(requests[1]!.id, result);
+    assert.deepEqual(await file, result);
+});

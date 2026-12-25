@@ -5,7 +5,7 @@ import { defineConfig } from "@playwright/test";
  */
 export default defineConfig({
     testDir: "../../tests/e2e/desktop",
-    testMatch: "renderer-feedback.spec.ts",
+    testMatch: ["renderer-feedback.spec.ts", "renderer-startup.spec.ts"],
     workers: 1,
     retries: 0,
     outputDir: "out/desktop-browser-results",

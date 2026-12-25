@@ -35,6 +35,69 @@
                 if a number would be rounded. For long identifiers or decimals that need every digit, quote the value in
                 JSON and use a string field.
             </p>
+            <h2>Edit static data</h2>
+            <p>
+                Add a field and choose its type. Required controls whether each row must include the field. Nullable
+                controls whether the value can be null. In the row drawer, enable an optional field
+                before setting it to null. Choose True or False for a Boolean. Removing a field also
+                removes its values from all draft rows.
+            </p>
+            <p>
+                For Excel, use the first row of the first sheet for nonempty text headings. A file error opens a
+                dialog. In the preview, select an editable field name to rename it. Press Enter or
+                confirm to keep the change. Leaving the editor without confirming cancels the rename.
+            </p>
+            <h2>Configure an HTTP source</h2>
+            <p>
+                Search for a connection by ID. The list shows connections you can use in this workspace.
+                Selecting one sets its environment version, or clears the environment if none is bound.
+                To choose a different published environment, search by name, key or version ID.
+                Changing or clearing the environment removes the selected connection. Without a connection, the request uses the API origin of the published environment.
+            </p>
+            <p>
+                Use the plus in each table to declare parameters, add query parameters or add headers. For authenticated
+                requests, search for a credential reference, then select an active version. When a connection is
+                selected, results are limited to credentials allowed for its dataset identity. Changing or clearing the
+                reference clears the version. Never enter a secret. API key requires a header name.
+            </p>
+            <p>
+                For Signed requests, choose the algorithm and signature header. Click the signature input summary
+                or Edit expression. In the right drawer, choose an option under Request data or Combine and transform.
+                Use the arrow keys to switch options. Switching back restores your inputs while the drawer is open.
+                For Join in order, add parts, set an optional separator and use Move up or Move down to reorder them.
+                All steps share one list. Select a step to edit below the list. Select the join again to add more parts.
+                For specific query parameters, enter one name per line with no blank lines.
+                Check the preview at the bottom. Apply becomes available when the expression is valid and has changed.
+                Click Apply to update the summary, then save the draft. Cancel or Escape discards changes in the drawer.
+            </p>
+            <p>
+                If the temporary table limit is reached, save your work in other editors before closing them.
+                Click Retry in the affected table. Retrying does not save or publish the draft.
+            </p>
+            <p>
+                POST exposes the request body. Select its format before entering values. Switching to GET clears the
+                body. For pagination, check the page or cursor parameter. Leave Maximum pages blank to follow pagination to the end.
+                A positive value sets a limit for this dataset. Timeouts, response size and loop checks still apply. If another page remains
+                after the configured maximum, the read fails. Map the rows and row key in
+                the response. Trees also require the parent key and sibling order pointers.
+            </p>
+            <h2>From source edits to a published version</h2>
+            <p>
+                In the JSON tab, choose Apply JSON to use your changes or Discard JSON changes to return to the form
+                data. Save the draft before publishing. Under Settings &amp; references, check
+                Reference impact before renaming or archiving a resource in Resource settings.
+            </p>
+            <p>
+                Under Versions, use Immutable versions and diff to compare content. To inspect generated code, choose
+                Actual generated JavaScript (read only), select the base version and open a file with
+                View source. Close the drawer to return to the file list.
+            </p>
+            <h2>Clear a cell or remove a row</h2>
+            <p>
+                Mark missing omits that field from this row. Set to null stores a null value if the field allows it. A
+                required field must still be present. Use Remove row at the end of the row to remove
+                the entire record, and review the confirmation before proceeding.
+            </p>
             <h2>Example and steps</h2>
             <p>
                 In a static table, use these two synthetic rows. The <code>key</code> column supplies the row keys and
@@ -53,9 +116,9 @@ unicode,示例员工</code></pre>
                     the result, then choose <strong>Save draft</strong>.
                 </li>
                 <li>
-                    Check that both rows appear in <strong>Data (Form)</strong>. Choose
-                    <strong>Compile and validate</strong>. After it passes, choose <strong>Publish version</strong> and
-                    confirm the new entry in <strong>Versions</strong>.
+                    Check both rows in <strong>Data (Form)</strong>, then choose <strong>Publish version</strong> at the
+                    bottom right. Publication proceeds only after compilation passes and the receipt is verified. Check
+                    the new entry in <strong>Versions</strong>.
                 </li>
             </ol>
             <h2>Result and impact</h2>
@@ -77,14 +140,40 @@ unicode,示例员工</code></pre>
                     Key、列映射和推断的字段类型。导入树形数据时，提供父节点列，并留空根节点的父节点值。
                 </dd>
                 <dt>版本和设置与引用</dt>
-                <dd>查看已发布版本，在引用影响中按类型和状态筛选引用方。有权限时可在资源设置中更新名称、
-                归档或恢复数据集。</dd>
+                <dd>
+                    查看已发布版本，在引用影响中按类型和状态筛选引用方。有权限时可在资源设置中更新名称、
+                    归档或恢复数据集。
+                </dd>
             </dl>
             <p>
                 请将 CSV 和 JSON 文件保存为 UTF-8。解码失败时，请修正文件后重新选择。
-                如果数字转换会丢失精度，导入会停止。需要逐位保留的长编号或小数，
-                请在 JSON 中用双引号包住，并使用字符串字段。
+                如果数字转换会丢失精度，导入会停止。需要逐位保留的长编号或小数， 请在 JSON
+                中用双引号包住，并使用字符串字段。
             </p>
+            <h2>编辑静态数据</h2>
+            <p>
+                添加字段时先选择类型。
+                「必需」决定每行是否必须包含该字段，「允许空值」决定字段值能否为 null。
+                添加行时，可选字段要先勾选「填写此字段」，才能按需选择「设为 null」。
+                布尔值从 True 和 False 中选择。
+                删除字段会同时删除草稿中各行对应的值。
+            </p>
+            <p>导入 Excel 时，第一张工作表的首行应为非空的文本列名。文件解析失败时按弹窗提示修正后重选。点击预览表头中可编辑的字段名，按回车或点击确认保留映射修改。未确认就离开编辑区会取消本次改名。</p>
+            <h2>配置 HTTP 数据源</h2>
+            <p>按 ID 搜索当前工作区内获授权的连接。选择连接后自动带入绑定的环境版本，未绑定时清空环境。也可按名称、Key 或版本 ID 查找已发布的环境。更换或清空环境会解除当前连接绑定。未选连接时，直接使用已发布环境的 API 地址所在站点。</p>
+            <p>分别点击参数声明、查询参数和请求头表格中的加号添加条目。需要认证时，先搜索并选择凭证引用，再选择该引用下未撤销的版本。已选连接时，候选项仅包含允许该连接的数据集身份使用的凭证。更换或清空引用会清空版本。请勿填写密钥。API Key 需要指定请求头名称。签名认证还会显示算法、签名请求头和签名输入表达式。</p>
+            <p>
+                点击签名输入摘要或「编辑表达式」，在右侧编辑窗的「请求数据」或「组合与转换」中选择一项。可用方向键切换选项，关闭编辑窗前切回原选项可继续编辑之前填写的内容。
+                选择「按顺序拼接」后，添加拼接项，按需填写分隔符，用「上移」和「下移」调整顺序。拼接和转换步骤在同一列表中显示。选中步骤后，在列表下方编辑。选回「按顺序拼接」所在行可继续添加拼接项。选择「指定查询参数」时，每行填写一个参数名，不留空行。
+                在底部核对签名输入预览。表达式有改动且校验通过后，点击「应用」，表单会更新摘要并提示「已应用到表单」。点击「取消」或按 Esc 放弃本次编辑。最后点击「保存草稿」。
+            </p>
+            <p>如果提示临时表查询已达到上限，请先保存其他编辑页的修改并关闭不用的编辑页，再在表格内点击「重试」。重试不会保存或发布草稿。</p>
+            <p>选择 POST 后先选请求体格式，再填写对应内容。切换回 GET 会清空请求体。开启分页后，检查页码或游标参数。最大页数留空时读取至末页，也可为当前数据集设置正整数上限。超时、响应体积和循环检测仍生效。达到最大页数仍有下一页时，读取失败。响应映射需要行数组和行键指针，HTTP 树还要填写父节点键和同级排序指针。</p>
+            <h2>从源码修改到版本核对</h2>
+            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
+            <h2>清空单元格或删除行</h2>
+            <p>「设为缺失」会从当前行移除该字段。允许空值时，「设为 null」会保留字段并把值设为 null。必需字段仍需出现在每一行。要移除整条记录，请使用行末的「删除行」，核对提示后再确认。</p>
             <h2>填写示例与操作步骤</h2>
             <p>用静态表格导入两条演示数据。<code>key</code> 列提供数据行 Key，<code>name</code> 是数据字段。</p>
             <pre><code>key,name
@@ -96,12 +185,10 @@ unicode,示例员工</code></pre>
                     CSV。等待预检，核对两个数据行 Key 和 <code>name</code> 的列映射。
                 </li>
                 <li>
-                    点击<strong>应用导入</strong>，用预览的行替换当前草稿行。确认操作结果后点击<strong>保存草稿</strong
-                    >。
+                    点击<strong>应用导入</strong>，用预览的行替换当前草稿行。确认操作结果后点击<strong>保存草稿</strong>。
                 </li>
                 <li>
-                    在<strong>数据（表单）</strong>中核对两行数据，点击<strong>编译校验</strong>。通过后点击<strong
-                    >发布版本</strong>，在<strong>版本</strong>中确认发布记录。
+                    在<strong>数据（表单）</strong>中核对两行数据，点击右下方的<strong>发布版本</strong>。系统自动编译校验已保存的草稿，核对回执后发布。可在<strong>版本</strong>中确认发布记录。
                 </li>
             </ol>
             <h2>结果与影响</h2>

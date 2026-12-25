@@ -27,6 +27,8 @@ struct Config {
     jwks_url: String,
     introspection_url: String,
     introspection_client_id: String,
+    #[serde(default)]
+    introspection_secret: Option<String>,
     subjects: BTreeMap<String, Uuid>,
 }
 
@@ -104,13 +106,13 @@ impl Employee {
     /// An existing logout tombstone is never cleared by a refreshed token.
     pub async fn bind(&self, db: &mut Db) -> Result<i64> {
         let uid: i64 = query_scalar(
-            "SELECT a.id FROM accounts a
-            JOIN effective_memberships m ON m.account_id=a.id AND m.deleted=0
-            JOIN workspaces w ON w.id=m.workspace_id AND w.deleted=0
+            "SELECT a.id FROM veriq_accounts a
+            JOIN veriq_effective_memberships m ON m.account_id=a.id AND m.deleted=0
+            JOIN veriq_workspaces w ON w.id=m.workspace_id AND w.deleted=0
             WHERE w.public_id=? AND a.public_id=? AND a.deleted=0 AND UTC_TIMESTAMP(6)<FROM_UNIXTIME(?)
-            AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=a.id
+            AND NOT EXISTS(SELECT 1 FROM veriq_account_security s WHERE s.account_id=a.id
                 AND (s.disabled=1 OR s.revoked_at>=FROM_UNIXTIME(?)) FOR SHARE)
-            AND NOT EXISTS(SELECT 1 FROM access_links l WHERE l.email=a.email AND l.purpose='RESET'
+            AND NOT EXISTS(SELECT 1 FROM veriq_access_links l WHERE l.email=a.email AND l.purpose='RESET'
               AND l.consumed_at>=FROM_UNIXTIME(?) FOR SHARE) FOR SHARE",
         )
         .bind(&self.workspace)
@@ -121,7 +123,7 @@ impl Employee {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(REJECT)?;
-        query("INSERT INTO sessions(account_id,token_hash,expires_at) VALUES(?,?,FROM_UNIXTIME(?))
+        query("INSERT INTO veriq_sessions(account_id,token_hash,expires_at) VALUES(?,?,FROM_UNIXTIME(?))
           ON DUPLICATE KEY UPDATE expires_at=IF(deleted=0 AND account_id=?,GREATEST(expires_at,FROM_UNIXTIME(?)),expires_at)")
             .bind(uid).bind(digest(&self.key)).bind(self.exp).bind(uid).bind(self.exp)
             .execute(&mut *db).await?;
@@ -167,6 +169,9 @@ fn signed(header: &Header, jwk: &Value, input: &[u8], sig: &[u8]) -> Result<()> 
 }
 
 async fn request(req: reqwest::RequestBuilder) -> Result<Value> {
+    if !veriq_settings::current().await {
+        return Err(DOWN);
+    }
     let mut res = req.send().await.map_err(|_| DOWN)?;
     if res.status() != 200 {
         return Err(DOWN);
@@ -178,16 +183,24 @@ async fn request(req: reqwest::RequestBuilder) -> Result<Value> {
         }
         data.extend_from_slice(&chunk);
     }
+    if !veriq_settings::current().await {
+        return Err(DOWN);
+    }
     serde_json::from_slice(&data).map_err(|_| DOWN)
 }
 impl Verifier {
     pub fn configured(local: bool) -> Result<Option<Self>> {
-        let Some(cfg) = std::env::var_os("VERIQ_EMPLOYEE_OAUTH") else {
+        let Ok(cfg) = veriq_settings::read("VERIQ_EMPLOYEE_OAUTH") else {
             return Ok(None);
         };
-        let cfg: Config =
-            serde_json::from_str(cfg.to_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
-        let password = std::env::var("VERIQ_INTROSPECTION_SECRET").map_err(|_| INVALID)?;
+        Self::from_settings(&cfg, local)
+    }
+    pub fn from_settings(cfg: &str, local: bool) -> Result<Option<Self>> {
+        let mut cfg: Config = serde_json::from_str(cfg).map_err(|_| INVALID)?;
+        let password = match cfg.introspection_secret.take() {
+            Some(secret) => secret,
+            None => std::env::var("VERIQ_INTROSPECTION_SECRET").map_err(|_| INVALID)?,
+        };
         if ![&cfg.issuer, &cfg.jwks_url, &cfg.introspection_url]
             .iter()
             .all(|s| endpoint(s, local))

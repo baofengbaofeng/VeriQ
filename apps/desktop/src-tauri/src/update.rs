@@ -214,7 +214,7 @@ pub async fn prepare_update(window: WebviewWindow, session: Session<'_>) -> Resu
     Ok(())
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use ring::signature::{Ed25519KeyPair, KeyPair};
@@ -236,8 +236,9 @@ mod tests {
             ),
         )
         .unwrap();
-        let name = "veriq-desktop-0.2.0-linux-x64.tar.gz";
-        let path = source.path().join(name);
+        let platform = veriq_worker_contract::engine::NATIVE.label;
+        let name = format!("veriq-desktop-0.2.0-{platform}.tar.gz");
+        let path = source.path().join(&name);
         let archive = b"fixture bytes";
         let expected = format!("{}  {name}\n", hex::encode(Sha256::digest(archive)));
         fs::write(&path, archive).unwrap();
@@ -251,17 +252,24 @@ mod tests {
         fs::write(&path, b"modified").unwrap();
         assert!(stage(profile.path(), &path, &public).is_err());
         assert_eq!(
-            fs::read(snapshot.folder.path().join(name)).unwrap(),
+            fs::read(snapshot.folder.path().join(&name)).unwrap(),
             archive
         );
         drop(snapshot);
         assert_eq!(profile.path().read_dir().unwrap().count(), 0);
         for invalid in [
-            "veriq-runtime-0.2.0-linux-x64.tar.gz",
-            "veriq-desktop-0.2.0-linux-arm64.tar.gz",
-            "veriq-desktop-0.2.0-dev-linux-x64.tar.gz",
+            format!("veriq-runtime-0.2.0-{platform}.tar.gz"),
+            format!(
+                "veriq-desktop-0.2.0-{}.tar.gz",
+                if platform == "linux-x64" {
+                    "macos-x64"
+                } else {
+                    "linux-x64"
+                }
+            ),
+            format!("veriq-desktop-0.2.0-dev-{platform}.tar.gz"),
         ] {
-            assert!(version(invalid).is_err());
+            assert!(version(&invalid).is_err());
         }
     }
 }

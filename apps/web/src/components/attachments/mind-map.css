@@ -1,0 +1,98 @@
+.vq-mindmap {
+    height: 100%;
+    min-width: 0;
+    background: radial-gradient(circle, #94a3b829 0.8px, transparent 1px) 0 0/18px 18px;
+}
+.vq-map-tabs {
+    display: flex;
+    min-width: 0;
+    overflow-x: auto;
+    gap: 4px;
+}
+.vq-map-tabs > button {
+    flex: none;
+}
+.vq-map-scroll {
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+}
+.vq-map-graph,
+.vq-map-branch,
+.vq-map-children {
+    display: flex;
+    align-items: center;
+    gap: 52px;
+    flex: none;
+}
+.vq-map-graph {
+    position: relative;
+    width: max-content;
+    height: max-content;
+    margin: auto;
+}
+.vq-map-graph > svg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.vq-map-children {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 24px;
+}
+.vq-map-children[data-left="true"],
+.vq-map-children[data-left="true"] .vq-map-children {
+    align-items: flex-end;
+}
+.vq-map-children[data-left="true"] .vq-map-branch {
+    flex-direction: row-reverse;
+}
+.vq-map-children:empty {
+    display: none;
+}
+.vq-map-graph [data-topic] {
+    z-index: 1;
+    max-width: 228px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 16px;
+    text-align: start;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: inherit;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--branch) 45%, transparent);
+    background: color-mix(in srgb, var(--branch) 6%, var(--vq-surface, #fff));
+}
+.vq-map-graph button[data-topic] {
+    cursor: pointer;
+    font-weight: 600;
+}
+.vq-map-graph button[data-topic]:is(:hover, :focus-visible) {
+    border-color: var(--branch);
+    outline: 2px solid color-mix(in srgb, var(--branch) 18%, transparent);
+}
+.vq-map-graph [data-topic] svg {
+    flex: none;
+    color: var(--branch);
+}
+.vq-map-graph > strong[data-topic] {
+    padding: 16px 24px;
+    color: white;
+    background: #3449ce;
+    border: 0;
+    box-shadow: 0 4px 12px #3449ce29;
+}
+.vq-map-graph > .vq-map-children > .vq-map-branch > [data-topic] {
+    background: color-mix(in srgb, var(--branch) 14%, var(--vq-surface, #fff));
+    font-weight: 600;
+}
+[data-theme="dark"] .vq-map-graph {
+    --vq-surface: #172134;
+}

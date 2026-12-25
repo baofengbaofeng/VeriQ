@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Button } from "@veriq/ui";
+import { IconButton, AddIcon } from "../../../components/Button";
 import { DataTable, Table, TableBody, TableStateCell, TableViewport } from "../../../components/table-view";
 import { TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { tx } from "../../../i18n/locale";
@@ -20,6 +20,7 @@ export function EnvironmentValues({
     required?: boolean;
     describedBy?: string;
 }) {
+    const addLabel = tx("添加 / Add ") + label;
     const values = useValue<string[] | undefined>(name) ?? [];
     const rows = usePrimitiveRows(values.length);
     const set = useSet();
@@ -38,8 +39,10 @@ export function EnvironmentValues({
                     busy={table.busy}
                     searchLabel={label}
                     actions={
-                        <Button
-                            tone="secondary"
+                        <IconButton
+                            aria-label={addLabel}
+                            tooltip={addLabel}
+                            tone="ghost"
                             disabled={table.busy}
                             onClick={() => {
                                 rows.append();
@@ -47,9 +50,8 @@ export function EnvironmentValues({
                                 table.view.revealLastPage();
                             }}
                         >
-                            ＋ {tx("添加 / Add ")}
-                            {label}
-                        </Button>
+                            <AddIcon />
+                        </IconButton>
                     }
                 >
                     <TableViewport>

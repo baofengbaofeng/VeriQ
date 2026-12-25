@@ -11,13 +11,13 @@
 }
 
 .vq-sheet {
-    --vq-sheet-min: min(375px, 100vw);
+    --vq-sheet-min: min(425px, 100vw);
     --vq-sheet-max: 100vw;
     position: fixed;
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(560px, 92vw);
+    width: var(--vq-sheet-min);
     min-width: var(--vq-sheet-min);
     max-width: var(--vq-sheet-max);
     border-radius: 0;
@@ -26,18 +26,6 @@
     z-index: 901;
     display: flex;
     flex-direction: column;
-}
-
-/*
- * Wide drawer tier: hosts large-space editing such as the resource/case editor that includes Monaco;
- * The wide tier adapts to the viewport and is capped at 1000px.
- */
-.vq-sheet-wide {
-    width: min(1000px, 88vw);
-}
-
-.vq-sheet-narrow {
-    width: var(--vq-sheet-min);
 }
 
 @media (min-width: 1920px) {
@@ -77,7 +65,7 @@
 }
 
 /*
- * * The title and header actions may wrap onto separate lines in the narrow tier, and controls keep
+ * The title and header actions may wrap onto separate lines at narrow widths, and controls keep
  * fixed interaction sizes; the same base styles are also used by the desktop resource editing drawer.
  */
 .vq-sheet-heading {

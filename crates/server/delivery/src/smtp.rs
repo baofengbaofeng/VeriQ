@@ -59,7 +59,10 @@ enum Security {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Auth {
     username: String,
+    #[serde(default)]
     password_env: String,
+    #[serde(default)]
+    password: String,
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -88,8 +91,14 @@ impl Transport {
             if auth.username.is_empty()
                 || auth.username.len() > 128
                 || auth.username.chars().any(char::is_control)
+                || auth.password.is_empty() == name.is_empty()
+                || (!auth.password.is_empty()
+                    && (auth.password.trim().is_empty()
+                        || auth.password.chars().any(char::is_control)
+                        || auth.username.len() + auth.password.len() > 360))
                 || name.len() > 128
-                || !(name == "VERIQ_SMTP_PASSWORD"
+                || !(name.is_empty()
+                    || name == "VERIQ_SMTP_PASSWORD"
                     || name
                         .strip_prefix("VERIQ_SMTP_PASSWORD_")
                         .is_some_and(|suffix| {
@@ -431,7 +440,11 @@ async fn hello<S: AsyncRead + AsyncWrite + Unpin>(reader: &mut BufReader<S>) -> 
 }
 
 fn password(auth: &Auth) -> Result<Zeroizing<String>> {
-    let password = Zeroizing::new(std::env::var(&auth.password_env).map_err(|_| Outcome::Retry)?);
+    let password = Zeroizing::new(if auth.password_env.is_empty() {
+        auth.password.clone()
+    } else {
+        std::env::var(&auth.password_env).map_err(|_| Outcome::Retry)?
+    });
     if password.is_empty()
         || password.chars().any(char::is_control)
         || auth.username.len() + password.len() > 360

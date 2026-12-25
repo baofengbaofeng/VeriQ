@@ -1,3 +1,4 @@
+import { PreviewButton } from "../../../components/attachments/PreviewButton";
 /**
  * Files awaiting send exist only in the current session view. Saved turns render only the file metadata
  * persisted by the server.
@@ -5,6 +6,7 @@
 import { useEffect, useId, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { attachmentBatchCount, attachmentFileBytes, attachmentNameCharacters } from "@veriq/contracts";
+import { IconButton } from "../../../components/Button";
 import { Tooltip } from "../../../components/Tooltip";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { AgentSchemas } from "../adapters";
@@ -45,12 +47,10 @@ export function AgentAttachmentPicker({
     disabled,
     reattach,
     onAdd,
-    labeled = false,
 }: {
     disabled: boolean;
     reattach: boolean;
     onAdd?: (files: File[]) => void;
-    labeled?: boolean;
 }) {
     useAppLocale();
     const helpId = useId();
@@ -77,9 +77,8 @@ export function AgentAttachmentPicker({
                 })}
             />
             <Tooltip content={guidance} disableHoverableContent>
-                <button
+                <IconButton
                     type="button"
-                    className={`vq-agent-attach${labeled ? " vq-agent-attach-labeled" : ""}`}
                     disabled={disabled}
                     aria-label={tx("Add attachments")}
                     aria-describedby={helpId}
@@ -87,15 +86,14 @@ export function AgentAttachmentPicker({
                 >
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
                         <path
-                            d={labeled ? "M12 5v14M5 12h14" : paperclipPath}
+                            d={paperclipPath}
                             stroke="currentColor"
                             strokeWidth="1.5"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                         />
                     </svg>
-                    {labeled && tx("Attachments")}
-                </button>
+                </IconButton>
             </Tooltip>
             <span id={helpId} className="vq-visually-hidden">
                 {guidance}
@@ -211,6 +209,10 @@ export function AgentAttachmentList({
                             <small>
                                 {size >= 1024 ? `${sizes.format(size / 1024)} KiB` : `${sizes.format(size)} B`}
                             </small>
+                        )}
+                        {local?.file && !unavailable && <PreviewButton name={attachment.name} file={local.file} />}
+                        {historyPath && original && (
+                            <PreviewButton name={attachment.name} path={historyPath + "/" + original} size={size} />
                         )}
                         {historyPath &&
                             (original ? (

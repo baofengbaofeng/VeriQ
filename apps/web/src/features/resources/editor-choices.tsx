@@ -14,10 +14,11 @@ import {
     useState,
     type ReactNode,
 } from "react";
+import { Button } from "../../components/Button";
 import { Field } from "../../components/Field";
 import { ErrorState } from "../../components/ErrorState";
 import { SearchCombobox } from "../../components/SearchCombobox";
-import { usePagedOptions } from "../../components/PagedSearchCombobox";
+import { PagedSearchCombobox, usePagedOptions } from "../../components/PagedSearchCombobox";
 import { useQuery } from "@tanstack/react-query";
 import { CollectionControls, useCollectionPage } from "../../components/collection-page";
 import { latestTask } from "../../lib/latest-task";
@@ -48,12 +49,17 @@ export function EditorBindingCombobox({
     label,
     value,
     onChange,
+    hideHint,
+    describedBy,
 }: {
     label: string;
     value: string;
     onChange: (value: string) => void;
+    hideHint?: boolean;
+    describedBy?: string;
 }) {
     const id = useId();
+    const hint = hideHint ? undefined : tx("Binding text hint");
     const reader = useContext(Current);
     const [open, setOpen] = useState(false);
     const options = usePagedOptions({
@@ -65,14 +71,20 @@ export function EditorBindingCombobox({
     });
     if (reader === null)
         return (
-            <Field htmlFor={id} label={label} hideLabel hint={tx("Binding text hint")}>
-                <input id={id} value={value} onChange={(event) => onChange(event.currentTarget.value)} />
+            <Field htmlFor={id} label={label} hideLabel hint={hint}>
+                <input
+                    id={id}
+                    aria-describedby={describedBy}
+                    value={value}
+                    onChange={(event) => onChange(event.currentTarget.value)}
+                />
             </Field>
         );
     return (
-        <Field htmlFor={id} label={label} hideLabel hint={tx("Binding text hint")}>
+        <Field htmlFor={id} label={label} hideLabel hint={hint}>
             <SearchCombobox
                 id={id}
+                aria-describedby={describedBy}
                 value={value}
                 label={value}
                 labelTooltip={false}
@@ -92,7 +104,11 @@ export function EditorBindingCombobox({
                 error={options.error}
                 errorContent={options.error && <ErrorState error={options.error} retry={options.retry} />}
                 emptyLabel={tx("No bindings available")}
-                placeholder={tx("输入值或选择占位符 / Enter a value or choose a placeholder")}
+                placeholder={tx(
+                    describedBy
+                        ? "Option value placeholder"
+                        : "输入值或选择占位符 / Enter a value or choose a placeholder",
+                )}
                 toggleLabel={label}
                 loadingLabel={tx("Loading bindings…")}
                 portal
@@ -195,7 +211,8 @@ export function EditorChoices({ source, children }: { source: string; children: 
     return (
         <Current.Provider value={current}>
             {error ? (
-                <button
+                <Button
+                    tone="secondary"
                     type="button"
                     onClick={() => {
                         recovered.current = false;
@@ -204,7 +221,7 @@ export function EditorChoices({ source, children }: { source: string; children: 
                     }}
                 >
                     {tx("Retry")}
-                </button>
+                </Button>
             ) : null}
             {children}
         </Current.Provider>
@@ -265,6 +282,47 @@ export function useNetworkDefault(provided?: string[]) {
             );
     }
     return { apply, cancel, pending, error, available: provided !== undefined || !!reader };
+}
+
+/** Keep search and paging inside the popup so leaving the picker cannot move the dialog actions during a click. */
+export function RequestParameterSelect({
+    id,
+    value,
+    onChange,
+    "aria-describedby": describedBy,
+}: {
+    id: string;
+    value: string;
+    onChange: (name: string) => void;
+    "aria-describedby"?: string;
+}) {
+    const reader = useContext(Current);
+    return (
+        <PagedSearchCombobox
+            id={id}
+            aria-describedby={describedBy}
+            required
+            portal
+            enabled={!!reader}
+            sourceLoading={reader === undefined}
+            queryKey={["editor-choices", reader?.key, { choiceField: "parameters" }]}
+            read={(page, signal) => requirePresent(reader).read({ choiceField: "parameters" }, page, signal)}
+            readSelected={async (name, signal) =>
+                (await reader?.read({ choiceField: "parameters", exactChoice: name }, { page: 1, size: 1 }, signal))
+                    ?.items[0]
+            }
+            gcTime={0}
+            rowId={(row) => row.value}
+            rowLabel={(row) => row.value}
+            value={value}
+            fallbackLabel={value}
+            onChange={onChange}
+            toggleLabel={tx("Parameter name")}
+            placeholder={tx("选择 / Select")}
+            loadingLabel={tx("正在加载 / Loading…")}
+            emptyLabel={(term) => tx(term ? "No matching values" : "No parameters")}
+        />
+    );
 }
 
 /**
@@ -335,7 +393,12 @@ export function EditorChoiceSelect({
             requirePresent(reader).read({ ...filter, exactChoice: value }, { page: 1, size: 1 }, signal),
     });
     return (
-        <div ref={group} onFocusCapture={() => setEngaged(true)} onPointerDownCapture={() => setEngaged(true)}>
+        <div
+            className="vq-editor-choice"
+            ref={group}
+            onFocusCapture={() => setEngaged(true)}
+            onPointerDownCapture={() => setEngaged(true)}
+        >
             <ResourceSelect
                 id={id}
                 aria-label={label}
@@ -357,9 +420,12 @@ export function EditorChoiceSelect({
                     </ResourceSelectItem>
                 ))}
             </ResourceSelect>
-            {engaged && <CollectionControls label={label} view={list.view} busy={list.isFetching} />}
+            {engaged && (list.view.pageCount > 1 || !!list.view.search) && (
+                <CollectionControls label={label} view={list.view} busy={list.isFetching} />
+            )}
             {engaged && (list.isError || exact.isError) && (
-                <button
+                <Button
+                    tone="secondary"
                     type="button"
                     onClick={() => {
                         void list.refetch();
@@ -367,7 +433,7 @@ export function EditorChoiceSelect({
                     }}
                 >
                     {tx("Retry")}
-                </button>
+                </Button>
             )}
         </div>
     );

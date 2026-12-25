@@ -77,7 +77,7 @@ export interface StepContextOptions {
     cleanup?: { blocker?: StepResult };
     deadline?: number;
     downloads?: { directory: string; maxBytes: number };
-    files?: (paths: string[]) => Promise<{ name: string; mimeType: string; buffer: Buffer }[]>;
+    files?: (paths: string[], signal?: AbortSignal) => Promise<{ name: string; mimeType: string; buffer: Buffer }[]>;
 }
 /**
  * Public interface StepContext exposes originalPage, the observer registry, and dispose on top of

@@ -12,6 +12,10 @@
     margin: 14px 0;
     min-width: 0;
 }
+.vq-monaco[aria-busy="true"] > .vq-spinner {
+    min-block-size: 0;
+    block-size: 100%;
+}
 .vq-monaco.vq-monaco-compact {
     block-size: 36px;
     min-block-size: 36px;
@@ -27,6 +31,10 @@
 :root[data-veriq-web] .vq-monaco :is(.monaco-editor, .monaco-diff-editor) {
     --vscode-editor-background: var(--vq-surface);
     --vscode-editorGutter-background: var(--vq-surface);
+}
+
+:root[data-veriq-web][data-theme="dark"] .vq-monaco :is(.monaco-editor, .monaco-diff-editor) {
+    --vscode-editorLineNumber-foreground: var(--vq-profile-muted);
 }
 
 /*

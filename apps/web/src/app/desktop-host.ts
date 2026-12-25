@@ -5,7 +5,8 @@ import type { ReportAdapter } from "../features/reports/adapters";
 
 export type DesktopBindings = {
     guide: ComponentType<{ article: string; iconOnly?: boolean }>;
-    controls: ReactNode;
+    changeAgentMode: (enabled: boolean) => void;
+    tools: () => void;
     settings: () => void;
     conversation?: CloudAgentAdapter;
     reports?: ReportAdapter;

@@ -58,7 +58,7 @@ fn increment(v: &mut Value, key: &str, count: i64) -> Result<()> {
 pub(super) async fn read(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
     let filter: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     let (created, now): (PlainDateTime, PlainDateTime) = sqlx::query_as(
-        "SELECT created_at,UTC_TIMESTAMP(6) FROM workspaces WHERE id=? AND deleted=0",
+        "SELECT created_at,UTC_TIMESTAMP(6) FROM veriq_workspaces WHERE id=? AND deleted=0",
     )
     .bind(w)
     .fetch_one(&mut *db)
@@ -87,19 +87,19 @@ pub(super) async fn read(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
         slots AS (SELECT idx,stamp,LEAD(stamp) OVER(ORDER BY idx) AS until_at
            FROM JSON_TABLE(?,'$[*]' COLUMNS(idx FOR ORDINALITY,stamp DATETIME(6) PATH '$')) slots),
         facts AS (SELECT r.id,r.created_at,{STATE} AS phase,{OUTCOME} AS result {FINAL_ATTEMPTS}
-            JOIN runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN scope ON r.workspace_id=scope.w
+            JOIN veriq_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN scope ON r.workspace_id=scope.w
             WHERE r.created_at BETWEEN scope.lo AND scope.hi AND r.deleted=0 AND j.deleted=0 AND j.debug=0
             GROUP BY r.id,r.created_at,t.cancelled),
         counts AS (
             SELECT 'runs' AS category,slots.idx,IF(facts.phase='FINISHED',facts.result,'PENDING') COLLATE utf8mb4_0900_as_cs AS outcome,COUNT(*) AS n
             FROM facts JOIN slots ON facts.created_at>=stamp AND (until_at IS NULL OR facts.created_at<until_at) GROUP BY 1,2,3
-            UNION ALL SELECT 'manual',0,COALESCE(m.outcome,'PENDING'),COUNT(*) FROM manual_tests m
+            UNION ALL SELECT 'manual',0,COALESCE(m.outcome,'PENDING'),COUNT(*) FROM veriq_manual_tests m
                 JOIN scope ON m.workspace_id=scope.w WHERE m.created_at BETWEEN scope.lo AND scope.hi AND m.deleted=0 GROUP BY 1,2,3
-            UNION ALL SELECT 'defects',0,d.state,COUNT(*) FROM defects d JOIN scope ON d.workspace_id=scope.w
+            UNION ALL SELECT 'defects',0,d.state,COUNT(*) FROM veriq_defects d JOIN scope ON d.workspace_id=scope.w
                 WHERE d.created_at BETWEEN scope.lo AND scope.hi AND d.deleted=0 GROUP BY 1,2,3
-            UNION ALL SELECT 'requirements',0,IF(EXISTS(SELECT 1 FROM case_links c WHERE c.workspace_id=v.workspace_id
-                AND c.version_id=v.id AND c.deleted=0),'LINKED','UNLINKED'),COUNT(*) FROM asset_versions v JOIN scope ON v.workspace_id=scope.w
-                WHERE v.kind='REQUIREMENT' AND v.deleted=0 AND NOT EXISTS(SELECT 1 FROM asset_versions n
+            UNION ALL SELECT 'requirements',0,IF(EXISTS(SELECT 1 FROM veriq_case_links c WHERE c.workspace_id=v.workspace_id
+                AND c.version_id=v.id AND c.deleted=0),'LINKED','UNLINKED'),COUNT(*) FROM veriq_asset_versions v JOIN scope ON v.workspace_id=scope.w
+                WHERE v.kind='REQUIREMENT' AND v.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_asset_versions n
                 WHERE v.workspace_id=n.workspace_id AND n.asset_key=v.asset_key AND n.kind=v.kind AND n.revision>v.revision AND n.deleted=0)
                 GROUP BY 1,2,3)
         SELECT category,CAST(idx AS SIGNED) AS idx,CAST(outcome AS CHAR(32) CHARACTER SET utf8mb4) AS outcome,CAST(n AS SIGNED) AS n FROM counts"))

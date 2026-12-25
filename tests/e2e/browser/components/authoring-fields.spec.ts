@@ -1,7 +1,10 @@
+import { inspectSchemas, inspectStep, schemaStates, stepStates } from "../polish/drill-down";
+import { inspectFieldFrames, inspectGeometry } from "../polish/geometry";
 import { identityFixture } from "../support/control-session";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Locator } from "@playwright/test";
 import { resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { serveFormPages } from "../support/form-pages";
+import { captureUploads } from "../support/attachment-uploads";
 
 const ws = "00000000-0000-4000-8000-000000000001";
 const id = "00000000-0000-4000-8000-000000000002";
@@ -13,6 +16,7 @@ const steps = [
     { id: "open", action: "goto", path: "/" },
 ];
 const documents = {
+    SUITE: { cases: [{ versionId: version, browsers: ["chromium"], roleKeys: ["reader"] }] },
     FIXTURE: {
         prepare: { method: "POST", path: "/prepare" },
         query: { method: "GET", path: "/query" },
@@ -59,14 +63,27 @@ const documents = {
     },
 };
 type Kind = keyof typeof documents;
-async function openEditor(page: Page, kind: Kind, zh = false, archived = false) {
+const dataset = {
+    schemaVersion: "2.0",
+    shape: "TABLE",
+    fields: {
+        amount: { type: "number", required: true, nullable: false },
+        approved: { type: "boolean", required: true, nullable: false },
+        note: { type: "string", required: true, nullable: false },
+    },
+    source: { kind: "STATIC", rows: [{ key: "row_1", values: { amount: 12, approved: true, note: "Example" } }] },
+};
+async function openEditor(page: Page, kind: Kind | "DATASET", zh = false, archived = false) {
     await page.addInitScript((chinese) => {
         localStorage.setItem("veriq.language", chinese ? "zh" : "en");
         localStorage.setItem("veriq.theme", chinese ? "dark" : "light");
     }, zh);
     const workspace = { id: ws, key: "authoring", name: "Design", role: "OWNER", archived };
     const resource = { id, workspaceId: ws, name: "Order", key: "order", kind, status: "DRAFT", latestVersionId: null };
-    const content = { kind, document: { schemaVersion: "1.0", ...documents[kind] } };
+    const content = {
+        kind,
+        document: kind === "DATASET" ? dataset : { schemaVersion: "1.0", ...documents[kind] },
+    };
     const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
     const writes: unknown[] = [];
     const lookups: URLSearchParams[] = [];
@@ -100,22 +117,141 @@ async function openEditor(page: Page, kind: Kind, zh = false, archived = false) 
             return reply(
                 path.endsWith(id)
                     ? { id, kind: "FIXTURE", resourceName: "Prepare", versionNo: 1 }
-                    : { id: version, kind: "ELEMENT_CATALOG", resourceName: "Shop", versionNo: 1 },
+                    : {
+                          id: version,
+                          kind: kind === "SUITE" ? "CASE" : "ELEMENT_CATALOG",
+                          resourceName: kind === "SUITE" ? "Checkout" : "Shop",
+                          versionNo: 1,
+                      },
             );
         if (path.endsWith("/table-queries"))
             return reply({ id: "editor", revision: 1, expiresAt: "2099-01-01T00:00:00Z" });
         return list([]);
     });
-    await serveFormPages(page);
+    await serveFormPages(
+        page,
+        undefined,
+        kind === "DATASET" ? { resourceId: id, revision: 1, rows: dataset.source.rows } : undefined,
+    );
     await page.goto(resourcePages[kind].path + "/" + id + "?workspaceId=" + ws);
-    await expect(page.locator(".vq-scroll-tabs > button")).toHaveCount(4);
+    await expect(page.locator(".vq-scroll-tabs > button")).toHaveCount(kind === "DATASET" ? 5 : 4);
     await expect(page.locator(".vq-editor-fields").first()).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     expect(errors).toEqual([]);
     return { writes, lookups, errors };
 }
 
+test("dataset row controls and the first line of the note share a center", async ({ page }) => {
+    const { writes, errors } = await openEditor(page, "DATASET");
+    const row = page.locator(".vq-dataset-record-table tbody tr").first();
+    await expect(row.getByRole("spinbutton", { name: "amount" })).toHaveValue("12");
+    const approved = row.getByRole("combobox", { name: "approved" });
+    await expect(approved).toContainText("True");
+    const note = row.getByRole("textbox", { name: "note" });
+    await expect(note).toHaveValue("Example");
+    const centers = await row.locator('input:not([type="hidden"]),textarea,[role="combobox"]').evaluateAll((controls) =>
+        controls.map((c) => {
+            const b = c.getBoundingClientRect();
+            if (c instanceof HTMLTextAreaElement) {
+                const style = getComputedStyle(c);
+                return (
+                    b.y +
+                    parseFloat(style.borderTopWidth) +
+                    parseFloat(style.paddingTop) +
+                    parseFloat(style.lineHeight) / 2
+                );
+            }
+            return b.y + b.height / 2;
+        }),
+    );
+    expect(centers).toHaveLength(4);
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+    expect(writes).toEqual([]);
+    await approved.click();
+    await page.getByRole("option", { name: "False", exact: true }).click();
+    await expect(approved).toContainText("False");
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    await expect.poll(() => writes).toMatchObject([{ source: { rows: [{ values: { approved: false } }] } }]);
+    expect(errors).toEqual([]);
+});
 for (const kind of ["FLOW", "CASE"] as const) {
+    test(kind + " step uploads use the shared drawer file list", async ({ page }) => {
+        const { writes, errors } = await openEditor(page, kind);
+        const uploads = await captureUploads(page, "STEP_FILE", ws);
+        await page.route(`**${base}/step-files`, (route) => {
+            const file = route.request().postDataJSON();
+            expect(file).toMatchObject(uploads[uploads.length - 1]);
+            return route.fulfill({ json: { ...file, versionId: file.uploadId, sizeBytes: 5 } });
+        });
+        await page.getByRole("button", { name: "Edit step open" }).click();
+        const drawer = page.getByRole("dialog", { name: "Step configuration" });
+        await drawer.getByRole("combobox", { name: "Action", exact: true }).click();
+        await page.getByRole("option", { name: "Upload file", exact: true }).click();
+        const files = drawer.locator('input[type="file"]');
+        const names = ["first.txt", "second.txt"];
+        await files.setInputFiles(
+            names.map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from("Notes") })),
+        );
+        const list = drawer.getByRole("list", { name: "Selected files" });
+        await expect(list.getByRole("listitem")).toHaveText(names);
+        await expect(list).toHaveCSS("list-style-type", "none");
+        await expect(list).toHaveCSS("border-width", "1px");
+        await expect(list.getByRole("listitem").last()).toHaveCSS("border-top-width", "1px");
+        await expect(list.getByRole("button", { name: "Attachment preview" })).toHaveCount(2);
+        await list.scrollIntoViewIfNeeded();
+        await expect(list).toBeInViewport({ ratio: 1 });
+        await list.getByRole("button", { name: "Remove row 1" }).click();
+        await expect(list.getByRole("listitem")).toHaveText(["second.txt"]);
+        await list.getByRole("button", { name: "Remove row 1" }).click();
+        await expect(list).toHaveCount(0);
+        expect(uploads).toHaveLength(2);
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
+
+    test(kind + " draft rows and nested step forms align without writing the draft", async ({ page }) => {
+        const { writes, errors } = await openEditor(page, kind, kind === "FLOW");
+        const visited: string[] = [];
+        await page.evaluate(() => document.fonts.ready.then(() => true));
+        expect(await page.evaluate(inspectGeometry)).toEqual([]);
+        await inspectStep(page, async (state, open) => {
+            await open();
+            visited.push(state);
+            expect.soft(await page.locator("html").evaluate(inspectFieldFrames), state).toEqual([]);
+            expect.soft(await page.evaluate(inspectGeometry), state).toEqual([]);
+            if (state === "observer") {
+                const tables = page.locator(".vq-case-step-item-form .vq-fixture-member-table");
+                await expect(tables).toHaveCount(2);
+                for (const table of await tables.all()) {
+                    const [name, type, value] = await table
+                        .locator("tfoot tr")
+                        .evaluate((row) => Array.from(row.children, (c) => c.getBoundingClientRect().width));
+                    expect(name).toBeGreaterThan(type);
+                    expect(value).toBeGreaterThan(name);
+                    const entry = table.locator("tfoot .vq-fixture-member-entry");
+                    const action = entry.locator(":scope > button");
+                    const toggle = entry.locator(".vq-workspace-picker > button");
+                    await expect(action).toHaveCSS("width", "32px");
+                    const arrowEnd = await toggle.evaluate((el) => el.getBoundingClientRect().right);
+                    expect(await action.evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(
+                        arrowEnd,
+                    );
+                    await table.locator("tfoot th input").fill("reference");
+                    await entry.locator("input").fill("order-1");
+                    await entry.locator("input").press("Tab");
+                    await action.click();
+                    const saved = table.locator("tbody tr").filter({ hasText: "reference" });
+                    await expect(saved).toHaveCount(1);
+                    expect(await page.evaluate(inspectGeometry)).toEqual([]);
+                    await saved.locator(".vq-fixture-member-entry > button").click();
+                    await expect(saved).toHaveCount(0);
+                }
+            }
+        });
+        expect(visited.sort()).toEqual([...stepStates].sort());
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
     test(kind + " step JSON stays bounded and saves the parsed value", async ({ page }) => {
         const { writes, errors } = await openEditor(page, kind);
         await page.getByRole("button", { name: "Move step request", exact: true }).press("ArrowDown");
@@ -125,7 +261,7 @@ for (const kind of ["FLOW", "CASE"] as const) {
         const group = editor.locator('[data-resource-field="step.body"]');
         const row = group.locator("tbody tr").first();
         await row.getByRole("combobox").click();
-        await expect(page.getByRole("option")).toHaveText(["string", "number", "boolean", "null", "json"]);
+        await expect(page.getByRole("option")).toHaveText(["String", "Number", "Boolean", "Null", "JSON"]);
         await page.keyboard.press("Escape");
         const input = row.locator("input[data-resource-inline-json]");
         await input.fill("[");
@@ -146,14 +282,138 @@ for (const kind of ["FLOW", "CASE"] as const) {
     });
 }
 
+test("fixture cleanup aligns with preparation and schemas stack at full width", async ({ page }) => {
+    await openEditor(page, "FIXTURE");
+    const [prepare, query, cleanup, method, ttl] = await Promise.all(
+        ["prepare.path", "query.path", "cleanup.path", "cleanup.method", "ttlSeconds"].map((name) =>
+            page
+                .locator(`[data-resource-field="content.document.${name}"] .vq-field`)
+                .evaluate((node) => node.getBoundingClientRect().toJSON()),
+        ),
+    );
+    expect(cleanup.top).toBeGreaterThan(prepare.top);
+    expect(cleanup.left).toBeCloseTo(prepare.left, 0);
+    expect(cleanup.width).toBeCloseTo(prepare.width, 0);
+    expect(method.left).toBeCloseTo(query.left, 0);
+    expect(method.width).toBeCloseTo(ttl.width, 0);
+    expect(ttl.right).toBeCloseTo(query.right, 0);
+    expect([method.top, ttl.top]).toEqual([cleanup.top, cleanup.top]);
+    for (const width of [1280, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        const [endpoints, input, output] = await page
+            .locator(".vq-fixture-form > .vq-section")
+            .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().toJSON()));
+        expect(input.top).toBeGreaterThan(endpoints.bottom);
+        expect(output.top).toBeGreaterThan(input.bottom);
+        for (const card of [input, output]) {
+            expect(card.left).toBeCloseTo(endpoints.left, 0);
+            expect(card.right).toBeCloseTo(endpoints.right, 0);
+        }
+    }
+});
+
+test("fixture schema cards keep equal widths and size their heights independently", async ({ page }) => {
+    const { writes } = await openEditor(page, "FIXTURE");
+    const bars = page.locator(".vq-schema-tools");
+    const selectRoot = async (index: number, name: string) => {
+        await bars.nth(index).getByRole("combobox", { name: "Root type" }).click();
+        await page.getByRole("option", { name, exact: true }).click();
+    };
+    const measure = () =>
+        bars.evaluateAll((nodes) =>
+            nodes.map((bar) => {
+                const card = bar.closest("section")?.getBoundingClientRect();
+                const root = bar.querySelector('[role="combobox"]')?.getBoundingClientRect();
+                if (!card || !root) throw new Error("Missing schema card or root type");
+                return {
+                    top: card.top,
+                    width: card.width,
+                    height: card.height,
+                    bottomGap: card.bottom - bar.getBoundingClientRect().bottom,
+                    rootRight: root.right,
+                };
+            }),
+        );
+    await selectRoot(1, "Number");
+    const [object, number] = await measure();
+    expect(number.top).toBeGreaterThan(object.top + object.height);
+    expect(number.width).toBeCloseTo(object.width, 0);
+    expect(number.height).toBeLessThan(object.height);
+    expect(number.bottomGap).toBeLessThanOrEqual(18);
+    const pathRight = await page
+        .locator('[data-resource-field="content.document.prepare.path"] input')
+        .evaluate((node) => node.getBoundingClientRect().right);
+    expect(number.rootRight).toBeCloseTo(pathRight, 0);
+    expect(object.rootRight).toBeCloseTo(pathRight, 0);
+    await selectRoot(0, "String");
+    const [input, output] = await measure();
+    expect(input.width).toBeCloseTo(output.width, 0);
+    expect(input.height).toBeCloseTo(number.height, 0);
+    await selectRoot(1, "Object");
+    const [simple, expanded] = await measure();
+    expect(simple.width).toBeCloseTo(expanded.width, 0);
+    expect(simple.height).toBeLessThan(expanded.height);
+    expect(writes).toHaveLength(0);
+});
+
+test("renaming a fixture property keeps the first type click and allows reuse of its previous name", async ({
+    page,
+}) => {
+    const { writes, errors } = await openEditor(page, "FIXTURE");
+    const table = page.getByRole("table", { name: "Input schema", exact: true });
+    const row = table.locator("tbody tr").first();
+    await row.getByRole("textbox").first().fill("customerAddress");
+    await row.getByRole("combobox").click();
+    await page.getByRole("option", { name: "Boolean", exact: true }).click();
+    const footer = table.locator("tfoot");
+    await footer.getByRole("textbox").fill("address");
+    await footer.getByRole("button", { name: /Add schema property/ }).click();
+    await expect(table.locator("tbody tr")).toHaveCount(2);
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toMatchObject({
+        inputSchema: {
+            required: ["customerAddress"],
+            properties: { customerAddress: { type: "boolean" }, address: { type: "string" } },
+        },
+    });
+    expect(errors).toEqual([]);
+});
+
 test("fixture schema exposes only scalar and JSON children for both roots", async ({ page }) => {
     const { writes } = await openEditor(page, "FIXTURE");
+    const inputTable = page.getByRole("table", { name: "Input schema", exact: true });
+    for (const hint of ["Use a unique name.", "Use JSON for nesting."]) {
+        await expect(inputTable.locator("tbody").getByText(hint, { exact: true })).toHaveCount(0);
+        await expect(inputTable.locator("tfoot").getByText(hint, { exact: true })).toBeVisible();
+    }
+    const tools = page.locator(".vq-schema-tools");
+    await expect(tools).toHaveCount(2);
+    for (const [index, bar] of (await tools.all()).entries()) {
+        const heading = page.locator(".vq-fixture-form .vq-resource-list-heading").nth(index);
+        const edit = heading.getByRole("button", { name: "Edit schema", exact: true });
+        await expect(edit.locator("svg use")).toHaveAttribute("href", /#braces$/);
+        const [titleBox, editBox, barBox] = await Promise.all(
+            [heading.getByRole("heading"), edit, bar].map((item) => item.boundingBox()),
+        );
+        if (!titleBox || !editBox || !barBox) throw new Error("Missing schema header");
+        expect(editBox.y + editBox.height / 2).toBeCloseTo(titleBox.y + titleBox.height / 2, 0);
+        expect(editBox.x + editBox.width).toBeCloseTo(barBox.x + barBox.width, 0);
+        const centers = await bar.locator('[role="combobox"], input[type="checkbox"]').evaluateAll((nodes) =>
+            nodes.map((node) => {
+                const box = node.getBoundingClientRect();
+                return box.y + box.height / 2;
+            }),
+        );
+        expect(centers).toHaveLength(2);
+        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+    }
     for (const group of await page.locator(".vq-schema-definition:has(input[data-resource-inline-json])").all()) {
         await group.getByRole("combobox").click();
         const options = await page.getByRole("option").allTextContents();
-        expect(options).toContain("json");
-        expect(options).not.toContain("array");
-        expect(options).not.toContain("object");
+        expect(options).toEqual(expect.arrayContaining(["String", "Boolean", "Integer", "JSON"]));
+        expect(options).not.toContain("Array");
+        expect(options).not.toContain("Object");
         await page.keyboard.press("Escape");
     }
     const inputs = page.locator("input[data-resource-inline-json]");
@@ -197,6 +457,11 @@ test("environment credential reference changes clear only the dependent version"
     const { lookups, writes } = await openEditor(page, "ENVIRONMENT");
     await page.getByRole("button", { name: "Edit reader" }).click();
     const dialog = page.getByRole("dialog");
+    const adapter = dialog.getByRole("combobox", { name: "Auth adapter version" });
+    await adapter.click();
+    const adapterOption = page.getByRole("option", { name: /HTTP_SESSION/ });
+    await expect(adapterOption.locator(":scope > span")).toHaveText(["HTTP_SESSION", version.slice(-12)]);
+    await adapterOption.click();
     await dialog.getByRole("combobox", { name: "Secret reference" }).click();
     await page.getByRole("option", { name: "writer" }).click();
     const picker = dialog.getByRole("combobox", { name: "Credential version" });
@@ -232,7 +497,13 @@ for (const kind of Object.keys(documents) as Kind[]) {
     });
     test(kind + " Chinese dark mode with archived workspace", async ({ page }) => {
         const { lookups } = await openEditor(page, kind, true, true);
-        await expect(page.locator(".vq-editor-fields").first().getByRole("textbox").first()).toBeDisabled();
+        if (kind === "SUITE") {
+            const suite = page.locator(".vq-suite-cases");
+            await expect(suite.getByText("reader", { exact: true })).toBeVisible();
+            await expect(suite.getByRole("button")).toHaveCount(0);
+        } else {
+            await expect(page.locator(".vq-editor-fields").first().getByRole("textbox").first()).toBeDisabled();
+        }
         await expect(page.getByRole("button", { name: "保存草稿" })).toHaveCount(0);
         expect(lookups).toHaveLength(0);
     });
@@ -244,11 +515,11 @@ test("array values use a single JSON input for each nested item", async ({ page 
     const editor = page.locator(".vq-case-step-form");
     const group = editor.locator('[data-resource-field="step.body"]');
     await group.getByRole("combobox").first().click();
-    await page.getByRole("option", { name: "array", exact: true }).click();
+    await page.getByRole("option", { name: "Array", exact: true }).click();
     const footer = group.locator("tfoot");
     await footer.getByRole("combobox").first().click();
-    await expect(page.getByRole("option")).toHaveText(["string", "number", "boolean", "null", "json"]);
-    await page.getByRole("option", { name: "json", exact: true }).click();
+    await expect(page.getByRole("option")).toHaveText(["String", "Number", "Boolean", "Null", "JSON"]);
+    await page.getByRole("option", { name: "JSON", exact: true }).click();
     const input = footer.locator("[data-resource-inline-json]");
     await input.fill("{");
     await footer.getByRole("button", { name: "Add value" }).click();
@@ -263,6 +534,64 @@ test("array values use a single JSON input for each nested item", async ({ page 
 });
 
 for (const zh of [false, true]) {
+    test("fixture schema types and JSON inputs share one line · " + (zh ? "zh" : "en"), async ({ page }) => {
+        const { writes, errors } = await openEditor(page, "FIXTURE", zh);
+        const array = page.locator(".vq-schema-tools").last();
+        const json = array.locator("input[data-resource-inline-json]");
+        const table = page.locator(".vq-fixture-form table");
+        await table.locator("tfoot").getByRole("combobox").click();
+        await page.getByRole("option", { name: "JSON", exact: true }).click();
+        const properties = table.locator(".vq-schema-definition:has(input[data-resource-inline-json])");
+        await expect(properties).toHaveCount(2);
+        const controls = '[role="combobox"], input[data-resource-inline-json]';
+        const boxes = (nodes: Element[]) => nodes.map((node) => node.getBoundingClientRect().toJSON());
+        for (const width of [1280, 1920]) {
+            await page.setViewportSize({ width, height: 900 });
+            const [root, item, value] = await array.locator(controls).evaluateAll(boxes);
+            expect(item.top).toBeCloseTo(root.top, 0);
+            expect(value.top).toBeCloseTo(root.top, 0);
+            expect(item.width).toBeCloseTo(root.width, 0);
+            expect(value.width).toBeGreaterThan(item.width * 2);
+            const [query] = await page
+                .locator('[data-resource-field="content.document.query.path"] input')
+                .evaluateAll(boxes);
+            expect(value.left).toBeCloseTo(query.left, 0);
+            expect(value.right).toBeCloseTo(query.right, 0);
+            for (const property of await properties.all()) {
+                const [type, input] = await property.locator(controls).evaluateAll(boxes);
+                expect(input.top).toBeCloseTo(type.top, 0);
+                expect(input.left).toBeGreaterThan(type.right);
+                expect(input.width).toBeGreaterThan(type.width);
+            }
+        }
+        await array.getByRole("combobox", { name: zh ? "数组元素类型" : "Array item type" }).click();
+        await page.getByRole("option", { name: "String", exact: true }).click();
+        await expect(json).toBeHidden();
+        const [root, item] = await array.locator(controls).evaluateAll(boxes);
+        expect(item.top).toBeCloseTo(root.top, 0);
+        expect(item.width).toBeCloseTo(root.width, 0);
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
+
+    test("advanced schema instructions align with the dialog title · " + (zh ? "zh" : "en"), async ({ page }) => {
+        const { writes, errors } = await openEditor(page, "FIXTURE", zh);
+        const visited: string[] = [];
+        await inspectSchemas(page, async (state, open) => {
+            await open();
+            visited.push(state);
+            const dialog = page.getByRole("dialog");
+            await expect(dialog.getByRole("button", { name: zh ? "应用到表单" : "Apply to form" })).toBeInViewport({
+                ratio: 1,
+            });
+            await expect(dialog.getByRole("button", { name: zh ? "取消" : "Cancel" })).toBeInViewport({ ratio: 1 });
+            expect.soft(await page.evaluate(inspectGeometry), state).toEqual([]);
+        });
+        expect(visited).toEqual(schemaStates);
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
+
     test("detail help opens the same guide in the drawer and index · " + (zh ? "zh" : "en"), async ({ page }) => {
         await openEditor(page, "FIXTURE", zh);
         const title = zh ? "夹具详情" : "Fixture details";
@@ -271,6 +600,9 @@ for (const zh of [false, true]) {
         const frame = drawer.frameLocator("iframe");
         await expect(frame.getByRole("heading", { name: title, exact: true })).toBeVisible();
         await expect(frame.locator("html")).toHaveAttribute("data-theme", zh ? "dark" : "light");
+        const guide = frame.locator("article:visible");
+        await expect(guide.getByText(zh ? "编辑 Schema" : "Edit schema", { exact: true })).toBeVisible();
+        await expect(guide.locator("strong")).not.toContainText([zh ? "编译校验" : "Compile and validate"]);
         const popup = page.waitForEvent("popup");
         await drawer.getByRole("link", { name: zh ? "查看全部指南" : "View all guides" }).click();
         const index = await popup;
@@ -289,3 +621,296 @@ for (const zh of [false, true]) {
         await index.close();
     });
 }
+
+async function inspectVariant(page: Page, scope: Locator, state: string) {
+    await expect(scope).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const issues = await scope.evaluate((root) => {
+        const failures: string[] = [];
+        if (root.scrollWidth > root.clientWidth + 1) failures.push("horizontal overflow");
+        for (const field of root.querySelectorAll(".vq-field")) {
+            const control = field.querySelector(
+                ':scope > :is(input, textarea, [role="combobox"], .vq-workspace-combobox)',
+            );
+            if (!control || !control.getClientRects().length || field.closest("table")) continue;
+            const caption = field.querySelector("label")?.textContent;
+            const input = control.querySelector('[role="combobox"]') ?? control;
+            const described = input
+                .getAttribute("aria-describedby")
+                ?.split(/\s+/)
+                .some((id) => document.getElementById(id)?.textContent?.trim());
+            if (!field.querySelector(".vq-field-hint") && !described) failures.push("missing help " + caption);
+        }
+        return failures;
+    });
+    expect.soft(issues, state).toEqual([]);
+    expect.soft(await scope.evaluate(inspectFieldFrames), state).toEqual([]);
+    expect.soft(await page.evaluate(inspectGeometry), state).toEqual([]);
+    if (process.env.VERIQ_CAPTURE_VARIANTS) {
+        await scope.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        await scope.screenshot({ path: test.info().outputPath(state + ".png") });
+    }
+}
+
+async function selectVariant(page: Page, control: Locator, value: string) {
+    await control.click();
+    await page.getByRole("option", { name: value, exact: true }).click();
+}
+
+for (const kind of ["FLOW", "CASE"] as const) {
+    test(kind + " expanded actions and observer variants", async ({ page }) => {
+        test.setTimeout(75000);
+        const { writes, errors } = await openEditor(page, kind);
+        await inspectVariant(page, page.locator(".vq-editor-fields").first(), "details");
+        await page.getByRole("button", { name: "Edit step request" }).click();
+        const drawer = page.locator(".vq-case-step-form");
+        const action = drawer.getByRole("combobox", { name: "Action", exact: true });
+        for (const value of [
+            "Navigate",
+            "Click",
+            "Fill",
+            "Check",
+            "Uncheck",
+            "Press key",
+            "Select option",
+            "Upload file",
+            "Reload",
+            "Call flow",
+            "API request",
+        ]) {
+            await selectVariant(page, action, value);
+            const parameters = drawer.locator(".vq-case-step-fields .vq-section").nth(1);
+            await inspectVariant(page, parameters, value);
+            if (value === "Select option") {
+                await selectVariant(
+                    page,
+                    parameters.locator(".vq-step-option [role=combobox]").first(),
+                    "Multiple options",
+                );
+                await parameters.locator(".vq-step-value-row button[aria-label^='Add after']").first().click();
+                await expect(parameters.locator(".vq-step-value-row")).toHaveCount(2);
+                await inspectVariant(page, parameters, "multiple options");
+                await parameters.locator(".vq-step-value-row button[aria-label^='Remove']").first().click();
+                await expect(parameters.locator(".vq-step-value-row")).toHaveCount(1);
+            }
+        }
+        const nested = page.locator(".vq-case-step-item-form");
+        for (const name of ["Before assertions", "After assertions", "Extractions"]) {
+            const section = drawer
+                .locator(".vq-case-step-item-flow")
+                .filter({ has: page.getByRole("heading", { name, exact: true }) });
+            await section.locator(".vq-resource-list-heading button").click();
+            await inspectVariant(page, nested, name);
+            if (name === "Extractions") {
+                const source = nested.getByRole("combobox", { name: "Network source" });
+                await source.click();
+                await expect(page.getByRole("listbox")).toBeVisible();
+                await inspectVariant(page, nested, "extraction choices");
+                await page.keyboard.press("Escape");
+                await expect(source).toBeFocused();
+            }
+            await page.keyboard.press("Escape");
+            await expect(nested).toBeHidden();
+        }
+        const group = drawer
+            .locator(".vq-case-step-item-flow")
+            .filter({ has: page.getByRole("heading", { name: "Observers" }) });
+        await group.locator(".vq-resource-list-heading button").click();
+        const editor = page.locator(".vq-case-step-item-form");
+        const choose = (name: string, option: string) =>
+            selectVariant(page, editor.getByRole("combobox", { name, exact: true }), option);
+        for (const name of ["Query match", "Body match"]) {
+            const matcher = editor.getByRole("table", { name, exact: true });
+            await matcher.getByRole("textbox", { name: name + " Field name" }).fill("code");
+            await matcher.getByRole("button", { name: "Add property" }).click();
+            const remove = matcher.getByRole("button", { name: /^Remove .*code/ });
+            await expect(remove).toBeVisible();
+            await inspectVariant(page, editor, name);
+            await remove.click();
+            await expect(remove).toHaveCount(0);
+        }
+        for (const mode of ["FIXED", "UNTIL_ACTION_SETTLED"]) {
+            await choose("Window", mode);
+            await inspectVariant(page, editor, mode);
+        }
+        await choose("Observer kind", "dialog");
+        await choose("Dialog type", "prompt");
+        await choose("Handling", "accept");
+        await inspectVariant(page, editor, "prompt");
+        for (const mode of ["newPage", "download"]) {
+            await choose("Observer kind", mode);
+            await inspectVariant(page, editor, mode);
+        }
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
+}
+
+test("ASSERTION expanded type variants", async ({ page }) => {
+    test.setTimeout(60000);
+    const { writes, errors } = await openEditor(page, "ASSERTION");
+    await page.getByRole("button", { name: "Edit check" }).click();
+    const dialog = page.getByRole("dialog");
+    const type = dialog.getByRole("combobox", { name: "Assertion type", exact: true });
+    for (const value of [
+        "ui",
+        "url",
+        "request",
+        "httpStatus",
+        "requestField",
+        "responseField",
+        "responseSchema",
+        "eventually",
+        "duration",
+        "requestCount",
+        "template",
+    ]) {
+        await selectVariant(page, type, value);
+        await inspectVariant(page, dialog, value);
+        if (value === "responseField") {
+            const expected = dialog.locator(".vq-typed-field").last();
+            for (const scalar of ["Number", "Boolean", "String"]) {
+                await selectVariant(page, expected.getByRole("combobox").first(), scalar);
+                await inspectVariant(page, expected, scalar);
+                const delta = await expected.evaluate((el) => {
+                    const [type, control] = el.querySelectorAll(".vq-select-trigger, input:not([type=hidden])");
+                    const center = (node: Element) => {
+                        const bounds = node.getBoundingClientRect();
+                        return bounds.y + bounds.height / 2;
+                    };
+                    return Math.abs(center(type) - center(control));
+                });
+                expect.soft(delta, scalar).toBeLessThanOrEqual(1);
+            }
+        }
+        if (value === "url") {
+            await selectVariant(
+                page,
+                dialog.getByRole("combobox", { name: "Expected value mode", exact: true }),
+                "Dataset query",
+            );
+            for (const op of ["field", "contains", "filter", "path", "children"]) {
+                await selectVariant(page, dialog.getByRole("combobox", { name: "Query operation", exact: true }), op);
+                await inspectVariant(page, dialog, "query-" + op);
+            }
+        }
+    }
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});
+test("ENVIRONMENT expanded identity variants", async ({ page }) => {
+    const { writes, errors } = await openEditor(page, "ENVIRONMENT");
+    await page.getByRole("button", { name: "Add fixture identity" }).click();
+    const panels = page.locator(".vq-environment-fields > .vq-section");
+    await inspectVariant(page, panels.first(), "connections");
+    await inspectVariant(page, panels.last(), "identity");
+    await page.getByRole("button", { name: "Edit reader" }).click();
+    const dialog = page.getByRole("dialog");
+    await inspectVariant(page, dialog, "edit-role");
+    await dialog.locator(".vq-data-table-toolbar button[aria-label^=Add]").click();
+    await expect(dialog.locator("tbody input")).toBeVisible();
+    await inspectVariant(page, dialog, "add-identity");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: "Add business role" }).click();
+    await inspectVariant(page, dialog, "new-role");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Remove fixture identity" }).click();
+    await expect(page.getByRole("button", { name: "Add fixture identity" })).toBeVisible();
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});
+test("SUITE expanded case variants", async ({ page }) => {
+    const { writes, errors } = await openEditor(page, "SUITE");
+    await inspectVariant(page, page.locator(".vq-suite-cases").first(), "suite");
+    for (const name of ["Edit case 1", "Add case"]) {
+        await page.getByRole("button", { name, exact: true }).click();
+        const dialog = page.getByRole("dialog");
+        await inspectVariant(page, dialog, name);
+        const fields = dialog.locator(".vq-suite-version-fields > .vq-field");
+        await expect(fields).toHaveCount(4);
+        if (name === "Edit case 1") {
+            await dialog.getByRole("button", { name: "Remove reader" }).click();
+            const roles = dialog.getByRole("textbox", { name: "Role keys", exact: true });
+            await roles.fill("reader,writer");
+            await roles.press("Enter");
+            await expect(dialog.locator(".vq-suite-role-tags button")).toHaveCount(2);
+            const browsers = dialog.getByRole("combobox", { name: "Browsers", exact: true });
+            await browsers.click();
+            await expect(page.getByRole("listbox")).toBeVisible();
+            await page.keyboard.press("Escape");
+            await expect(browsers).toBeFocused();
+        }
+        for (const field of await fields.all()) {
+            expect.soft(await field.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(180);
+        }
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+    }
+    await page.getByRole("button", { name: "Remove case 1", exact: true }).click();
+    await inspectVariant(page, page.getByRole("dialog"), "remove-case");
+    await page.keyboard.press("Escape");
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});
+
+test("FIXTURE expanded validation variants", async ({ page }) => {
+    const { writes, errors } = await openEditor(page, "FIXTURE");
+    const schema = page.locator(".vq-fixture-form > section").nth(1);
+    const add = schema.locator("tfoot");
+    const name = add.getByRole("textbox").first();
+    await name.fill("address");
+    await expect(name).toHaveAccessibleDescription(/already used/);
+    await expect(add.getByRole("button").last()).toBeDisabled();
+    await inspectVariant(page, schema, "reserved-name");
+    await name.fill("zip");
+    await expect(add.getByRole("button").last()).toBeEnabled();
+    await add.getByRole("button").last().click();
+    await expect(schema.locator("tbody tr")).toHaveCount(2);
+    await inspectVariant(page, schema, "added-property");
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});
+
+for (const [kind, label] of [
+    ["FLOW", "Remove step request"],
+    ["CASE", "Remove step request"],
+    ["ASSERTION", "Remove check"],
+] as const) {
+    test(kind + " expanded removal variants", async ({ page }) => {
+        const { writes, errors } = await openEditor(page, kind);
+        const opener = page.getByRole("button", { name: label, exact: true });
+        await opener.press("Enter");
+        await inspectVariant(page, page.getByRole("dialog"), kind + "-removal");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toBeHidden();
+        await expect(opener).toBeVisible();
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
+}
+
+test("source editor loads with visible feedback and accepts keyboard focus", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const ready = Promise.withResolvers<void>();
+    await page.route("**/MonacoSourceEditor.tsx*", async (route) => {
+        await ready.promise;
+        await route.continue();
+    });
+    const { writes, errors } = await openEditor(page, "FIXTURE");
+    await page.getByRole("tab", { name: "Content (JSON)", exact: true }).click();
+    try {
+        await expect(
+            page.locator(".vq-monaco[aria-busy=true]").getByRole("status", { name: "Loading…" }),
+        ).toBeVisible();
+    } finally {
+        ready.resolve();
+    }
+    const editor = page.getByRole("textbox", { name: "JSON source", exact: true });
+    await expect(editor).toBeVisible({ timeout: 15000 });
+    await editor.focus();
+    await expect(editor).toBeFocused();
+    await expect(page.locator(".vq-monaco[aria-busy=true]")).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});

@@ -69,10 +69,10 @@ function isolatedDatabase() {
 async function prepare(devices, active, sql) {
     const admin = await control(env.VERIQ_A, env.VERIQ_ADMIN_PASSWORD);
     // Reconcile the API's freshly bootstrapped workspace with the explicitly selected test schema.
-    assert.equal(sql("SELECT public_id FROM workspaces"), admin.workspace);
+    assert.equal(sql("SELECT public_id FROM veriq_workspaces"), admin.workspace);
     assert.equal(
         sql(
-            "SELECT (SELECT count(*) FROM accounts),(SELECT count(*) FROM runtimes),(SELECT count(*) FROM jobs),(SELECT count(*) FROM capacity_pools)",
+            "SELECT (SELECT count(*) FROM veriq_accounts),(SELECT count(*) FROM veriq_runtimes),(SELECT count(*) FROM veriq_jobs),(SELECT count(*) FROM veriq_capacity_pools)",
         ),
         "1\t0\t0\t0",
     );
@@ -81,14 +81,14 @@ async function prepare(devices, active, sql) {
     const setup = ["START TRANSACTION"];
     for (const id of scopes.slice(1)) {
         setup.push(
-            `INSERT INTO workspaces(public_id,name) VALUES('${id}','Synthetic control load')`,
-            "INSERT INTO memberships(workspace_id,account_id,role) SELECT LAST_INSERT_ID(),id,'ADMIN' FROM accounts",
+            `INSERT INTO veriq_workspaces(public_id,name) VALUES('${id}','Synthetic control load')`,
+            "INSERT INTO veriq_memberships(workspace_id,account_id,role) SELECT LAST_INSERT_ID(),id,'ADMIN' FROM veriq_accounts",
         );
     }
     setup.push(
-        `INSERT INTO capacity_pools(pool_key,ceiling) VALUES ('0:browser',${active})`,
-        "INSERT INTO capacity_pools(pool_key,ceiling) SELECT CONCAT('1:',id),100 FROM workspaces",
-        "INSERT INTO capacity_pools(pool_key,ceiling) SELECT CONCAT('3:',id,':default'),100 FROM workspaces",
+        `INSERT INTO veriq_capacity_pools(pool_key,ceiling) VALUES ('0:browser',${active})`,
+        "INSERT INTO veriq_capacity_pools(pool_key,ceiling) SELECT CONCAT('1:',id),100 FROM veriq_workspaces",
+        "INSERT INTO veriq_capacity_pools(pool_key,ceiling) SELECT CONCAT('3:',id,':default'),100 FROM veriq_workspaces",
         "COMMIT",
     );
     sql(setup.join(";"));
@@ -344,7 +344,9 @@ async function round(state, write, sql, i, tasks, windows, parallelism) {
         const all = agents.flatMap((d) => d.attempts);
         assert.equal(new Set(all.map((a) => a.attemptId)).size, tasks);
         assert.equal(
-            Number(sql("SELECT count(*) FROM attempts WHERE phase IN ('ACTIVATED','RUNNING') AND capacity='HELD'")),
+            Number(
+                sql("SELECT count(*) FROM veriq_attempts WHERE phase IN ('ACTIVATED','RUNNING') AND capacity='HELD'"),
+            ),
             tasks,
         );
         const ramp = now() - start;
@@ -422,7 +424,7 @@ async function round(state, write, sql, i, tasks, windows, parallelism) {
         assert.ok(stats.request.query.successMs?.count >= windows);
         assert.ok(requests.every((r) => r.status < 400));
         const totals = sql(
-            "SELECT (SELECT COUNT(*) FROM completion_receipts),(SELECT COUNT(*) FROM attempts WHERE phase='CLOSED' AND capacity='RELEASED' AND outcome='PASSED'),(SELECT COALESCE(SUM(occupied),0) FROM capacity_pools),(SELECT SUM(frozen) FROM capacity_pools),(SELECT COUNT(*) FROM capacity_reservations WHERE state='RELEASED'),(SELECT COALESCE(SUM(size_bytes),0) FROM artifacts)",
+            "SELECT (SELECT COUNT(*) FROM veriq_completion_receipts),(SELECT COUNT(*) FROM veriq_attempts WHERE phase='CLOSED' AND capacity='RELEASED' AND outcome='PASSED'),(SELECT COALESCE(SUM(occupied),0) FROM veriq_capacity_pools),(SELECT SUM(frozen) FROM veriq_capacity_pools),(SELECT COUNT(*) FROM veriq_capacity_reservations WHERE state='RELEASED'),(SELECT COALESCE(SUM(size_bytes),0) FROM veriq_artifacts)",
         )
             .split("\t")
             .map(Number);

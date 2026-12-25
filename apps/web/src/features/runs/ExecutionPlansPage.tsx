@@ -1,5 +1,6 @@
 import type { Workspace } from "../workspaces/adapters";
 import { planAccess } from "./plan-access";
+import { PlanStepFiles } from "./PlanStepFiles";
 import { usePlanTrigger } from "./usePlanTrigger";
 import { ServiceAccounts, type ServiceTab } from "./ServiceAccounts";
 import { usePlanList } from "./plan-queries";
@@ -8,7 +9,6 @@ import { addIcon } from "./PlanChoices";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import "./execution-plans.css";
 import { requirePresent } from "@veriq/contracts/required";
-import { UuidText } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { StatusTag } from "../../components/StatusTag";
@@ -36,6 +36,7 @@ import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceD
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { TableFilters } from "../../components/TableFilters";
 import { PlanMatrixDialog } from "./PlanMatrixDialog";
+import { PlanReference, usePlanNames } from "./PlanReference";
 
 type S = PlatformComponents["schemas"];
 type Plan = S["ExecutionPlanDTO"];
@@ -145,7 +146,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     const createPlanTrigger = useRef<HTMLButtonElement>(null);
     const [editing, setEditing] = useState<Plan | null>(null);
     const [receipt, setReceipt] = useState<S["TriggerReceipt"] | null>(null);
-    const { pending, trigger } = usePlanTrigger(workspace.id, signal, act, (result) => {
+    const { pending, trigger, selection, closeSelection } = usePlanTrigger(workspace.id, signal, act, (result) => {
         setReceipt(result);
         closePlanDetail();
         setReceiptOpen(true);
@@ -180,6 +181,12 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     const rows = plans.data?.items ?? [];
     const planView = { ...plans.view, rows };
     const detailPlan = selectedPlan ?? (requestedPlanId === closedRequestedPlanId ? undefined : requested.data);
+    const detailNames = usePlanNames(
+        workspace.id,
+        detailPlan ? [detailPlan.suiteVersionId, detailPlan.environmentVersionId] : [],
+        detailPlan?.runtimeIds ?? [],
+        signal,
+    );
     const closePlanDetail = () => {
         setSelectedPlan(null);
         setClosedRequestedPlanId(requestedPlanId);
@@ -377,6 +384,21 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
             )}
         </>
     );
+    const listActions = (canEdit || receipt) && (
+        <div className="vq-plan-identity-actions">
+            {receipt && (
+                <Button tone="secondary" disabled={busy} onClick={() => setReceiptOpen(true)}>
+                    {tx("Trigger status")}
+                </Button>
+            )}
+            {canEdit && (
+                <Button ref={createPlanTrigger} disabled={busy} onClick={() => edit(null)}>
+                    {addIcon}
+                    {tx("创建计划 / Create plan")}
+                </Button>
+            )}
+        </div>
+    );
     return (
         <div className="vq-plan-workspace">
             <PageLoading pending={plans.isPending || (!!requestedPlanId && requested.isPending)} initialOnly />
@@ -398,21 +420,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
             />
             <SettingsPanel tab="plans" selected={tab} prefix="execution-management">
                 <section className="vq-plan-section" aria-label={tx("Plan list")}>
-                    {(canEdit || receipt) && (
-                        <div className="vq-plan-identity-actions">
-                            {receipt && (
-                                <Button tone="secondary" disabled={busy} onClick={() => setReceiptOpen(true)}>
-                                    {tx("Trigger status")}
-                                </Button>
-                            )}
-                            {canEdit && (
-                                <Button ref={createPlanTrigger} disabled={busy} onClick={() => edit(null)}>
-                                    {addIcon}
-                                    {tx("创建计划 / Create plan")}
-                                </Button>
-                            )}
-                        </div>
-                    )}
+                    {plans.isError && listActions}
                     {(error || plans.error) && <p role="alert">{tx(error || plans.error?.message || "")}</p>}
                     {!plans.isPending && requestedPlanId && requested.isPending && (
                         <Spinner label={tx("加载计划 / Loading plans…")} size="compact" />
@@ -423,6 +431,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                     )}
                     {!plans.isError && (
                         <DataTable
+                            actions={listActions}
                             label={tx("Plan list")}
                             view={planView}
                             searchLabel={tx("Search execution plans")}
@@ -548,15 +557,15 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                         </DataTable>
                     )}
                 </section>
-                <FormDialog
+                <Sheet
                     open={!!detailPlan}
                     onOpenChange={(open) => !open && closePlanDetail()}
                     title={detailPlan?.name ?? tx("View plan")}
                     description={tx("Review the resources and execution settings used by this plan.")}
-                    size="large"
+                    resizable
                 >
                     {detailPlan && (
-                        <>
+                        <div className="vq-plan-section">
                             <DetailTable
                                 label={tx("View plan")}
                                 fields={[
@@ -569,20 +578,33 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                         ),
                                     },
                                     {
-                                        label: tx("Plan ID"),
-                                        identifier: true,
-                                        value: <code>{detailPlan.id}</code>,
+                                        label: tx("Plan name"),
+                                        value: <PlanReference id={detailPlan.id} name={detailPlan.name} />,
                                     },
                                     { label: tx("Revision"), value: detailPlan.revision },
                                     {
                                         label: tx("Suite version"),
-                                        identifier: true,
-                                        value: <code>{detailPlan.suiteVersionId}</code>,
+                                        value: (
+                                            <PlanReference
+                                                id={detailPlan.suiteVersionId}
+                                                name={
+                                                    detailNames.versions.get(detailPlan.suiteVersionId) ??
+                                                    tx("Version unavailable")
+                                                }
+                                            />
+                                        ),
                                     },
                                     {
                                         label: tx("Environment version"),
-                                        identifier: true,
-                                        value: <code>{detailPlan.environmentVersionId}</code>,
+                                        value: (
+                                            <PlanReference
+                                                id={detailPlan.environmentVersionId}
+                                                name={
+                                                    detailNames.versions.get(detailPlan.environmentVersionId) ??
+                                                    tx("Version unavailable")
+                                                }
+                                            />
+                                        ),
                                     },
                                     { label: tx("Plan roles"), value: detailPlan.roleKeys.join(", ") },
                                     { label: tx("浏览器 / Browsers"), value: detailPlan.browsers.join(", ") },
@@ -591,7 +613,11 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                         value: (
                                             <div className="vq-plan-device-ids">
                                                 {detailPlan.runtimeIds.map((id) => (
-                                                    <UuidText key={id}>{id}</UuidText>
+                                                    <PlanReference
+                                                        key={id}
+                                                        id={id}
+                                                        name={detailNames.runtimes.get(id) ?? tx("Device unavailable")}
+                                                    />
                                                 ))}
                                             </div>
                                         ),
@@ -612,9 +638,20 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                     <RowActions>{planActions(detailPlan)}</RowActions>
                                 </DialogActions>
                             )}
-                        </>
+                        </div>
                     )}
-                </FormDialog>
+                </Sheet>
+                {selection && canExecute && (
+                    <PlanStepFiles
+                        workspaceId={workspace.id}
+                        signal={signal}
+                        files={selection.files}
+                        canEdit={canEdit}
+                        busy={busy}
+                        close={closeSelection}
+                        submit={(from, files) => void trigger(selection.plan, from, files)}
+                    />
+                )}
                 <PlanMatrixDialog
                     workspaceId={workspace.id}
                     plan={canExecute ? previewPlan : null}
@@ -708,7 +745,6 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 {canEdit && (
                     <Sheet
                         open={planOpen}
-                        size="narrow"
                         resizable
                         fallbackFocus={createPlanTrigger}
                         onOpenChange={(open) => !busy && setPlanOpen(open)}

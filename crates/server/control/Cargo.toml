@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+veriq-settings = { version = "=0.1.0", path = "../settings" }
 veriq-audit = { version = "=0.1.0", path = "../audit" }
 veriq-worker-contract = { version = "=0.1.0", path = "../../contracts/worker" }
 anyhow.workspace = true
@@ -16,6 +17,7 @@ hex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+jsonschema = { version = "=0.66.1", default-features = false }
 veriq-crypto = { version = "=0.1.0", path = "../../foundation/crypto" }
 # Git object identifier verification for existing SHA-1 repositories only.
 sha1 = "0.10"

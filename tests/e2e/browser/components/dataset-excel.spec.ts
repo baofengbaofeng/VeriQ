@@ -14,11 +14,16 @@ const contentTypes = "http://schemas.openxmlformats.org/package/2006/content-typ
  * Build a real workbook container that preserves cell native types and row numbers; the browser test reads
  * the complete archive from the file picker.
  */
-function workbook(rowNumber: number, departmentCell: string, padding?: { bytes: number; compressed?: boolean }) {
+function workbook(
+    rowNumber: number,
+    departmentCell: string,
+    padding?: { bytes: number; compressed?: boolean },
+    header = "employee",
+) {
     const rows =
         "<row r='1'>" +
         `<c r='A1' t='inlineStr'><is><t>key</t></is></c>` +
-        `<c r='B1' t='inlineStr'><is><t>employee</t></is></c>` +
+        `<c r='B1' t='inlineStr'><is><t>${header}</t></is></c>` +
         `<c r='C1' t='inlineStr'><is><t>active</t></is></c>` +
         `<c r='D1' t='inlineStr'><is><t>department</t></is></c>` +
         "</row>" +
@@ -118,18 +123,27 @@ test("previews and saves a typed Excel worksheet, rejecting a sparse workbook fi
     const apply = importPanel.getByRole("button", { name: "Apply import" });
     await expect(file).toHaveAttribute("accept", /\.xlsx/u);
     await file.setInputFiles({ name: "legacy.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("xls") });
-    await expect(importPanel.getByRole("alert")).toContainText("save it as .xlsx or export it as CSV");
+    await acknowledgeOperation(page, "save it as .xlsx or export it as CSV", "failed");
+    await expect(apply).toBeDisabled();
+    await file.setInputFiles(workbook(2, "8", undefined, " "));
+    const failure = page.getByRole("dialog", { name: "Operation failed", exact: true });
+    await expect(failure).toContainText("Give each column a nonempty text name");
+    await expect(failure).not.toContainText("INVALID_EXCEL_HEADER");
+    await expect(failure.getByRole("list")).toHaveCount(0);
+    await failure.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(importPanel.getByRole("button", { name: "Choose import file" })).toBeFocused();
+    await expect(importPanel.getByText(/INVALID_EXCEL_HEADER/u)).toHaveCount(0);
     await expect(apply).toBeDisabled();
     await file.setInputFiles(workbook(1_048_576, "8"));
-    await expect(editor.getByText(/EXCEL_RANGE_LIMIT/u)).toBeVisible();
+    await acknowledgeOperation(page, /EXCEL_RANGE_LIMIT/u, "failed");
     await expect(apply).toBeDisabled();
     await file.setInputFiles({ ...workbook(2, "8"), buffer: Buffer.from("not a workbook") });
-    await expect(editor.getByText(/INVALID_EXCEL/u)).toBeVisible();
+    await acknowledgeOperation(page, /INVALID_EXCEL/u, "failed");
     await expect(apply).toBeDisabled();
     const expandedWorkbook = workbook(2, "8", { bytes: 16 * 1024 * 1024, compressed: true });
     expect(expandedWorkbook.buffer.length).toBeLessThan(10 * 1024 * 1024);
     await file.setInputFiles(expandedWorkbook);
-    await expect(editor.getByText(/DATASET_SIZE_LIMIT/u)).toBeVisible();
+    await acknowledgeOperation(page, /DATASET_SIZE_LIMIT/u, "failed");
     await expect(apply).toBeDisabled();
     const paddedWorkbook = workbook(2, "8", { bytes: 3 * 1024 * 1024 });
     expect(paddedWorkbook.buffer.length).toBeGreaterThan(2 * 1024 * 1024);
@@ -139,12 +153,12 @@ test("previews and saves a typed Excel worksheet, rejecting a sparse workbook fi
         ".xlsx file · up to 10 MiB",
     );
     const previewTable = importPanel.getByRole("table", { name: "Import preview" });
-    await expect(previewTable.getByRole("columnheader", { name: "department (integer)", exact: true })).toBeVisible();
+    await expect(previewTable.getByRole("columnheader", { name: "department (Integer)", exact: true })).toBeVisible();
     await expect(
         previewTable.getByRole("row", { name: /^\d+ reader/u }).locator("td:not(.vq-table-row-number)"),
     ).toHaveText(["reader", "001\n  测试  ", "true", "8"]);
     await importPanel.getByRole("combobox", { name: "Search row keys" }).fill("absent");
-    await expect(previewTable.locator("thead tr").last().getByRole("columnheader")).toHaveCount(4);
+    await expect(previewTable.getByRole("columnheader")).toHaveCount(5);
     await expect(previewTable.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     await editor.getByRole("tab", { name: "Data (Form)", exact: true }).click();
     await expect(editor.getByRole("textbox", { name: "employee", exact: true })).toHaveValue("Original");
@@ -266,8 +280,6 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     const importTab = tabs.getByRole("tab", { name: "Import", exact: true });
     await expect(formTab).toHaveAttribute("aria-selected", "true");
     const heading = editor.getByRole("heading", { name: "Dataset fields" });
-    const headingFontSize = await heading.evaluate((node) => getComputedStyle(node).fontSize);
-    const headingX = (await heading.boundingBox())?.x;
     const fieldHeadingBox = await heading.boundingBox();
     const fieldActionBox = await editor.getByRole("button", { name: "Add field", exact: true }).boundingBox();
     if (!fieldHeadingBox || !fieldActionBox) throw new Error("Expected a field heading and action");
@@ -277,15 +289,20 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     ).toBeLessThan(2);
     const rowsHeading = editor.getByRole("heading", { name: "Dataset rows", exact: true });
     const rowButton = editor.getByRole("button", { name: "Add row", exact: true });
-    const [rowHeadingBox, rowBox] = await Promise.all([rowsHeading.boundingBox(), rowButton.boundingBox()]);
-    if (!rowHeadingBox || !rowBox) throw new Error("Expected a dataset row heading and action");
-    expect(rowBox.x).toBeGreaterThan(rowHeadingBox.x + rowHeadingBox.width);
-    expect(Math.abs(rowBox.y + rowBox.height / 2 - rowHeadingBox.y - rowHeadingBox.height / 2)).toBeLessThan(2);
-    const draftActions = ["Save draft", "Compile and validate", "Publish version"];
-    for (const name of draftActions) {
+    const rowTable = editor.locator(".vq-dataset-row-section .vq-data-table");
+    const download = rowTable.getByRole("button", { name: "Download", exact: true });
+    const [rowHeadingBox, downloadBox, rowBox, tableBox] = await Promise.all(
+        [rowsHeading, download, rowButton, rowTable].map((item) => item.boundingBox()),
+    );
+    if (!rowHeadingBox || !rowBox || !downloadBox || !tableBox) throw new Error("Expected dataset row controls");
+    expect(rowBox.y).toBeGreaterThan(rowHeadingBox.y);
+    expect(rowBox.x).toBeGreaterThanOrEqual(downloadBox.x + downloadBox.width);
+    expect(rowBox.y).toBeCloseTo(downloadBox.y, 0);
+    for (const name of ["Save draft", "Publish version"]) {
         const box = await editor.getByRole("button", { name, exact: true }).boundingBox();
         if (!box) throw new Error(`Missing the ${name} draft action`);
         expect(box.height).toBe(rowBox.height);
+        expect(box.y).toBeGreaterThanOrEqual(tableBox.y + tableBox.height);
     }
     await tabs.getByRole("tab", { name: "Settings & references", exact: true }).click();
     const [renameBox, archiveBox] = await Promise.all(
@@ -295,15 +312,14 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     expect(renameBox.height).toBe(archiveBox.height);
     await importTab.click();
     const section = editor.getByRole("tabpanel", { name: "Import", exact: true });
-    const importHeading = section.getByRole("heading", { name: "Import rows", exact: true });
+    const importBody = section.locator(".vq-dataset-import-body");
     const format = section.getByRole("radiogroup", { name: "Import format" });
     const csv = format.getByRole("radio", { name: "CSV", exact: true });
     const json = format.getByRole("radio", { name: "JSON", exact: true });
     const excel = format.getByRole("radio", { name: "Excel", exact: true });
     const text = format.getByRole("radio", { name: "Text", exact: true });
-    await expect(importHeading).toHaveCSS("font-size", headingFontSize);
-    await expect(importHeading.locator("..")).toHaveCSS("border-top-width", "0px");
-    expect((await importHeading.boundingBox())?.x).toBe(headingX);
+    await expect(section.getByText("Import rows", { exact: true })).toHaveCount(0);
+    expect((await importBody.boundingBox())?.x).toBeCloseTo(fieldHeadingBox.x, 0);
     await expect(section.getByText(/header.*inferred.*parentKey.*values\./i)).toBeVisible();
     await expect(format.getByRole("radio")).toHaveCount(4);
     await expect(csv).toBeChecked();
@@ -326,15 +342,7 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     await expect(section.getByRole("button", { name: "Choose import file" })).toHaveCount(0);
     await paste.fill("key,parentKey\nmetadata_only,\n");
     const previewTable = section.getByRole("table", { name: "Import preview" });
-    await expect(previewTable.getByRole("columnheader")).toHaveText([
-        "#",
-        "key",
-        "parentKey",
-        "",
-        "Row key",
-        "Parent node",
-        "Sibling order",
-    ]);
+    await expect(previewTable.getByRole("columnheader")).toHaveText(["#", "Row key", "Parent node", "Sibling order"]);
     await expect(previewTable.getByRole("cell", { name: "metadata_only", exact: true })).toBeVisible();
     const previewCells = previewTable.locator("tbody tr").first().getByRole("cell");
     await expect(previewCells.nth(2)).toBeEmpty();

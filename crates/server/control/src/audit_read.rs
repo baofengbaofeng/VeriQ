@@ -103,22 +103,22 @@ const RECORDS:&str="WITH records AS (
  CASE SUBSTRING_INDEX(o.action,'.',2) WHEN 'ui.403' THEN 'denied' WHEN 'desktop.403' THEN 'denied'
  WHEN 'ui.499' THEN 'aborted' WHEN 'desktop.499' THEN 'aborted'
  WHEN 'ui.400' THEN 'failure' WHEN 'desktop.400' THEN 'failure' ELSE 'success' END AS outcome,
- o.account_id,NULL AS device,NULL AS target FROM client_observations o WHERE o.deleted=0
+ o.account_id,NULL AS device,NULL AS target FROM veriq_client_observations o WHERE o.deleted=0
  UNION ALL
  SELECT e.public_id,e.workspace_id,'domain',e.operation,e.created_at,
  CASE WHEN e.operation IN ('FAILED','attempt.expired') THEN 'failure' ELSE 'success' END,
  COALESCE(a.id,internal_actor.id),d.public_id,IF(IS_UUID(e.target),e.target,NULL)
- FROM audit_events e LEFT JOIN accounts a ON a.public_id=e.actor
- LEFT JOIN accounts internal_actor ON internal_actor.id=CAST(IF(e.actor REGEXP '^[0-9]{1,18}$',e.actor,NULL) AS UNSIGNED)
- LEFT JOIN runtimes d ON d.workspace_id=e.workspace_id AND d.public_id=e.actor WHERE e.deleted=0
+ FROM veriq_audit_events e LEFT JOIN veriq_accounts a ON a.public_id=e.actor
+ LEFT JOIN veriq_accounts internal_actor ON internal_actor.id=CAST(IF(e.actor REGEXP '^[0-9]{1,18}$',e.actor,NULL) AS UNSIGNED)
+ LEFT JOIN veriq_runtimes d ON d.workspace_id=e.workspace_id AND d.public_id=e.actor WHERE e.deleted=0
  UNION ALL
  SELECT e.public_id,NULL,'domain',e.operation,e.created_at,'success',e.actor_id,NULL,t.public_id
- FROM administration_events e JOIN accounts t ON t.id=e.target_id WHERE e.deleted=0
+ FROM veriq_administration_events e JOIN veriq_accounts t ON t.id=e.target_id WHERE e.deleted=0
 ), visible AS (
  SELECT r.pid,r.source,r.action,r.seen,r.outcome,r.target,COALESCE(a.public_id,r.device) AS actor,
  p.display_name AS actor_name,w.name AS workspace_name,w.public_id AS wid
- FROM records r LEFT JOIN workspaces w ON w.id=r.workspace_id
- LEFT JOIN accounts a ON a.id=r.account_id LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0
+ FROM records r LEFT JOIN veriq_workspaces w ON w.id=r.workspace_id
+ LEFT JOIN veriq_accounts a ON a.id=r.account_id LEFT JOIN veriq_account_profiles p ON p.account_id=a.id AND p.deleted=0
  WHERE TRUE";
 
 struct View<'a> {
@@ -239,7 +239,7 @@ pub(super) async fn read(
         checked(f.workspace_id.is_none(), INVALID)?;
         Some(id.to_string())
     } else {
-        checked(r.employee.is_none() && query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
+        checked(r.employee.is_none() && query("SELECT id FROM veriq_account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
             .bind(uid).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
         f.workspace_id.map(|u| u.to_string())
     };

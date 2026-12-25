@@ -88,6 +88,7 @@ export interface ResourceAdapter {
     ): Promise<SourcePage>;
     sourceFiles(resourceId: string, versionId: string, signal?: AbortSignal): Promise<SourceFiles>;
     source(resourceId: string, versionId: string, file: FileEntry, signal?: AbortSignal): Promise<string>;
+    httpConnections(options: PageQuery, signal?: AbortSignal): Promise<Page<S["HttpDatasetConnection"]>>;
     listDatasetCopySources(
         sourceWorkspaceId: string,
         options?: PageQuery,
@@ -124,7 +125,18 @@ export class CloudResourceAdapter implements ResourceAdapter {
         return `/workspaces/${this.workspaceId}/resources${id ? "/" + encodeURIComponent(id) : ""}`;
     }
     list = (options?: ResourceQuery, signal?: AbortSignal) =>
-        request<Page<Resource>>(this.base() + pageQueryString(options), "GET", undefined, signal);
+        request<Page<Resource>>(
+            this.base() +
+                pageQueryString({
+                    ...options,
+                    datasetFormats: options?.datasetFormats?.join(","),
+                    assertionTypes: options?.assertionTypes?.join(","),
+                    severities: options?.severities?.join(","),
+                }),
+            "GET",
+            undefined,
+            signal,
+        );
     /**
      * The standalone detail reads the specified resource header in the fixed workspace, independent of list-page
      * memory or pagination results, while ownership is still checked by the server against member identity.
@@ -201,6 +213,13 @@ export class CloudResourceAdapter implements ResourceAdapter {
             throw new Error("INVALID_ARTIFACT: generated source bytes differ from descriptor");
         return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     };
+    httpConnections = (options: PageQuery, signal?: AbortSignal) =>
+        request<Page<S["HttpDatasetConnection"]>>(
+            this.base("http-connections") + pageQueryString(options),
+            "GET",
+            undefined,
+            signal,
+        );
     listDatasetCopySources = (sourceWorkspaceId: string, options?: PageQuery, signal?: AbortSignal) =>
         request<Page<S["DatasetCopySource"]>>(
             this.base("dataset-copies") + pageQueryString({ ...options, sourceWorkspaceId }),
@@ -359,6 +378,7 @@ export class LocalResourceAdapter implements ResourceAdapter {
     };
     httpPreview = this.denied;
     copyDataset = this.denied;
+    httpConnections = this.denied;
     listDatasetCopySources = this.denied;
     create = this.denied;
     save = this.denied;

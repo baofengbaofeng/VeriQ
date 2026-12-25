@@ -18,11 +18,21 @@ import { operation } from "./operation";
 type S = PlatformComponents["schemas"];
 const bridge = window.veriq;
 
-export async function saveOriginal(path: string) {
+function downloadCommand(path: string) {
     const command = operation(path, "GET", undefined, undefined, "download");
-    if (command.operation !== "downloadRequirementOriginal" && command.operation !== "downloadDefectAttachment")
+    if (
+        ![
+            "downloadRequirementOriginal",
+            "downloadDefectAttachment",
+            "downloadLibraryFile",
+            "downloadAgentAttachment",
+        ].includes(command.operation)
+    )
         throw new Error("IPC_OPERATION_DENIED");
-    await bridge.saveDownload(command);
+    return command;
+}
+export async function saveOriginal(path: string) {
+    await bridge.saveDownload(downloadCommand(path));
 }
 
 /**
@@ -56,7 +66,12 @@ export function installDesktopTransport(): void {
         },
         binary: async (path, signal) => {
             signal?.throwIfAborted();
-            const value = await bridge.cloud(operation(path, "GET"));
+            const value =
+                /^\/workspaces\/[^/]+\/(?:attachment-library|agent\/sessions|test-defects|requirement-documents)\//.test(
+                    path,
+                )
+                    ? await bridge.previewDownload(downloadCommand(path))
+                    : await bridge.cloud(operation(path, "GET"));
             signal?.throwIfAborted();
             if (!(value instanceof Uint8Array)) throw new Error("INVALID_SOURCE_BYTES");
             return new Response(new Uint8Array(value));

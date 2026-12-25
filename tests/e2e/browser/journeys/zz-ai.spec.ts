@@ -1,4 +1,3 @@
-import { trustLocalModel } from "../support/model-endpoint";
 import { workspacePage, workspaceDirectory, createWorkspace } from "../support/control-session";
 import { installed, signInAdministrator } from "../support/install-console";
 import { test } from "../support/editor-fixture";
@@ -29,8 +28,11 @@ test.beforeAll(async ({ request }) => {
  * The provider trigger shows the real name and enabled state; the review test verifies the current option
  * against the backend-returned configuration, and the corresponding request body still verifies the provider ID.
  */
-function providerLabel(provider: Pick<PlatformComponents["schemas"]["ProviderDTO"], "name" | "enabled">) {
-    return `${provider.name} · ${provider.enabled ? "Enabled" : "Disabled"}`;
+function providerLabel(
+    provider: Pick<PlatformComponents["schemas"]["ProviderDTO"], "name" | "enabled">,
+    selected = false,
+) {
+    return `${provider.name}${selected ? " · " : " "}${provider.enabled ? "Enabled" : "Disabled"}`;
 }
 
 /**
@@ -141,7 +143,6 @@ test.afterAll(async () => {
 
 test("workspace AI provider connection results are acknowledged and retained in history", async ({ page }) => {
     const modelScope = await editorScope(page, `settings-model-${randomUUID()}`);
-    trustLocalModel(modelScope.workspaceId);
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await page.getByRole("tab", { name: "AI providers", exact: true }).click();
     const directory = page.getByRole("tabpanel", { name: "AI providers" });
@@ -178,7 +179,6 @@ test("workspace AI provider connection results are acknowledged and retained in 
 test("real UI config, paid-call preview, review, genuine compiler, cancel and scoped history", async ({ page }) => {
     test.setTimeout(180000);
     const scope = await editorScope(page, `ai-full-${randomUUID()}`);
-    trustLocalModel(scope.workspaceId);
     const compiler = await managedCompiler(page, scope);
     try {
         await createResource(page, "ELEMENT_CATALOG", "catalog");
@@ -338,7 +338,6 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
 test("fix1 existing CASE review increments only its draft and rejects a stale revision", async ({ page }) => {
     test.setTimeout(120000);
     const scope = await editorScope(page, `ai-existing-fix1-${randomUUID()}`);
-    trustLocalModel(scope.workspaceId);
     const compiler = await managedCompiler(page, scope);
     const base = "/api/v1/workspaces/" + scope.workspaceId;
     try {
@@ -503,7 +502,6 @@ async function aiEffectScope(page: Page) {
  * Provider state rather than the browser's default option.
  */
 async function aiEffectProvider(page: Page, headers: Record<string, string>, workspaceId: string, budget: number) {
-    trustLocalModel(workspaceId);
     const response = await page.request.post(`/api/v1/workspaces/${workspaceId}/ai/providers`, {
         headers,
         data: {
@@ -556,7 +554,7 @@ test("AI call history filters across real numbered pages", async ({ page }) => {
     await expect(pagination.getByRole("button", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(table.getByRole("row")).toHaveCount(11);
     await addAiCallStatus(page, "Failed");
-    await expect(section.getByText("No matching calls", { exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     const combined = page.waitForResponse((response) => {
         const url = new URL(response.url());
         return url.pathname === `${base}/generations` && url.searchParams.get("statuses") === "FAILED,SUCCEEDED";
@@ -664,7 +662,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", firstWorkspaceId);
     if (firstProviders?.length) {
         await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(
-            providerLabel(aiEffectItem(firstProviders)),
+            providerLabel(aiEffectItem(firstProviders), true),
         );
     } else {
         expect(firstProviders).toEqual([]);
@@ -686,7 +684,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     const knownAlpha = ownProviders.get(scope.alpha);
     expect(alphaProviders?.map((p) => p.id)).toEqual(knownAlpha?.map((p) => p.id));
     const firstProvider = aiEffectItem(knownAlpha);
-    await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(providerLabel(firstProvider));
+    await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(providerLabel(firstProvider, true));
     const manualWorkspace = scope.beta;
     const switched = aiEffectLists(page, manualWorkspace);
     await chooseWorkspace(page, manualWorkspace);
@@ -713,7 +711,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     await page.locator(".vq-data-table").getByRole("button", { name: "All", exact: true }).click();
     expect((await refreshed).status()).toBe(200);
     await openAiSection(page, "generation-analysis");
-    await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(providerLabel(selected));
+    await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(providerLabel(selected, true));
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", manualWorkspace);
     await page.getByRole("link", { name: "Cases", exact: true }).click();
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", manualWorkspace);
@@ -874,7 +872,7 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
         await chooseWorkspace(page, scope.alpha);
         await alphaLists;
     }
-    await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(providerLabel(provider));
+    await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(providerLabel(provider, true));
     await chooseLanguage(page, "en");
     await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Boundary suggestions");
     await page.getByLabel("Requirement / expected-result basis").fill("REQ-ALPHA: delayed Alpha requirement.");

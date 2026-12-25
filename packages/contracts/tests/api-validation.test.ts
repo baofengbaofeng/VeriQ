@@ -76,14 +76,84 @@ test("draft updates require revision and typed resource documents", () => {
 test("dataset summaries distinguish known static size from dynamic HTTP size", () => {
     const id = "00000000-0000-4000-8000-000000000001";
     const head = { id, workspaceId: id, kind: "DATASET", key: "dataset", name: "Dataset", status: "DRAFT" };
-    const saved = { lastSavedAt: "2026-01-01T00:00:00Z", hasUnpublishedChanges: false, fieldCount: 1 };
+    const saved = {
+        lastSavedAt: "2026-01-01T00:00:00Z",
+        hasUnpublishedChanges: false,
+        fieldCount: 1,
+        referenceCount: 0,
+        lastModifiedBy: { id, displayName: "Editor" },
+    };
     const stat = { ...saved, format: "STATIC_TREE", entryCount: 0 };
     const http = { ...saved, format: "HTTP_TABLE" };
+    expect(validate("ResourceDTO", { ...head, datasetSummary: { ...stat, latestVersionNo: 2 } })).toBe(true);
+    for (const invalid of [{ referenceCount: -1 }, { latestVersionNo: 0 }, { lastModifiedBy: { id, displayName: "" } }])
+        expect(validate("ResourceDTO", { ...head, datasetSummary: { ...stat, ...invalid } })).toBe(false);
     expect(validate("ResourceDTO", head)).toBe(true);
     expect(validate("ResourceDTO", { ...head, datasetSummary: stat })).toBe(true);
     expect(validate("ResourceDTO", { ...head, datasetSummary: http })).toBe(true);
     expect(validate("ResourceDTO", { ...head, datasetSummary: { ...http, entryCount: 1 } })).toBe(false);
     expect(validate("ResourceDTO", { ...head, datasetSummary: { ...http, format: "STATIC_TABLE" } })).toBe(false);
+});
+
+test("assertion summaries only return distinct typed draft metadata", () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const head = { id, workspaceId: id, kind: "ASSERTION", key: "VERIFY", name: "Verify", status: "PUBLISHED" };
+    const summary = {
+        assertionCount: 3,
+        parameterCount: 0,
+        assertionTypes: ["ui", "httpStatus"],
+        severities: ["BLOCK", "CONTINUE_FAIL", "WARN"],
+        referenceCount: 0,
+        latestVersionNo: 1,
+        lastSavedAt: "2026-12-01T02:30:00Z",
+        lastModifiedBy: { id, displayName: "Editor" },
+        hasUnpublishedChanges: true,
+    };
+    expect(validate("ResourceDTO", { ...head, assertionSummary: summary })).toBe(true);
+    for (const invalid of [
+        { assertionCount: 0 },
+        { parameterCount: -1 },
+        { assertionTypes: ["unknown"] },
+        { assertionTypes: ["ui", "ui"] },
+        { severities: [] },
+        { severities: ["BLOCK", "BLOCK"] },
+        { severities: ["FAIL"] },
+        { referenceCount: -1 },
+        { latestVersionNo: 0 },
+        { assertions: [] },
+    ]) {
+        expect(validate("ResourceDTO", { ...head, assertionSummary: { ...summary, ...invalid } })).toBe(false);
+    }
+});
+
+test("fixture summaries distinguish drafts from releases and omit the schema contents", () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const head = { id, workspaceId: id, kind: "FIXTURE", key: "setup", name: "Setup", status: "DRAFT" };
+    const summary = {
+        ttlSeconds: 3600,
+        inputParameterCount: 0,
+        outputParameterCount: 2,
+        referenceCount: 0,
+        lastSavedAt: "2026-12-01T02:30:00Z",
+        lastModifiedBy: { id, displayName: "Editor" },
+        hasUnpublishedChanges: false,
+    };
+    expect(validate("ResourceDTO", { ...head, fixtureSummary: summary })).toBe(true);
+    expect(
+        validate("ResourceDTO", { ...head, status: "PUBLISHED", fixtureSummary: { ...summary, latestVersionNo: 3 } }),
+    ).toBe(true);
+    for (const invalid of [
+        { ttlSeconds: 0 },
+        { ttlSeconds: 604801 },
+        { inputParameterCount: -1 },
+        { outputParameterCount: 0.5 },
+        { referenceCount: -1 },
+        { latestVersionNo: 0 },
+        { inputSchema: {} },
+        { lastSavedAt: "invalid" },
+    ]) {
+        expect(validate("ResourceDTO", { ...head, fixtureSummary: { ...summary, ...invalid } })).toBe(false);
+    }
 });
 
 test("catalog summaries preserve zero counts and validate saved attribution", () => {

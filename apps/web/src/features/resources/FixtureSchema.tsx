@@ -1,14 +1,16 @@
 import { useId, useState, type FocusEventHandler } from "react";
 import { type JsonValue, validateSchema } from "@veriq/contracts";
-import { Button, Checkbox, DialogActions, Section } from "@veriq/ui";
-import { Field as FormField } from "../../components";
+import { Button, Checkbox, DialogActions } from "@veriq/ui";
+import { Field as FormField, IconButton } from "../../components";
+import icons from "../../styles/admin-icons.svg?no-inline";
 import { FormDialog } from "../../components/FormDialog";
 import { SourceEditor } from "../../components/SourceEditor";
 import { parseInputJson } from "../../components/inline-form-validation";
 import { tx } from "../../i18n/locale";
 import { availableFixtureName, CaseDeclarationTable, InlineJsonInput } from "./BindingFields";
 import { ResourceSelectField, ResourceSelectItem } from "./ResourceSelect";
-import { Field, types, useSet, useValue } from "./fields";
+import { Field, ResourceListSection, types, useSet, useValue } from "./fields";
+import { datasetTypeLabel } from "./datasets/field-type";
 import { formJson } from "./datasets/dataset-import";
 import { invalidInlineJson, pretty } from "./editor-support";
 
@@ -22,9 +24,11 @@ function Definition({
     label,
     value,
     change,
-    optional,
+    arrayItem,
+    hint,
 }: {
-    optional?: boolean;
+    arrayItem?: boolean;
+    hint?: string;
     label: string;
     value: JsonValue | undefined;
     change: (value: JsonValue | undefined) => void;
@@ -42,25 +46,26 @@ function Definition({
         <div className="vq-schema-definition">
             <ResourceSelectField
                 label={label}
-                hideLabel
-                hint={tx("Schema type hint")}
+                hideLabel={!arrayItem}
+                hint={hint}
                 value={type}
                 onValueChange={(next) => {
                     setEditingJson(next === "json");
                     change(!next ? undefined : next === "json" ? {} : { type: next });
                 }}
             >
-                {optional && <ResourceSelectItem value="">—</ResourceSelectItem>}
+                {arrayItem && <ResourceSelectItem value="">—</ResourceSelectItem>}
                 {[...scalarTypes, "json"].map((option) => (
                     <ResourceSelectItem value={option} key={option}>
-                        {option}
+                        {option === "json" ? "JSON" : datasetTypeLabel(option)}
                     </ResourceSelectItem>
                 ))}
             </ResourceSelectField>
             {type === "json" && (
                 <InlineJsonInput
                     schema={Array.isArray(value) ? "JsonValue" : "JsonSchema"}
-                    label={label + " · JSON"}
+                    label={arrayItem ? "JSON Schema" : label + " · JSON"}
+                    showLabel={arrayItem}
                     value={value ?? {}}
                     onChange={(next) => {
                         setEditingJson(true);
@@ -83,7 +88,7 @@ function PropertyName({
 }) {
     const id = useId();
     return (
-        <FormField hideLabel htmlFor={id} label={label} hint={tx("Schema property hint")}>
+        <FormField hideLabel htmlFor={id} label={label}>
             <input id={id} defaultValue={name} onBlur={onBlur} />
         </FormField>
     );
@@ -97,6 +102,7 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
     const [name, setName] = useState("");
     const [definition, setDefinition] = useState<JsonValue>({ type: "string" });
     const [generation, reset] = useState(0);
+    const [rowKeys, setRowKeys] = useState(() => new Map<string, string>());
     const [addGeneration, resetAdd] = useState(0);
     const [mandatory, setMandatory] = useState(false);
     const id = useId();
@@ -107,6 +113,7 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
     const requiredLabel = tx("必需 / Required");
     const propertyLabel = tx("字段名 / Property");
     const typeLabel = tx("字段类型 / Field type");
+    const schemaAction = locked ? tx("View fixture schema") : tx("Edit fixture schema");
     function apply() {
         if (locked || source === undefined) return;
         const parsed = parseInputJson(source);
@@ -123,12 +130,34 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
         setInvalid(true);
     }
     return (
-        <Section title={label}>
+        <ResourceListSection
+            title={label}
+            action={
+                <IconButton
+                    aria-label={schemaAction}
+                    tooltip={schemaAction}
+                    onClick={(event) => {
+                        const invalid = invalidInlineJson(event.currentTarget.closest(".vq-section"));
+                        if (invalid) {
+                            invalid.focus();
+                            return;
+                        }
+                        setInvalid(false);
+                        setSource(pretty(schema));
+                    }}
+                >
+                    <svg aria-hidden="true" width="16" height="16">
+                        <use href={`${icons}#${locked ? "view" : "braces"}`} />
+                    </svg>
+                </IconButton>
+            }
+        >
             <div className="vq-schema-tools">
                 <Field
                     name={path + ".type"}
                     label={tx("根类型 / Root type")}
                     options={types}
+                    optionLabel={datasetTypeLabel}
                     hint={tx("Schema root hint")}
                     optional
                 />
@@ -141,26 +170,22 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                         defaultChecked
                     />
                 )}
-                <Button
-                    tone="secondary"
-                    onClick={(event) => {
-                        const invalid = invalidInlineJson(event.currentTarget.closest(".vq-section"));
-                        if (invalid) {
-                            invalid.focus();
-                            return;
-                        }
-                        setInvalid(false);
-                        setSource(pretty(schema));
-                    }}
-                >
-                    {tx("完整 Schema 高级字段 / Complete schema fields")}
-                </Button>
+                {schema.type === "array" && (
+                    <Definition
+                        key={generation}
+                        arrayItem
+                        label={tx("Array items")}
+                        hint={tx("Schema type hint")}
+                        value={schema.items}
+                        change={(items) => set(path, { ...schema, items })}
+                    />
+                )}
             </div>
-            {(object || schema.type === "array") && <p className="vq-case-section-hint">{tx("Schema nesting hint")}</p>}
             {object && (
                 <CaseDeclarationTable
                     title={label}
                     entries={properties}
+                    rowKey={(key) => rowKeys.get(key) ?? key}
                     nameLabel={propertyLabel}
                     valueLabel={typeLabel}
                     emptyLabel={tx("No schema properties")}
@@ -207,6 +232,10 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                                     input.value = key;
                                     return;
                                 }
+                                // Keep the clicked control mounted across blur. Swap keys so the old name can be reused.
+                                setRowKeys((keys) =>
+                                    new Map(keys).set(next, keys.get(key) ?? key).set(key, keys.get(next) ?? next),
+                                );
                                 set(path, {
                                     ...schema,
                                     properties: Object.fromEntries(
@@ -243,7 +272,7 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                             <FormField
                                 htmlFor={id}
                                 label={label + " · " + propertyLabel}
-                                hint={tx("Schema property hint")}
+                                hint={tx(name && !valid ? "Schema name unavailable" : "Schema property hint")}
                                 hideLabel
                                 invalid={!!name && !valid}
                             >
@@ -258,6 +287,7 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                         value: (
                             <Definition
                                 key={addGeneration}
+                                hint={tx("Schema type hint")}
                                 label={label + " · " + typeLabel}
                                 value={definition}
                                 change={(next) => setDefinition(next ?? {})}
@@ -279,18 +309,6 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                     }}
                 />
             )}
-            {schema.type === "array" && (
-                <div className="vq-schema-items">
-                    <span>{tx("Array items")}</span>
-                    <Definition
-                        key={generation}
-                        optional
-                        label={tx("Array items")}
-                        value={schema.items}
-                        change={(items) => set(path, { ...schema, items })}
-                    />
-                </div>
-            )}
             <FormDialog
                 open={source !== undefined}
                 onOpenChange={(open) => {
@@ -303,6 +321,7 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                 {source !== undefined && (
                     <SourceEditor
                         label={label}
+                        automaticTabNavigation
                         value={source}
                         readOnly={locked}
                         onChange={(value) => {
@@ -326,6 +345,6 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                     </Button>
                 </DialogActions>
             </FormDialog>
-        </Section>
+        </ResourceListSection>
     );
 }

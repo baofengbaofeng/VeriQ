@@ -129,11 +129,7 @@ function VersionDetailsDialog({
                     </svg>
                 </IconButton>
             </Dialog.Trigger>
-            <DialogSurface
-                className="vq-identity-details-dialog"
-                size={kind === "credential" ? "medium" : "large"}
-                data-version-kind={kind}
-            >
+            <DialogSurface className="vq-identity-details-dialog" size="large" data-version-kind={kind}>
                 <DialogHeading
                     title={title}
                     description={

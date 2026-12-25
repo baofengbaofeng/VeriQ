@@ -45,7 +45,7 @@ fn declarations(files: Vec<Declaration>) -> Result<BTreeMap<String, i64>> {
 }
 pub(super) async fn check_capture(db: &mut Db, attempt: i64) -> Result<()> {
     let sensitive: Option<i8> =
-        query_scalar("SELECT is_sensitive FROM attempt_evidence_policies WHERE attempt_id=?")
+        query_scalar("SELECT is_sensitive FROM veriq_attempt_evidence_policies WHERE attempt_id=?")
             .bind(attempt)
             .fetch_optional(db)
             .await?;
@@ -62,7 +62,7 @@ pub(super) async fn declare(
     let plan = declarations(files)?;
     if replay {
         let rows = sqlx::query_as::<_, (String, i64)>(
-            "SELECT LOWER(HEX(digest)),size_bytes FROM uploads WHERE attempt_id=?",
+            "SELECT LOWER(HEX(digest)),size_bytes FROM veriq_uploads WHERE attempt_id=?",
         )
         .bind(attempt)
         .fetch_all(db)
@@ -73,7 +73,7 @@ pub(super) async fn declare(
         check_capture(db, attempt).await?;
     }
     for (hash, size) in plan {
-        query("INSERT INTO uploads(workspace_id,public_id,attempt_id,digest,size_bytes,chunks,created_by,cleanup_at)
+        query("INSERT INTO veriq_uploads(workspace_id,public_id,attempt_id,digest,size_bytes,chunks,created_by,cleanup_at)
             VALUES(?,?,?,UNHEX(?),?,JSON_ARRAY(),?,UTC_TIMESTAMP(6)+INTERVAL 25 HOUR)")
             .bind(d.w).bind(id()).bind(attempt).bind(hash).bind(size).bind(d.pk).execute(&mut *db).await?;
     }
@@ -82,7 +82,7 @@ pub(super) async fn declare(
 
 pub(super) async fn require_sealed(db: &mut Db, attempt: i64, files: &[String]) -> Result<()> {
     let rows = sqlx::query_as::<_, (String, i8)>(
-        "SELECT LOWER(HEX(digest)),sealed FROM uploads WHERE attempt_id=?",
+        "SELECT LOWER(HEX(digest)),sealed FROM veriq_uploads WHERE attempt_id=?",
     )
     .bind(attempt)
     .fetch_all(db)
@@ -107,8 +107,8 @@ impl<'a> Target<'a> {
     }
     fn table(self) -> &'static str {
         match self {
-            Self::Attempt(_) => "uploads",
-            Self::Offline(_) => "offline_uploads",
+            Self::Attempt(_) => "veriq_uploads",
+            Self::Offline(_) => "veriq_offline_uploads",
         }
     }
 }
@@ -152,11 +152,11 @@ impl Upload {
                     && header(r.headers, "x-lease-token").is_none(),
                 INVALID,
             )?;
-            let row=query("SELECT f.*,f.report_id AS attempt_id FROM offline_reports o
-                JOIN offline_packages p ON p.workspace_id=o.workspace_id AND p.report_id=o.id AND p.runtime_id=o.runtime_id
-                JOIN device_permissions dp ON dp.workspace_id=o.workspace_id AND dp.runtime_id=o.runtime_id AND dp.owner_id=p.created_by
-                JOIN effective_memberships m ON m.workspace_id=o.workspace_id AND m.account_id=p.created_by
-                JOIN offline_uploads f ON f.workspace_id=o.workspace_id AND f.report_id=o.id AND f.created_by=o.runtime_id
+            let row=query("SELECT f.*,f.report_id AS attempt_id FROM veriq_offline_reports o
+                JOIN veriq_offline_packages p ON p.workspace_id=o.workspace_id AND p.report_id=o.id AND p.runtime_id=o.runtime_id
+                JOIN veriq_device_permissions dp ON dp.workspace_id=o.workspace_id AND dp.runtime_id=o.runtime_id AND dp.owner_id=p.created_by
+                JOIN veriq_effective_memberships m ON m.workspace_id=o.workspace_id AND m.account_id=p.created_by
+                JOIN veriq_offline_uploads f ON f.workspace_id=o.workspace_id AND f.report_id=o.id AND f.created_by=o.runtime_id
                 WHERE o.workspace_id=? AND o.runtime_id=? AND o.public_id=? AND f.digest=UNHEX(?)
                 AND o.deleted=0 AND p.deleted=0 AND dp.deleted=0 AND m.deleted=0 AND f.deleted=0
                 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('download')) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
@@ -184,7 +184,7 @@ impl Upload {
             CONFLICT,
         )?;
         let attempt = a.get::<i64, _>("id");
-        let row=query("SELECT * FROM uploads WHERE workspace_id=? AND attempt_id=? AND digest=UNHEX(?) FOR UPDATE")
+        let row=query("SELECT * FROM veriq_uploads WHERE workspace_id=? AND attempt_id=? AND digest=UNHEX(?) FOR UPDATE")
             .bind(d.w).bind(attempt).bind(hash).fetch_one(db).await?;
         Self::decode(&row)
     }
@@ -365,7 +365,7 @@ async fn seal(r: &Request<'_>, target: Target<'_>, hash: &str, u: Upload) -> Res
         && let Target::Offline(receipt) = target
     {
         lifecycle::sealed(&mut tx, &u, receipt, r.rid).await?;
-        query("UPDATE offline_uploads SET sealed=1,object_key=?,cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?")
+        query("UPDATE veriq_offline_uploads SET sealed=1,object_key=?,cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?")
             .bind(&key).bind(u.pk).execute(&mut *tx).await?;
         audit(
             &mut tx,
@@ -379,7 +379,7 @@ async fn seal(r: &Request<'_>, target: Target<'_>, hash: &str, u: Upload) -> Res
         current.sealed = true;
     } else if !current.sealed {
         query(
-            "INSERT INTO artifacts(workspace_id,public_id,attempt_id,digest,size_bytes,object_key)
+            "INSERT INTO veriq_artifacts(workspace_id,public_id,attempt_id,digest,size_bytes,object_key)
           VALUES(?,?,?,UNHEX(?),?,?) ON DUPLICATE KEY UPDATE id=id",
         )
         .bind(u.workspace)
@@ -390,11 +390,11 @@ async fn seal(r: &Request<'_>, target: Target<'_>, hash: &str, u: Upload) -> Res
         .bind(&key)
         .execute(&mut *tx)
         .await?;
-        let known:Option<i64>=query_scalar("SELECT id FROM artifacts WHERE attempt_id=? AND digest=UNHEX(?) AND size_bytes=? AND object_key=? AND deleted=0")
+        let known:Option<i64>=query_scalar("SELECT id FROM veriq_artifacts WHERE attempt_id=? AND digest=UNHEX(?) AND size_bytes=? AND object_key=? AND deleted=0")
             .bind(u.attempt).bind(hash).bind(u.total).bind(&key).fetch_optional(&mut *tx).await?;
         checked(known.is_some(), CONFLICT)?;
         query(
-            "UPDATE uploads SET sealed=1,cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?",
+            "UPDATE veriq_uploads SET sealed=1,cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?",
         )
         .bind(u.pk)
         .execute(&mut *tx)
@@ -416,10 +416,10 @@ pub(super) async fn cleanup(app: &App) -> Result<()> {
 async fn cleanup_one(app: &App, offline: bool) -> Result<()> {
     let mut tx = app.pool.begin().await?;
     let row=query(if offline {
-        "SELECT *,report_id AS attempt_id FROM offline_uploads WHERE deleted=0 AND sealed=1 AND cleanup_at<=UTC_TIMESTAMP(6)
+        "SELECT *,report_id AS attempt_id FROM veriq_offline_uploads WHERE deleted=0 AND sealed=1 AND cleanup_at<=UTC_TIMESTAMP(6)
         ORDER BY cleanup_at,id LIMIT 1 FOR UPDATE SKIP LOCKED"
     } else {
-        "SELECT * FROM uploads WHERE deleted=0 AND cleanup_at<=UTC_TIMESTAMP(6)
+        "SELECT * FROM veriq_uploads WHERE deleted=0 AND cleanup_at<=UTC_TIMESTAMP(6)
         ORDER BY cleanup_at,id LIMIT 1 FOR UPDATE SKIP LOCKED"
     })
     .fetch_optional(&mut *tx)
@@ -430,9 +430,9 @@ async fn cleanup_one(app: &App, offline: bool) -> Result<()> {
     };
     let u = Upload::decode(&row)?;
     let table = if offline {
-        "offline_uploads"
+        "veriq_offline_uploads"
     } else {
-        "uploads"
+        "veriq_uploads"
     };
     query(&format!(
         "UPDATE {table} SET cleanup_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE WHERE id=?"
@@ -445,9 +445,9 @@ async fn cleanup_one(app: &App, offline: bool) -> Result<()> {
         app.store.remove_object(&u.key(i)).await?;
     }
     query(if offline {
-        "UPDATE offline_uploads SET cleanup_at=NULL WHERE id=?"
+        "UPDATE veriq_offline_uploads SET cleanup_at=NULL WHERE id=?"
     } else {
-        "UPDATE uploads SET deleted=1,cleanup_at=NULL WHERE id=?"
+        "UPDATE veriq_uploads SET deleted=1,cleanup_at=NULL WHERE id=?"
     })
     .bind(u.pk)
     .execute(&app.pool)

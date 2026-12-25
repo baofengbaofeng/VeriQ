@@ -1,5 +1,6 @@
 [
     {
+        "icon": "home",
         "title": {
             "en": "Getting started",
             "zh": "开始使用"
@@ -80,6 +81,7 @@
         ]
     },
     {
+        "icon": "design",
         "title": {
             "en": "Test design",
             "zh": "测试设计"
@@ -224,6 +226,7 @@
         ]
     },
     {
+        "icon": "execution",
         "title": {
             "en": "Execution",
             "zh": "执行"
@@ -264,6 +267,7 @@
         ]
     },
     {
+        "icon": "code-check",
         "title": {
             "en": "Quality management",
             "zh": "质量管理"
@@ -296,6 +300,7 @@
         ]
     },
     {
+        "icon": "ai-settings",
         "title": {
             "en": "AI",
             "zh": "AI"
@@ -320,6 +325,7 @@
         ]
     },
     {
+        "icon": "admin",
         "title": {
             "en": "Administration and integrations",
             "zh": "系统管理与集成"
@@ -331,6 +337,14 @@
                 "title": {
                     "en": "Users",
                     "zh": "用户"
+                }
+            },
+            {
+                "id": "runtime-configuration",
+                "route": "/admin/config",
+                "title": {
+                    "en": "Runtime configuration",
+                    "zh": "运行配置"
                 }
             },
             {

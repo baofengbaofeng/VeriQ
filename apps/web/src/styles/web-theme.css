@@ -397,7 +397,7 @@
 [data-theme="dark"] :is(.vq-content, .vq-sheet) .table-scroll thead th {
     background: var(--vq-rail);
 }
-[data-theme="dark"] :is(.vq-sheet, .vq-dialog, .vq-item .vq-item, .veriq-skip-link) {
+[data-theme="dark"] :is(.vq-sheet, .vq-dialog, .veriq-skip-link) {
     background: var(--vq-popup);
     color: var(--vq-brand-text);
 }
@@ -456,7 +456,7 @@
 [data-theme="dark"] :is(.vq-ai pre, aside:not(.vq-sidebar)) {
     background: var(--vq-field);
 }
-[data-theme="dark"] :is(.report-case, .vq-ai section, .vq-nav-children, .vq-value, .vq-monaco, .vq-sheet-header) {
+[data-theme="dark"] :is(.report-case, .vq-ai section, .vq-nav-children, .vq-monaco, .vq-sheet-header) {
     border-color: var(--vq-border);
 }
 /*

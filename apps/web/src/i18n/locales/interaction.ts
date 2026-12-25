@@ -5,6 +5,14 @@
  * translation.
  */
 export const interactionMessages: Record<string, readonly [string, string]> = {
+    Code: ["编码", "Code"],
+    Provider: ["提供方", "Provider"],
+    Model: ["模型", "Model"],
+    Object: ["对象", "Object"],
+    "Case name": ["用例名称", "Case name"],
+    "Version name": ["版本名称", "Version name"],
+    "Execution ID": ["执行 ID", "Execution ID"],
+    "Run ID": ["运行 ID", "Run ID"],
     "Execution plans require Chromium.": ["执行计划仅支持 Chromium。", "Execution plans require Chromium."],
     "Select Chromium to replace the incompatible browser selection.": [
         "当前浏览器选择不受支持，请选择 Chromium 替换。",

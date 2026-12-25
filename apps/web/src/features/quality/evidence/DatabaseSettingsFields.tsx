@@ -83,7 +83,7 @@ export function DatabaseSettingsFields({
                 label="Database host"
                 defaultValue={initial?.host}
                 maxLength={255}
-                hint="Enter the hostname approved by the installation."
+                hint="Enter the hostname or IP address reachable from VeriQ."
             />
             <ConnectionInput
                 required
@@ -102,7 +102,7 @@ export function DatabaseSettingsFields({
                 label="Database or service name"
                 defaultValue={initial?.database}
                 pattern={identifier}
-                hint="Enter the approved database name or Oracle service."
+                hint="Enter the database name or Oracle service."
             />
             <ConnectionInput
                 required

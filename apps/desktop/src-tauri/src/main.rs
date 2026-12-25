@@ -739,6 +739,12 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
                         let _ = window.set_focus();
                     }
                 });
+            // The menu bar uses the VeriQ glyph as an alpha mask. Keep the application icon for the Dock.
+            #[cfg(target_os = "macos")]
+            {
+                tray = tray.icon_templated(tauri::include_image!("icons/tray-template.png"));
+            }
+            #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -790,6 +796,7 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             console::preferences,
             artifact::artifact,
             artifact::download::save_download,
+            artifact::download::preview_download,
             update::prepare_update,
             cloud::cloud_request,
             cloud::cloud_open,

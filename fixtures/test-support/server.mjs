@@ -16,7 +16,7 @@ const demo = await start(
             if (path === "/test/accepted") await accepted.promise;
             else if (path === "/test/release") released.resolve();
             else if (path === "/test/expire")
-                store.db.prepare("UPDATE fixtures SET expires=0 WHERE namespace=?").run(data.namespace);
+                store.db.prepare("UPDATE veriq_fixtures SET expires=0 WHERE namespace=?").run(data.namespace);
             else check(false, 404);
             return { ok: true };
         },

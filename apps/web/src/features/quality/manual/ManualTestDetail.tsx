@@ -34,7 +34,7 @@ export function ManualTestDetail({
     execute,
     assign,
     defectPath,
-    onOpenTest,
+    workspaceId,
     onUpdate,
     refresh,
     onBusyChange,
@@ -45,7 +45,7 @@ export function ManualTestDetail({
     execute: boolean;
     assign?: () => void;
     defectPath?: string;
-    onOpenTest: (id: string) => void;
+    workspaceId: string;
     onUpdate: (record: ManualTest) => void;
     refresh: () => Promise<unknown>;
     onBusyChange: (busy: boolean) => void;
@@ -96,7 +96,10 @@ export function ManualTestDetail({
                 fields={[
                     { label: tx("Manual test ID"), identifier: true, value: record.id },
                     { label: tx("Status"), value: <ManualStateBadge state={record.state} /> },
-                    { label: tx("Manual test assignee"), identifier: true, value: record.assigneeId },
+                    {
+                        label: tx("Manual test assignee"),
+                        value: record.assigneeName?.trim() || tx("Linked name unavailable"),
+                    },
                     {
                         label: tx("Assigned at"),
                         value: <time dateTime={record.createdAt}>{timestamp(record.createdAt)}</time>,
@@ -112,9 +115,14 @@ export function ManualTestDetail({
                               {
                                   label: tx("Retest of"),
                                   value: (
-                                      <Button tone="ghost" onClick={() => onOpenTest(previousTestId)}>
+                                      <Link
+                                          className="vq-manual-original-link"
+                                          data-vq-identifier
+                                          to={`?${new URLSearchParams({ workspaceId, manualExecutionId: previousTestId })}`}
+                                          preventScrollReset
+                                      >
                                           {previousTestId}
-                                      </Button>
+                                      </Link>
                                   ),
                               },
                           ]

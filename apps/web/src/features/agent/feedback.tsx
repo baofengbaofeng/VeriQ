@@ -2,9 +2,40 @@
  * Conversation states use a limited set of business codes with Chinese/English descriptions. Unknown errors keep
  * their standard codes, preventing the desktop from placing host paths or exception stacks into a private thread.
  */
-import { ButtonLabel } from "../../components/Button";
-import { tx } from "../../i18n/locale";
+import { Button, ButtonLabel } from "../../components/Button";
+import { appI18n, tx } from "../../i18n/locale";
+import { providerDiagnostic } from "../ai/i18n";
 import { agentErrorCode } from "./adapters";
+
+const modelErrors = new Set([
+    "AI_PROVIDER_ERROR",
+    "AI_PROVIDER_TLS",
+    "AI_ANALYSIS_UNAVAILABLE",
+    "AI_PROVIDER_USAGE",
+    "AI_PROVIDER_REQUEST",
+    "AI_PROVIDER_REJECTED",
+    "AI_OUTPUT_INVALID",
+    "AI_OUTPUT_EMPTY",
+    "AI_OUTPUT_TOO_LONG",
+    "AI_SUMMARY_TOO_LONG",
+    "AI_OUTPUT_CONTROL",
+    "AI_OUTPUT_TAG",
+    "AI_OUTPUT_PROTECTED",
+    "AI_OUTPUT_FORMAT",
+    "AI_TOOL_FORMAT",
+    "AI_OUTPUT_TOKEN_LIMIT",
+    "AI_PROVIDER_FILTERED",
+    "AI_OUTPUT_WITHHELD",
+    "AI_INCOMPLETE_OUTPUT",
+    "AI_PROVIDER_CHANGED",
+    "AI_REQUEST_LIMIT",
+    "AI_BUDGET_EXCEEDED",
+    "AI_PROVIDER_DISABLED",
+    "AGENT_TOOL_LIMIT",
+    "AGENT_TOOL_INPUT",
+    "AGENT_TOOL_DENIED",
+    "AGENT_TOOL_FAILED",
+]);
 
 const messages: Record<string, string> = {
     PLAN_REVISION_CONFLICT: "The plan changed. Open the latest revision and request a new proposal.",
@@ -23,10 +54,7 @@ const messages: Record<string, string> = {
     REQUIREMENT_DOCUMENT_NOT_FOUND: "The selected requirement revision is unavailable.",
     AGENT_ATTACHMENT_LIMIT: "Attachment size or count exceeds the limit.",
     AGENT_IMAGE_UNSUPPORTED: "The selected model does not accept images.",
-    AI_PROVIDER_DISABLED: "This provider is disabled.",
-    AI_PROVIDER_NOT_FOUND: "This provider no longer exists.",
     AI_ENDPOINT_FORBIDDEN: "This provider endpoint is no longer allowed.",
-    AI_INCOMPLETE_OUTPUT: "The model did not finish its reply. Try asking for a shorter answer.",
 };
 
 /**
@@ -35,8 +63,13 @@ const messages: Record<string, string> = {
  */
 export function agentProblem(code: string): string {
     if (code === "FORBIDDEN") return tx("You do not have permission to do this. Contact your administrator.");
-    const label = messages[code];
-    return label ? `${tx(label)} (${code})` : code;
+    const label = modelErrors.has(code)
+        ? tx(code)
+        : code.startsWith("AI_")
+          ? providerDiagnostic(code, appI18n.language)
+          : undefined;
+    const message = label ?? (Object.hasOwn(messages, code) ? tx(messages[code]) : undefined);
+    return message ? `${message} (${code})` : code;
 }
 
 /**
@@ -67,9 +100,15 @@ export function AgentError({
         <div className="vq-agent-feedback">
             <p role="alert">{code ? agentProblem(code) : tx("Unable to load conversation data. Retry the request.")}</p>
             {retry && (
-                <button type="button" disabled={retrying} aria-busy={retrying || undefined} onClick={retry}>
+                <Button
+                    tone="secondary"
+                    type="button"
+                    disabled={retrying}
+                    aria-busy={retrying || undefined}
+                    onClick={retry}
+                >
                     <ButtonLabel pending={retrying}>{tx("Retry")}</ButtonLabel>
-                </button>
+                </Button>
             )}
         </div>
     );

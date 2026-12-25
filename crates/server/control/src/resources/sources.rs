@@ -104,8 +104,8 @@ pub(crate) async fn get(
     paged: bool,
 ) -> Result<Response> {
     checked(a.download, FORBIDDEN)?;
-    let sql="SELECT q.bundle_hash FROM resource_versions v JOIN draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
-        JOIN authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
+    let sql="SELECT q.bundle_hash FROM veriq_resource_versions v JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
+        JOIN veriq_authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
         WHERE v.workspace_id=? AND r.public_id=? AND v.public_id=? AND v.deleted=0 AND q.deleted=0 AND r.deleted=0";
     let hash: Vec<u8> = query_scalar(sql)
         .bind(a.w)

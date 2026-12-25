@@ -1,5 +1,5 @@
-//! Public settings never grant filesystem or network access. Match the entire
-//! destination against an operator grant, scoped to the workspace, before I/O.
+//! Workspace connections define network targets. Local filesystem access and
+//! host trust files stay under deployment control.
 use super::*;
 
 #[derive(Deserialize)]
@@ -15,13 +15,39 @@ pub(super) struct Grant {
 pub(super) fn authorize(wid: &str, kind: &str, settings: &Value) -> Result<Grant> {
     validate(kind, settings)?;
     let denied = Fault(403, "EVIDENCE_TARGET_NOT_APPROVED");
-    let grants: Vec<Grant> =
-        serde_json::from_str(&std::env::var("VERIQ_EVIDENCE_TARGETS").map_err(|_| denied)?)
-            .map_err(|_| BUSY)?;
-    let grant = grants
+    let grants: Vec<Grant> = match std::env::var("VERIQ_EVIDENCE_TARGETS") {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|_| BUSY)?,
+        Err(std::env::VarError::NotPresent) => vec![],
+        Err(_) => return Err(BUSY),
+    };
+    let grant = if let Some(grant) = grants
         .into_iter()
         .find(|g| g.workspace_id.to_string() == wid && g.kind == kind && g.settings == *settings)
-        .ok_or(denied)?;
+    {
+        grant
+    } else {
+        checked(
+            kind != "LOCAL"
+                && !settings["url"]
+                    .as_str()
+                    .is_some_and(|url| url.starts_with("file:")),
+            denied,
+        )?;
+        Grant {
+            workspace_id: Uuid::parse_str(wid).map_err(|_| INVALID)?,
+            kind: kind.to_owned(),
+            settings: settings.clone(),
+            known_hosts: Some(PathBuf::from("/etc/ssh/ssh_known_hosts")),
+            ca_file: None,
+        }
+    };
+    trust(&grant)?;
+    Ok(grant)
+}
+
+fn trust(grant: &Grant) -> Result<()> {
+    let kind = &grant.kind;
+    let settings = &grant.settings;
     if kind == "SSH" || settings["auth"] == "SSH_KEY" {
         checked(
             grant.known_hosts.as_ref().is_some_and(|p| p.is_absolute()),
@@ -32,8 +58,9 @@ pub(super) fn authorize(wid: &str, kind: &str, settings: &Value) -> Result<Grant
         grant.ca_file.as_ref().is_none_or(|p| p.is_absolute()),
         FORBIDDEN,
     )?;
-    Ok(grant)
+    Ok(())
 }
+
 fn text(v: &Value, max: usize) -> Result<&str> {
     v.as_str()
         .filter(|v| {

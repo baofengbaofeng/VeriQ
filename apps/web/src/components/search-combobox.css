@@ -219,7 +219,7 @@
     max-width: min(24rem, calc(100vw - 24px));
     max-height: min(360px, 65vh);
     gap: 4px;
-    padding: 6px;
+    padding: 8px var(--vq-menu-inline-inset);
 }
 
 .vq-workspace-combobox-popup [role="listbox"] {
@@ -237,7 +237,7 @@
 .vq-workspace-menu.vq-aria-role-popup {
     z-index: 3000;
     width: var(--trigger-width);
-    padding: 6px;
+    padding: 8px var(--vq-menu-inline-inset);
     gap: 4px;
 }
 
@@ -279,40 +279,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.vq-workspace-combobox-option:has(> .vq-combobox-option-prefix) {
-    justify-content: flex-start;
-    gap: 8px;
-}
-
-.vq-combobox-option-prefix {
-    flex: none;
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-}
-
-.vq-workspace-combobox-option:has(> .vq-combobox-option-prefix) > svg {
-    margin-inline-start: auto;
-}
-
-.vq-workspace-combobox-popup [data-option-columns] {
-    display: grid;
-    grid-template-columns: repeat(var(--vq-option-fields), minmax(0, max-content)) minmax(4rem, 1fr) 14px;
-}
-
-.vq-workspace-combobox-popup [data-option-columns] > .vq-workspace-combobox-option {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-}
-
-[data-option-columns] .vq-combobox-option-label {
-    grid-column: 1 / -2;
-}
-
-[data-option-columns] .vq-workspace-combobox-option > svg {
-    grid-column: -2;
-    justify-self: end;
 }
 
 .vq-workspace-combobox-option:hover:where(:not([aria-disabled="true"])) {
@@ -429,6 +395,11 @@
 .vq-combobox-portal {
     z-index: 4000;
     margin: 0;
+}
+/* Radix can set inline pointer events inside a modal. Non-interactive hints must not block paging. */
+[data-radix-popper-content-wrapper]:has(> .vq-combobox-tooltip),
+.vq-tooltip.vq-combobox-tooltip {
+    pointer-events: none !important;
 }
 .vq-tooltip.vq-combobox-tooltip {
     z-index: 4100;

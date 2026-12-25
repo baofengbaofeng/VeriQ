@@ -4,7 +4,7 @@ import { ApiError, request } from "./api";
 
 // Base64 expands each raw chunk by a third. Even with metadata each PUT fits below a 1 MiB gateway limit.
 const chunkBytes = 512 * 1024;
-type Purpose = "ASSISTANT" | "DEFECT" | "REQUIREMENT";
+type Purpose = "ASSISTANT" | "DEFECT" | "REQUIREMENT" | "STEP_FILE";
 type ChunkReceipt = { uploadId: string; receivedBytes: number; complete: boolean };
 
 /**

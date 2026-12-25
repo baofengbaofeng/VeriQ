@@ -8,6 +8,8 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const text = path => read(resolve(root, path), "utf8");
 const browser = process.argv[2] ?? "apps/web/dist/guides";
 const desktop = process.argv[3] ?? "apps/desktop/out/tauri/guides";
+assert.equal(text(browser + "/veriq-logo.svg"), text("assets/branding/veriq-logo.svg"));
+assert.equal(text(browser + "/admin-icons.svg"), text("apps/web/src/styles/admin-icons.svg"));
 const pages = (root, kind) => JSON.parse(text(`${root}/${kind}/catalog.json`)).flatMap(group => group.pages);
 const all = new Map();
 for (const kind of ["browser", "desktop"]) {

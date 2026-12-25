@@ -11,6 +11,7 @@
     const root = document.documentElement;
     root.lang = language === "zh" ? "zh-CN" : "en";
     root.dataset.theme = theme === "dark" ? "dark" : "light";
+    if (params.get("view") === "full") root.dataset.guideView = "full";
 
     document.addEventListener("DOMContentLoaded", () => {
         const heading = document.querySelector(`.guide-article article[lang="${root.lang}"] h1`);

@@ -28,17 +28,29 @@ async fn open(host: &Host) -> Result<SqliteConnection> {
     let mut db = SqliteConnection::connect_with(&opts)
         .await
         .map_err(|_| STORAGE)?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS events (
-        id TEXT PRIMARY KEY, owner TEXT NOT NULL, occurred TEXT NOT NULL,
-        delivered INTEGER NOT NULL DEFAULT 0 CHECK(delivered IN (0,1)),
-        action TEXT NOT NULL CHECK(action IN ('localAgentRead','localAgentWrite','select')),
-        outcome TEXT NOT NULL CHECK(outcome IN ('success','failure','denied','aborted')))",
-    )
-    .execute(&mut db)
-    .await
-    .map_err(|_| STORAGE)?;
+    migrate(&mut db).await.map_err(|_| STORAGE)?;
     Ok(db)
+}
+
+async fn migrate(db: &mut SqliteConnection) -> sqlx::Result<()> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut *tx)
+        .await?;
+    match version {
+        0 => {
+            sqlx::Executor::execute(
+                &mut *tx,
+                include_str!(
+                    "../../../../../database/sqlite/audit/migrations/0001_table_prefix/up.sql"
+                ),
+            )
+            .await?;
+        }
+        1 => {}
+        _ => return Err(sqlx::Error::Protocol("unsupported audit schema".into())),
+    }
+    tx.commit().await
 }
 
 fn scope(host: &Host, user: &str) -> String {
@@ -66,7 +78,7 @@ pub(crate) async fn audit(host: &Host, action: &str, outcome: &str) -> Result<()
     let time = now
         .replace_microsecond(now.microsecond())
         .map_err(|_| STORAGE)?;
-    sqlx::query("INSERT INTO events(id,owner,occurred,action,outcome) VALUES(?,?,?,?,?)")
+    sqlx::query("INSERT INTO veriq_events(id,owner,occurred,action,outcome) VALUES(?,?,?,?,?)")
         .bind(Uuid::new_v4().to_string())
         .bind(&owner)
         .bind(veriq_clock::stamp(time))
@@ -83,7 +95,7 @@ pub(crate) async fn audit(host: &Host, action: &str, outcome: &str) -> Result<()
 
 async fn deliver(host: &Host, db: &mut SqliteConnection, owner: &str) -> Result<()> {
     let rows:Vec<(String,String,String,String)> = sqlx::query_as(
-        "SELECT id,action,outcome,occurred FROM events WHERE owner=? AND delivered=0 ORDER BY occurred,id LIMIT 50")
+        "SELECT id,action,outcome,occurred FROM veriq_events WHERE owner=? AND delivered=0 ORDER BY occurred,id LIMIT 50")
         .bind(owner).fetch_all(&mut *db).await.map_err(|_|STORAGE)?;
     let events:Vec<Value> = rows.iter().map(|(id,action,outcome,occurred)|
         json!({"id":id,"action":action,"outcome":outcome,"occurredAt":occurred})).collect();
@@ -100,7 +112,7 @@ async fn deliver(host: &Host, db: &mut SqliteConnection, owner: &str) -> Result<
     let mut tx = db.begin().await.map_err(|_| STORAGE)?;
     for (id, _, _, _) in rows {
         if accepted.iter().any(|x| x == &id) {
-            sqlx::query("UPDATE events SET delivered=1 WHERE id=? AND owner=?")
+            sqlx::query("UPDATE veriq_events SET delivered=1 WHERE id=? AND owner=?")
                 .bind(&id)
                 .bind(owner)
                 .execute(&mut *tx)
@@ -128,8 +140,7 @@ pub(super) async fn page(host: &Host, user: &str, q: &Value) -> Result<Value> {
     let owner = scope(host, user);
     let mut db = open(host).await?;
     let mut tx = db.begin().await.map_err(|_| STORAGE)?;
-    let filter =
-        "FROM events WHERE owner=? AND instr(lower(action || ' ' || outcome || ' ' || id),?)>0";
+    let filter = "FROM veriq_events WHERE owner=? AND instr(lower(action || ' ' || outcome || ' ' || id),?)>0";
     let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {filter}"))
         .bind(&owner)
         .bind(&page.needle)
@@ -150,4 +161,27 @@ pub(super) async fn page(host: &Host, user: &str, q: &Value) -> Result<Value> {
     tx.commit().await.map_err(|_| STORAGE)?;
     let items = rows.into_iter().map(|(id,action,outcome,occurred,delivered)|json!({"id":id,"action":action,"outcome":outcome,"occurredAt":occurred,"delivery":if delivered {"delivered"} else {"pending"}})).collect();
     Ok(page.result(items, total as usize))
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn audit_prefix_preserves_undelivered_events() -> sqlx::Result<()> {
+        let mut db = SqliteConnection::connect("sqlite::memory:").await?;
+        sqlx::raw_sql(
+            "CREATE TABLE events(id TEXT PRIMARY KEY, delivered INTEGER);
+            INSERT INTO events VALUES('pending',0)",
+        )
+        .execute(&mut db)
+        .await?;
+        migrate(&mut db).await?;
+        migrate(&mut db).await?;
+        let id: String = sqlx::query_scalar("SELECT id FROM veriq_events WHERE delivered=0")
+            .fetch_one(&mut db)
+            .await?;
+        assert_eq!(id, "pending");
+        Ok(())
+    }
 }

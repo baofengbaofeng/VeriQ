@@ -41,7 +41,8 @@ import {
     type GenerationRequest,
     type GenerationUsagePeriod,
 } from "./adapters";
-import { aiI18n } from "./i18n";
+import { aiI18n, connectionFailure, providerDiagnostic } from "./i18n";
+import { agentProblem } from "../agent/feedback";
 import UsageChart from "./UsageChart";
 import { AiHistoryFilterDialog, emptyAiHistoryFilters } from "./AiHistoryFilterDialog";
 import { AiRequestReferences, maxAiReferenceVersions, type AiReferenceInputs } from "./AiRequestReferences";
@@ -64,8 +65,13 @@ type AiSection = "generation-analysis" | "history";
 type GenerationResult = { record: Generation; error?: never } | { record?: never; error: string };
 type ReviewDrawer = { source: "generation"; open: boolean } | { source: "history"; open: boolean; record: Generation };
 
+function isAgentCall(record: Generation): boolean {
+    return record.purpose === "AGENT_CHAT" || record.purpose === "AGENT_TASK";
+}
+
 function historyPrompt(record: Generation, t: ReturnType<typeof useLabels>): string {
-    if (record.taskId) return t("privateTaskPrompt");
+    if (record.purpose === "AGENT_CHAT") return t("privateChatPrompt");
+    if (record.taskId || record.purpose === "AGENT_TASK") return t("privateTaskPrompt");
     if (record.errorCode === "AI_GENERATION_EXPIRED") return t("expiredPrompt");
     if (record.errorCode === "AI_OUTPUT_WITHHELD") return t("withheldPrompt");
     const prompt = record.context?.requirement;
@@ -369,7 +375,7 @@ export function AiWorkspaceView({
                 >
                     <h3 id={`${requestField}-basics`}>{t("requestBasics")}</h3>
                     <div className="vq-ai-request-fields">
-                        <div className="vq-ai-request-provider">
+                        <div>
                             <Field
                                 label={t("provider")}
                                 htmlFor={`${requestField}-provider`}
@@ -378,16 +384,24 @@ export function AiWorkspaceView({
                             >
                                 <Select
                                     id={`${requestField}-provider`}
+                                    escapeClosesSelectOnly
                                     appearance="default-dropdown"
                                     placeholder="—"
+                                    columnHeaders={[tx("Provider"), tx("Status")]}
+                                    selectedColumns={
+                                        provider && [provider.name, provider.enabled ? t("enabled") : t("disabled")]
+                                    }
                                     disabled={requestDisabled || !choices.length}
                                     required
                                     value={providerId}
                                     onValueChange={setProvider}
                                 >
                                     {choices.map((p) => (
-                                        <SelectItem key={p.id} value={p.id}>
-                                            {p.name} · {p.enabled ? t("enabled") : t("disabled")}
+                                        <SelectItem key={p.id} value={p.id} tooltip={p.name}>
+                                            <span data-option-fields="">
+                                                <span>{p.name}</span>{" "}
+                                                <span>{p.enabled ? t("enabled") : t("disabled")}</span>
+                                            </span>
                                         </SelectItem>
                                     ))}
                                 </Select>
@@ -598,7 +612,6 @@ export function AiWorkspaceView({
                             value={historyFilters}
                             workspaceId={workspace.id}
                             signal={signal}
-                            timeZone={timeZone}
                             onClose={() => setHistoryFilterOpen(false)}
                             onApply={(filters) => {
                                 setHistoryFilters(filters);
@@ -740,7 +753,7 @@ export function AiWorkspaceView({
                                                                 </svg>
                                                             </IconButton>
                                                             <RowActionSlot reserve={edit}>
-                                                                {g.status === "RUNNING" && edit && (
+                                                                {!isAgentCall(g) && g.status === "RUNNING" && edit && (
                                                                     <IconButton
                                                                         tone="danger"
                                                                         aria-label={t("cancel")}
@@ -793,7 +806,6 @@ export function AiWorkspaceView({
             )}
             <Sheet
                 open={!!drawer?.open && (viewingResult ? showGeneration && hasResult : showHistory)}
-                size="narrow"
                 resizable
                 fallbackFocus={viewingResult ? resultOpener : historyOpener}
                 onAfterClose={
@@ -804,7 +816,7 @@ export function AiWorkspaceView({
                 onOpenChange={(open) => {
                     if (!open && !busy) closeDrawer();
                 }}
-                title={`${t("output")} · ${t(drawerStatus)}`}
+                title={`${drawerRecord && isAgentCall(drawerRecord) ? t(drawerRecord.purpose) : t("output")} · ${t(drawerStatus)}`}
             >
                 <div
                     className={
@@ -861,14 +873,16 @@ function GenerationJson({
     value,
     compact = false,
     description,
+    className,
 }: {
     title: string;
     value: unknown;
     compact?: boolean;
     description?: ReactNode;
+    className?: string;
 }) {
     return (
-        <div>
+        <div className={className}>
             <h4>{title}</h4>
             {description}
             <SourceEditor value={json(value)} label={title} readOnly automaticTabNavigation compact={compact} />
@@ -909,7 +923,29 @@ function GenerationDetail({
     const [key, setResourceKey] = useState("");
     const [name, setName] = useState("");
     const errorCode = generation.errorCode;
-    const errorMessage = errorCode && t(`generationErrors.${errorCode}`, { defaultValue: t("generationUnavailable") });
+    if (isAgentCall(generation)) {
+        return (
+            <>
+                {errorCode && <p role="alert">{agentProblem(errorCode)}</p>}
+                <p>{t("privateAgentDetails")}</p>
+                <dl>
+                    <dt>{t("tokensIn")}</dt>
+                    <dd>{generation.inputTokens ?? t("unknown")}</dd>
+                    <dt>{t("tokensOut")}</dt>
+                    <dd>{generation.outputTokens ?? t("unknown")}</dd>
+                    <dt>{t("cost")}</dt>
+                    <dd>{generation.costState === "UNKNOWN" ? t("unknown") : "USD " + generation.costUsd}</dd>
+                </dl>
+            </>
+        );
+    }
+    const errorMessage =
+        generation.purpose === "CONNECTION_TEST"
+            ? connectionFailure(errorCode)
+            : errorCode &&
+              t(`generationErrors.${errorCode}`, {
+                  defaultValue: providerDiagnostic(errorCode, aiI18n.language) ?? t("generationUnavailable"),
+              });
     const diagnosticMessage = errorCode && t(`demoDiagnostics.${errorCode}`, { defaultValue: errorCode });
     const diagnosticNote =
         errorCode && diagnosticMessage !== errorCode ? (
@@ -934,11 +970,21 @@ function GenerationDetail({
             ) : (
                 diagnosticNote
             )}
-            {(generation.status !== "FAILED" || generation.original != null || generation.output != null) && (
-                <>
-                    <GenerationJson title={t("original")} value={generation.original ?? null} compact={compact} />
-                    <GenerationJson title={t("output")} value={generation.output ?? null} compact={compact} />
-                </>
+            {generation.original != null && (
+                <GenerationJson
+                    className="vq-ai-generation-pane"
+                    title={t("original")}
+                    value={generation.original}
+                    compact={compact}
+                />
+            )}
+            {generation.output != null && (
+                <GenerationJson
+                    className="vq-ai-generation-pane"
+                    title={t("output")}
+                    value={generation.output}
+                    compact={compact}
+                />
             )}
             {generation.status === "SUCCEEDED" && edit && (
                 <form

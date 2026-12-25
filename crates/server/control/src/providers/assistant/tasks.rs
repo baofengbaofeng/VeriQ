@@ -8,7 +8,7 @@ struct Follow {
     #[serde(default)]
     analyze: bool,
 }
-const SCOPE: &str = " FROM assistant_tasks t JOIN runs r ON r.workspace_id=t.workspace_id AND t.run_id=r.id AND r.deleted=0 JOIN workspaces w ON t.workspace_id=w.id LEFT JOIN assistant_turns x ON x.workspace_id=t.workspace_id AND x.public_id=t.public_id LEFT JOIN workspace_providers p ON p.id=x.provider_id AND p.workspace_id=t.workspace_id AND p.deleted=0 AND p.enabled=1 AND p.revision=x.provider_revision WHERE t.workspace_id=? AND t.created_by=? AND t.conversation_id=? AND t.deleted=0";
+const SCOPE: &str = " FROM veriq_assistant_tasks t JOIN veriq_runs r ON r.workspace_id=t.workspace_id AND t.run_id=r.id AND r.deleted=0 JOIN veriq_workspaces w ON t.workspace_id=w.id LEFT JOIN veriq_assistant_turns x ON x.workspace_id=t.workspace_id AND x.public_id=t.public_id LEFT JOIN veriq_workspace_providers p ON p.id=x.provider_id AND p.workspace_id=t.workspace_id AND p.deleted=0 AND p.enabled=1 AND p.revision=x.provider_revision WHERE t.workspace_id=? AND t.created_by=? AND t.conversation_id=? AND t.deleted=0";
 const FIELDS: &str = "SELECT t.*,r.public_id rid,p.settings,w.public_id wid";
 fn task(row: &MySqlRow, a: &Access) -> Result<Value> {
     let mut result = json!({"id":row.get::<String,_>("public_id"),"runId":row.get::<String,_>("rid"),"mode":row.get::<String,_>("mode"),"state":row.get::<String,_>("state")});
@@ -80,29 +80,29 @@ pub(super) async fn handle(
             let f: Follow = parse(r.body)?;
             checked(!f.analyze || a.edit, FORBIDDEN)?;
             let run: i64 = query_scalar(
-                "SELECT id FROM runs WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE",
+                "SELECT id FROM veriq_runs WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE",
             )
             .bind(w)
             .bind(f.run_id.to_string())
             .fetch_one(&mut *db)
             .await?;
             let request = f.request_id.to_string();
-            if let Some(old)=query("SELECT public_id,run_id,analysis_requested FROM assistant_tasks WHERE conversation_id=? AND request_key=?").bind(c).bind(&request).fetch_optional(&mut *db).await?{
+            if let Some(old)=query("SELECT public_id,run_id,analysis_requested FROM veriq_assistant_tasks WHERE conversation_id=? AND request_key=?").bind(c).bind(&request).fetch_optional(&mut *db).await?{
  checked(old.get::<i64,_>("run_id")==run&&old.get::<bool,_>("analysis_requested")==f.analyze,CONFLICT)?;
  old.get("public_id")
  }else{
- checked(query("SELECT id FROM run_archives WHERE run_id=? FOR SHARE").bind(run).fetch_optional(&mut *db).await?.is_none(),CONFLICT)?;
- let n:i64=query_scalar("SELECT COUNT(*) FROM assistant_tasks WHERE conversation_id=? AND state IN ('QUEUED','FOLLOWING','ANALYZING') AND deleted=0").bind(c).fetch_one(&mut *db).await?;
+ checked(query("SELECT id FROM veriq_run_archives WHERE run_id=? FOR SHARE").bind(run).fetch_optional(&mut *db).await?.is_none(),CONFLICT)?;
+ let n:i64=query_scalar("SELECT COUNT(*) FROM veriq_assistant_tasks WHERE conversation_id=? AND state IN ('QUEUED','FOLLOWING','ANALYZING') AND deleted=0").bind(c).fetch_one(&mut *db).await?;
  checked(n<20,Fault(429,"AGENT_TASK_LIMIT"))?;
  let tid=id();
- query("INSERT INTO assistant_tasks(workspace_id,public_id,conversation_id,request_key,run_id,analysis_requested,mode,state,next_at,created_by,updated_by) VALUES(?,?,?,?,?,?,'MANUAL','QUEUED',UTC_TIMESTAMP(6),?,?)").bind(w).bind(&tid).bind(c).bind(request).bind(run).bind(f.analyze).bind(u).bind(u).execute(&mut *db).await?;
+ query("INSERT INTO veriq_assistant_tasks(workspace_id,public_id,conversation_id,request_key,run_id,analysis_requested,mode,state,next_at,created_by,updated_by) VALUES(?,?,?,?,?,?,'MANUAL','QUEUED',UTC_TIMESTAMP(6),?,?)").bind(w).bind(&tid).bind(c).bind(request).bind(run).bind(f.analyze).bind(u).bind(u).execute(&mut *db).await?;
  audit(db,w,&u.to_string(),"agent.task.created",&tid,r.rid).await?;
  tid
  }
         }
         ("POST", [tid, "stop"]) => {
             checked(r.body.is_empty(), INVALID)?;
-            let n=query("UPDATE assistant_tasks SET state='STOPPED' WHERE workspace_id=? AND public_id=? AND conversation_id=? AND created_by=? AND state IN ('QUEUED','FOLLOWING','ANALYZING')").bind(w).bind(tid).bind(c).bind(u).execute(&mut *db).await?;
+            let n=query("UPDATE veriq_assistant_tasks SET state='STOPPED' WHERE workspace_id=? AND public_id=? AND conversation_id=? AND created_by=? AND state IN ('QUEUED','FOLLOWING','ANALYZING')").bind(w).bind(tid).bind(c).bind(u).execute(&mut *db).await?;
             if n.rows_affected() == 1 {
                 audit(db, w, &u.to_string(), "agent.task.stopped", tid, r.rid).await?;
             }
@@ -133,7 +133,7 @@ impl Work {
     async fn eligible(&self, db: &mut Db, edit: bool) -> Result<()> {
         let a = auth::access(db, self.u, &self.wid).await?;
         checked(a.w == self.w && (!edit || a.edit), FORBIDDEN)?;
-        checked(query("SELECT c.id FROM conversations c JOIN accounts a ON a.id=c.created_by AND a.deleted=0 LEFT JOIN account_security s ON s.account_id=a.id WHERE c.id=? AND c.created_by=? AND c.archived=0 AND c.deleted=0 AND COALESCE(s.disabled,0)=0 FOR SHARE").bind(self.c).bind(self.u).fetch_optional(db).await?.is_some(),FORBIDDEN)
+        checked(query("SELECT c.id FROM veriq_conversations c JOIN veriq_accounts a ON a.id=c.created_by AND a.deleted=0 LEFT JOIN veriq_account_security s ON s.account_id=a.id WHERE c.id=? AND c.created_by=? AND c.archived=0 AND c.deleted=0 AND COALESCE(s.disabled,0)=0 FOR SHARE").bind(self.c).bind(self.u).fetch_optional(db).await?.is_some(),FORBIDDEN)
     }
 
     async fn prepare(
@@ -151,7 +151,7 @@ impl Work {
             run,
         } = self;
         self.eligible(db, true).await?;
-        let row=query("SELECT s.revision config_revision,p.id,p.public_id,p.settings,p.revision,p.sealed_key FROM assistant_settings s JOIN workspace_providers p ON p.workspace_id=s.workspace_id AND p.public_id=COALESCE(s.agent_provider,s.default_provider) WHERE s.workspace_id=? AND s.deleted=0 AND p.enabled=1 AND p.deleted=0 FOR UPDATE").bind(w).fetch_optional(&mut *db).await?.ok_or(Fault(409,"AI_PROVIDER_DISABLED"))?;
+        let row=query("SELECT s.revision config_revision,p.id,p.public_id,p.settings,p.revision,p.sealed_key FROM veriq_assistant_settings s JOIN veriq_workspace_providers p ON p.workspace_id=s.workspace_id AND p.public_id=COALESCE(s.agent_provider,s.default_provider) WHERE s.workspace_id=? AND s.deleted=0 AND p.enabled=1 AND p.deleted=0 FOR UPDATE").bind(w).fetch_optional(&mut *db).await?.ok_or(Fault(409,"AI_PROVIDER_DISABLED"))?;
         let cfg: Value = row.try_get("settings")?;
         let provider: i64 = row.get("id");
         let settings: i64 = row.get("config_revision");
@@ -165,7 +165,7 @@ impl Work {
         let access = auth::access(db, *u, wid).await?;
         let mut report = context::report(db, &access, run).await?;
         if let Some(profile) = query_scalar::<_, Value>(
-            "SELECT settings FROM conversation_profiles WHERE conversation_id=?",
+            "SELECT settings FROM veriq_conversation_profiles WHERE conversation_id=?",
         )
         .bind(c)
         .fetch_optional(&mut *db)
@@ -198,18 +198,20 @@ impl Work {
         )?;
         let lease = target.acquire()?;
         let pricing = json!({"inputUsdPerMillion":cfg["inputUsdPerMillion"],"outputUsdPerMillion":cfg["outputUsdPerMillion"],"inputTokenBound":input,"outputTokenBound":output});
-        query("INSERT INTO assistant_turns(workspace_id,public_id,conversation_id,request_key,request_hash,provider_id,provider_revision,settings_revision,prompt,routing,state,budget_month,reserved_micros,pricing,deadline,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,'Run analysis',?,'RUNNING',?,?,?,UTC_TIMESTAMP(6)+INTERVAL 90 SECOND,?,?)")
+        query("INSERT INTO veriq_assistant_turns(workspace_id,public_id,conversation_id,request_key,request_hash,provider_id,provider_revision,settings_revision,prompt,routing,state,budget_month,reserved_micros,pricing,deadline,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,'Run analysis',?,'RUNNING',?,?,?,UTC_TIMESTAMP(6)+INTERVAL 90 SECOND,?,?)")
  .bind(w).bind(tid).bind(c).bind(format!("task:{tid}")).bind(digest(&prompt)).bind(provider).bind(revision).bind(settings).bind(json!({"taskId":tid})).bind(b.month).bind(reserve).bind(pricing).bind(u).bind(u).execute(db).await?;
         let work = self.clone();
         Ok(async move {
-            let reply = lease.invoke(&key, body).await;
+            let reply = lease.invoke_checked(&key, body, false).await;
+            let failure = reply.as_ref().err().copied();
             let mut tx = pool.begin().await?;
-            let active=query("SELECT id FROM assistant_tasks WHERE workspace_id=? AND public_id=? AND state='ANALYZING' AND deleted=0 FOR UPDATE").bind(work.w).bind(&work.tid).fetch_optional(&mut *tx).await?.is_some();
-            let allowed=active&&work.eligible(&mut tx,true).await.is_ok()&&query("SELECT p.id FROM workspace_providers p JOIN assistant_settings s ON s.workspace_id=p.workspace_id WHERE p.id=? AND p.enabled=1 AND p.deleted=0 AND p.revision=? AND s.revision=? AND s.deleted=0 FOR SHARE").bind(provider).bind(revision).bind(settings).fetch_optional(&mut *tx).await?.is_some();
+            let active=query("SELECT id FROM veriq_assistant_tasks WHERE workspace_id=? AND public_id=? AND state='ANALYZING' AND deleted=0 FOR UPDATE").bind(work.w).bind(&work.tid).fetch_optional(&mut *tx).await?.is_some();
+            let allowed=active&&work.eligible(&mut tx,true).await.is_ok()&&query("SELECT p.id FROM veriq_workspace_providers p JOIN veriq_assistant_settings s ON s.workspace_id=p.workspace_id WHERE p.id=? AND p.enabled=1 AND p.deleted=0 AND p.revision=? AND s.revision=? AND s.deleted=0 FOR SHARE").bind(provider).bind(revision).bind(settings).fetch_optional(&mut *tx).await?.is_some();
             let mut analysis = None;
-            let mut usage = None;
-            if let Some(reply) =
-                reply.filter(|v| (0..=input).contains(&v.input) && (0..=output).contains(&v.output))
+            let mut usage = failure.is_some_and(transport::unsent).then_some((0, 0, 0));
+            if let Some(reply) = reply
+                .ok()
+                .filter(|v| (0..=input).contains(&v.input) && (0..=output).contains(&v.output))
             {
                 usage = Some((
                     reply.input,
@@ -224,10 +226,12 @@ impl Work {
                     analysis = Some(value);
                 }
             }
-            let code = analysis.is_none().then_some("AI_ANALYSIS_UNAVAILABLE");
-            let changed=query("UPDATE assistant_turns SET state=?,error_code=?,input_tokens=?,output_tokens=?,cost_micros=? WHERE workspace_id=? AND public_id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6)").bind(if analysis.is_some(){"COMPLETED"}else{"FAILED"}).bind(code).bind(usage.map(|v|v.0)).bind(usage.map(|v|v.1)).bind(usage.map(|v|v.2)).bind(work.w).bind(&work.tid).execute(&mut *tx).await?;
+            let code = analysis
+                .is_none()
+                .then_some(failure.unwrap_or("AI_ANALYSIS_UNAVAILABLE"));
+            let changed=query("UPDATE veriq_assistant_turns SET state=?,error_code=?,input_tokens=?,output_tokens=?,cost_micros=? WHERE workspace_id=? AND public_id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6)").bind(if analysis.is_some(){"COMPLETED"}else{"FAILED"}).bind(code).bind(usage.map(|v|v.0)).bind(usage.map(|v|v.1)).bind(usage.map(|v|v.2)).bind(work.w).bind(&work.tid).execute(&mut *tx).await?;
             if active && changed.rows_affected() == 1 {
-                query("UPDATE assistant_tasks SET state=?,analysis=?,error_code=? WHERE workspace_id=? AND public_id=? AND state='ANALYZING'").bind(if analysis.is_some(){"COMPLETED"}else{"FAILED"}).bind(analysis).bind(code).bind(work.w).bind(&work.tid).execute(&mut *tx).await?;
+                query("UPDATE veriq_assistant_tasks SET state=?,analysis=?,error_code=? WHERE workspace_id=? AND public_id=? AND state='ANALYZING'").bind(if analysis.is_some(){"COMPLETED"}else{"FAILED"}).bind(analysis).bind(code).bind(work.w).bind(&work.tid).execute(&mut *tx).await?;
                 audit(
                     &mut tx,
                     work.w,
@@ -250,16 +254,16 @@ pub(crate) async fn poll(app: &App) -> Result<()> {
     let pool = &app.pool;
     let evidence = diagnostics::prefetch(app).await.unwrap_or_default();
     let mut tx = pool.begin().await?;
-    let Some(row)=query("SELECT * FROM assistant_tasks WHERE state IN ('QUEUED','FOLLOWING','ANALYZING') AND next_at<=UTC_TIMESTAMP(6) AND deleted=0 ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(())};
+    let Some(row)=query("SELECT * FROM veriq_assistant_tasks WHERE state IN ('QUEUED','FOLLOWING','ANALYZING') AND next_at<=UTC_TIMESTAMP(6) AND deleted=0 ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(())};
     let pk: i64 = row.get("id");
     if row.get::<&str, _>("state") == "ANALYZING" {
-        query("UPDATE assistant_tasks SET state='FAILED',error_code='AI_GENERATION_EXPIRED' WHERE id=?").bind(pk).execute(&mut *tx).await?;
+        query("UPDATE veriq_assistant_tasks SET state='FAILED',error_code='AI_GENERATION_EXPIRED' WHERE id=?").bind(pk).execute(&mut *tx).await?;
         tx.commit().await?;
         return Ok(());
     }
     let w: i64 = row.get("workspace_id");
     let run: i64 = row.get("run_id");
-    let ids=query("SELECT w.public_id wid,r.public_id rid FROM runs r JOIN workspaces w ON w.id=r.workspace_id WHERE w.id=? AND r.id=? AND w.deleted=0 AND r.deleted=0").bind(w).bind(run).fetch_optional(&mut *tx).await?;
+    let ids=query("SELECT w.public_id wid,r.public_id rid FROM veriq_runs r JOIN veriq_workspaces w ON w.id=r.workspace_id WHERE w.id=? AND r.id=? AND w.deleted=0 AND r.deleted=0").bind(w).bind(run).fetch_optional(&mut *tx).await?;
     let mut code = None;
     let mut state = "FOLLOWING";
     let mut outcome = None;
@@ -304,19 +308,19 @@ pub(crate) async fn poll(app: &App) -> Result<()> {
         state = "FAILED";
         code = Some("NOT_FOUND");
     }
-    query("UPDATE assistant_tasks SET state=?,outcome=?,error_code=?,next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)) WHERE id=?")
+    query("UPDATE veriq_assistant_tasks SET state=?,outcome=?,error_code=?,next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)) WHERE id=?")
  .bind(state).bind(outcome).bind(code).bind(if pending.is_some(){95}else{3}).bind(pk).execute(&mut *tx).await?;
     let admitted = pending
         .map(|job| app.shutdown.enter().map(|guard| (job, guard)))
         .transpose()?;
     tx.commit().await?;
     if let Some((job, guard)) = admitted {
-        tokio::spawn(async move {
+        tokio::spawn(veriq_settings::inherited(async move {
             let _guard = guard;
             if job.await.is_err() {
                 tracing::warn!(target:"veriq",event="agent.task_settlement_failed");
             }
-        });
+        }));
     }
     Ok(())
 }

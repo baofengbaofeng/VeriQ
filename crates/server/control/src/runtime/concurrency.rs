@@ -32,6 +32,7 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
         shutdown: shutdown::Shutdown::default(),
         inbox_signals: Default::default(),
         exporter: None,
+        settings: Default::default(),
         oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
@@ -39,7 +40,7 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
         hashers: Arc::new(tokio::sync::Semaphore::new(1)),
     };
     let mut seed = pool.begin().await.unwrap();
-    let w = query("INSERT INTO workspaces(public_id,name) VALUES(?,'independent sessions')")
+    let w = query("INSERT INTO veriq_workspaces(public_id,name) VALUES(?,'independent sessions')")
         .bind(id())
         .execute(&mut *seed)
         .await
@@ -47,7 +48,7 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
         .last_insert_id() as i64;
     let keys = [secret(), secret()];
     for key in &keys {
-        query("INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,'fixture',?,?,1)").bind(w).bind(id()).bind(digest(key)).bind(ENGINE).execute(&mut *seed).await.unwrap();
+        query("INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,'fixture',?,?,1)").bind(w).bind(id()).bind(digest(key)).bind(ENGINE).execute(&mut *seed).await.unwrap();
     }
     seed.commit().await.unwrap();
     let mut first = pool.begin().await.unwrap();
@@ -55,9 +56,12 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
     let device = presence(&app, &mut first, &keys[0]).await.unwrap();
     // NOWAIT tests the actual conflicting lock, independent of server load.
     for (statement, pk) in [
-        ("SELECT id FROM workspaces WHERE id=? FOR UPDATE NOWAIT", w),
         (
-            "SELECT id FROM runtimes WHERE id=? FOR UPDATE NOWAIT",
+            "SELECT id FROM veriq_workspaces WHERE id=? FOR UPDATE NOWAIT",
+            w,
+        ),
+        (
+            "SELECT id FROM veriq_runtimes WHERE id=? FOR UPDATE NOWAIT",
             device.pk,
         ),
     ] {
@@ -84,12 +88,12 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
     second.rollback().await.unwrap();
     let mut cleanup = pool.begin().await.unwrap();
     let contested = presence(&app, &mut cleanup, &keys[0]).await;
-    query("DELETE FROM runtimes WHERE workspace_id=?")
+    query("DELETE FROM veriq_runtimes WHERE workspace_id=?")
         .bind(w)
         .execute(&mut *cleanup)
         .await
         .unwrap();
-    query("DELETE FROM workspaces WHERE id=?")
+    query("DELETE FROM veriq_workspaces WHERE id=?")
         .bind(w)
         .execute(&mut *cleanup)
         .await
@@ -107,14 +111,14 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
     let mut db = <Db as sqlx::Connection>::connect(&url).await.unwrap();
     // Session-local tables shadow the global limits. The HTTP suite uses the real
     // foreign keys and exercises approval, expiry, stop and quota reduction.
-    query("CREATE TEMPORARY TABLE capacity_pools (
+    query("CREATE TEMPORARY TABLE veriq_capacity_pools (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,pool_key VARCHAR(255) UNIQUE,
         ceiling INT NOT NULL,occupied INT NOT NULL DEFAULT 0,frozen TINYINT DEFAULT 0,deleted TINYINT DEFAULT 0)")
         .execute(&mut db)
         .await
         .unwrap();
     query(
-        "CREATE TEMPORARY TABLE capacity_reservations (
+        "CREATE TEMPORARY TABLE veriq_capacity_reservations (
         workspace_id BIGINT,attempt_id BIGINT,pool_id BIGINT,state VARCHAR(16),
         UNIQUE(attempt_id,pool_id))",
     )
@@ -135,7 +139,7 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
         Some("free".to_owned()),
         None,
     ];
-    query("INSERT INTO capacity_pools(pool_key,ceiling,occupied) VALUES('4:busy',1,1)")
+    query("INSERT INTO veriq_capacity_pools(pool_key,ceiling,occupied) VALUES('4:busy',1,1)")
         .execute(&mut db)
         .await
         .unwrap();
@@ -159,14 +163,14 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
         Capacity::CommonLimit
     ));
     let counts: (i64, i64) =
-        sqlx::query_as("SELECT COUNT(*), CAST(SUM(occupied) AS SIGNED) FROM capacity_pools")
+        sqlx::query_as("SELECT COUNT(*), CAST(SUM(occupied) AS SIGNED) FROM veriq_capacity_pools")
             .fetch_one(&mut *tx)
             .await
             .unwrap();
     assert_eq!(counts, (6, 10));
     release(&mut tx, 10).await.unwrap();
     assert!(release(&mut tx, 10).await.is_err());
-    query("UPDATE capacity_pools SET frozen=1 WHERE pool_key='4:free'")
+    query("UPDATE veriq_capacity_pools SET frozen=1 WHERE pool_key='4:free'")
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -183,7 +187,7 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
         format!("2:{}", d.did),
         "3:42:default".into(),
     ] {
-        query("UPDATE capacity_pools SET frozen=(pool_key=?)")
+        query("UPDATE veriq_capacity_pools SET frozen=(pool_key=?)")
             .bind(&name)
             .execute(&mut *tx)
             .await
@@ -194,10 +198,12 @@ async fn capacity_skips_busy_resources_without_partial_or_duplicate_holds() {
         ));
     }
     assert_eq!(
-        query_scalar::<_, i64>("SELECT COUNT(*) FROM capacity_reservations WHERE state='RELEASED'")
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap(),
+        query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM veriq_capacity_reservations WHERE state='RELEASED'"
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap(),
         9
     );
     tx.rollback().await.unwrap();
@@ -215,6 +221,7 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
         shutdown: shutdown::Shutdown::default(),
         inbox_signals: Default::default(),
         exporter: None,
+        settings: Default::default(),
         oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
@@ -222,16 +229,16 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
         hashers: Arc::new(tokio::sync::Semaphore::new(1)),
     };
     let mut tx = pool.begin().await.unwrap();
-    let w = query("INSERT INTO workspaces(public_id,name) VALUES(?,'credential deadlines')")
+    let w = query("INSERT INTO veriq_workspaces(public_id,name) VALUES(?,'credential deadlines')")
         .bind(id())
         .execute(&mut *tx)
         .await
         .unwrap()
         .last_insert_id() as i64;
     let (key, next) = (secret(), secret());
-    let pk=query("INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,'fixture',?,?,1)")
+    let pk=query("INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,'fixture',?,?,1)")
         .bind(w).bind(id()).bind(digest(&key)).bind(ENGINE).execute(&mut *tx).await.unwrap().last_insert_id() as i64;
-    query("INSERT INTO runtime_credentials(workspace_id,runtime_id,current_version,rotation_revision,pending_hash,issued_at) VALUES (?,?,2,2,?,UTC_TIMESTAMP(6)-INTERVAL 60 DAY)")
+    query("INSERT INTO veriq_runtime_credentials(workspace_id,runtime_id,current_version,rotation_revision,pending_hash,issued_at) VALUES (?,?,2,2,?,UTC_TIMESTAMP(6)-INTERVAL 60 DAY)")
         .bind(w).bind(pk).bind(digest(&next)).execute(&mut *tx).await.unwrap();
     let device = presence(&app, &mut tx, &key).await.unwrap();
     let result = credentials::presence(&mut tx, &device, b"{}")
@@ -243,7 +250,7 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
     let state: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(state["rotationDue"], true);
     assert_eq!(state["credentialVersion"], "2");
-    query("UPDATE runtime_credentials SET issued_at=UTC_TIMESTAMP(6)-INTERVAL 90 DAY WHERE runtime_id=?")
+    query("UPDATE veriq_runtime_credentials SET issued_at=UTC_TIMESTAMP(6)-INTERVAL 90 DAY WHERE runtime_id=?")
         .bind(pk).execute(&mut *tx).await.unwrap();
     for token in [key, next] {
         assert!(matches!(
@@ -291,6 +298,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
         shutdown: shutdown::Shutdown::default(),
         inbox_signals: Default::default(),
         exporter: None,
+        settings: Default::default(),
         oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
@@ -298,23 +306,24 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
         hashers: Arc::new(tokio::sync::Semaphore::new(1)),
     };
     let mut seed = pool.begin().await?;
-    let w = query("INSERT INTO workspaces(public_id,name) VALUES(UUID(),'claim progress')")
+    let w = query("INSERT INTO veriq_workspaces(public_id,name) VALUES(UUID(),'claim progress')")
         .execute(&mut *seed)
         .await?
         .last_insert_id() as i64;
-    let owner =
-        query("INSERT INTO accounts(public_id,email,password_hash) VALUES(UUID(),UUID(),'unused')")
-            .execute(&mut *seed)
-            .await?
-            .last_insert_id() as i64;
-    query("INSERT INTO memberships(workspace_id,account_id,role) VALUES(?,?,'OWNER')")
+    let owner = query(
+        "INSERT INTO veriq_accounts(public_id,email,password_hash) VALUES(UUID(),UUID(),'unused')",
+    )
+    .execute(&mut *seed)
+    .await?
+    .last_insert_id() as i64;
+    query("INSERT INTO veriq_memberships(workspace_id,account_id,role) VALUES(?,?,'OWNER')")
         .bind(w)
         .bind(owner)
         .execute(&mut *seed)
         .await?;
     let token = secret();
     let runtime = query(
-        "INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine,enrolled,quota)
+        "INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine,enrolled,quota)
         VALUES(?,UUID(),'claim progress',?,?,1,2)",
     )
     .bind(w)
@@ -323,11 +332,11 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     .execute(&mut *seed)
     .await?
     .last_insert_id() as i64;
-    query("INSERT INTO device_permissions(workspace_id,runtime_id,owner_id,member_ids) VALUES(?,?,?,JSON_ARRAY())")
+    query("INSERT INTO veriq_device_permissions(workspace_id,runtime_id,owner_id,member_ids) VALUES(?,?,?,JSON_ARRAY())")
         .bind(w).bind(runtime).bind(owner).execute(&mut *seed).await?;
     let busy = id();
     let busy_pool = format!("4:{busy}");
-    query("INSERT INTO capacity_pools(pool_key,ceiling,occupied) VALUES(?,1,1)")
+    query("INSERT INTO veriq_capacity_pools(pool_key,ceiling,occupied) VALUES(?,1,1)")
         .bind(&busy_pool)
         .execute(&mut *seed)
         .await?;
@@ -335,7 +344,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     // can run, and only this device is enrolled in the workspace.
     for (resource, count) in [(Some(&busy), 200), (None, 1)] {
         let compilation = query(
-            "INSERT INTO compilations(
+            "INSERT INTO veriq_compilations(
             workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
             VALUES(?,UUID(),'fixture','test',JSON_ARRAY(),60000,'PASSED',?,?)",
         )
@@ -346,7 +355,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
         .await?
         .last_insert_id();
         let publication = query(
-            "INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,
+            "INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,
             script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by)
             VALUES(?,UUID(),?,1,'fixture','test',?,JSON_OBJECT(),JSON_ARRAY(),?,60000,?,?)",
         )
@@ -360,7 +369,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
         .await?
         .last_insert_id();
         let run = query(
-            "INSERT INTO runs(workspace_id,public_id,request_key,digest,publication_id,created_by)
+            "INSERT INTO veriq_runs(workspace_id,public_id,request_key,digest,publication_id,created_by)
             VALUES(?,UUID(),UUID(),?,?,?)",
         )
         .bind(w)
@@ -371,7 +380,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
         .await?
         .last_insert_id();
         let mut jobs = sqlx::QueryBuilder::<sqlx::MySql>::new(
-            "INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) ",
+            "INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) ",
         );
         jobs.push_values(0..count, |mut row, index| {
             row.push_bind(w)
@@ -386,7 +395,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
         jobs.build().execute(&mut *seed).await?;
     }
     let ids: Vec<(i64, String)> =
-        sqlx::query_as("SELECT id,public_id FROM jobs WHERE workspace_id=? ORDER BY id")
+        sqlx::query_as("SELECT id,public_id FROM veriq_jobs WHERE workspace_id=? ORDER BY id")
             .bind(w)
             .fetch_all(&mut *seed)
             .await?;
@@ -402,7 +411,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     );
     // A second session can lock the very next page during this poll.
     let mut other = pool.begin().await?;
-    query("SELECT id FROM jobs WHERE id=? FOR UPDATE NOWAIT")
+    query("SELECT id FROM veriq_jobs WHERE id=? FOR UPDATE NOWAIT")
         .bind(ids[100].0)
         .fetch_one(&mut *other)
         .await?;
@@ -426,7 +435,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     // owning the only free job must prevent any grant on this pass.
     assert!(next_job(&mut aborted, &device, 1, false).await?.is_none());
     let mut contender = pool.begin().await?;
-    query("SELECT id FROM jobs WHERE id=? FOR UPDATE NOWAIT")
+    query("SELECT id FROM veriq_jobs WHERE id=? FOR UPDATE NOWAIT")
         .bind(ids[200].0)
         .fetch_one(&mut *contender)
         .await?;
@@ -443,7 +452,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     let mut tx = pool.begin().await?;
     assert!(poll_claim(&app, &mut tx, &device, &id()).await?.is_none());
     let position: (i64, i64) =
-        sqlx::query_as("SELECT after_job,through_job FROM claim_progress WHERE runtime_id=?")
+        sqlx::query_as("SELECT after_job,through_job FROM veriq_claim_progress WHERE runtime_id=?")
             .bind(runtime)
             .fetch_one(&mut *tx)
             .await?;
@@ -451,8 +460,8 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
 
     // New arrivals cannot extend the current pass. Its first free job
     // should win once, then a freed earlier job gets the next turn.
-    query("INSERT INTO jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by)
-        SELECT workspace_id,UUID(),run_id,publication_id,1,payload,'QUEUED',created_by FROM jobs WHERE id=?")
+    query("INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by)
+        SELECT workspace_id,UUID(),run_id,publication_id,1,payload,'QUEUED',created_by FROM veriq_jobs WHERE id=?")
         .bind(ids[200].0).execute(&mut *tx).await?;
     let winning = id();
     let free = poll_claim(&app, &mut tx, &device, &winning).await?.unwrap();
@@ -460,7 +469,7 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     let replay = poll_claim(&app, &mut tx, &device, &winning).await?.unwrap();
     assert_eq!(free["attemptId"], replay["attemptId"]);
     assert_ne!(free["leaseToken"], replay["leaseToken"]);
-    query("UPDATE capacity_pools SET occupied=0 WHERE pool_key=?")
+    query("UPDATE veriq_capacity_pools SET occupied=0 WHERE pool_key=?")
         .bind(&busy_pool)
         .execute(&mut *tx)
         .await?;
@@ -468,40 +477,40 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     assert_eq!(old["jobId"], ids[0].1);
     assert!(poll_claim(&app, &mut tx, &device, &id()).await?.is_none());
     let counts: (i64,i64) = sqlx::query_as(
-        "SELECT COUNT(DISTINCT attempt_id),COUNT(*) FROM capacity_reservations WHERE workspace_id=? AND state='HELD'",
+        "SELECT COUNT(DISTINCT attempt_id),COUNT(*) FROM veriq_capacity_reservations WHERE workspace_id=? AND state='HELD'",
     ).bind(w).fetch_one(&mut *tx).await?;
     assert_eq!(counts, (2, 9));
     tx.rollback().await?;
 
     let mut cleanup = pool.begin().await?;
     for table in [
-        "claim_receipts",
-        "claim_progress",
-        "device_permissions",
-        "runtimes",
-        "jobs",
-        "runs",
-        "publications",
-        "compilations",
-        "memberships",
+        "veriq_claim_receipts",
+        "veriq_claim_progress",
+        "veriq_device_permissions",
+        "veriq_runtimes",
+        "veriq_jobs",
+        "veriq_runs",
+        "veriq_publications",
+        "veriq_compilations",
+        "veriq_memberships",
     ] {
         query(&format!("DELETE FROM {table} WHERE workspace_id=?"))
             .bind(w)
             .execute(&mut *cleanup)
             .await?;
     }
-    query("DELETE FROM capacity_pools WHERE pool_key IN (?,?,?,?)")
+    query("DELETE FROM veriq_capacity_pools WHERE pool_key IN (?,?,?,?)")
         .bind(busy_pool)
         .bind(format!("1:{w}"))
         .bind(format!("2:{}", device.did))
         .bind(format!("3:{w}:default"))
         .execute(&mut *cleanup)
         .await?;
-    query("DELETE FROM accounts WHERE id=?")
+    query("DELETE FROM veriq_accounts WHERE id=?")
         .bind(owner)
         .execute(&mut *cleanup)
         .await?;
-    query("DELETE FROM workspaces WHERE id=?")
+    query("DELETE FROM veriq_workspaces WHERE id=?")
         .bind(w)
         .execute(&mut *cleanup)
         .await?;

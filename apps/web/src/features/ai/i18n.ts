@@ -16,6 +16,11 @@ const en = {
     FAILURE_ANALYSIS: "Failure analysis",
     REQUIREMENT_PARSE: "Requirement parsing",
     CONNECTION_TEST: "Connection test",
+    AGENT_CHAT: "Agent chat",
+    AGENT_TASK: "Agent background analysis",
+    privateChatPrompt: "Private conversation",
+    privateAgentDetails:
+        "Only usage and status are shown here. Open your private Agent conversation to see the content.",
     RUNNING: "Running",
     SUCCEEDED: "Completed",
     FAILED: "Failed",
@@ -118,7 +123,15 @@ const en = {
         AI_CONTEXT_LIMIT: "The input exceeds the model context limit",
         AI_BUDGET_EXHAUSTED: "The available model budget has been used up",
         AI_CANCELLED_UPSTREAM_UNKNOWN: "The call was cancelled locally. The provider’s final usage is unknown",
-        AI_PROVIDER_ERROR: "The model provider returned an error",
+        AI_PROVIDER_ERROR:
+            "The reason for this failure was not recorded. Check the provider’s request and usage history before retrying",
+        AI_PROVIDER_TIMEOUT:
+            "The model response timed out. Check provider usage before retrying. Try requesting one case or fewer suggestions",
+        AI_PROVIDER_USAGE:
+            "Token usage was missing or outside the request limits. Check the adapter and provider usage",
+        AI_PROVIDER_REJECTED: "The provider rejected the request. Check the API base URL, adapter and provider logs",
+        AI_OUTPUT_INVALID:
+            "The model output failed validation. Request one case per draft, or use Boundary suggestions for a list of scenarios",
         AI_PROVIDER_DISABLED: "The model provider is disabled",
         AI_PROVIDER_CHANGED: "The provider configuration changed during the call",
         AI_RESPONSE_LIMIT: "The response exceeded the permitted size",
@@ -148,12 +161,79 @@ const en = {
     providerSaved: "Provider saved",
     providerDeleted: "Provider deleted",
     connectionSucceeded: "Connection test succeeded",
-    connectionFailed: "Connection test failed",
+    connectionFailed:
+        "The test returned no specific failure reason. Check the call history and ask an administrator to review server logs",
+    connectionNetwork: "VeriQ did not return a test result. Check your network and review call history before retrying",
+    connectionErrors: {
+        AI_DNS_BENCHMARK:
+            "DNS returned only benchmark addresses (198.18.0.0/15). VeriQ blocked the connection. Check server DNS and exclude this host from proxy Fake-IP if enabled",
+        AI_DNS_RESTRICTED: "DNS returned no usable addresses. Check the provider hostname and server DNS",
+        AI_DNS_FAILED: "VeriQ could not resolve the provider host. Check the base URL and server DNS settings",
+        AI_ENDPOINT_DENIED: "VeriQ blocked this address. Check the base URL and use a reachable service address",
+        AI_PROVIDER_REFUSED: "The provider refused the connection. Check the port and confirm the service is running",
+        AI_PROVIDER_CONNECT_TIMEOUT:
+            "The connection timed out before the model request was sent. Check proxy routing, the host and port",
+        AI_PROVIDER_CONNECT:
+            "VeriQ could not connect to the model service. Check the host, port, proxy routing and outbound access",
+        AI_PROVIDER_TLS: "TLS negotiation failed. Check HTTPS settings, certificate validity, hostname and trust chain",
+        AI_PROVIDER_TIMEOUT:
+            "The provider request timed out. Check network access and service load. Review call history before retrying",
+        AI_PROVIDER_INTERRUPTED:
+            "Communication with the provider was interrupted. Check the server network, gateway and call history before retrying",
+        AI_PROVIDER_REDIRECT:
+            "The provider returned a redirect. VeriQ does not follow redirects. Use the final API base URL",
+        AI_PROVIDER_REQUEST:
+            "The provider rejected the request parameters. Check the adapter, model name and output token limit",
+        AI_PROVIDER_AUTH:
+            "Provider authentication failed (HTTP 401). Check the API key and its expiry, then save a valid key before testing",
+        AI_PROVIDER_PAYMENT:
+            "The provider requires payment (HTTP 402). Check the provider account balance and billing status",
+        AI_PROVIDER_FORBIDDEN:
+            "The provider denied access (HTTP 403). Check model permissions and the provider’s IP restrictions",
+        AI_PROVIDER_MODEL:
+            "The provider could not find this model. Check its exact model ID and the API key’s access to it",
+        AI_PROVIDER_QUOTA:
+            "The provider quota is exhausted. Check the provider account’s usage limit and billing settings",
+        AI_PROVIDER_NOT_FOUND:
+            "The endpoint or model was not found (HTTP 404). Check the base URL, adapter and model name. Remove any duplicate API path",
+        AI_PROVIDER_RATE_LIMIT:
+            "The provider limited requests (HTTP 429). Check the provider quota, reduce request frequency and try later",
+        AI_PROVIDER_UNAVAILABLE:
+            "The provider or gateway reported a server error (HTTP 5xx). Check provider status and try later",
+        AI_PROVIDER_REJECTED:
+            "The provider rejected the test. Check the API base URL, adapter and provider request logs",
+        AI_RESPONSE_LIMIT:
+            "The response exceeded 1 MiB. Check the API base URL and whether a gateway added extra content",
+        AI_INVALID_JSON:
+            "The provider response was not valid JSON. Check the API base URL and whether a gateway returned a web page",
+        AI_PROVIDER_USAGE:
+            "Token usage was missing or outside test limits. Check the adapter and the provider’s token usage format",
+        AI_OUTPUT_INVALID:
+            "The provider responded, but the model did not return the required JSON. Check JSON output support and the output token limit",
+        AI_KEY_INVALID: "The API key format is invalid. Remove line breaks and save the key again",
+        AI_REQUEST_LIMIT:
+            "The estimated test cost exceeds the per-request limit. Check model prices and the request spending limit",
+        AI_BUDGET_EXCEEDED: "The available budget cannot cover this test. Check the monthly budget and reserved costs",
+        AI_PROVIDER_DISABLED: "The provider is disabled. Enable and save it before testing",
+        AI_PROVIDER_CHANGED:
+            "Provider settings changed during the test. Refresh and check the saved settings before testing again",
+        AI_GENERATION_EXPIRED:
+            "The test expired without a confirmed result. Check call history and provider usage before retrying",
+        AI_OUTPUT_WITHHELD:
+            "Test results are unavailable. Refresh and check workspace permissions and provider settings",
+        FORBIDDEN: "You cannot test this connection. Ask a workspace administrator to check your permissions",
+        AUTHENTICATION_REQUIRED: "Your session expired. Sign in again before testing",
+        NOT_FOUND: "The provider or test record was not found. Refresh and check the provider still exists",
+        UNAVAILABLE:
+            "VeriQ cannot process the test right now. Try later or ask an administrator to check service health and trusted targets",
+        AI_PROVIDER_METHOD:
+            "The endpoint does not accept POST (HTTP 405). Check the API base URL for the selected adapter",
+    },
     searchCalls: "Search calls",
     filterCalls: "Filter model calls",
     searchCaller: "Search workspace members",
     noCallers: "No matching workspace members",
-    callDateRange: "Date range ({{timeZone}})",
+    callDateRange: "Date range",
     callCostRange: "Cost range (USD)",
     costMin: "Minimum cost",
     costMax: "Maximum cost",
@@ -175,7 +255,7 @@ const en = {
     noPrompt: "No prompt recorded",
     totalCost: "Total cost (USD): {{amount}}",
     usageTrend: "AI usage",
-    hourlyWindow: "24 UTC hourly intervals including the current hour. Date filters may narrow this range.",
+    hourlyWindow: "24 hourly intervals including the current hour. Date filters may narrow this range.",
     usagePeriod: "Time range",
     usageCost: "Cost (USD)",
     cost: "Cost",
@@ -194,6 +274,10 @@ const zh: typeof en = {
     FAILURE_ANALYSIS: "失败分析",
     REQUIREMENT_PARSE: "需求解析",
     CONNECTION_TEST: "连接测试",
+    AGENT_CHAT: "Agent 对话",
+    AGENT_TASK: "Agent 后台分析",
+    privateChatPrompt: "私有对话",
+    privateAgentDetails: "此处仅展示调用状态和用量，具体内容请在本人的 Agent 私有会话中查看。",
     RUNNING: "进行中",
     SUCCEEDED: "已完成",
     FAILED: "失败",
@@ -294,7 +378,12 @@ const zh: typeof en = {
         AI_CONTEXT_LIMIT: "输入内容超出了模型的上下文上限",
         AI_BUDGET_EXHAUSTED: "可用模型预算已用完",
         AI_CANCELLED_UPSTREAM_UNKNOWN: "本地调用已取消，提供方的最终用量尚未确认",
-        AI_PROVIDER_ERROR: "模型提供方返回了错误",
+        AI_PROVIDER_ERROR: "这次调用未记录具体失败原因。重试前请先核对提供方的请求记录和用量",
+        AI_PROVIDER_TIMEOUT: "等待模型响应超时。重试前请先核对提供方用量，再尝试只生成一条用例或减少建议数量",
+        AI_PROVIDER_USAGE: "模型返回的 Token 用量缺失或超出本次请求上限。请核对适配器和提供方的用量记录",
+        AI_PROVIDER_REJECTED: "模型服务拒绝了请求。请核对接口地址、适配器和提供方的请求日志",
+        AI_OUTPUT_INVALID:
+            "模型输出未通过格式校验。生成用例草稿时请只描述一条用例，需要多个测试场景时可选择「边界建议」",
         AI_PROVIDER_DISABLED: "模型提供方已禁用",
         AI_PROVIDER_CHANGED: "调用期间模型提供方配置已变更",
         AI_RESPONSE_LIMIT: "模型回复超出了大小限制",
@@ -322,12 +411,55 @@ const zh: typeof en = {
     providerSaved: "Provider 已保存",
     providerDeleted: "Provider 已删除",
     connectionSucceeded: "连接测试成功",
-    connectionFailed: "连接测试失败",
+    connectionFailed: "未收到具体失败原因。请查看调用记录，并联系管理员核对服务端日志",
+    connectionNetwork: "未收到 VeriQ 的测试结果。请检查网络连接，重试前先核对调用记录",
+    connectionErrors: {
+        AI_DNS_BENCHMARK:
+            "域名只解析到网络测试保留地址（198.18.0.0/15），VeriQ 已阻止连接。请检查服务端 DNS，若代理启用了 Fake-IP，请将该域名加入例外列表后重试",
+        AI_DNS_RESTRICTED: "域名未解析到可用地址，请检查服务地址和服务端 DNS",
+        AI_DNS_FAILED: "VeriQ 服务器无法解析模型服务域名。请核对基础地址中的域名和服务器 DNS 设置",
+        AI_ENDPOINT_DENIED: "VeriQ 已阻止访问该地址，请核对基础地址并使用可达的服务地址",
+        AI_PROVIDER_REFUSED: "模型服务拒绝了连接。请核对端口，并确认模型服务已启动",
+        AI_PROVIDER_CONNECT_TIMEOUT: "连接模型服务超时，请求尚未发出。请检查代理分流、服务地址和端口",
+        AI_PROVIDER_CONNECT: "VeriQ 服务器无法连接模型服务。请检查基础地址、端口、代理分流和出站网络权限",
+        AI_PROVIDER_TLS: "无法建立安全连接。请检查 HTTPS 协议、证书有效期、域名和证书信任链",
+        AI_PROVIDER_TIMEOUT: "等待模型服务响应超时。请检查网络和服务负载，重试前先在调用记录中核对结果",
+        AI_PROVIDER_INTERRUPTED: "与模型服务的通信中断。请检查服务器网络和网关状态，重试前先核对调用记录",
+        AI_PROVIDER_REDIRECT: "模型服务返回了重定向，VeriQ 未跟随跳转。请将基础地址改为最终的 API 地址",
+        AI_PROVIDER_REQUEST: "模型服务拒绝了请求参数。请核对适配器、模型名称和输出 Token 限制",
+        AI_PROVIDER_AUTH: "模型服务身份验证失败（HTTP 401）。请确认 API 密钥属于该服务且未过期，重新填写并保存后再测试",
+        AI_PROVIDER_PAYMENT: "模型服务要求付费（HTTP 402）。请检查提供方账户余额和计费状态",
+        AI_PROVIDER_FORBIDDEN: "模型服务拒绝访问（HTTP 403）。请检查密钥的模型权限和提供方的 IP 访问限制",
+        AI_PROVIDER_MODEL: "模型服务找不到指定模型。请核对模型 ID，并确认该密钥有权使用此模型",
+        AI_PROVIDER_QUOTA: "提供方账户配额已用尽。请检查提供方的用量上限和计费设置",
+        AI_PROVIDER_NOT_FOUND:
+            "模型服务找不到对应接口或模型（HTTP 404）。请核对基础地址、适配器和模型名称，勿在基础地址中重复填写接口路径",
+        AI_PROVIDER_RATE_LIMIT: "模型服务限制了请求（HTTP 429）。请检查提供方配额并降低请求频率，稍后再试",
+        AI_PROVIDER_UNAVAILABLE: "模型服务或网关出现故障（HTTP 5xx）。请检查提供方服务状态，稍后再试",
+        AI_PROVIDER_REJECTED: "模型服务未接受测试请求。请核对模型服务的 API 地址和适配器，并查看提供方的请求日志",
+        AI_RESPONSE_LIMIT: "模型服务响应超过 1 MiB。请确认基础地址指向模型 API，并检查网关是否返回了额外内容",
+        AI_INVALID_JSON: "模型服务未返回有效的 JSON。请确认基础地址指向 API 接口，并检查网关是否返回了网页",
+        AI_PROVIDER_USAGE: "模型服务返回的 Token 用量缺失或超出测试范围。请检查适配器和接口的用量统计格式",
+        AI_OUTPUT_INVALID:
+            "已连接模型服务，但模型未按测试要求返回完整 JSON。请检查模型是否支持 JSON 输出，并核对输出 Token 限制",
+        AI_KEY_INVALID: "API 密钥格式无效。请重新复制密钥，去除换行后保存再测试",
+        AI_REQUEST_LIMIT: "测试预估费用超出单次请求上限。请核对模型单价和单次费用上限",
+        AI_BUDGET_EXCEEDED: "可用预算不足，无法发起测试。请核对月度预算和已预留费用",
+        AI_PROVIDER_DISABLED: "模型提供方已停用。请启用并保存后再测试",
+        AI_PROVIDER_CHANGED: "测试期间提供方配置已变更。请刷新页面，确认最新设置后再测试",
+        AI_GENERATION_EXPIRED: "测试已超过等待期限，未能确认结果。请先核对调用记录和提供方用量，再决定是否重试",
+        AI_OUTPUT_WITHHELD: "当前权限或配置不允许查看测试结果。请刷新并确认工作区权限和提供方配置",
+        FORBIDDEN: "当前账号无权测试连接。请联系工作区管理员核对权限",
+        AUTHENTICATION_REQUIRED: "登录已失效。请重新登录后再测试",
+        NOT_FOUND: "未找到提供方或测试记录。请刷新并确认该提供方仍然存在",
+        UNAVAILABLE: "VeriQ 服务暂时无法处理测试。请稍后重试，若持续失败请联系管理员检查服务状态和可信目标配置",
+        AI_PROVIDER_METHOD: "模型接口不接受 POST 请求（HTTP 405）。请确认基础地址指向所选适配器的 API",
+    },
     searchCalls: "搜索调用记录",
     filterCalls: "筛选模型调用",
     searchCaller: "搜索工作区成员",
     noCallers: "没有匹配的工作区成员",
-    callDateRange: "日期范围（{{timeZone}}）",
+    callDateRange: "日期范围",
     callCostRange: "费用区间（USD）",
     costMin: "最低费用",
     costMax: "最高费用",
@@ -349,7 +481,7 @@ const zh: typeof en = {
     noPrompt: "未记录提示词",
     totalCost: "费用总额（USD）：{{amount}}",
     usageTrend: "AI 用量",
-    hourlyWindow: "按 UTC 整点划分，含当前小时的 24 个小时段。日期筛选可能缩短统计范围。",
+    hourlyWindow: "按小时统计，包含当前小时在内的 24 个时段。日期筛选可能缩短统计范围。",
     usagePeriod: "时间范围",
     usageCost: "费用（USD）",
     cost: "费用",
@@ -374,3 +506,14 @@ void aiI18n.use(initReactI18next).init({
     defaultNS: "ai",
     interpolation: { escapeValue: false },
 });
+
+// Receipts and preflight errors share a fixed vocabulary. Never display raw
+// upstream text or use an unknown error code as a translation key.
+export function providerDiagnostic(code: string, language: string) {
+    return Object.hasOwn(en.connectionErrors, code)
+        ? aiI18n.t(`connectionErrors.${code}`, { lng: language })
+        : undefined;
+}
+export function connectionFailure(code?: string) {
+    return (code && providerDiagnostic(code, aiI18n.language)) || aiI18n.t("connectionFailed");
+}

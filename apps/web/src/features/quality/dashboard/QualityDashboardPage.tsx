@@ -5,6 +5,7 @@ import { useContext, useId, useState, type CSSProperties } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { ErrorState } from "../../../components/ErrorState";
 import type { CollectionPeriod } from "../../../components/collection-periods";
+import { BreakdownPie } from "../../../components/BreakdownPie";
 import { AnalyticsChart } from "../../../components/AnalyticsChart";
 import { Notice } from "../../../components/ui";
 import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
@@ -188,23 +189,11 @@ function SummaryCard({
     const percent = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 1 });
     const legend = counts.map(([label, value], index) => ({ label, value, color: `var(--vq-pie-${index + 1})` }));
     if (remaining) legend.push({ label: "Dashboard other", value: remaining, color: "var(--vq-pie-other)" });
-    let edge = 0;
-    const slices = legend
-        .filter(({ value }) => value > 0)
-        .map(({ value, color }) => {
-            const start = edge;
-            edge += (value / total) * 100;
-            return `${color} ${start}% ${edge}%`;
-        });
     return (
         <section className="vq-quality-dashboard-card" aria-labelledby={titleId}>
             <h2 id={titleId}>{to ? <Link to={to}>{tx(title)}</Link> : tx(title)}</h2>
             <div className="vq-quality-breakdown">
-                <div
-                    className="vq-quality-pie"
-                    aria-hidden="true"
-                    style={{ background: slices.length ? `conic-gradient(${slices.join(", ")})` : "var(--vq-border)" }}
-                />
+                <BreakdownPie className="vq-quality-pie" slices={legend} />
                 <dl>
                     <div className="vq-quality-total">
                         <dt>{tx(totalLabel)}</dt>

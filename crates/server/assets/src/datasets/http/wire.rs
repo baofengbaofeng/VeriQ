@@ -50,6 +50,9 @@ pub struct Pending {
 }
 impl Pending {
     pub(super) async fn send(self, left: &mut usize, digest: &mut Sha256) -> Result<Value> {
+        if !veriq_settings::current().await {
+            return Err(DENIED);
+        }
         let _global = SLOTS.try_acquire().map_err(|_| AssetError {
             status: 429,
             code: "DATASET_BUSY",
@@ -75,6 +78,9 @@ impl Pending {
         while let Some(chunk) = response.chunk().await.map_err(|_| SOURCE_ERROR)? {
             *left = left.checked_sub(chunk.len()).ok_or(LIMIT)?;
             bytes.extend_from_slice(&chunk);
+        }
+        if !veriq_settings::current().await {
+            return Err(DENIED);
         }
         digest.update((bytes.len() as u64).to_be_bytes());
         digest.update(&bytes);
@@ -162,7 +168,7 @@ impl Preview {
         uid: i64,
         probe: Option<(i64, &str)>,
     ) -> Result<Prepared> {
-        self.authorize(db, uid).await?;
+        let registered = self.authorized_source(db, uid).await?;
         let source = &self.doc["source"];
         let mut ordered = self.ordered(&source["query"])?;
         if let Some(p) = source.get("pagination") {
@@ -236,7 +242,7 @@ impl Preview {
         {
             return Err(LIMIT);
         }
-        let mut url = reqwest::Url::parse(&self.connection.origin).map_err(|_| DENIED)?;
+        let mut url = reqwest::Url::parse(&registered.url).map_err(|_| DENIED)?;
         url.set_path(path);
         if !query.is_empty() {
             url.set_query(Some(&query));
@@ -244,8 +250,6 @@ impl Preview {
         if url.path() != path || url.query().unwrap_or("") != query {
             return Err(DENIED);
         }
-        let registered:Source=serde_json::from_value(json!({"kind":"HTTP","workspace":self.workspace,
-            "url":self.connection.origin,"address":self.connection.address,"caPem":self.connection.ca_pem})).map_err(|_|DENIED)?;
         Ok(Prepared::Send(Box::new(Pending {
             alias: self.alias.clone(),
             source: registered,

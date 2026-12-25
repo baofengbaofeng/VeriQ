@@ -28,6 +28,8 @@ Dependency changes follow the repository's approval and ADR rules.
   names to indicate the trigger button and target, and offer commands according to the current record and
   permissions. After a command executes, follow the confirmation and result entry described below.
   [Upstream DropdownMenu][u-dropdown] · [Session row menu][Agent] · [Account menu][layout]
+- **Show the full content of a notification.** Use [TopPopover](../../../../apps/web/src/components/TopPopover.tsx)
+  (VQ-C084). The title and body both use 12px text. See the [Popover standard](ui-standards.md#popover-vq-c084).
 - **Edit a group of settings near an anchor.** Upstream `Popover`, `PopoverContent` are upstream candidates, used for
   local forms or panels containing multiple focusable controls. See the existing workspace `RoleFilter` for checkbox
   filtering that can be completed inside a command menu; when adding a floating layer containing an input or a
@@ -89,7 +91,7 @@ Dependency changes follow the repository's approval and ADR rules.
   · [Resource page][resources]
 - **Preserve list context and edit complex content.** Upstream `Sheet`, `SheetContent` provide a drawer structure
   reference. Reuse VeriQ's `Sheet` based on Radix Dialog; see resource editing or dataset duplication. Square corners,
-  width presets and left-edge dragging follow VeriQ's shared layout and explicit parameters.
+  the 425px initial width and left-edge dragging follow VeriQ's shared layout.
   [Upstream Sheet][u-sheet] · [Web Sheet][sheet] · [Resource drawer][resources] · [UI standards][standards]
 - **Input, validation, and help.** Upstream `Field`, `Input`, `Textarea`, and `Tooltip`. Reuse Web `Input` and
   `Textarea` for single-line and multi-line input respectively, and use `Field` to associate descriptions and

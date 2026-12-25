@@ -145,8 +145,8 @@ impl Coordinator {
             "upload denied"
         );
         let complete: bool = sqlx::query_scalar(
-            "SELECT o.receipt IS NOT NULL FROM offline_queue o
-             JOIN attempt_journal j ON j.attempt=o.attempt AND j.deleted=0
+            "SELECT o.receipt IS NOT NULL FROM veriq_offline_queue o
+             JOIN veriq_attempt_journal j ON j.attempt=o.attempt AND j.deleted=0
              WHERE o.package=? AND o.deleted=0 AND o.report IS NOT NULL AND j.phase='CLOSED'",
         )
         .bind(package.to_string())
@@ -328,7 +328,7 @@ mod tests {
             .await?;
         let record = rt.db.active().await?.pop().unwrap();
         sqlx::query(
-            "CREATE TRIGGER reject_close BEFORE UPDATE OF phase ON attempt_journal
+            "CREATE TRIGGER reject_close BEFORE UPDATE OF phase ON veriq_attempt_journal
             BEGIN SELECT RAISE(ABORT, 'stop'); END",
         )
         .execute(&rt.db.0)
@@ -336,7 +336,7 @@ mod tests {
         let export = || super::super::export(&rt, &a, &record);
         assert!(export().await.is_err());
         let report = std::fs::read_to_string(&file)?;
-        let queued: Option<String> = sqlx::query_scalar("SELECT report FROM offline_queue")
+        let queued: Option<String> = sqlx::query_scalar("SELECT report FROM veriq_offline_queue")
             .fetch_one(&rt.db.1)
             .await?;
         assert!(queued.is_none());
@@ -348,22 +348,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file)?, "conflict");
         std::fs::write(&file, &report)?;
         let receipt = Uuid::new_v4().to_string();
-        sqlx::query("UPDATE offline_queue SET report=?, receipt=?")
+        sqlx::query("UPDATE veriq_offline_queue SET report=?, receipt=?")
             .bind(&report)
             .bind(&receipt)
             .execute(&rt.db.0)
             .await?;
         assert!(export().await.is_err());
-        sqlx::query("INSERT INTO offline_receipts(attempt,receipt) VALUES(?,?)")
+        sqlx::query("INSERT INTO veriq_offline_receipts(attempt,receipt) VALUES(?,?)")
             .bind(attempt.to_string())
             .bind(&receipt)
             .execute(&rt.db.0)
             .await?;
         assert!(export().await?);
         assert!(rt.db.active().await?.is_empty());
-        let saved: (String, String) = sqlx::query_as("SELECT report,receipt FROM offline_queue")
-            .fetch_one(&rt.db.1)
-            .await?;
+        let saved: (String, String) =
+            sqlx::query_as("SELECT report,receipt FROM veriq_offline_queue")
+                .fetch_one(&rt.db.1)
+                .await?;
         assert_eq!(saved, (report, receipt));
         Ok(())
     }
@@ -462,7 +463,7 @@ mod tests {
             let report =
                 json!({"packageId":package,"attemptId":a.attempt_id,"manifest":{"artifacts":[]}});
             rt.db.stopped(a.attempt_id, &json!({"proof":{}})).await?;
-            sqlx::query("UPDATE offline_queue SET report=? WHERE package=?")
+            sqlx::query("UPDATE veriq_offline_queue SET report=? WHERE package=?")
                 .bind(report.to_string())
                 .bind(package.to_string())
                 .execute(&rt.db.0)
@@ -500,7 +501,7 @@ mod tests {
         .await??;
         server.await??;
         let receipts: Vec<Option<String>> =
-            sqlx::query_scalar("SELECT receipt FROM offline_queue ORDER BY id")
+            sqlx::query_scalar("SELECT receipt FROM veriq_offline_queue ORDER BY id")
                 .fetch_all(&rt.db.1)
                 .await?;
         assert_eq!(receipts, vec![None, Some(receipt.to_string())]);

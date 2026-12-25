@@ -21,7 +21,19 @@
     :is(
         [data-column-id="catalogElementCount"],
         [data-column-id="catalogReferenceCount"],
+        [data-column-id="assertionCount"],
+        [data-column-id="assertionParameters"],
+        [data-column-id="assertionReferences"],
+        [data-column-id="assertionVersion"],
+        [data-column-id="fixtureLifetime"],
+        [data-column-id="fixtureInputs"],
+        [data-column-id="fixtureOutputs"],
+        [data-column-id="fixtureReferences"],
+        [data-column-id="fixtureVersion"],
+        [data-column-id="datasetFields"],
         [data-column-id="datasetSize"],
+        [data-column-id="datasetReferences"],
+        [data-column-id="datasetVersion"],
         [data-column-id="draftStepCount"],
         [data-column-id="caseLatestVersion"],
         [data-column-id="suiteDraftCaseCount"],
@@ -30,15 +42,11 @@
     ) {
     text-align: center;
 }
-
-/*
- * * The pending-publication note sits below the original status, reads independently, and keeps the table
- * * font size; light and dark themes continue to use the same secondary text color.
- */
-.vq-dataset-pending {
-    display: block;
-    margin-block-start: 3px;
-    color: var(--vq-muted);
+.vq-resource-table-scroll
+    :is([data-column-id="status"], [data-column-id="assertionTypes"], [data-column-id="assertionSeverities"])
+    .vq-state
+    + .vq-state {
+    margin-inline-start: 6px;
 }
 
 .vq-resources[data-console] .vq-resource-table-value {
@@ -160,10 +168,6 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     block-size: max(14rem, 65dvh);
 }
 
-.vq-generated-source-viewer .vq-monaco {
-    height: max(390px, calc(100dvh - 180px));
-    margin: 0;
-}
 .vq-resource-editor[data-standalone] .vq-monaco-frame > .vq-monaco {
     block-size: 0;
     min-block-size: 12rem;
@@ -231,20 +235,6 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     }
 }
 
-/*
- * The element catalog follows the dataset table layout; longer locator content may wrap within cells,
- * and the actions heading aligns with the left edge of the first icon.
- */
-.vq-catalog-elements-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-block-end: 16px;
-}
-.vq-catalog-elements-heading h3 {
-    margin: 0;
-}
 .vq-catalog-elements-table {
     min-width: 56rem;
 }
@@ -254,6 +244,21 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 .vq-catalog-element-form {
     min-width: 0;
 }
+.vq-catalog-element-form > .vq-workspace-form-actions {
+    align-items: center;
+}
+.vq-catalog-element-form .vq-check {
+    margin-inline-end: auto;
+    min-inline-size: 0;
+    gap: 8px;
+}
+.vq-catalog-element-form .vq-check > span:first-child,
+.vq-catalog-element-form .vq-workspace-form-actions > button {
+    flex: none;
+}
+.vq-catalog-element-form .vq-check .vq-field-hint {
+    margin: 0;
+}
 
 .vq-section.vq-catalog-elements {
     border-block-start: 0;
@@ -261,19 +266,17 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     padding-block-start: 0;
 }
 
-.vq-catalog-elements-heading {
-    flex-wrap: wrap;
+.vq-dataset-panels[data-table-detail] > [role="tabpanel"] > .vq-editor-fields {
+    margin-block-end: 0;
 }
-.vq-catalog-heading-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
+.vq-dataset-panels[data-table-detail]
+    .vq-editor-fields
+    > :is(.vq-catalog-elements, .vq-dataset-row-section:not(.vq-http-dataset-preview)):last-child {
+    padding-block-end: 0;
+}
+.vq-dataset-panels[data-table-detail] :is(.vq-dataset-draft-actions, .vq-dataset-json-actions) {
     gap: 8px;
-    margin-inline-start: auto;
-}
-.vq-catalog-heading-actions > .vq-btn {
-    margin: 0;
+    margin-block: 16px 0;
 }
 
 /*
@@ -316,12 +319,6 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 .vq-version-comparison .vq-field-label {
     white-space: nowrap;
 }
-.vq-version-comparison .vq-workspace-combobox-option > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .vq-resource-version-sections {
     display: grid;
     gap: 24px;
@@ -358,18 +355,26 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     }
 }
 
-.vq-generated-source-viewer {
+.vq-sheet-body:has(> .vq-generated-source-viewer) {
     display: flex;
     flex-direction: column;
-    min-height: 100%;
-    min-width: 0;
+    overflow: hidden;
 }
 
+.vq-generated-source-viewer,
 .vq-generated-source-viewer .vq-monaco-field {
-    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-block-size: 0;
+    min-inline-size: 0;
+}
+
+.vq-generated-source-viewer .vq-monaco {
+    flex: 1;
+    block-size: 0;
+    min-block-size: 0;
     margin: 0;
-    padding: 0;
-    border: 0;
 }
 
 .vq-resource-editor .vq-resource-rename-form {
@@ -450,25 +455,66 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     padding: 0;
     border: 0;
 }
+.vq-sheet .vq-case-step-fields {
+    margin: 0;
+    row-gap: 16px;
+}
 .vq-sheet .vq-case-step-fields > .vq-section,
 .vq-sheet .vq-case-step-fields > .vq-resource-draft-field > .vq-section {
     margin: 0;
-    padding: 12px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
+    padding: 12px 0 0;
+    border-block-start: 1px solid var(--vq-border);
+}
+.vq-sheet .vq-case-step-fields > .vq-section:first-child {
+    padding-block-start: 0;
+    border-block-start: 0;
+}
+.vq-sheet .vq-case-step-fields .vq-fields {
+    margin-block-start: 8px;
 }
 .vq-case-step-id-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 8px;
+    gap: 4px 8px;
+}
+.vq-case-step-id-row > .vq-resource-draft-field > .vq-field,
+.vq-case-step-id-row > .vq-field {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
 }
 .vq-case-step-id-row > .vq-field {
     max-inline-size: 10em;
 }
 .vq-case-step-id-row > .vq-field .vq-check {
+    grid-row: 2;
+    align-self: center;
     min-block-size: var(--vq-control-height, 36px);
+}
+.vq-case-step-id-row > .vq-field .vq-field-hint {
+    grid-row: 3;
+}
+.vq-step-option,
+.vq-step-value-rows,
+.vq-step-value-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    min-width: 0;
+    gap: 8px;
+}
+.vq-step-option {
+    grid-template-columns: min(40%, 144px) minmax(0, 1fr);
+    align-items: start;
+}
+.vq-step-value-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px;
+}
+.vq-step-value-row .vq-step-remove-value {
+    color: var(--vq-field-error-color);
+}
+.vq-case-step-fields .vq-resource-draft-field[data-invalid] > .vq-field [role="combobox"] {
+    border-color: var(--vq-field-error-color);
 }
 .vq-case-step-item-flow .vq-suite-flow {
     margin-block-start: 8px;
@@ -478,11 +524,11 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     margin: 0;
 }
 .vq-case-step-item-fields {
+    container-type: inline-size;
     min-inline-size: 0;
-    padding: 16px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
+    margin: 0;
+    padding: 0;
+    border: 0;
 }
 .vq-typed-field,
 .vq-typed-field .vq-value {
@@ -491,7 +537,8 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     border: 0;
     gap: 6px;
 }
-.vq-case-step-item-fields > :is(p, small),
+.vq-case-step-item-fields
+    > :is(p, small, .vq-observer-path, .vq-compact-json, .vq-resource-draft-field:has(> .vq-compact-json)),
 .vq-case-step-item-fields > .vq-resource-draft-field > .vq-value {
     grid-column: 1 / -1;
 }
@@ -553,7 +600,16 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     display: grid;
     min-inline-size: 0;
     gap: 12px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 276px), 1fr));
+}
+.vq-environment-connection {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.vq-environment-connection
+    > :is([data-resource-field$=".baseURL"], [data-resource-field$=".apiBaseURL"], [data-resource-field$=".buildSha"])
+    > .vq-field {
+    grid-column: span 2;
 }
 .vq-case-section-hint {
     margin: 0 0 12px;
@@ -561,16 +617,37 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 }
 .vq-case-declaration-table {
     table-layout: fixed;
-    min-inline-size: 28rem;
+    --vq-declaration-action-width: 56px;
+    --vq-declaration-min-width: calc(
+        var(--vq-table-row-number-width) + 2 * var(--vq-table-column-min-width) + var(--vq-declaration-action-width)
+    );
+    min-inline-size: max(28rem, var(--vq-declaration-min-width));
+}
+.vq-case-declaration-table:has(.vq-case-declaration-type-column) {
+    min-inline-size: max(28rem, var(--vq-declaration-min-width) + 120px);
 }
 .vq-case-declaration-table .vq-select-trigger {
     inline-size: 100%;
 }
 .vq-case-declaration-action-column {
-    inline-size: 56px;
+    inline-size: var(--vq-declaration-action-width);
 }
 .vq-case-declaration-type-column {
     inline-size: 120px;
+}
+.vq-case-fixture-bindings .table-scroll:has(> .vq-case-declaration-table) {
+    container-type: inline-size;
+}
+.vq-case-fixture-bindings .vq-case-declaration-table {
+    --vq-fixture-type-width: 160px;
+    min-inline-size: calc(var(--vq-declaration-min-width) + 2 * var(--vq-fixture-type-width));
+}
+.vq-case-fixture-bindings .vq-case-declaration-type-column {
+    inline-size: var(--vq-fixture-type-width);
+}
+/* Keep the value column aligned with the second input in the two-field declarations above. */
+.vq-case-fixture-bindings .vq-case-declaration-type-column + col {
+    inline-size: calc((100cqi - var(--vq-table-row-number-width) - var(--vq-declaration-action-width)) / 2);
 }
 .vq-case-declaration-name {
     display: block;
@@ -586,7 +663,7 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 .vq-case-declaration-table .vq-field-hint {
     white-space: normal;
 }
-.vq-case-fixture-bindings :is(td, .vq-case-fixture-field-value) > .vq-value {
+.vq-case-fixture-bindings :is(td, .vq-fixture-member-entry, .vq-case-fixture-field-value) > .vq-value {
     padding: 0;
     border: 0;
     white-space: normal;
@@ -605,31 +682,66 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     margin: 0;
     font-weight: 400;
 }
-:root .vq-case-fixture-bindings tfoot > tr:has(> td > .vq-field > .vq-value > .vq-case-fixture-boolean) > td {
-    vertical-align: middle;
-}
+/* Align the icon with the first control, independently of the hint line count. */
 :root .vq-case-declaration-table > tfoot > tr > .vq-table-action-column {
-    vertical-align: middle;
+    min-inline-size: 0;
+    vertical-align: top;
+}
+:root .vq-case-declaration-table > tfoot > tr > .vq-table-action-column > .vq-icon-button {
+    display: grid;
+    margin: 2px 0 0 auto;
+}
+.table-scroll:has(> .vq-fixture-member-table) {
+    container-type: inline-size;
 }
 .vq-fixture-member-table {
     table-layout: fixed;
-    min-inline-size: 21rem;
+    min-inline-size: 0;
     border: 0;
 }
 .vq-fixture-member-name {
-    inline-size: 92px;
+    inline-size: 28%;
 }
 .vq-fixture-member-type {
-    inline-size: 88px;
-}
-.vq-fixture-member-action {
-    inline-size: 40px;
+    inline-size: clamp(88px, 21cqi, 160px);
 }
 :root .vq-case-fixture-bindings .vq-fixture-member-table > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+    min-inline-size: 0;
     padding: 4px;
     border: 0;
     background: transparent;
-    vertical-align: middle;
+    vertical-align: top;
+}
+/* Keep the gap between siblings, with no inset at either edge of the parent field. */
+:root .vq-case-fixture-bindings .vq-fixture-member-table > :is(tbody, tfoot) > tr > :first-child {
+    padding-inline-start: 0;
+}
+:root .vq-case-fixture-bindings .vq-fixture-member-table > :is(tbody, tfoot) > tr > :last-child {
+    padding-inline-end: 0;
+}
+.vq-fixture-member-entry {
+    position: relative;
+    --vq-member-action-space: 36px;
+    min-block-size: var(--vq-control-height);
+}
+.vq-fixture-member-entry > :is(.vq-icon-button, .vq-resource-row-action) {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+    margin: 0;
+}
+.vq-fixture-member-entry .vq-workspace-picker > button {
+    margin-inline-end: calc(var(--vq-member-action-space) - var(--vq-control-inline-padding));
+}
+:root .vq-fixture-member-entry input:not(.vq-choice, .vq-workspace-picker input) {
+    --vq-current-control-inline-padding: var(--vq-control-inline-padding) var(--vq-member-action-space);
+}
+.vq-fixture-member-entry .vq-case-fixture-boolean {
+    padding-inline-end: var(--vq-member-action-space);
+    flex-wrap: wrap;
+}
+.vq-fixture-member-table th[scope="row"]:not(:has(.vq-field)) {
+    line-height: var(--vq-control-height, 36px);
 }
 .vq-fixture-member-table th[scope="row"] {
     overflow: hidden;
@@ -672,6 +784,17 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 .vq-select-content.vq-case-checkpoint-menu {
     max-block-size: min(320px, var(--radix-select-content-available-height, 320px));
 }
+/* Radix scrolls to the selected step on open. Keep the clear option and the focused step visible together. */
+.vq-case-checkpoint-menu [data-radix-select-viewport] {
+    scroll-padding-block-start: calc(var(--vq-control-height) + var(--vq-select-option-gap, 2px));
+}
+.vq-case-checkpoint-menu :where([data-radix-select-viewport] > .vq-select-item:first-child) {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background-color: var(--vq-dropdown-surface);
+    box-shadow: 0 2px 0 var(--vq-dropdown-surface);
+}
 
 .vq-case-detail .vq-template-flow {
     min-inline-size: 0;
@@ -686,59 +809,155 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     padding: 12px 16px;
     border-block-end: 1px solid var(--vq-border);
 }
+.vq-editor-choice,
+.vq-editor-choice > .vq-select-trigger {
+    min-inline-size: 0;
+    inline-size: 100%;
+}
+.vq-case-step-item-fields > .vq-check {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 6px;
+    align-self: start;
+    padding-block-start: 4px;
+}
+.vq-case-step-item-fields > .vq-check > .vq-choice {
+    grid-area: 1 / 1;
+}
+.vq-case-step-item-fields > .vq-check > .vq-field-hint {
+    grid-column: 1 / -1;
+    white-space: normal;
+}
 .vq-case-step-item-fields {
     margin: 0;
+    align-items: start;
 }
 .vq-case-step-item-fields > .vq-resource-draft-field > fieldset,
 .vq-environment-fields .vq-case-basics > .vq-resource-draft-field > fieldset {
     min-inline-size: 0;
     grid-column: 1 / -1;
 }
-.vq-environment-fields > button,
-.vq-environment-fields .vq-section > button {
-    justify-self: end;
+.vq-fixture-form {
+    grid-template-columns: minmax(0, 1fr);
+}
+.vq-fixture-endpoints,
+.vq-schema-tools:has([data-resource-inline-json]) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.vq-fixture-endpoints > [data-resource-field$=".path"] > .vq-field {
+    grid-column: span 2;
+}
+:is(.vq-fixture-form, .vq-environment-fields) > .vq-section > .vq-resource-list-heading {
+    margin-inline: -16px;
+    margin-block-end: calc(8px + var(--vq-section-heading-extra-space));
+    padding: 5px 16px;
+    border-block-end: 1px solid var(--vq-border);
+}
+:is(.vq-fixture-form, .vq-environment-fields) .vq-resource-list-heading > h3 {
+    margin: 0;
 }
 .vq-schema-tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 14px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto auto;
+    gap: 4px 14px;
+}
+.vq-schema-tools > .vq-schema-definition {
+    display: grid;
+    grid-area: 1 / 2 / 4 / -1;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+}
+.vq-schema-tools > .vq-schema-definition > .vq-field {
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
+}
+.vq-schema-tools > .vq-schema-definition > .vq-field + .vq-field {
+    grid-column: 2 / -1;
+}
+.vq-schema-tools:not(:last-child) {
     margin-block-end: 12px;
 }
 .vq-schema-tools > .vq-resource-draft-field > .vq-field {
-    width: min(40%, 280px);
+    grid-area: 1 / 1 / 4;
+    grid-template-rows: subgrid;
 }
-.vq-schema-tools > button:last-child {
-    margin-inline-start: auto;
+.vq-schema-tools > .vq-check:has(> .vq-choice) {
+    display: grid;
+    justify-self: start;
+    grid-area: 2 / 2 / 4;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: subgrid;
+    gap: 4px 6px;
 }
-.vq-schema-tools .vq-check {
-    flex-wrap: wrap;
-    min-height: var(--vq-control-height, 36px);
+.vq-schema-tools .vq-check > .vq-choice {
+    grid-area: 1 / 1;
 }
 .vq-schema-tools .vq-check .vq-field-hint {
-    flex-basis: 100%;
+    grid-column: 1 / -1;
+}
+:is(.vq-schema-tools, .vq-schema-required) small.vq-field-hint {
+    margin-block-start: 0;
 }
 .vq-schema-required {
     justify-items: center;
+    grid-template-rows: var(--vq-control-height, 36px) auto;
 }
 .vq-schema-definition .vq-field-hint {
     white-space: normal;
 }
-.vq-schema-definition,
-.vq-schema-items {
+.vq-case-declaration-table:has(.vq-schema-definition) :is(th, td):nth-child(3) {
+    text-align: center;
+}
+:root .vq-case-declaration-table:has(.vq-schema-definition) > tbody > tr > td {
+    padding-block: 8px;
+    vertical-align: top;
+}
+/* Keep row numbers level with the controls above their hints. */
+.vq-case-declaration-table:has(.vq-schema-definition) > tbody > tr > .vq-table-row-number {
+    line-height: var(--vq-control-height, 36px);
+}
+:root .vq-case-declaration-table:has(.vq-schema-definition) :is(tbody, tfoot) .vq-choice {
+    display: block;
+    margin: 10px auto 0;
+}
+:root .vq-case-declaration-table:has(.vq-schema-definition) > tbody > tr > td > .vq-resource-row-action {
     display: grid;
-    grid-template-columns: minmax(0, 115px) minmax(0, 1fr);
+    margin: 2px 0 0 auto;
+}
+.vq-fixture-form .vq-case-declaration-type-column {
+    inline-size: var(--vq-table-column-min-width);
+}
+.vq-fixture-form
+    .vq-case-declaration-table:has([data-resource-inline-json])
+    col:has(+ .vq-case-declaration-type-column) {
+    inline-size: 30%;
+}
+.vq-case-declaration-table:has([data-resource-inline-json]) .vq-schema-definition {
+    display: grid;
+    grid-template-columns: clamp(150px, 28%, 200px) minmax(0, 1fr);
     align-items: start;
     gap: 10px;
 }
-.vq-schema-items {
-    align-items: center;
+.vq-typed-field[data-scalar] {
+    grid-template-columns: minmax(104px, 30%) minmax(0, 1fr);
+    column-gap: 10px;
+    align-items: start;
 }
-.vq-case-declaration-table:has(.vq-schema-definition) :is(th, td):nth-child(3) {
-    text-align: center;
-    vertical-align: middle;
+.vq-typed-field[data-scalar] > .vq-field {
+    grid-area: 1 / 1 / 4;
+    grid-template-rows: subgrid;
 }
-.vq-schema-definition .vq-field:only-child {
+.vq-typed-field[data-scalar] > .vq-value {
+    grid-area: 2 / 2 / 4;
+}
+.vq-typed-field[data-scalar] > .vq-value > .vq-case-fixture-boolean {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: 36px auto;
+    gap: 4px 12px;
+}
+.vq-typed-field[data-scalar] > .vq-value > .vq-case-fixture-boolean .vq-field-hint {
     grid-column: 1 / -1;
 }
 .vq-typed-field .vq-field-hint {
@@ -746,15 +965,6 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 }
 .vq-typed-field :is(.vq-select-trigger, .vq-workspace-combobox, input:not(.vq-choice)) {
     inline-size: 100%;
-}
-.vq-sheet .vq-typed-field .vq-fixture-member-table {
-    min-inline-size: 0;
-}
-.vq-sheet .vq-typed-field .vq-fixture-member-name {
-    inline-size: 24%;
-}
-.vq-sheet .vq-typed-field .vq-fixture-member-type {
-    inline-size: 76px;
 }
 .vq-sheet .vq-typed-field .vq-case-fixture-boolean {
     flex-wrap: wrap;

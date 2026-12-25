@@ -12,19 +12,7 @@ import { ResourceSelectField, ResourceSelectItem } from "../ResourceSelect";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { AssertionV1, DatasetQuery } from "@veriq/contracts";
 import { Field, List, VersionField, useValue, useSet, type VersionOption, type PageReferenceScope } from "../fields";
-const assertionTypes = [
-    "ui",
-    "url",
-    "request",
-    "httpStatus",
-    "requestField",
-    "responseField",
-    "responseSchema",
-    "eventually",
-    "duration",
-    "requestCount",
-    "template",
-];
+import { assertionTypes, assertionSeverities } from "./choices";
 const networkAssertionTypes = new Set([
     "request",
     "httpStatus",
@@ -347,7 +335,7 @@ export function AssertionFields({
                 name={`${path}.severity`}
                 label={tx("严重性 / Severity")}
                 hint={tx("Assertion severity hint")}
-                options={["BLOCK", "CONTINUE_FAIL", "WARN"]}
+                options={assertionSeverities}
             />
             <Field
                 name={`${path}.expectedSource`}
@@ -369,7 +357,12 @@ export function AssertionFields({
                         kind="ASSERTION"
                         versions={versions}
                     />
-                    <JsonField name={`${path}.parameters`} label={tx("模板实参 / Template bindings")} allowBinding />
+                    <JsonField
+                        name={`${path}.parameters`}
+                        label={tx("模板实参 / Template bindings")}
+                        hint={tx("Template bindings hint")}
+                        allowBinding
+                    />
                 </>
             ) : (
                 <>
@@ -434,7 +427,7 @@ export function AssertionFields({
                                               "c observer reference resolved" +
                                               " in caller scope.",
                                       )
-                                    : undefined
+                                    : tx("Network source hint")
                             }
                             showUnlistedValue={!!sourcePages}
                             choice={
@@ -454,18 +447,28 @@ export function AssertionFields({
                         />
                     )}
                     {["requestField", "responseField", "eventually"].includes(type) && (
-                        <Field name={`${path}.pointer`} label="JSON Pointer (RFC6901)" />
+                        <Field name={`${path}.pointer`} label="JSON Pointer (RFC6901)" hint={tx("JSON pointer hint")} />
                     )}
                     {type === "eventually" && (
                         <>
-                            <Field name={`${path}.query.path`} label={tx("只读 GET 路径 / Read-only query path")} />
+                            <Field
+                                name={`${path}.query.path`}
+                                label={tx("只读 GET 路径 / Read-only query path")}
+                                hint={tx("Polling path hint")}
+                            />
                             <JsonField
                                 name={`${path}.query.query`}
+                                hint={tx("Request query hint")}
                                 label={tx("查询参数 / Query parameters")}
                                 allowBinding
                             />
-                            <Field name={`${path}.intervalMs`} label={tx("轮询间隔 ms / Interval")} number optional />
-                            <small>{tx("GET 只读轮询，不重放写操作 / Read-only polling")}</small>
+                            <Field
+                                name={`${path}.intervalMs`}
+                                label={tx("轮询间隔 ms / Interval")}
+                                hint={tx("Polling interval hint")}
+                                number
+                                optional
+                            />
                         </>
                     )}
                     {type !== "responseSchema" && (
@@ -530,6 +533,9 @@ export function AssertionFields({
                                 type === "responseSchema"
                                     ? tx("预期 JSON Schema / Expected schema")
                                     : tx("预期值 / Expected value")
+                            }
+                            hint={
+                                type === "responseSchema" ? tx("Response schema hint") : tx("Assertion expected hint")
                             }
                             allowBinding={type !== "responseSchema"}
                         />

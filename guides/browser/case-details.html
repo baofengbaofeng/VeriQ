@@ -16,31 +16,55 @@
                 <dt>Case settings and dependencies</dt>
                 <dd>
                     Set Case key, Title, Case kind and Business role. Pin a Catalog version and, when needed, a Fixture
-                    version or Dataset version. Dataset bindings provide named dataset versions to the case.
-                    When you change a named dataset version in a case, wait for its details to load before saving,
-                    validating or publishing the draft.
+                    version or Dataset version. Under Named datasets, enter a new alias, select a dataset version and choose Add alias. When you
+                    change a named dataset version in a case, wait for its details to load before saving, validating or
+                    publishing the draft.
                 </dd>
                 <dt>Steps and inputs</dt>
                 <dd>
                     Order the actions and add before or after assertions, observers and extractions where appropriate.
-                    Initial variable declarations define types, with values supplied at execution. A write case can
-                    declare a Persistence checkpoint.
+                    Initial variable declarations define types, with values supplied at execution. Use the plus button
+                    to add a step. Choose <strong>No persistence checkpoint</strong> to clear the draft selection. A
+                    write case requires a valid checkpoint before publication. A read case can leave it unset.
                 </dd>
                 <dt>Versions and Settings &amp; references</dt>
                 <dd>
-                    Compare published versions with the draft. Under Settings &amp; references, open Reference impact
-                    to filter consumers by kind and status.
+                    Compare published versions with the draft. Under Settings &amp; references, open Reference impact to
+                    filter consumers by kind and status.
                 </dd>
             </dl>
             <p>
-                Edit steps in the side drawer. Save each assertion, observer or extraction in its dialog before
-                saving the step. For fixture inputs and step values, choose <code>json</code> for a nested property
-                or item and enter an object or array such as <code>[{"id":1}]</code>. Correct invalid JSON before
-                saving.
+                Edit steps in the side drawer. Save each assertion, observer or extraction in its dialog before saving
+                the step. For fixture inputs and step values, choose <code>json</code> for a nested property or item and
+                enter an object or array such as <code>[{"id":1}]</code>. Correct invalid JSON before saving.
+            </p>
+            <h2>Action parameters</h2>
+            <p>
+                In Step configuration, choose Navigate for an origin-relative path, API request for request settings or
+                Upload file for a target and files. For an upload, select up to 10 nonempty files. Each
+                file can be up to 10 MiB with a name of up to 200 characters. Wait for the upload to
+                finish. Preview or remove files before saving the step. Removing a file here only
+                removes its reference. The case and its flows together can use up to 10 distinct file
+                versions.
+            </p>
+            <p>
+                Save each assertion, observer or extraction in its dialog. Check the before and after assertion lists
+                separately, save the step in the drawer, then save the draft.
+            </p>
+            <h2>From source edits to a published version</h2>
+            <p>
+                In the JSON tab, choose Apply JSON to use your changes or Discard JSON changes to return to the form
+                data. Save the draft before publishing. Under Settings &amp; references, check
+                Reference impact before renaming or archiving a resource in Resource settings.
+            </p>
+            <p>
+                Under Versions, use Immutable versions and diff to compare content. To inspect generated code, choose
+                Actual generated JavaScript (read only), select the base version and open a file with
+                View source. Close the drawer to return to the file list.
             </p>
             <h2>Example and steps</h2>
             <p>
-                For <code>employee_form_smoke</code>, use Title <strong>Employee form smoke check</strong>, Case kind
+                For <code>EMPLOYEE_FORM_SMOKE</code>, use Title <strong>Employee form smoke check</strong>, Case kind
                 <code>READ</code> and Business role <code>editor</code> for the sample environment. Select a published
                 catalog with the element <code>employee.form.name</code>.
             </p>
@@ -50,15 +74,14 @@
                     <strong>Catalog version</strong>.
                 </li>
                 <li>
-                    Set Step ID <code>open</code>, Action <code>goto</code> and Origin-relative path <code>/</code>. Add
+                    Set Step ID <code>open</code>, Action <strong>Navigate</strong> and Origin-relative path <code>/</code>. Add
                     an after assertion of type <code>ui</code> with Target <code>employee.form.name</code>, Operator
                     <code>visible</code>, Expected checked, Severity <code>BLOCK</code> and Expected source
                     <code>EMP-DIR-01</code>.
                 </li>
                 <li>
                     Choose <strong>Save draft</strong>, then <strong>Publish version</strong>. Publication runs
-                    validation automatically. Confirm the published entry under
-                    <strong>Versions</strong>.
+                    validation automatically. Confirm the published entry under <strong>Versions</strong>.
                 </li>
             </ol>
             <h2>Result and impact</h2>
@@ -75,26 +98,39 @@
             <dl>
                 <dt>用例设置和依赖</dt>
                 <dd>
-                    填写用例 Key、标题、读写类型和业务角色。固定元素目录版本，按需选择 Fixture
-                    版本和数据集版本。可通过数据集绑定为用例提供带别名的数据集版本。
+                    填写用例 Key、标题、读写类型和业务角色。固定元素目录版本，按需选择夹具版本和数据集版本。
+                    在「命名数据集」中填写新数据集别名，选择命名数据集版本，再点击「添加别名」。
                     更换用例中绑定的数据集版本后，请等待版本详情加载完成，再保存、校验或发布草稿。
                 </dd>
                 <dt>步骤与输入</dt>
                 <dd>
                     排列动作顺序，按需添加前置、后置断言、观测或提取。初始变量仅声明类型，实际值在执行时提供。
-                    写用例还可设置持久化检查点。
+                    点击加号新增步骤。编辑草稿时，选择<strong>不设置持久化检查点</strong>可清除原选择。
+                    写入用例发布前必须设置有效的检查点，读取用例可不设置。
                 </dd>
                 <dt>版本和设置与引用</dt>
                 <dd>查看已发布版本并与草稿比较。在设置与引用下打开引用影响，按类型和状态筛选引用方。</dd>
             </dl>
             <p>
                 在右侧抽屉中编辑步骤。先在弹窗中保存断言、监听器或变量提取，再保存步骤。
-                夹具输入和步骤参数中的属性或数组元素需要嵌套时，选 <code>json</code>，直接输入对象或数组，
-                例如 <code>[{"id":1}]</code>。请修正无效的 JSON 后再保存。
+                夹具输入和步骤参数中的属性或数组元素需要嵌套时，选 <code>json</code>，直接输入对象或数组， 例如
+                <code>[{"id":1}]</code>。请修正无效的 JSON 后再保存。
             </p>
+            <h2>按动作填写参数</h2>
+            <p>
+                在「步骤配置」中选择「打开页面」后填写相对路径，选择「发送请求」后配置请求，选择「上传文件」后指定目标和文件。
+                最多选 10 个非空文件，每个不超过 10 MiB，文件名不超过 200 个字符。
+                等待上传完成，预览或移除文件后再保存步骤。
+                移除只会取消本步骤的引用。
+                一个用例及其调用的流程合计最多使用 10 个不同文件版本。
+            </p>
+            <p>在各自的弹窗内保存断言、监听器或提取配置。分别核对前置和后置断言，在抽屉中保存步骤，再保存草稿。</p>
+            <h2>从源码修改到版本核对</h2>
+            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
             <h2>填写示例与操作步骤</h2>
             <p>
-                以 <code>employee_form_smoke</code> 为例。标题填<strong>员工表单冒烟检查</strong>，读写类型选
+                以 <code>EMPLOYEE_FORM_SMOKE</code> 为例。标题填<strong>员工表单冒烟检查</strong>，读写类型选
                 <code>READ</code>，为示例环境填写业务角色 <code>editor</code>。准备包含
                 <code>employee.form.name</code> 的已发布元素目录。
             </p>
@@ -103,7 +139,7 @@
                     在<strong>内容（表单）</strong>填写示例字段，在<strong>元素目录版本</strong>中选择已发布的目录。
                 </li>
                 <li>
-                    步骤 ID 填 <code>open</code>，动作选 <code>goto</code>，相对路径填 <code>/</code>。添加
+                    步骤 ID 填 <code>open</code>，动作选 <strong>打开页面</strong>，相对路径填 <code>/</code>。添加
                     <code>ui</code> 类型的后置断言，元素 Key 为 <code>employee.form.name</code>，运算符选
                     <code>visible</code>，勾选预期，严重性选 <code>BLOCK</code>，预期依据填 <code>EMP-DIR-01</code>。
                 </li>

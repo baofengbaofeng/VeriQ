@@ -25,7 +25,8 @@ import { useDisplayTimeZone, useTableTimestamp } from "../i18n/display-time-zone
 import type { TableExportColumns } from "./table-export";
 import type { TableExportSource } from "../lib/page-query";
 import { SortMenu, type TableSort } from "./table-sort";
-import { Button, ButtonPath } from "./Button";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, X, type LucideIcon } from "lucide-react";
+import { Button, ButtonPath, IconButton } from "./Button";
 import { TableResetButton } from "./TableFilters";
 import { Select, SelectItem } from "./Select";
 import { Spinner } from "./Spinner";
@@ -40,6 +41,7 @@ type PaginationView = { page: number; pageCount: number; setPage: (page: number)
  * shell handles only the visible rows of the current page and the interaction controls, and never infers the full set.
  */
 export type TableDataView<Row> = PaginationView & {
+    unpaged?: boolean;
     rows: readonly Row[];
     exportSource?: TableExportSource<Row> | undefined;
     search: string;
@@ -132,21 +134,32 @@ export function Table({
         const align = () => {
             const header = element.tHead?.rows;
             if (!header || header.length !== 1) return;
-            const columns = new Set<number>();
+            const columns = new Map<number, "start" | "center">();
             const rows = Array.from(element.rows);
             for (const row of rows) {
                 for (const cell of row.cells) {
+                    const index = cell.cellIndex;
                     if (cell.colSpan !== 1 || cell.classList.contains("vq-table-action-column")) continue;
-                    if (
-                        cell.matches(".vq-table-center,[data-vq-number],[data-column-id=status]") ||
-                        cell.querySelector(".vq-state, [data-slot=badge]")
-                    )
-                        columns.add(cell.cellIndex);
+                    // Keep the header and all rows aligned. Known group columns stay left even on sparse pages.
+                    if (columns.get(index) === "start") continue;
+                    const badges = Array.from(cell.querySelectorAll(".vq-state, [data-slot=badge]")).filter(
+                        (badge) => badge.closest("table") === element,
+                    );
+                    if (cell.classList.contains("vq-table-start") || badges.length > 1) {
+                        columns.set(index, "start");
+                    } else if (
+                        badges.length ||
+                        cell.matches(".vq-table-center,[data-vq-number],[data-column-id=status]")
+                    ) {
+                        columns.set(index, "center");
+                    }
                 }
             }
             for (const row of rows) {
                 for (const cell of row.cells) {
-                    cell.toggleAttribute("data-vq-center", cell.colSpan === 1 && columns.has(cell.cellIndex));
+                    const alignment = cell.colSpan === 1 ? columns.get(cell.cellIndex) : undefined;
+                    cell.toggleAttribute("data-vq-center", alignment === "center");
+                    cell.toggleAttribute("data-vq-start", alignment === "start");
                 }
             }
         };
@@ -337,6 +350,7 @@ export function DataTable<Row>({
     view,
     searchLabel,
     searchMaxLength = 254,
+    compactControls = false,
     exportColumns,
     exportAllowed = true,
     actionTone = "secondary",
@@ -353,6 +367,7 @@ export function DataTable<Row>({
     view?: TableDataView<Row>;
     searchLabel?: string;
     searchMaxLength?: number;
+    compactControls?: boolean;
     exportColumns?: TableExportColumns<Row>;
     exportAllowed?: boolean;
     actionTone?: "secondary" | "ghost";
@@ -392,8 +407,22 @@ export function DataTable<Row>({
         last: format.format(end),
         count: count === undefined ? undefined : format.format(count),
     };
+    const range = tx(count === undefined ? "Showing {{first}} to {{last}}" : "Table showing filtered entries", summary);
+    const visibleRange = start === end ? summary.first : `${summary.first}–${summary.last}`;
+    const compactRange =
+        count === undefined
+            ? visibleRange
+            : count > 9999
+              ? tx("Table total entries", summary)
+              : `${visibleRange} / ${summary.count}`;
     const search = searchLabel && (
-        <TableSearch label={searchLabel} value={view.search} onChange={view.setSearch} maxLength={searchMaxLength} />
+        <TableSearch
+            label={searchLabel}
+            value={view.search}
+            onChange={view.setSearch}
+            maxLength={searchMaxLength}
+            clearable={compactControls}
+        />
     );
     const size = (
         <div className="vq-data-table-size">
@@ -418,12 +447,13 @@ export function DataTable<Row>({
         </div>
     );
     return (
-        <div className="vq-data-table">
+        <div className="vq-data-table" data-compact-controls={compactControls || undefined}>
             <div className="vq-data-table-toolbar">
-                {size}
+                {!view.unpaged && size}
                 <div className="vq-data-table-controls">
                     {search}
-                    {beforeDownload ?? (searchLabel && <TableResetButton onReset={() => view.setSearch("")} />)}
+                    {beforeDownload ??
+                        (!compactControls && searchLabel && <TableResetButton onReset={() => view.setSearch("")} />)}
                     {view.sort && <SortMenu sort={view.sort} />}
                     {exportColumns && (
                         <TableDownload
@@ -447,20 +477,27 @@ export function DataTable<Row>({
             </div>
             {filters && <div className="vq-data-table-filters">{filters}</div>}
             {children}
-            <div className="vq-data-table-footer">
-                <span className="vq-data-table-count" aria-live="polite">
-                    {tx(
-                        count === undefined ? "Showing {{first}} to {{last}}" : "Table showing filtered entries",
-                        summary,
-                    )}
-                </span>
-                <TablePagination
-                    view={view}
-                    label={paginationLabel ?? label}
-                    busy={busy}
-                    transparent={actionTone === "ghost"}
-                />
-            </div>
+            {!view.unpaged && (
+                <div className="vq-data-table-footer">
+                    <span className="vq-data-table-count" aria-live="polite">
+                        {compactControls ? (
+                            <>
+                                <span className="vq-visually-hidden">{range}</span>
+                                <span aria-hidden="true">{compactRange}</span>
+                            </>
+                        ) : (
+                            range
+                        )}
+                    </span>
+                    <TablePagination
+                        view={view}
+                        label={paginationLabel ?? label}
+                        busy={busy}
+                        compact={compactControls}
+                        transparent={actionTone === "ghost"}
+                    />
+                </div>
+            )}
         </div>
     );
 }
@@ -499,27 +536,34 @@ export function TableBody({
 }
 
 /**
- * The search field uses the caller-provided field description as its accessible name and reuses the console search
- * icon and input styling, so multi-table pages can distinguish their search fields.
+ * The label names the search field independently of its decorative icon.
  */
 export function TableSearch({
     label,
+    icon,
     value,
     onChange,
     maxLength,
+    clearable = false,
 }: {
     label: string;
+    icon?: ReactElement;
     value: string;
     onChange: (value: string) => void;
     maxLength?: number;
+    clearable?: boolean;
 }) {
+    const input = useRef<HTMLInputElement>(null);
     return (
         <div className="vq-user-search">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-                <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            {icon ?? (
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
+                    <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+            )}
             <input
+                ref={input}
                 type="search"
                 aria-label={label}
                 placeholder={label}
@@ -527,6 +571,19 @@ export function TableSearch({
                 maxLength={maxLength}
                 onChange={(event) => onChange(event.currentTarget.value)}
             />
+            {clearable && value && (
+                <IconButton
+                    tone="ghost"
+                    aria-label={tx("Clear search")}
+                    tooltip={tx("Clear search")}
+                    onClick={() => {
+                        onChange("");
+                        input.current?.focus();
+                    }}
+                >
+                    <X size={14} aria-hidden="true" />
+                </IconButton>
+            )}
         </div>
     );
 }
@@ -539,23 +596,39 @@ export function TablePagination({
     label,
     busy = false,
     transparent = false,
+    compact = false,
 }: {
     view: PaginationView;
     label: string;
     busy?: boolean;
     transparent?: boolean;
+    compact?: boolean;
 }) {
     useAppLocale();
-    const first = Math.max(1, Math.min(page - 2, pageCount - 4));
-    const pages = Array.from({ length: Math.min(pageCount, first + 4) - first + 1 }, (_, index) => first + index);
+    const radius = compact ? 1 : 2;
+    const first = Math.max(1, Math.min(page - radius, pageCount - 2 * radius));
+    const pages = Array.from({ length: Math.min(pageCount, 2 * radius + 1) }, (_, index) => first + index);
+    function navigationButton(name: string, Icon: LucideIcon, target: number, disabled: boolean) {
+        return compact ? (
+            <IconButton
+                tone="ghost"
+                aria-label={name}
+                tooltip={name}
+                disabled={busy || disabled}
+                onClick={() => setPage(target)}
+            >
+                <Icon size={16} aria-hidden="true" />
+            </IconButton>
+        ) : (
+            <button type="button" disabled={busy || disabled} onClick={() => setPage(target)}>
+                {name}
+            </button>
+        );
+    }
     return (
         <nav className={transparent ? "vq-pagination vq-pagination-transparent" : "vq-pagination"} aria-label={label}>
-            <button type="button" disabled={busy || page <= 1} onClick={() => setPage(1)}>
-                {tx("First page")}
-            </button>
-            <button type="button" disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>
-                {tx("Previous")}
-            </button>
+            {navigationButton(tx("First page"), ChevronsLeft, 1, page <= 1)}
+            {navigationButton(tx("Previous"), ChevronLeft, page - 1, page <= 1)}
             {pages.map((number) => (
                 <button
                     key={number}
@@ -568,12 +641,8 @@ export function TablePagination({
                     {number}
                 </button>
             ))}
-            <button type="button" disabled={busy || page >= pageCount} onClick={() => setPage(page + 1)}>
-                {tx("Next")}
-            </button>
-            <button type="button" disabled={busy || page >= pageCount} onClick={() => setPage(pageCount)}>
-                {tx("Last page")}
-            </button>
+            {navigationButton(tx("Next"), ChevronRight, page + 1, page >= pageCount)}
+            {navigationButton(tx("Last page"), ChevronsRight, pageCount, page >= pageCount)}
         </nav>
     );
 }

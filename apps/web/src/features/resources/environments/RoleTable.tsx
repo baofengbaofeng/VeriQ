@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { EnvironmentRoleV1 } from "@veriq/contracts";
 import { Button, DialogActions, Section, UuidText } from "@veriq/ui";
-import { IconButton } from "../../../components";
+import { IconButton, AddIcon } from "../../../components/Button";
 import { FormDialog } from "../../../components/FormDialog";
 import { DataTable, Table, TableBody, TableViewport, TableStateCell } from "../../../components/table-view";
 import { TableActionCell, TableActionHeader, RowActions } from "../../../components/TableActions";
@@ -60,13 +60,15 @@ export function RoleTable({
                         <>
                             {settings}
                             {!readOnly && (
-                                <Button
-                                    tone="secondary"
+                                <IconButton
+                                    tone="ghost"
+                                    aria-label={tx("Add environment role")}
+                                    tooltip={tx("Add environment role")}
                                     disabled={busy || table.busy}
                                     onClick={() => edit(roles.length)}
                                 >
-                                    ＋ {tx("Add environment role")}
-                                </Button>
+                                    <AddIcon />
+                                </IconButton>
                             )}
                         </>
                     }

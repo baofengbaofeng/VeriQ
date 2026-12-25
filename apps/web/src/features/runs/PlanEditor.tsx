@@ -1,3 +1,4 @@
+import { versionSummary } from "../../components/OptionSummary";
 import type { Workspace } from "../workspaces/adapters";
 import { PlanDeviceTable, RequiredChoices } from "./PlanChoices";
 import { DialogActions } from "@veriq/ui";
@@ -125,11 +126,14 @@ function VersionSelector({
                     required
                     rowId={(row) => row.id}
                     rowLabel={(row) => `v${row.versionNo}`}
+                    columnHeaders={[tx("Version"), tx("Version ID")]}
+                    selectionSummary={versionSummary}
                     rowColumns={(row) => [`v${row.versionNo}`, row.id]}
                     rowTooltip={(row) => `v${row.versionNo} · ${row.id}`}
                     placeholder={versionPrompt}
                     toggleLabel={versionLabel}
                     loadingLabel={tx("Loading versions…")}
+                    fallbackColumns={selectedVersion ? [`v${selectedVersion.versionNo}`, value] : undefined}
                     fallbackLabel={selectedVersion ? `v${selectedVersion.versionNo}` : value || versionPrompt}
                     emptyLabel={tx("No published versions available.")}
                     emptyOption={value ? { label: versionPrompt, when: "unfiltered-with-results" } : undefined}

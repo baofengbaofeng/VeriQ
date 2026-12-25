@@ -1,5 +1,5 @@
 import type { PlatformComponents } from "@veriq/contracts";
-import { pageQueryString, type PageQuery } from "../../../lib/page-query";
+import { pageQueryString, type PageQuery, type CollectionQuery } from "../../../lib/page-query";
 import { request } from "../../../transport/api";
 
 type Schemas = PlatformComponents["schemas"];
@@ -27,12 +27,16 @@ export type ManualFilters = {
     to: string;
 };
 
+type ManualListQuery = PageQuery &
+    Pick<ManualFilters, "assignees" | "states"> &
+    Pick<CollectionQuery<"/api/v1/workspaces/{workspaceId}/manual-tests">, "fromAt" | "toAt">;
+
 export const manualTestId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$(?![\s\S])/i;
 
 export function manualTestsApi(workspaceId: string) {
     const root = `/workspaces/${workspaceId}/manual-tests`;
     return {
-        list: ({ assignees, states, ...params }: PageQuery & ManualFilters, signal: AbortSignal) =>
+        list: ({ assignees, states, ...params }: ManualListQuery, signal: AbortSignal) =>
             request<Schemas["ManualExecutionPageEnvelope"]["data"]>(
                 root +
                     pageQueryString({

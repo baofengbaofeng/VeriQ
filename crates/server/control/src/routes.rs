@@ -66,6 +66,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["notifications", "read-all"] => "/api/v1/notifications/read-all",
         ["notifications", "agent-seen"] => "/api/v1/notifications/agent-seen",
         ["notifications", "stream"] => "/api/v1/notifications/stream",
+        ["admin", "config"] => "/api/v1/admin/config",
         ["runtime", "enrollments", "service"] => "/api/v1/runtime/enrollments/service",
         ["runtime", "enrollments"] => "/api/v1/runtime/enrollments",
         ["runtime", "enrollments", "inspect"] => "/api/v1/runtime/enrollments/inspect",
@@ -130,6 +131,8 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "publications"] => "/api/v1/workspaces/{id}/publications",
         ["workspaces", _, "compilations"] => "/api/v1/workspaces/{id}/compilations",
         ["workspaces", _, "execution-plans"] => "/api/v1/workspaces/{id}/execution-plans",
+        ["workspaces", _, "step-files"] => "/api/v1/workspaces/{id}/step-files",
+        ["workspaces", _, "attachment-library"] => "/api/v1/workspaces/{id}/attachment-library",
         ["workspaces", _, "draft-trials"] => "/api/v1/workspaces/{id}/draft-trials",
         ["workspaces", _, "runs"] => "/api/v1/workspaces/{id}/runs",
         ["workspaces", _, "manual-tests"] => "/api/v1/workspaces/{id}/manual-tests",
@@ -155,6 +158,9 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "ai", "context"] => "/api/v1/workspaces/{id}/ai/context",
         ["workspaces", _, "agent", "settings"] => "/api/v1/workspaces/{id}/agent/settings",
         ["workspaces", _, "agent", "sessions"] => "/api/v1/workspaces/{id}/agent/sessions",
+        ["workspaces", _, "resources", "http-connections"] => {
+            "/api/v1/workspaces/{id}/resources/http-connections"
+        }
         ["workspaces", _, "resources", "dataset-copies"] => {
             "/api/v1/workspaces/{id}/resources/dataset-copies"
         }
@@ -170,6 +176,7 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["runtime", "attempts", _, "complete"] => "/api/v1/runtime/attempts/{id}/complete",
         ["runtime", "attempts", _, "reconcile"] => "/api/v1/runtime/attempts/{id}/reconcile",
         ["runtime", "attempts", _, "credentials"] => "/api/v1/runtime/attempts/{id}/credentials",
+        ["runtime", "attempts", _, "step-files"] => "/api/v1/runtime/attempts/{id}/step-files",
         ["runtime", "attempts", _, "datasets"] => "/api/v1/runtime/attempts/{id}/datasets",
         ["reports", _, "artifacts", _] => "/api/v1/reports/{id}/artifacts/{value}",
         ["workspaces", _, "attachment-uploads", _] => {
@@ -251,6 +258,25 @@ pub(super) fn route_label(parts: &[&str]) -> &'static str {
         ["workspaces", _, "execution-plans", _] => "/api/v1/workspaces/{id}/execution-plans/{id}",
         ["workspaces", _, "execution-plans", _, "matrix-preview"] => {
             "/api/v1/workspaces/{id}/execution-plans/{id}/matrix-preview"
+        }
+        ["workspaces", _, "attachment-library", _, "versions"] => {
+            "/api/v1/workspaces/{id}/attachment-library/{id}/versions"
+        }
+        ["workspaces", _, "attachment-library", _, "references"] => {
+            "/api/v1/workspaces/{id}/attachment-library/{id}/references"
+        }
+        ["workspaces", _, "attachment-library", _, "content"] => {
+            "/api/v1/workspaces/{id}/attachment-library/{id}/content"
+        }
+        ["workspaces", _, "attachment-library", _] => {
+            "/api/v1/workspaces/{id}/attachment-library/{id}"
+        }
+        ["workspaces", _, "step-files", _] => "/api/v1/workspaces/{id}/step-files/{id}",
+        ["workspaces", _, "execution-plans", _, "step-files"] => {
+            "/api/v1/workspaces/{id}/execution-plans/{id}/step-files"
+        }
+        ["workspaces", _, "runs", _, "step-files"] => {
+            "/api/v1/workspaces/{id}/runs/{id}/step-files"
         }
         ["workspaces", _, "execution-plans", _, "trigger"] => {
             "/api/v1/workspaces/{id}/execution-plans/{id}/trigger"
@@ -524,6 +550,11 @@ pub(super) fn permission_key(method: &str, parts: &[&str]) -> Option<&'static st
             "POST" => Some("POST /api/v1/notifications/stream"),
             _ => None,
         },
+        ["admin", "config"] => match method {
+            "GET" => Some("GET /api/v1/admin/config"),
+            "POST" => Some("POST /api/v1/admin/config"),
+            _ => None,
+        },
         ["runtime", "enrollments", "service"] => match method {
             "POST" => Some("POST /api/v1/runtime/enrollments/service"),
             _ => None,
@@ -746,6 +777,15 @@ pub(super) fn permission_key(method: &str, parts: &[&str]) -> Option<&'static st
             "POST" => Some("POST /api/v1/workspaces/{id}/execution-plans"),
             _ => None,
         },
+        ["workspaces", _, "step-files"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/step-files"),
+            _ => None,
+        },
+        ["workspaces", _, "attachment-library"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/attachment-library"),
+            "GET" => Some("GET /api/v1/workspaces/{id}/attachment-library"),
+            _ => None,
+        },
         ["workspaces", _, "draft-trials"] => match method {
             "POST" => Some("POST /api/v1/workspaces/{id}/draft-trials"),
             _ => None,
@@ -824,6 +864,10 @@ pub(super) fn permission_key(method: &str, parts: &[&str]) -> Option<&'static st
             "POST" => Some("POST /api/v1/workspaces/{id}/agent/sessions"),
             _ => None,
         },
+        ["workspaces", _, "resources", "http-connections"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/resources/http-connections"),
+            _ => None,
+        },
         ["workspaces", _, "resources", "dataset-copies"] => match method {
             "GET" => Some("GET /api/v1/workspaces/{id}/resources/dataset-copies"),
             "POST" => Some("POST /api/v1/workspaces/{id}/resources/dataset-copies"),
@@ -867,6 +911,10 @@ pub(super) fn permission_key(method: &str, parts: &[&str]) -> Option<&'static st
         },
         ["runtime", "attempts", _, "credentials"] => match method {
             "POST" => Some("POST /api/v1/runtime/attempts/{id}/credentials"),
+            _ => None,
+        },
+        ["runtime", "attempts", _, "step-files"] => match method {
+            "POST" => Some("POST /api/v1/runtime/attempts/{id}/step-files"),
             _ => None,
         },
         ["runtime", "attempts", _, "datasets"] => match method {
@@ -1244,6 +1292,35 @@ pub(super) fn permission_key(method: &str, parts: &[&str]) -> Option<&'static st
         },
         ["workspaces", _, "execution-plans", _, "matrix-preview"] => match method {
             "GET" => Some("GET /api/v1/workspaces/{id}/execution-plans/{id}/matrix-preview"),
+            _ => None,
+        },
+        ["workspaces", _, "attachment-library", _, "versions"] => match method {
+            "POST" => Some("POST /api/v1/workspaces/{id}/attachment-library/{id}/versions"),
+            "GET" => Some("GET /api/v1/workspaces/{id}/attachment-library/{id}/versions"),
+            _ => None,
+        },
+        ["workspaces", _, "attachment-library", _, "references"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/attachment-library/{id}/references"),
+            _ => None,
+        },
+        ["workspaces", _, "attachment-library", _, "content"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/attachment-library/{id}/content"),
+            _ => None,
+        },
+        ["workspaces", _, "attachment-library", _] => match method {
+            "DELETE" => Some("DELETE /api/v1/workspaces/{id}/attachment-library/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "step-files", _] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/step-files/{id}"),
+            _ => None,
+        },
+        ["workspaces", _, "execution-plans", _, "step-files"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/execution-plans/{id}/step-files"),
+            _ => None,
+        },
+        ["workspaces", _, "runs", _, "step-files"] => match method {
+            "GET" => Some("GET /api/v1/workspaces/{id}/runs/{id}/step-files"),
             _ => None,
         },
         ["workspaces", _, "execution-plans", _, "trigger"] => match method {

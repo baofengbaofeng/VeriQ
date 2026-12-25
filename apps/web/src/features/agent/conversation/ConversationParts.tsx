@@ -1,5 +1,6 @@
 import { forwardRef, useContext, useState, useId, type ReactNode, type Ref } from "react";
-import { Avatar, Button, Select, SelectItem } from "../../../components";
+import { MessageSquare, Network, Send, WandSparkles } from "lucide-react";
+import { Avatar, Button, IconButton, Select, SelectItem } from "../../../components";
 import { Spinner } from "../../../components/Spinner";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { tx } from "../../../i18n/locale";
@@ -43,7 +44,6 @@ export function AgentReplyBody({
     error,
     completedId,
     focusRef,
-    exportAllowed,
 }: {
     reply?: string | null | undefined;
     partial?: string | undefined;
@@ -51,7 +51,6 @@ export function AgentReplyBody({
     error?: string | undefined;
     completedId?: string | undefined;
     focusRef?: Ref<HTMLDivElement> | undefined;
-    exportAllowed: boolean;
 }) {
     return (
         <>
@@ -62,7 +61,7 @@ export function AgentReplyBody({
                     ref={focusRef}
                     tabIndex={focusRef ? -1 : undefined}
                 >
-                    <Markdown exportAllowed={exportAllowed}>{reply}</Markdown>
+                    <Markdown>{reply}</Markdown>
                 </div>
             )}
             {running && partial && (
@@ -133,9 +132,20 @@ export function AgentFollowUp({
     disabled: boolean;
     onChange: (mode: FollowUpMode) => void;
 }) {
+    const modes = {
+        AUTO: { icon: WandSparkles, label: tx("Auto follow-up") },
+        SUBAGENT: { icon: Network, label: tx("Delegate follow-up") },
+        MAIN: { icon: MessageSquare, label: tx("Main conversation only") },
+    };
+    const { icon: ModeIcon, label } = modes[value];
+    const name = tx("Run follow-up");
     return (
         <Select
-            aria-label={tx("Run follow-up")}
+            iconTrigger={
+                <IconButton aria-label={name} aria-description={label} tooltip={`${name} · ${label}`}>
+                    <ModeIcon size={16} aria-hidden="true" />
+                </IconButton>
+            }
             appearance="default-dropdown"
             contentClassName="vq-agent-followup-menu"
             escapeClosesSelectOnly
@@ -145,27 +155,26 @@ export function AgentFollowUp({
                 if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT") onChange(mode);
             }}
         >
-            <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
-            <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
-            <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
+            <SelectItem value="AUTO">{modes.AUTO.label}</SelectItem>
+            <SelectItem value="SUBAGENT">{modes.SUBAGENT.label}</SelectItem>
+            <SelectItem value="MAIN">{modes.MAIN.label}</SelectItem>
         </Select>
     );
 }
 
-export function AgentSend({ disabled, labeled }: { disabled: boolean; labeled: boolean }) {
+export function AgentSend({ disabled }: { disabled: boolean }) {
+    const label = tx("Send");
     return (
-        <button type="submit" className="vq-agent-send" disabled={disabled} aria-label={tx("Send")}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path
-                    d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                />
-            </svg>
-            {labeled && tx("Send")}
-        </button>
+        <IconButton
+            type="submit"
+            tone="primary"
+            className="vq-agent-send"
+            disabled={disabled}
+            aria-label={label}
+            tooltip={label}
+        >
+            <Send aria-hidden="true" size={16} />
+        </IconButton>
     );
 }
 
@@ -189,12 +198,12 @@ AgentMessageInput.displayName = "AgentMessageInput";
 export function AgentComposer({
     onSend,
     children,
-    attachments,
+    tools,
     actions,
 }: {
     onSend: () => void;
     children: ReactNode;
-    attachments?: ReactNode;
+    tools?: ReactNode;
     actions: ReactNode;
 }) {
     const Composer = useContext(AgentConversationPresentation)?.Composer ?? KeepElement;
@@ -203,13 +212,15 @@ export function AgentComposer({
             <form
                 className="vq-agent-composer"
                 onSubmit={(event) => {
+                    // Forms in portalled skill dialogs submit independently of the message.
+                    if (event.target !== event.currentTarget) return;
                     event.preventDefault();
                     onSend();
                 }}
             >
                 <div className="vq-agent-composer-fields">{children}</div>
                 <div className="vq-agent-composer-footer">
-                    {attachments}
+                    {tools}
                     <div className="vq-agent-composer-actions">{actions}</div>
                 </div>
             </form>

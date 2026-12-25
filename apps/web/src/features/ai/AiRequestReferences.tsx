@@ -111,7 +111,9 @@ export function AiRequestReferences({
                     }}
                     rowId={(version) => version.id}
                     rowLabel={versionLabel}
+                    columnHeaders={[tx("类型 / Type"), tx("Version"), tx("Name")]}
                     rowColumns={versionColumns}
+                    selectionSummary={([code, version, primary]) => ({ primary, code, version })}
                     value=""
                     placeholder={t("searchVersions")}
                     toggleLabel={t("versions")}
@@ -156,7 +158,9 @@ export function AiRequestReferences({
                     readSelected={resources.resource}
                     rowId={(item) => item.id}
                     rowLabel={caseLabel}
+                    columnHeaders={[tx("Case name"), tx("Key")]}
                     rowColumns={caseColumns}
+                    selectionSummary={([primary, code]) => ({ primary, code })}
                     value={value.resourceId}
                     fallbackLabel={value.resourceId}
                     emptyOption={value.resourceId ? emptyOption : undefined}
@@ -177,10 +181,11 @@ export function AiRequestReferences({
                     {...shared}
                     id={`${fieldPrefix}-run`}
                     queryKey={[...key, "runs"]}
-                    read={(params, request) => reports.list({ ...params, order: "CREATED_DESC" }, request)}
+                    read={(params, request) => reports.list({ ...params, sort: "createdAt:desc" }, request)}
                     readSelected={reports.run}
                     rowId={(run) => run.id}
                     rowLabel={(run) => runColumns(run).join(" · ")}
+                    columnHeaders={[tx("Created at"), tx("Status"), tx("Run ID")]}
                     rowColumns={runColumns}
                     value={value.runId}
                     fallbackLabel={value.runId}

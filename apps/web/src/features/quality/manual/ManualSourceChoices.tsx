@@ -34,6 +34,7 @@ export function ManualSourceChoices({
         disabled,
         loadingLabel: tx("Loading VeriQ…"),
         emptyOption: { label: tx("No linked source"), when: "always" as const },
+        singleLineOptions: true,
         portal: true,
     };
     return (
@@ -49,7 +50,7 @@ export function ManualSourceChoices({
                     queryKey={["workspace", workspaceId, "manual-test-requirements"]}
                     read={(page, requestSignal) =>
                         request<Schemas["RequirementDocumentPageEnvelope"]["data"]>(
-                            paths + pageQueryString({ ...page, parsedOnly: true }),
+                            paths + pageQueryString({ ...page, parseStatuses: "PARSED" }),
                             "GET",
                             undefined,
                             requestSignal,
@@ -64,7 +65,9 @@ export function ManualSourceChoices({
                         )
                     }
                     rowId={(row) => row.documentId}
-                    rowLabel={(row) => `${row.key} v${row.revision} ${row.title ?? row.sourceName}`}
+                    columnHeaders={[tx("Code"), tx("Version"), tx("Title")]}
+                    rowColumns={(row) => [row.key, `V${row.revision}`, row.title ?? row.sourceName]}
+                    selectionSummary={([code, version, primary]) => ({ primary, code, version })}
                     value={documentId}
                     onChange={setDocumentId}
                     fallbackLabel={documentId}
@@ -88,7 +91,9 @@ export function ManualSourceChoices({
                         return version.kind === "CASE" ? version : undefined;
                     }}
                     rowId={(row) => row.id}
-                    rowLabel={(row) => `${row.resourceName} v${row.versionNo}`}
+                    columnHeaders={[tx("Case name"), tx("Version")]}
+                    rowColumns={(row) => [row.resourceName, `V${row.versionNo}`]}
+                    selectionSummary={([primary, version]) => ({ primary, version })}
                     value={caseVersionId}
                     onChange={setCaseVersionId}
                     fallbackLabel={caseVersionId}

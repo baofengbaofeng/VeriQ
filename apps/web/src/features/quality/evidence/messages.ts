@@ -31,21 +31,29 @@ export const qualityEvidenceMessages = {
     "No matching evidence rows.": ["没有匹配的证据行。", "No matching evidence rows."],
     "The recorded result was truncated.": ["记录的结果已截断。", "The recorded result was truncated."],
     "Snapshot ID": ["快照 ID", "Snapshot ID"],
-    "Database result": ["数据库核验结果", "Database result"],
+    "Evidence confirmed": ["符合预期", "Confirmed"],
+    "Evidence mismatch": ["与预期不一致", "Mismatch"],
+    "Evidence insufficient": ["证据不足", "Insufficient"],
+    "Evidence observed": ["数据库观测", "Observed"],
+    "Verification result": ["验证结果", "Verification result"],
     "Evidence object": ["证据对象", "Evidence object"],
-    "Connection ID": ["连接 ID", "Connection ID"],
     "Attempt ID": ["尝试 ID", "Attempt ID"],
     "Request time": ["请求时间", "Request time"],
     "Evidence time": ["取证时间", "Evidence time"],
+    Execute: ["执行", "Execute"],
+    "Select a target and a rule to record a new evidence snapshot.": [
+        "选择核验目标和核验规则，执行后将生成新的证据快照。",
+        "Select a target and a rule to record a new evidence snapshot.",
+    ],
     "Verify database state": ["核验数据库状态", "Verify database state"],
     "Choose a named check or an approved observation.": [
         "选择一项已配置的核验规则或已批准的观测。",
         "Choose a named check or an approved observation.",
     ],
     "Verification rule": ["核验规则", "Verification rule"],
-    "Choose an attempt, connection and approved object.": [
-        "选择执行尝试、数据库连接和已批准的对象。",
-        "Choose an attempt, connection and approved object.",
+    "Each target lists the connection name, attempt ID and table name.": [
+        "每行依次显示连接名称、尝试 ID 和数据库表名。",
+        "Each target lists the connection name, attempt ID and table name.",
     ],
     "Verification target": ["核验目标", "Verification target"],
     "Database observation": ["数据库观测", "Database observation"],
@@ -128,15 +136,15 @@ export const qualityEvidenceMessages = {
     ],
     "Database password": ["数据库密码", "Database password"],
     "Database username": ["数据库用户名", "Database username"],
-    "Enter the approved database name or Oracle service.": [
-        "填写已获准的数据库名称或 Oracle 服务名。",
-        "Enter the approved database name or Oracle service.",
+    "Enter the database name or Oracle service.": [
+        "填写数据库名称或 Oracle 服务名。",
+        "Enter the database name or Oracle service.",
     ],
     "Database or service name": ["数据库或服务名称", "Database or service name"],
     "Database port": ["数据库端口", "Database port"],
-    "Enter the hostname approved by the installation.": [
-        "填写安装配置允许访问的主机名。",
-        "Enter the hostname approved by the installation.",
+    "Enter the hostname or IP address reachable from VeriQ.": [
+        "填写 VeriQ 服务可访问的主机名或 IP 地址。",
+        "Enter the hostname or IP address reachable from VeriQ.",
     ],
     "Database host": ["数据库主机", "Database host"],
     "Choose the engine used by the evidence source.": [
@@ -203,6 +211,167 @@ export const qualityEvidenceMessages = {
         "连接配置已变更，请重新测试",
         "Connection changed during the operation",
     ],
+    "Check EVIDENCE_TARGET_CONFIG_INVALID": [
+        "服务端的证据来源授权配置不完整。请管理员检查 VERIQ_EVIDENCE_TARGETS 的格式、主机指纹文件和证书路径",
+        "The target configuration is invalid. Ask an administrator to check VERIQ_EVIDENCE_TARGETS, known hosts and certificate paths",
+    ],
+    "Check EVIDENCE_DATABASE_DRIVER_MISSING": [
+        "当前服务未包含此数据库驱动。请管理员部署支持该数据库引擎的服务版本",
+        "The database driver is missing. Ask an administrator to deploy a server build that supports this engine",
+    ],
+    "Check EVIDENCE_SSH_MISSING": [
+        "服务端找不到 SSH 客户端。请管理员检查 SSH 客户端的安装和可执行路径",
+        "SSH client not found. Ask an administrator to check the SSH installation and executable path on the server",
+    ],
+    "Check EVIDENCE_SSH_CONNECT_FAILED": [
+        "SSH 会话失败。请核对主机、端口、用户名、私钥和主机指纹",
+        "The SSH session failed. Check the host, port, username, private key and host key",
+    ],
+    "Check EVIDENCE_SSH_READ_FAILED": [
+        "远程日志读取命令失败。请检查日志路径、读取权限及远程主机上的 tail 命令",
+        "The remote log command failed. Check the log path, read permissions and availability of tail on the remote host",
+    ],
+    "Check EVIDENCE_CONNECTION_DISABLED": [
+        "该连接已停用，未发起测试。请编辑连接，核对目标和凭据，勾选“启用连接”并保存后重试",
+        "This connection is disabled. No test ran. Edit the connection, verify its settings, select “Enable connection”, save and retry",
+    ],
+    "Check TARGET": ["请检查当前工作区的访问权限和本地文件路径", "Check workspace permissions and the local file path"],
+    "Check EVIDENCE_ENVIRONMENT_UNAVAILABLE": [
+        "关联环境已归档或不存在。请编辑连接，选择当前工作区的可用环境后保存",
+        "The linked environment is archived or missing. Edit the connection and select an active workspace environment",
+    ],
+    "Check EVIDENCE_CREDENTIAL_MISMATCH": [
+        "保存的凭据与认证方式不匹配。请编辑连接，核对认证方式并重新保存凭据",
+        "The saved credential does not match the authentication method. Edit the connection and save the correct credential",
+    ],
+    "Check VAULT_UNAVAILABLE": [
+        "服务无法读取已保存的凭据。请管理员检查密钥配置，必要时重新保存凭据",
+        "VeriQ could not read the saved credential. Ask an administrator to check the encryption key and save the credential again if needed",
+    ],
+    "Check EVIDENCE_CHECK_TIMEOUT": [
+        "连接检查超时。请确认服务端能访问目标，检查网络和目标负载后重试",
+        "The check timed out. Verify access from the VeriQ server and check the target’s load before retrying",
+    ],
+    "Check EVIDENCE_SOURCE_LIMIT": [
+        "证据来源返回的数据超过限制。请缩小查询范围或减少返回内容后重试",
+        "The response exceeded the size limit. Narrow the query or reduce the response size and retry",
+    ],
+    "Check EVIDENCE_LOG_NOT_FOUND": [
+        "服务端找不到日志文件。请核对绝对路径，确认日志目录已挂载且文件未被轮转移走",
+        "Log file not found on the server. Check the absolute path, directory mount and log rotation",
+    ],
+    "Check EVIDENCE_LOG_ACCESS_DENIED": [
+        "服务端无权读取日志。请检查服务账号对目录的访问权限和文件的读取权限",
+        "Log access denied. Check directory access and file read permissions for the service account",
+    ],
+    "Check EVIDENCE_LOG_INVALID_FILE": [
+        "日志路径未指向可直接读取的普通文件。请使用真实绝对路径，避开目录和符号链接",
+        "The log path must point directly to a regular file. Use an absolute path without symlinks",
+    ],
+    "Check EVIDENCE_SEARCH_AUTH_FAILED": [
+        "Elasticsearch 拒绝认证（HTTP 401）。请核对认证方式，更新 API 密钥或用户名和密码",
+        "Elasticsearch rejected authentication (HTTP 401). Check the authentication method and update the API key or sign-in credentials",
+    ],
+    "Check EVIDENCE_SEARCH_ACCESS_DENIED": [
+        "Elasticsearch 拒绝查询（HTTP 403）。请检查账号或 API 密钥对指定索引的读取权限",
+        "Elasticsearch denied the query (HTTP 403). Check index read permissions for the account or API key",
+    ],
+    "Check EVIDENCE_SEARCH_NOT_FOUND": [
+        "Elasticsearch 找不到索引或查询地址（HTTP 404）。请核对服务地址和索引名称",
+        "Elasticsearch could not find the index or search endpoint (HTTP 404). Check the URL and index names",
+    ],
+    "Check EVIDENCE_SEARCH_RATE_LIMITED": [
+        "Elasticsearch 已限流（HTTP 429）。请降低查询频率，稍后重试",
+        "Elasticsearch limited requests (HTTP 429). Reduce the request rate and try later",
+    ],
+    "Check EVIDENCE_SEARCH_SERVER_ERROR": [
+        "Elasticsearch 或网关返回服务异常（HTTP 5xx）。请检查集群健康状态和网关日志",
+        "Elasticsearch or its gateway returned HTTP 5xx. Check cluster health and gateway logs",
+    ],
+    "Check EVIDENCE_SEARCH_CA_INVALID": [
+        "无法读取或解析 Elasticsearch 的 CA 证书。请管理员检查证书路径、权限和 PEM 格式",
+        "Cannot load the Elasticsearch CA certificate. Check its location, permissions and PEM format",
+    ],
+    "Check EVIDENCE_SEARCH_CONNECT_FAILED": [
+        "无法与 Elasticsearch 建立 HTTPS 连接。请检查域名解析、端口、网络和证书链",
+        "Could not connect to Elasticsearch over HTTPS. Check DNS, port, network access and the certificate chain",
+    ],
+    "Check EVIDENCE_SEARCH_SHARD_FAILED": [
+        "Elasticsearch 查询存在失败的分片。请检查索引和分片健康状态后重试",
+        "One or more Elasticsearch shards failed. Check index and shard health before retrying",
+    ],
+    "Check EVIDENCE_DATABASE_TLS": [
+        "数据库 TLS 握手失败。请核对服务端证书和连接加密配置",
+        "Database TLS handshake failed. Check the server certificate and TLS settings",
+    ],
+    "Check EVIDENCE_DATABASE_REFUSED": [
+        "数据库拒绝建立连接。请确认服务已启动，并核对监听地址和端口",
+        "The database refused the connection. Verify that the service is running and listening on the configured host and port",
+    ],
+    "Check EVIDENCE_DATABASE_NOT_FOUND": [
+        "数据库不存在。请核对数据库名称及目标实例",
+        "Database not found. Check the database name and target instance",
+    ],
+    "Check EVIDENCE_DATABASE_ACCESS_DENIED": [
+        "数据库拒绝访问。请核对只读账号对目标数据库的连接和查询权限",
+        "Database access denied. Check the read-only account’s connection and query permissions",
+    ],
+    "Check EVIDENCE_DATABASE_AUTH_FAILED": [
+        "数据库身份验证失败。请核对用户名，重新保存密码后重试",
+        "Database authentication failed. Verify the username, save the password again and retry",
+    ],
+    "Check source LOCAL": [
+        "服务端无法读取本地日志。请检查文件路径、挂载状态和服务账号权限",
+        "Cannot read the local log. Check the path, mount and service account permissions",
+    ],
+    "Check source SSH": [
+        "无法通过 SSH 读取日志。请核对主机、端口、私钥、主机指纹和远程文件读取权限",
+        "Cannot read logs over SSH. Check the host, port, private key, host key and remote file permissions",
+    ],
+    "Check source ELK": [
+        "未获得有效的 Elasticsearch 查询结果。请检查服务地址、索引和返回格式",
+        "Invalid Elasticsearch search result. Check the endpoint, indices and response format",
+    ],
+    "Check source GIT": [
+        "无法读取 Git 仓库或分支。请核对仓库地址、分支名称、认证方式和仓库读取权限",
+        "Cannot read the Git repository or branch. Check the URL, branch, authentication method and read access",
+    ],
+    "Check source DATABASE": [
+        "数据库连通性检查未通过。请核对地址、端口、数据库名称和只读账号凭据",
+        "The database health check failed. Verify the host, port, database name and read-only credentials",
+    ],
+    "Check SESSION": [
+        "登录已失效。请重新登录后再测试连接",
+        "Your session expired. Sign in again to test the connection",
+    ],
+    "Check PERMISSION": [
+        "当前账号无权测试该连接。请确认当前工作区及管理权限",
+        "Access denied. Check the workspace and your management permissions",
+    ],
+    "Check MISSING": [
+        "当前工作区中找不到该连接。请刷新列表，确认连接仍然存在",
+        "Connection not found in this workspace. Refresh the list and verify that the connection still exists",
+    ],
+    "Check CHANGED": [
+        "测试期间连接配置已更改。请刷新列表并重新测试",
+        "The connection changed during the check. Refresh the list and test it again",
+    ],
+    "Check SETTINGS": [
+        "连接配置无效。请编辑连接，检查必填字段、地址和认证方式后保存",
+        "Invalid connection settings. Review required fields, address and authentication settings, then save",
+    ],
+    "Check BUSY": [
+        "连接检查服务暂时不可用。请稍后重试，若持续出现请管理员检查服务状态",
+        "The connection check service is unavailable. Retry later or ask an administrator to check service health",
+    ],
+    "Check NETWORK": [
+        "未能获取 VeriQ 的检查结果。请检查网络和服务状态后重试",
+        "No check result received from VeriQ. Check the network and service status and retry",
+    ],
+    "Check UNKNOWN": [
+        "未能确认连接状态。请检查连接设置，若仍有问题请管理员查看服务日志",
+        "Could not confirm connectivity. Review the connection settings or ask an administrator to check the server logs",
+    ],
     "Connection check passed.": ["连接检查通过。", "Connection check passed."],
     "Connection check passed at commit {{commit}}.": [
         "连接检查通过，分支指向提交 {{commit}}。",
@@ -256,9 +425,9 @@ export const qualityEvidenceMessages = {
     "SSH host": ["SSH 主机", "SSH host"],
     "SSH port": ["SSH 端口", "SSH port"],
     "SSH username": ["SSH 用户名", "SSH username"],
-    "Enter an approved SSH hostname the VeriQ server can reach.": [
-        "填写 VeriQ 服务端可访问且已获准的 SSH 主机名。",
-        "Enter an approved SSH hostname the VeriQ server can reach.",
+    "Enter an SSH hostname the VeriQ server can reach.": [
+        "填写 VeriQ 服务端可访问的 SSH 主机名。",
+        "Enter an SSH hostname the VeriQ server can reach.",
     ],
     "Enter a port from 1 through 65535.": ["填写 1 至 65535 之间的端口。", "Enter a port from 1 through 65535."],
     "Enter the SSH account name.": ["填写 SSH 账号名称。", "Enter the SSH account name."],

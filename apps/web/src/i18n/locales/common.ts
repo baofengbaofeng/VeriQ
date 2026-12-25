@@ -18,8 +18,8 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "Dataset unavailable. Check connectivity and read access.",
     ],
     AI_ENDPOINT_DENIED: [
-        "该地址未获出站授权。使用内网服务时请联系部署管理员配置可信连接",
-        "This endpoint is not authorized. For private services, ask your administrator to configure a trusted connection.",
+        "该地址不可用，请核对模型服务地址",
+        "Check the model endpoint and use a reachable service address.",
     ],
     AI_KEY_REQUIRED: ["请输入模型服务的 API 密钥", "Enter the provider API key."],
     EVIDENCE_TARGET_NOT_APPROVED: [
@@ -195,8 +195,8 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "Linked test cases": ["关联用例", "Linked test cases"],
     "Manual result": ["手工结果", "Manual result"],
     "Automated result": ["自动化结果", "Automated result"],
+    "Clear search": ["清除搜索", "Clear search"],
     "Search linked cases": ["搜索关联用例", "Search linked cases"],
-    "No linked cases.": ["暂无关联用例。", "No linked cases."],
     "Link case version": ["关联用例版本", "Link case version"],
     "Link a published case version to a location in this requirement revision.": [
         "选择已发布的用例版本，关联到本次需求修订的具体出处。",
@@ -241,12 +241,12 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     ],
     "Edit field": ["编辑字段", "Edit field"],
     "Remove dataset field prompt": [
-        "确定要从草稿中删除以下字段及所有数据行中对应的值吗？",
-        "Remove this field and its corresponding values from every row in the draft?",
+        "确定从草稿中删除此字段及其在所有行中的值吗？",
+        "Remove this field and all its values from the draft?",
     ],
-    "Remove dataset row prompt": ["确定要从草稿中删除以下数据行吗？", "Remove this row from the draft?"],
+    "Remove dataset row prompt": ["确定从草稿中删除此行吗？", "Remove this row from the draft?"],
     "Remove HTTP dataset field prompt": [
-        "确定要从草稿中删除以下字段及其响应映射吗？",
+        "确定从草稿中删除此字段及其响应映射吗？",
         "Remove this field and its response mapping from the draft?",
     ],
     "Optional field": ["可选", "Optional"],
@@ -300,6 +300,7 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "The data exceeds Excel format limits. Narrow the export range",
     ],
     "Showing {{first}} to {{last}}": ["显示第 {{first}} 至 {{last}} 条", "Showing {{first}} to {{last}}"],
+    "Table total entries": ["共 {{count}} 条", "{{count}} entries"],
     "Table showing filtered entries": [
         "显示第 {{first}} 至 {{last}} 条，共 {{count}} 条",
         "Showing {{first}} to {{last}} of {{count}} entries",
@@ -321,7 +322,6 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "请重试，若仍有问题，请联系管理员",
         "Please try again, or contact your administrator",
     ],
-    "Reset link generated.": ["已生成重置链接。", "Reset link generated."],
     "No model configured yet": ["还没设置模型", "No model configured yet"],
     "Model settings saved": ["模型设置已保存", "Model settings saved"],
     "Rename conversation": ["重命名会话", "Rename conversation"],
@@ -385,7 +385,7 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "Creating element catalog…": ["正在创建元素目录…", "Creating element catalog…"],
     "Catalog name hint": ["为目录填写便于识别的名称。", "Enter a descriptive name for this catalog."],
     "Catalog key hint": [
-        "以字母或下划线开头，可包含字母、数字、下划线、点和连字符，最长 160 个字符。",
+        "以字母或下划线开头，可用字母、数字、下划线、点和连字符，限 160 字符。",
         "Start with a letter or underscore; use letters, digits, underscores, dots and hyphens (up to 160 characters).",
     ],
     "Catalog scope hint": [
@@ -506,7 +506,6 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "Password updated. Your previous sessions have been revoked. Sign in with your new password.",
     ],
     "User created.": ["用户已创建。", "User created."],
-    "Link copied.": ["链接已复制。", "Link copied."],
     "Sessions revoked.": ["会话已吊销。", "Sessions revoked."],
     "Skip to main content": ["跳至主要内容", "Skip to main content"],
     Language: ["语言", "Language"],

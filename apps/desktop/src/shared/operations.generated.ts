@@ -71,7 +71,7 @@ export type CloudOperation =
           params: {
               workspaceId: string;
           };
-          query?: Record<string, string | number | boolean>;
+          query?: Record<string, string | number | boolean | string[]>;
       }
     | {
           operation: "createResource";
@@ -80,6 +80,13 @@ export type CloudOperation =
           };
           data: S["ResourceCreate"];
           agentFormTurnId?: string;
+      }
+    | {
+          operation: "listHttpDatasetConnections";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "listDatasetCopySources";
@@ -560,6 +567,79 @@ export type CloudOperation =
           };
           data: S["ServiceAccountCreate"];
           agentFormTurnId?: string;
+      }
+    | {
+          operation: "getRunStepFiles";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+      }
+    | {
+          operation: "getPlanStepFiles";
+          params: {
+              workspaceId: string;
+              planId: string;
+          };
+      }
+    | {
+          operation: "createLibraryFile";
+          params: {
+              workspaceId: string;
+          };
+          data: S["StepFileUpload"];
+      }
+    | {
+          operation: "listLibraryFiles";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "createLibraryVersion";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+          data: S["StepFileUpload"];
+      }
+    | {
+          operation: "listLibraryVersions";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "listLibraryReferences";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "deleteLibraryFile";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+      }
+    | {
+          operation: "getStepFile";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+      }
+    | {
+          operation: "createStepFile";
+          params: {
+              workspaceId: string;
+          };
+          data: S["StepFileUpload"];
       }
     | {
           operation: "previewExecutionPlanMatrix";
@@ -1167,6 +1247,13 @@ export type DownloadOperation =
               workspaceId: string;
               defectId: string;
               attachmentId: string;
+          };
+      }
+    | {
+          operation: "downloadLibraryFile";
+          params: {
+              workspaceId: string;
+              versionId: string;
           };
       };
 

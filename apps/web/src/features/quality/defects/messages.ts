@@ -19,7 +19,7 @@ export const testDefectMessages = {
     ],
     "Repair source code repository": ["源代码仓库", "Source code repository"],
     "Unable to read defect attachment.": ["无法读取缺陷附件。", "Unable to read defect attachment."],
-    "Registration dates (UTC)": ["登记日期（UTC）", "Registration dates (UTC)"],
+    "Registration dates": ["登记日期", "Registration dates"],
     "Registered at": ["登记时间", "Registered at"],
     "Registration start date": ["开始日期", "Start date"],
     "Registration end date": ["结束日期", "End date"],

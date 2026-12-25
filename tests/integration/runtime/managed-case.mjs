@@ -507,6 +507,15 @@ export async function exercise({
             [created],
         );
         const preview = detail + "/matrix-preview?page=1&size=2&revision=";
+        const linked = plans + "?suiteResourceId=";
+        const matching = await call(a, linked + suite.resourceId + "&size=1&archived=false", token);
+        assert.equal(matching.total, 1);
+        assert.deepEqual(matching.items, [created]);
+        assert.equal((await call(b, linked + suite.id, token)).total, 0);
+        for (const value of ["", "invalid", suite.resourceId + "&suiteResourceId=" + randomUUID()]) {
+            await call(a, linked + value, token, undefined, 422);
+        }
+        await call(a, preview + "1&suiteResourceId=" + suite.resourceId, token, undefined, 422);
         await call(a, preview + 2, token, undefined, 409);
         const page = await call(a, preview + 1, token);
         assert.equal(page.total, 3);

@@ -3835,11 +3835,10 @@
                         },
                         "maxPages": {
                             "type": "integer",
-                            "minimum": 1,
-                            "maximum": 32
+                            "minimum": 1
                         }
                     },
-                    "required": ["kind", "parameter", "next", "maxPages"],
+                    "required": ["kind", "parameter", "next"],
                     "additionalProperties": false
                 }
             },
@@ -7443,6 +7442,29 @@
                     "type": "integer",
                     "minimum": 0
                 },
+                "referenceCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "latestVersionNo": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "lastModifiedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "displayName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                        }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                },
                 "lastSavedAt": {
                     "$ref": "#/$defs/Timestamp"
                 },
@@ -7450,7 +7472,14 @@
                     "type": "boolean"
                 }
             },
-            "required": ["format", "fieldCount", "lastSavedAt", "hasUnpublishedChanges"],
+            "required": [
+                "format",
+                "fieldCount",
+                "referenceCount",
+                "lastModifiedBy",
+                "lastSavedAt",
+                "hasUnpublishedChanges"
+            ],
             "if": {
                 "properties": {
                     "format": {
@@ -7469,6 +7498,148 @@
                     "entryCount": false
                 }
             },
+            "additionalProperties": false
+        },
+        "FixtureSummary": {
+            "type": "object",
+            "description": "Current draft lifetime and top-level schema property counts. References count distinct consuming resources across published versions in this workspace.",
+            "properties": {
+                "ttlSeconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 604800
+                },
+                "inputParameterCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "outputParameterCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "referenceCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "latestVersionNo": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "hasUnpublishedChanges": {
+                    "type": "boolean"
+                },
+                "lastSavedAt": {
+                    "$ref": "#/$defs/Timestamp"
+                },
+                "lastModifiedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "displayName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                        }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                }
+            },
+            "required": [
+                "ttlSeconds",
+                "inputParameterCount",
+                "outputParameterCount",
+                "referenceCount",
+                "hasUnpublishedChanges",
+                "lastSavedAt",
+                "lastModifiedBy"
+            ],
+            "additionalProperties": false
+        },
+        "AssertionSummary": {
+            "type": "object",
+            "description": "Counts and distinct types and severities in the current draft. References count distinct consuming resources across published versions in this workspace.",
+            "properties": {
+                "assertionCount": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "parameterCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "assertionTypes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "ui",
+                            "url",
+                            "request",
+                            "httpStatus",
+                            "requestField",
+                            "responseField",
+                            "responseSchema",
+                            "eventually",
+                            "duration",
+                            "requestCount",
+                            "template"
+                        ]
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
+                "severities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["BLOCK", "CONTINUE_FAIL", "WARN"]
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
+                "referenceCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "latestVersionNo": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "hasUnpublishedChanges": {
+                    "type": "boolean"
+                },
+                "lastSavedAt": {
+                    "$ref": "#/$defs/Timestamp"
+                },
+                "lastModifiedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "displayName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                        }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                }
+            },
+            "required": [
+                "assertionCount",
+                "parameterCount",
+                "assertionTypes",
+                "severities",
+                "referenceCount",
+                "hasUnpublishedChanges",
+                "lastSavedAt",
+                "lastModifiedBy"
+            ],
             "additionalProperties": false
         },
         "ElementCatalogSummary": {
@@ -7609,6 +7780,12 @@
                 },
                 "catalogSummary": {
                     "$ref": "#/$defs/ElementCatalogSummary"
+                },
+                "fixtureSummary": {
+                    "$ref": "#/$defs/FixtureSummary"
+                },
+                "assertionSummary": {
+                    "$ref": "#/$defs/AssertionSummary"
                 },
                 "caseSummary": {
                     "$ref": "#/$defs/CaseSummary"
@@ -8627,7 +8804,7 @@
             "properties": {
                 "purpose": {
                     "type": "string",
-                    "enum": ["ASSISTANT", "DEFECT", "REQUIREMENT"]
+                    "enum": ["ASSISTANT", "DEFECT", "REQUIREMENT", "STEP_FILE"]
                 },
                 "sizeBytes": {
                     "type": "integer",
@@ -9222,6 +9399,11 @@
             "additionalProperties": false,
             "required": ["connectionId", "attemptId", "object", "connectionRevision", "rules", "allowExploration"],
             "properties": {
+                "connectionName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
                 "connectionId": {
                     "$ref": "#/$defs/Id"
                 },
@@ -9269,6 +9451,11 @@
                 "createdAt"
             ],
             "properties": {
+                "connectionName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
                 "connectionId": {
                     "$ref": "#/$defs/Id"
                 },
@@ -9345,12 +9532,38 @@
         "DatabaseEvidencePage": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["items", "plans"],
+            "required": ["items", "plans", "page", "size", "total", "totalPages"],
             "properties": {
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "items": {
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/DatabaseEvidenceSnapshot"
+                    }
+                },
+                "objectOptions": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"
                     }
                 },
                 "plans": {
@@ -12124,6 +12337,142 @@
             "required": ["name", "status"],
             "additionalProperties": false
         },
+        "api_Controlled_SMTP": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "host": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 253
+                },
+                "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                },
+                "from": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 254
+                },
+                "transport": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "security": {
+                            "type": "string",
+                            "enum": ["tls", "starttls", "none"]
+                        },
+                        "caPem": {
+                            "type": "string",
+                            "pattern": "\\S",
+                            "maxLength": 65536
+                        },
+                        "auth": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "username": {
+                                    "type": "string",
+                                    "pattern": "\\S",
+                                    "maxLength": 128
+                                },
+                                "password": {
+                                    "type": "string",
+                                    "pattern": "\\S",
+                                    "maxLength": 8192,
+                                    "writeOnly": true
+                                },
+                                "passwordEnv": {
+                                    "type": "string",
+                                    "pattern": "\\S",
+                                    "maxLength": 128
+                                }
+                            },
+                            "required": ["username"]
+                        }
+                    },
+                    "required": []
+                }
+            },
+            "required": ["host", "port", "from"]
+        },
+        "api_Controlled_EMPLOYEE_OAUTH": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "issuer": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 1024
+                },
+                "audience": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 1024
+                },
+                "clientId": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 1024
+                },
+                "scope": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 1024
+                },
+                "jwksUrl": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 1024
+                },
+                "introspectionUrl": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 1024
+                },
+                "introspectionClientId": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 1024
+                },
+                "introspectionSecret": {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 8192,
+                    "writeOnly": true
+                },
+                "subjects": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+                        "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                        }
+                    },
+                    "propertyNames": {
+                        "type": "string",
+                        "pattern": "\\S",
+                        "maxLength": 256
+                    },
+                    "minProperties": 1,
+                    "maxProperties": 1024
+                }
+            },
+            "required": [
+                "issuer",
+                "audience",
+                "clientId",
+                "scope",
+                "jwksUrl",
+                "introspectionUrl",
+                "introspectionClientId",
+                "subjects"
+            ]
+        },
         "api_PreferencePatch": {
             "type": "object",
             "additionalProperties": false,
@@ -12151,6 +12500,7 @@
                             "enum": [
                                 "adapters",
                                 "artifacts",
+                                "attachmentLibrary",
                                 "audit",
                                 "calls",
                                 "captureRows",
@@ -12207,6 +12557,7 @@
                                 "serviceTokens",
                                 "sessions",
                                 "sources",
+                                "runtimeConfig",
                                 "users",
                                 "workspaceAudit",
                                 "workspaceUsers"
@@ -13236,6 +13587,69 @@
                 }
             },
             "required": ["resourceId", "key", "name", "versionId", "versionNo"],
+            "additionalProperties": false
+        },
+        "api_HttpDatasetConnection": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "environmentVersionId"],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "environmentVersionId": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/api_Id"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            }
+        },
+        "api_HttpDatasetConnectionPageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/api_HttpDatasetConnection"
+                            },
+                            "maxItems": 100
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "additionalProperties": false
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
             "additionalProperties": false
         },
         "api_DatasetCopySourcePageEnvelope": {
@@ -14452,22 +14866,318 @@
             ],
             "additionalProperties": false
         },
+        "api_LibraryFile": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "uploader": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": ["LIBRARY", "STEP_FILE", "REQUIREMENT", "DEFECT", "ASSISTANT"]
+                },
+                "references": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "type": {
+                    "type": "string",
+                    "enum": ["text", "image", "document", "archive", "other"]
+                },
+                "parentId": {
+                    "type": ["string", "null"]
+                },
+                "parentName": {
+                    "type": ["string", "null"]
+                },
+                "turnId": {
+                    "type": ["string", "null"]
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "version",
+                "sizeBytes",
+                "uploader",
+                "createdAt",
+                "source",
+                "references",
+                "type",
+                "parentId",
+                "parentName",
+                "turnId"
+            ],
+            "additionalProperties": false
+        },
+        "api_LibraryFilePage": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/api_LibraryFile"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "required": ["items", "total", "page", "size", "totalPages"],
+            "additionalProperties": false
+        },
+        "api_LibraryVersion": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "uploader": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": ["LIBRARY", "STEP_FILE", "REQUIREMENT", "DEFECT", "ASSISTANT"]
+                },
+                "references": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "required": ["id", "name", "version", "sizeBytes", "uploader", "createdAt", "source", "references"],
+            "additionalProperties": false
+        },
+        "api_LibraryVersionPage": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/api_LibraryVersion"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "required": ["items", "total", "page", "size", "totalPages"],
+            "additionalProperties": false
+        },
+        "api_LibraryReference": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["CASE", "FLOW", "RUN"]
+                },
+                "targetId": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "required": ["id", "name", "version", "kind", "targetId", "revision"],
+            "additionalProperties": false
+        },
+        "api_LibraryReferencePage": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/api_LibraryReference"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "required": ["items", "total", "page", "size", "totalPages"],
+            "additionalProperties": false
+        },
+        "api_StepFile": {
+            "type": "object",
+            "properties": {
+                "versionId": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "mediaType": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 127
+                },
+                "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10485760
+                },
+                "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                }
+            },
+            "required": ["versionId", "name", "mediaType", "sizeBytes", "sha256"],
+            "additionalProperties": false
+        },
+        "api_StepFileUpload": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[^/\\\\:\\x00-\\x1f]+$"
+                },
+                "mediaType": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 127,
+                    "pattern": "^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$"
+                },
+                "uploadId": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                }
+            },
+            "required": ["name", "mediaType", "uploadId", "sha256"],
+            "additionalProperties": false
+        },
         "api_TriggerRequest": {
             "type": "object",
             "properties": {
-                "buildSha": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 160
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1
                 },
-                "reason": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
+                "fileOverrides": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "defaultId": {
+                                "type": "string",
+                                "format": "uuid"
+                            },
+                            "versionId": {
+                                "type": "string",
+                                "format": "uuid"
+                            }
+                        },
+                        "required": ["defaultId", "versionId"],
+                        "additionalProperties": false
+                    }
                 }
             },
             "required": [],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "dependentRequired": {
+                "fileOverrides": ["revision"]
+            }
         },
         "api_RunCreate": {
             "type": "object",
@@ -15192,7 +15902,9 @@
                         "BOUNDARY_SUGGESTION",
                         "FAILURE_ANALYSIS",
                         "CONNECTION_TEST",
-                        "REQUIREMENT_PARSE"
+                        "REQUIREMENT_PARSE",
+                        "AGENT_CHAT",
+                        "AGENT_TASK"
                     ]
                 },
                 "output": {
@@ -18266,6 +18978,9 @@
                 },
                 "sizeBytes": {
                     "type": "integer"
+                },
+                "filename": {
+                    "type": "string"
                 },
                 "kind": {
                     "type": "string"

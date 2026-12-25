@@ -21,7 +21,7 @@ fn nullable<'de, D: serde::Deserializer<'de>>(
 }
 
 async fn config(db: &mut Db, w: i64, wid: &str, pid: &str) -> Result<Value> {
-    let row=query("SELECT settings,enabled FROM workspace_providers WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE").bind(w).bind(pid).fetch_optional(db).await?.ok_or(Fault(404,"AI_PROVIDER_NOT_FOUND"))?;
+    let row=query("SELECT settings,enabled FROM veriq_workspace_providers WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE").bind(w).bind(pid).fetch_optional(db).await?.ok_or(Fault(404,"AI_PROVIDER_NOT_FOUND"))?;
     checked(
         row.get::<i8, _>("enabled") == 1,
         Fault(409, "AI_PROVIDER_DISABLED"),
@@ -40,7 +40,7 @@ async fn settings(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str) -> Result
         for pid in [&default, &dedicated].into_iter().flatten() {
             config(db, a.w, wid, pid).await?;
         }
-        query("INSERT INTO assistant_settings(workspace_id,default_provider,agent_provider,revision,created_by,updated_by) VALUES(?,?,?,1,?,?) AS incoming ON DUPLICATE KEY UPDATE default_provider=incoming.default_provider,agent_provider=incoming.agent_provider,revision=assistant_settings.revision+1,updated_by=incoming.updated_by,deleted=0")
+        query("INSERT INTO veriq_assistant_settings(workspace_id,default_provider,agent_provider,revision,created_by,updated_by) VALUES(?,?,?,1,?,?) AS incoming ON DUPLICATE KEY UPDATE default_provider=incoming.default_provider,agent_provider=incoming.agent_provider,revision=veriq_assistant_settings.revision+1,updated_by=incoming.updated_by,deleted=0")
  .bind(a.w).bind(default).bind(dedicated).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
         audit(
             db,
@@ -52,7 +52,7 @@ async fn settings(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str) -> Result
         )
         .await?;
     }
-    let row=query("SELECT default_provider,agent_provider FROM assistant_settings WHERE workspace_id=? AND deleted=0 FOR SHARE").bind(a.w).fetch_optional(&mut *db).await?;
+    let row=query("SELECT default_provider,agent_provider FROM veriq_assistant_settings WHERE workspace_id=? AND deleted=0 FOR SHARE").bind(a.w).fetch_optional(&mut *db).await?;
     let default: Option<String> = row.as_ref().and_then(|v| v.get("default_provider"));
     let dedicated: Option<String> = row.as_ref().and_then(|v| v.get("agent_provider"));
     let mut dto = json!({"defaultProviderId":default,"agentProviderId":dedicated,"resolvedProviderId":null,"providerStatus":"UNCONFIGURED"});
@@ -93,13 +93,13 @@ fn session(row: &MySqlRow, wid: &str) -> Value {
 }
 async fn owned(db: &mut Db, a: &Access, sid: &str, write: bool) -> Result<MySqlRow> {
     let lock = if write { "FOR UPDATE" } else { "FOR SHARE" };
-    Ok(query(&format!("SELECT id,public_id,title,created_at,archived FROM conversations WHERE workspace_id=? AND public_id=? AND created_by=? AND deleted=0 {lock}")).bind(a.w).bind(sid).bind(a.uid).fetch_one(db).await?)
+    Ok(query(&format!("SELECT id,public_id,title,created_at,archived FROM veriq_conversations WHERE workspace_id=? AND public_id=? AND created_by=? AND deleted=0 {lock}")).bind(a.w).bind(sid).bind(a.uid).fetch_one(db).await?)
 }
 async fn directory(db: &mut Db, a: &Access, wid: &str, raw: &str) -> Result<Value> {
     let f: Page = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     checked(f.run_id.is_none(), INVALID)?;
     let (page, n) = pagination(f.page, f.size, &f.q)?;
-    let clause = " FROM conversations WHERE workspace_id=? AND created_by=? AND archived=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0";
+    let clause = " FROM veriq_conversations WHERE workspace_id=? AND created_by=? AND archived=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0";
     let total: i64 = query_scalar(&format!("SELECT COUNT(*){clause}"))
         .bind(a.w)
         .bind(a.uid)
@@ -107,7 +107,27 @@ async fn directory(db: &mut Db, a: &Access, wid: &str, raw: &str) -> Result<Valu
         .bind(&f.q)
         .fetch_one(&mut *db)
         .await?;
-    let rows=query(&format!("SELECT public_id,title,archived,created_at{clause} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?")).bind(a.w).bind(a.uid).bind(f.archived.unwrap_or(false)).bind(f.q).bind(n).bind((page-1)*n).fetch_all(db).await?;
+    // Match the private thread's visible turns. Renames and background follow-ups
+    // do not move a session ahead of the employee's most recent conversation.
+    let order = if f.archived.unwrap_or(false) {
+        "created_at DESC,id DESC"
+    } else {
+        "(SELECT t.created_at FROM veriq_assistant_turns t
+          WHERE t.conversation_id=veriq_conversations.id AND t.workspace_id=veriq_conversations.workspace_id
+          AND t.created_by=veriq_conversations.created_by AND t.deleted=0 AND t.routing->'$.taskId' IS NULL
+          ORDER BY t.id DESC LIMIT 1) DESC,created_at DESC,id DESC"
+    };
+    let rows = query(&format!(
+        "SELECT public_id,title,archived,created_at{clause} ORDER BY {order} LIMIT ? OFFSET ?"
+    ))
+    .bind(a.w)
+    .bind(a.uid)
+    .bind(f.archived.unwrap_or(false))
+    .bind(f.q)
+    .bind(n)
+    .bind((page - 1) * n)
+    .fetch_all(db)
+    .await?;
     Ok(envelope(
         rows.iter().map(|v| session(v, wid)).collect(),
         page,
@@ -129,7 +149,7 @@ async fn change(
     }
     let event = if r.method == "DELETE" {
         checked(r.body.is_empty(), INVALID)?;
-        query("UPDATE conversations SET archived=1,updated_by=? WHERE workspace_id=? AND public_id=? AND created_by=?").bind(u).bind(w).bind(&public).bind(u).execute(&mut *db).await?;
+        query("UPDATE veriq_conversations SET archived=1,updated_by=? WHERE workspace_id=? AND public_id=? AND created_by=?").bind(u).bind(w).bind(&public).bind(u).execute(&mut *db).await?;
         "agent.session.archived"
     } else {
         let input: Title = parse(r.body)?;
@@ -150,14 +170,14 @@ async fn change(
             INVALID,
         )?;
         if sid.is_none() {
-            let cid=query("INSERT INTO conversations(workspace_id,public_id,title,created_by,updated_by) VALUES(?,?,?,?,?)").bind(w).bind(&public).bind(title).bind(u).bind(u).execute(&mut *db).await?.last_insert_id();
+            let cid=query("INSERT INTO veriq_conversations(workspace_id,public_id,title,created_by,updated_by) VALUES(?,?,?,?,?)").bind(w).bind(&public).bind(title).bind(u).bind(u).execute(&mut *db).await?.last_insert_id();
             let mut pinned = skills::current(db, w).await?;
             pinned["automaticTitle"] = json!(automatic_title);
-            query("INSERT INTO conversation_profiles(conversation_id,settings,created_by,updated_by) VALUES(?,?,?,?)").bind(cid).bind(pinned).bind(u).bind(u).execute(&mut *db).await?;
+            query("INSERT INTO veriq_conversation_profiles(conversation_id,settings,created_by,updated_by) VALUES(?,?,?,?)").bind(cid).bind(pinned).bind(u).bind(u).execute(&mut *db).await?;
             "agent.session.created"
         } else {
-            query("UPDATE conversations SET title=?,updated_by=? WHERE workspace_id=? AND public_id=? AND created_by=?").bind(title).bind(u).bind(w).bind(&public).bind(u).execute(&mut *db).await?;
-            query("UPDATE conversation_profiles p JOIN conversations c ON c.id=p.conversation_id SET p.settings=JSON_REMOVE(p.settings,'$.automaticTitle') WHERE c.workspace_id=? AND c.public_id=? AND c.created_by=?")
+            query("UPDATE veriq_conversations SET title=?,updated_by=? WHERE workspace_id=? AND public_id=? AND created_by=?").bind(title).bind(u).bind(w).bind(&public).bind(u).execute(&mut *db).await?;
+            query("UPDATE veriq_conversation_profiles p JOIN veriq_conversations c ON c.id=p.conversation_id SET p.settings=JSON_REMOVE(p.settings,'$.automaticTitle') WHERE c.workspace_id=? AND c.public_id=? AND c.created_by=?")
             .bind(w).bind(&public).bind(u).execute(&mut *db).await?;
             "agent.session.renamed"
         }
@@ -192,7 +212,7 @@ pub(crate) async fn handle(
     let uid = auth::actor(&mut tx, r).await?;
     if matches!((r.method, tail), ("PUT", ["settings"])) {
         checked(a.workspace, FORBIDDEN)?;
-        query("SELECT id FROM workspaces WHERE id=? AND deleted=0 FOR UPDATE")
+        query("SELECT id FROM veriq_workspaces WHERE id=? AND deleted=0 FOR UPDATE")
             .bind(a.w)
             .fetch_one(&mut *tx)
             .await?;

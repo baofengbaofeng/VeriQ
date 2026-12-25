@@ -13,32 +13,63 @@ function guideFrame(page: Page) {
     return page.frameLocator(".vq-page-guide-frame");
 }
 
-test("guest help follows the rendered page and never includes the navigation token", async ({ page }) => {
+test("the full Web guide keeps its location and selected article in sync", async ({ page }) => {
+    await page.goto("/guides/index.html?page=case-details&lang=zh&theme=dark");
+    const sidebar = page.locator("#guide-contents");
+    const current = sidebar.locator('[aria-current="page"]');
+    const article = page.frameLocator("#guide-frame");
+    await expect(sidebar.locator("h2 svg")).toHaveCount(catalog.length);
+    await expect(sidebar.getByRole("link")).toHaveCount(catalog.flatMap((group) => group.pages).length);
+    await expect(page.locator("#guide-group")).toHaveText("测试设计");
+    await expect(page.locator("#guide-page")).toHaveText("用例详情");
+    await expect(current).toBeInViewport();
+    await expect(article.locator("html")).toHaveAttribute("data-guide-view", "full");
+    const history = sidebar.getByRole("link", { name: "调用历史", exact: true });
+    await history.focus();
+    await history.press("Enter");
+    await expect(page.locator("#guide-group")).toHaveText("AI");
+    await expect(page.locator("#guide-page")).toHaveText("调用历史");
+    await expect(current).toHaveText("调用历史");
+    await page.getByRole("link", { name: "English", exact: true }).click();
+    await page.getByRole("link", { name: "Light mode", exact: true }).click();
+    await expect(current).toHaveText("Call history");
+    await expect(current).toBeInViewport();
+    await expect(page.locator("#guide-page")).toHaveText("Call history");
+    await expect(article.locator("html")).toHaveAttribute("data-theme", "light");
+    await expect(article.getByRole("heading", { level: 1, name: "Call history" })).toBeVisible();
+    await page.goto("/guides/browser/ai-history.html?lang=en&theme=light");
+    await expect(page.locator("html")).not.toHaveAttribute("data-guide-view", "full");
+    await expect(page.locator(".guide-header, #guide-contents")).toHaveCount(0);
+});
+
+test("guest pages keep reset tokens out of the standalone guides", async ({ page }) => {
     await installed(page);
-    await page.goto("/reset/confirm?token=guide-private-fixture");
-    const help = page.getByRole("button", { name: "Help", exact: true });
-    const breadcrumbRow = page.getByRole("navigation", { name: "Breadcrumb" }).locator("..");
-    await expect(breadcrumbRow.getByRole("button", { name: "Help", exact: true })).toBeVisible();
-    await expect(help.locator('svg[aria-hidden="true"]')).toBeVisible();
-    await expect(help).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await help.click();
-    const drawer = page.getByRole("dialog", { name: "Choose a new password", exact: true });
-    const frame = guideFrame(page);
-    await expect(drawer).toBeVisible();
-    await expect(frame.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(frame.locator("html")).toHaveAttribute("lang", "en");
-    await expect(frame.locator("html")).toHaveAttribute("data-theme", "light");
-    await expect(drawer.locator("iframe")).toHaveAttribute(
-        "src",
-        "/guides/browser/password-reset-confirmation.html?lang=en&theme=light",
-    );
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(help).toBeFocused();
-    await page.goto("/login");
-    await help.click();
-    await expect(guideFrame(page).getByRole("heading", { name: "Sign in to VeriQ", level: 1 })).toBeVisible();
-    await expect(guideFrame(page).locator("article:visible")).toContainText("Each browser tab");
+    const token = "guide-private-fixture";
+    const guideRequests: string[] = [];
+    page.on("request", (request) => {
+        if (new URL(request.url()).pathname.startsWith("/guides/")) guideRequests.push(request.url());
+    });
+    await page.goto("/reset/confirm?token=" + token);
+    await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Help", exact: true })).toHaveCount(0);
+    await expect(page.locator(".vq-page-guide-frame")).toHaveCount(0);
+    await page.getByRole("link", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(/\/login$/);
     await expect(page).toHaveTitle("VeriQ · Reproducible verification, reliable software quality.");
+    await expect(page.getByRole("button", { name: "Help", exact: true })).toHaveCount(0);
+    expect(guideRequests).toEqual([]);
+    for (const [article, title] of [
+        ["password-reset-confirmation", "Choose a new password"],
+        ["login", "Sign in to VeriQ"],
+    ]) {
+        await page.goto("/guides/browser/" + article + ".html?lang=en&theme=light");
+        await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+        await expect(page.locator("html")).toHaveAttribute("lang", "en");
+        await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    }
+    await expect(page.locator("article:visible")).toContainText("Each browser tab");
+    expect(guideRequests.join(" ")).not.toContain(token);
 });
 
 test("list and resource detail help follow console preferences and open the matching guide directory", async ({

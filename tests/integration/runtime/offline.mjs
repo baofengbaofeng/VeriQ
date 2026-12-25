@@ -209,10 +209,12 @@ try {
     await assert.rejects(execute(agent, [], { env: offline, timeout: 15000 }));
     const journal = new DatabaseSync(join(profile, "database/runtime.db"), { readOnly: true });
     const row = () =>
-        journal.prepare("SELECT report,receipt FROM offline_queue WHERE package=?").get(payload.packageId);
+        journal.prepare("SELECT report,receipt FROM veriq_offline_queue WHERE package=?").get(payload.packageId);
     assert.equal(row().receipt, null);
     const exported = JSON.parse(row().report);
-    const metadata = journal.prepare("SELECT assignment FROM attempt_journal WHERE attempt=?").get(exported.attemptId);
+    const metadata = journal
+        .prepare("SELECT assignment FROM veriq_attempt_journal WHERE attempt=?")
+        .get(exported.attemptId);
     assert.equal(JSON.parse(metadata.assignment).publicationId, record.publicationId);
     assert.equal(exported.outcome, "PASSED");
     assert.equal(exported.manifest.packageSha256, createHash("sha256").update(signed.payload).digest("hex"));
@@ -243,7 +245,7 @@ try {
         assert.ok(exported.manifest.artifacts.some((f) => f.name === "trace.zip"));
         for (const file of exported.manifest.artifacts) {
             const state = journal
-                .prepare("SELECT sealed,confirmed_bytes FROM upload_queue WHERE attempt=? AND sha256=?")
+                .prepare("SELECT sealed,confirmed_bytes FROM veriq_upload_queue WHERE attempt=? AND sha256=?")
                 .get(exported.attemptId, file.sha256);
             assert.equal(state.sealed, 1);
             assert.equal(state.confirmed_bytes, file.size);

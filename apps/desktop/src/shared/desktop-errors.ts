@@ -181,25 +181,21 @@ const guidance: Record<string, readonly [string, string]> = {
         "存在未知或未确认停止的执行，请先完成恢复；本次维护未获空闲授权。",
         "Execution stop is unknown or unconfirmed. Recover it first; idle maintenance was not authorized.",
     ],
-    DESKTOP_UPDATE_KEY_UNCONFIGURED: [
-        "此安装未配置发布者更新公钥，请由管理员提供可信安装材料。",
-        "No publisher update key is configured. Ask the administrator for trusted installation materials.",
+    UPDATE_VERIFICATION_FAILED: [
+        "桌面包校验失败。请核对平台和文件名，并确保 .tar.gz 包与对应的 .sha256 和 .sig 文件在同一目录。",
+        "Check the platform and file name. Keep the .tar.gz desktop archive and its .sha256 and .sig files together.",
     ],
-    DESKTOP_UPDATE_SIGNATURE_INVALID: [
-        "更新清单签名不可信，不能继续安装。",
-        "The update manifest signature is untrusted. Installation cannot continue.",
-    ],
-    DESKTOP_UPDATE_NATIVE_SIGNATURE_INVALID: [
-        "安装器的系统签名或发布者身份不匹配。",
-        "The installer system signature or publisher identity does not match.",
+    UPDATE_SAME_VERSION: [
+        "所选桌面包与当前版本相同。请选择其他版本的签名包。",
+        "This archive matches the current version. Choose a signed archive for a different version.",
     ],
     DESKTOP_LOGIN_ITEM_UNCONFIRMED: [
         "系统未确认登录启动设置，请在操作系统设置中检查。",
         "The operating system did not confirm the login item change. Check system settings.",
     ],
     DESKTOP_PACKAGED_UPDATE_REQUIRED: [
-        "请使用已安装的 VeriQ 发起更新。",
-        "Start updates from an installed VeriQ application.",
+        "请联系管理员为桌面端配置可信的更新公钥，重启后再试。",
+        "Ask your administrator to configure the trusted update public key, then restart the desktop and try again.",
     ],
 };
 
@@ -221,7 +217,7 @@ export function desktopErrorCode(failure: unknown): string {
 export function desktopErrorMessage(failure: unknown, language: "zh" | "en"): string {
     const code = desktopErrorCode(failure);
     if (Object.hasOwn(credentialGuidance, code))
-        return `${credentialGuidance[code as keyof typeof credentialGuidance]} (${code})`;
+        return `${credentialGuidance[code as keyof typeof credentialGuidance][language === "zh" ? 0 : 1]} (${code})`;
     const known = guidance[code];
     const fallback =
         language === "zh"
@@ -231,24 +227,21 @@ export function desktopErrorMessage(failure: unknown, language: "zh" | "en"): st
     return `${known?.[language === "zh" ? 0 : 1] ?? fallback} (${code})`;
 }
 
-/**
- * Local run and upload states retain the machine code for diagnostics while adding fixed Chinese and English meanings;
- * an unknown business state shows only its original limited value rather than guessing success. This mapping is used
- * only for state projection; user resource names, log bodies, and credential values never enter the translation path.
- */
-export function desktopStateLabel(state: string): string {
-    const names: Record<string, string> = {
-        RUNNING: "执行中 / Running",
-        PREPARING: "准备中 / Preparing",
-        QUARANTINED: "隔离，需恢复 / Quarantined; recovery required",
-        FINISHED: "执行结束 / Finished",
-        CANCELLED: "已取消 / Cancelled",
-        RETIRED: "已退休 / Retired",
-        PENDING: "等待处理 / Pending",
-        COMPLETE: "已完成 / Complete",
-        FAILED: "失败 / Failed",
-        PASSED: "通过 / Passed",
-        UNSTABLE: "重试后通过 / Unstable",
-    };
-    return names[state] ? `${names[state]} (${state})` : state;
+/** Localize known runtime states and preserve any unknown state code verbatim. */
+const stateLabels = new Map<string, readonly [string, string]>([
+    ["RUNNING", ["执行中", "Running"]],
+    ["PREPARING", ["准备中", "Preparing"]],
+    ["QUARANTINED", ["隔离，需恢复", "Quarantined, recovery required"]],
+    ["FINISHED", ["执行结束", "Finished"]],
+    ["CANCELLED", ["已取消", "Cancelled"]],
+    ["RETIRED", ["已退休", "Retired"]],
+    ["PENDING", ["等待处理", "Pending"]],
+    ["COMPLETE", ["已完成", "Complete"]],
+    ["FAILED", ["失败", "Failed"]],
+    ["PASSED", ["通过", "Passed"]],
+    ["UNSTABLE", ["重试后通过", "Unstable"]],
+]);
+
+export function desktopStateLabel(state: string, language: "zh" | "en"): string {
+    return stateLabels.get(state)?.[language === "zh" ? 0 : 1] ?? state;
 }

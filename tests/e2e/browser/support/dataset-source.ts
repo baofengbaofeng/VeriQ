@@ -47,7 +47,7 @@ export async function withDatasetSource<T>(
     const match = (url: URL) =>
         url.origin === origin &&
         url.pathname.startsWith("/api/v1/workspaces/" + scope.workspaceId + "/resources/") &&
-        /\/(http-preview|validation-preview|validate)$/.test(url.pathname);
+        /\/(http-connections|http-preview|validation-preview|validate|publish)$/.test(url.pathname);
     try {
         const modulePath = "../../../integration/assets/loopback-cert.mjs";
         const { certificate } = await import(modulePath);

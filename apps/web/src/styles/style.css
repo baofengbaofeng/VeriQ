@@ -466,6 +466,7 @@ a {
         --radix-select-content-available-width,
         var(--radix-dropdown-menu-content-available-width, 100vw)
     );
+    padding: 8px var(--vq-menu-inline-inset);
     inline-size: max-content;
     min-inline-size: min(var(--vq-menu-trigger-width), var(--vq-menu-available-width));
     max-inline-size: var(--vq-menu-available-width);
@@ -475,7 +476,6 @@ a {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 8px 12px;
 }
 
 .vq-dropdown-item,

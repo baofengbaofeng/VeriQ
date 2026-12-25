@@ -97,11 +97,11 @@ pub(super) async fn save(r: &Request<'_>, user: i64, upload: Upload) -> Result<R
             let sid = if let Some(pk) = owner(&mut tx,user,&member.code,revision).await? {
                 pk
             } else {
-                query("INSERT INTO skills(public_id,code,created_by,updated_by) VALUES(?,?,?,?)")
+                query("INSERT INTO veriq_skills(public_id,code,created_by,updated_by) VALUES(?,?,?,?)")
                     .bind(id()).bind(&member.code).bind(user).bind(user)
                     .execute(&mut *tx).await?.last_insert_id() as i64
             };
-            query("INSERT INTO skill_versions(skill_id,public_id,revision,name,description,manifest,storage_kind,content,content_hash,scripted,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+            query("INSERT INTO veriq_skill_versions(skill_id,public_id,revision,name,description,manifest,storage_kind,content,content_hash,scripted,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
                 .bind(sid).bind(&member.version).bind(revision+1).bind(&member.name).bind(&description)
                 .bind(&member.manifest).bind(if s3{"S3"}else{"MYSQL"}).bind((!s3).then_some(member.bytes.as_slice()))
                 .bind(&member.hash).bind(member.scripted).bind(user).bind(user).execute(&mut *tx).await?;
@@ -143,7 +143,12 @@ mod tests {
         let options = zip::write::SimpleFileOptions::default();
         for path in items {
             w.start_file(*path, options).unwrap();
-            w.write_all(path.as_bytes()).unwrap();
+            let data = if path.to_ascii_lowercase().ends_with(".svg") {
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>"#.as_slice()
+            } else {
+                path.as_bytes()
+            };
+            w.write_all(data).unwrap();
         }
         if let Some(path) = link {
             w.add_symlink(path, "irrelevant", options).unwrap();
@@ -159,6 +164,20 @@ mod tests {
     }
 
     #[test]
+    fn single_skill_keeps_svg_as_an_image_without_changing_script_approval() {
+        let mut files = vec!["repo-review/SKILL.md", "repo-review/assets/icon.SVG"];
+        let (members, _, _) = prepare(upload(&files, None)).unwrap();
+        assert!(!members[0].scripted);
+        let icon = &members[0].manifest["files"][1];
+        assert_eq!(icon["path"], "assets/icon.SVG");
+        assert_eq!(icon["script"], false);
+        files.push("repo-review/scripts/check.py");
+        assert!(prepare(upload(&files, None)).unwrap().0[0].scripted);
+        files.push("repo-review/assets/icon.svg.exe");
+        assert!(prepare(upload(&files, None)).is_err());
+    }
+
+    #[test]
     fn repository_import_repackages_only_per_skill_documents() {
         let (members, _, _) = prepare(upload(
             &[
@@ -166,6 +185,7 @@ mod tests {
                 "release/hooks/start.sh",
                 "release/README.md",
                 "release/skills/one/SKILL.md",
+                "release/skills/one/assets/icon.svg",
                 "release/skills/one/scripts/init.js",
                 "release/skills/one/references/details.md",
                 "release/skills/two-part/SKILL.md",

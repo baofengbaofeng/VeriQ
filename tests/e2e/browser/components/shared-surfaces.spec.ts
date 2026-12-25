@@ -345,5 +345,8 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await expect(localized.getByText("draft.txt", { exact: true })).toBeVisible();
     await localizedClose.click();
     await localizedTrigger.click();
-    await expect(localized.locator(".vq-agent-thread-title")).toHaveText("会话");
+    // Reopening selects the latest server conversation, but explicit close clears the local draft.
+    await expect(localized.locator(".vq-agent-thread-title")).toHaveText(session.title);
+    await expect(localized.getByText("draft.txt", { exact: true })).toHaveCount(0);
+    await expect(localizedComposer).toHaveValue("");
 });

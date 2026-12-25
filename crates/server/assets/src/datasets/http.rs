@@ -1,5 +1,5 @@
-//! HTTP dataset declarations select a version of an operator-approved connection.
-//! Untrusted input never supplies an origin, DNS resolution or credential value.
+//! A published environment is sufficient for an HTTP dataset. Legacy named
+//! connections retain their endpoint pins, credential and workspace bindings.
 use super::*;
 use sqlx::query_scalar;
 use std::collections::BTreeSet;
@@ -17,7 +17,7 @@ fn text(v: &Value) -> Result<&str> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Connection {
+pub(super) struct Connection {
     workspace_id: Uuid,
     user_ids: BTreeSet<Uuid>,
     environment_version_id: Option<Uuid>,
@@ -42,7 +42,7 @@ pub struct Preview {
     doc: Value,
     arguments: Value,
     params: signing::Strings,
-    connection: Connection,
+    connection: Option<Connection>,
     alias: String,
     workspace: i64,
     response: Sha256,
@@ -67,6 +67,28 @@ fn allowed_header(name: &str) -> bool {
         && reqwest::header::HeaderName::from_bytes(key.as_bytes()).is_ok()
 }
 impl Preview {
+    /// Only disclose the two public identifiers. Preview and publication still check all grants.
+    pub fn connection_bindings(wid: &str, account: &str) -> Result<Vec<(String, Option<Uuid>)>> {
+        let raw = match veriq_settings::read("VERIQ_HTTP_DATASETS") {
+            Ok(raw) => raw,
+            Err(std::env::VarError::NotPresent) => return Ok(Vec::new()),
+            Err(_) => return Err(DENIED),
+        };
+        let account = Uuid::parse_str(account).map_err(|_| DENIED)?;
+        let registry: BTreeMap<String, Connection> =
+            serde_json::from_str(&raw).map_err(|_| DENIED)?;
+        Ok(registry
+            .into_iter()
+            .filter(|(id, entry)| {
+                entry.workspace_id.to_string() == wid
+                    && entry.user_ids.contains(&account)
+                    && Uuid::parse_str(id)
+                        .is_ok_and(|uuid| uuid.hyphenated().to_string().eq_ignore_ascii_case(id))
+            })
+            .map(|(id, entry)| (id, entry.environment_version_id))
+            .collect())
+    }
+
     pub async fn bind(workspace: i64, wid: &str, document: Value, args: Value) -> Result<Self> {
         let (mut checked, _) = validate_draft(
             "DATASET".into(),
@@ -95,41 +117,52 @@ impl Preview {
         if source["kind"] != "HTTP" || !portable(&args, 0) || args.to_string().len() > 65536 {
             return Err(DENIED);
         }
-        let alias = text(&source["connectionRef"])?.to_owned();
-        let mut registry: BTreeMap<String, Connection> =
-            serde_json::from_str(&std::env::var("VERIQ_HTTP_DATASETS").map_err(|_| DENIED)?)
-                .map_err(|_| DENIED)?;
-        let connection = registry.remove(&alias).ok_or(DENIED)?;
-        let url = reqwest::Url::parse(&connection.origin).map_err(|_| DENIED)?;
         let path = text(&source["path"])?;
         let method = text(&source["method"])?;
-        if url.scheme() != "https"
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.path() != "/"
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.host_str().is_none()
-            || path.starts_with("//")
+        if path.starts_with("//")
             || path.split('/').any(|s| matches!(s, "." | ".."))
-            || connection.workspace_id.to_string() != wid
-            || source["environmentVersionId"] != json!(connection.environment_version_id)
-            || !connection
-                .routes
-                .get(path)
-                .is_some_and(|methods| methods.contains(method))
             || (method == "GET" && !source["body"].is_null())
         {
             return Err(DENIED);
         }
-        if url.domain().is_none()
-            && url
-                .host_str()
-                .and_then(|s| s.trim_matches(['[', ']']).parse::<std::net::IpAddr>().ok())
-                != Some(connection.address)
-        {
-            return Err(DENIED);
-        }
+        let alias = text(if source["connectionRef"].is_null() {
+            &source["environmentVersionId"]
+        } else {
+            &source["connectionRef"]
+        })?
+        .to_owned();
+        let connection = if source["connectionRef"].is_null() {
+            Uuid::parse_str(&alias).map_err(|_| DENIED)?;
+            None
+        } else {
+            let mut registry: BTreeMap<String, Connection> =
+                serde_json::from_str(&std::env::var("VERIQ_HTTP_DATASETS").map_err(|_| DENIED)?)
+                    .map_err(|_| DENIED)?;
+            let entry = registry.remove(&alias).ok_or(DENIED)?;
+            let url = reqwest::Url::parse(&entry.origin).map_err(|_| DENIED)?;
+            if url.scheme() != "https"
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.path() != "/"
+                || url.query().is_some()
+                || url.fragment().is_some()
+                || url.host_str().is_none()
+                || entry.workspace_id.to_string() != wid
+                || source["environmentVersionId"] != json!(entry.environment_version_id)
+                || !entry
+                    .routes
+                    .get(path)
+                    .is_some_and(|methods| methods.contains(method))
+                || (url.domain().is_none()
+                    && url
+                        .host_str()
+                        .and_then(|s| s.trim_matches(['[', ']']).parse::<std::net::IpAddr>().ok())
+                        != Some(entry.address))
+            {
+                return Err(DENIED);
+            }
+            Some(entry)
+        };
         let mapping = &source["mapping"];
         let fields = doc["fields"].as_object().ok_or(DENIED)?;
         let values = mapping["values"].as_object().ok_or(DENIED)?;
@@ -146,31 +179,40 @@ impl Preview {
             let key = name.to_ascii_lowercase();
             if !allowed_header(&key)
                 || !headers.insert(key.clone())
-                || !connection.request_headers.contains(&key)
+                || connection
+                    .as_ref()
+                    .is_some_and(|c| !c.request_headers.contains(&key))
             {
                 return Err(DENIED);
             }
         }
         let auth = &source["auth"];
         let purpose = text(auth.get("algorithm").unwrap_or(&auth["kind"]))?;
-        if !connection.auth_kinds.contains(purpose) {
+        if connection
+            .as_ref()
+            .is_some_and(|c| !c.auth_kinds.contains(purpose))
+        {
             return Err(DENIED);
         }
         if purpose != "NONE" {
-            let grant = connection
-                .credentials
-                .get(text(&auth["secretRef"])?)
-                .ok_or(DENIED)?;
-            if auth["secretVersionId"] != json!(grant.version_id)
-                || !grant.purposes.contains(purpose)
-            {
-                return Err(DENIED);
+            if let Some(connection) = &connection {
+                let grant = connection
+                    .credentials
+                    .get(text(&auth["secretRef"])?)
+                    .ok_or(DENIED)?;
+                if auth["secretVersionId"] != json!(grant.version_id)
+                    || !grant.purposes.contains(purpose)
+                {
+                    return Err(DENIED);
+                }
             }
             if let Some(header) = auth.get("header") {
                 let name = text(header)?.to_ascii_lowercase();
                 if !allowed_header(&name)
                     || headers.contains(&name)
-                    || connection.signature_header.as_ref() != Some(&name)
+                    || connection
+                        .as_ref()
+                        .is_some_and(|c| c.signature_header.as_ref() != Some(&name))
                 {
                     return Err(DENIED);
                 }
@@ -199,35 +241,52 @@ impl Preview {
         crate::versions::sample_digest(&crate::editor_hash(&json!([rid, self.doc, self.arguments])))
     }
     pub async fn authorize(&self, db: &mut MySqlConnection, uid: i64) -> Result<()> {
+        self.authorized_source(db, uid).await.map(|_| ())
+    }
+    async fn authorized_source(&self, db: &mut MySqlConnection, uid: i64) -> Result<Source> {
         let account: String =
-            query_scalar("SELECT public_id FROM accounts WHERE id=? AND deleted=0 FOR SHARE")
+            query_scalar("SELECT public_id FROM veriq_accounts WHERE id=? AND deleted=0 FOR SHARE")
                 .bind(uid)
                 .fetch_one(&mut *db)
                 .await?;
-        if !self
-            .connection
-            .user_ids
-            .contains(&Uuid::parse_str(&account).map_err(|_| DENIED)?)
-        {
-            return Err(DENIED);
-        }
-        if let Some(env) = self.connection.environment_version_id {
-            sqlx::query("SELECT v.id FROM resource_versions v JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
-                WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND r.kind='ENVIRONMENT' AND r.deleted=0 AND r.archived=0 FOR SHARE")
-                .bind(self.workspace).bind(env.to_string()).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-        }
-        let auth = &self.doc["source"]["auth"];
-        if auth["kind"] != "NONE" {
-            let purpose = text(auth.get("algorithm").unwrap_or(&auth["kind"]))?;
-            let version = text(&auth["secretVersionId"])?;
-            let identity = format!("dataset:{}", self.alias);
-            sqlx::query("SELECT id FROM asset_versions WHERE workspace_id=? AND asset_key=? AND public_id=? AND kind='CREDENTIAL' AND deleted=0 AND JSON_CONTAINS(body,JSON_QUOTE(?),'$.allowedIdentities') FOR SHARE")
-                .bind(self.workspace).bind(text(&auth["secretRef"])?).bind(version).bind(&identity).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-            if !self.connection.auth_kinds.contains(purpose) {
+        let account = Uuid::parse_str(&account).map_err(|_| DENIED)?;
+        let env = &self.doc["source"]["environmentVersionId"];
+        let api: Option<Value> = if let Some(id) = env.as_str() {
+            Some(query_scalar("SELECT JSON_EXTRACT(d.content, '$.document.apiBaseURL') FROM veriq_resource_versions v
+                JOIN veriq_authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
+                JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.resource_id=v.resource_id AND q.id=v.validation_id
+                JOIN veriq_authoring_drafts d ON d.workspace_id=v.workspace_id AND d.resource_id=v.resource_id AND d.id=q.draft_id
+                WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND q.deleted=0 AND d.deleted=0 AND r.kind='ENVIRONMENT' AND r.deleted=0 AND r.archived=0 FOR SHARE")
+                .bind(self.workspace).bind(id).fetch_optional(&mut *db).await?.ok_or(DENIED)?)
+        } else {
+            None
+        };
+        let source = if let Some(c) = &self.connection {
+            if !c.user_ids.contains(&account) {
                 return Err(DENIED);
             }
+            json!({"kind":"HTTP","workspace":self.workspace,"url":c.origin,"address":c.address,"caPem":c.ca_pem})
+        } else {
+            let url = reqwest::Url::parse(text(&api.ok_or(DENIED)?)?).map_err(|_| DENIED)?;
+            if !matches!(url.scheme(), "https" | "http")
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.host().is_none()
+                || url.query().is_some()
+                || url.fragment().is_some()
+            {
+                return Err(DENIED);
+            }
+            json!({"kind":"HTTP","workspace":self.workspace,"url":url.origin().ascii_serialization()})
+        };
+        let auth = &self.doc["source"]["auth"];
+        if auth["kind"] != "NONE" {
+            let version = text(&auth["secretVersionId"])?;
+            let identity = format!("dataset:{}", self.alias);
+            sqlx::query("SELECT id FROM veriq_asset_versions WHERE workspace_id=? AND asset_key=? AND public_id=? AND kind='CREDENTIAL' AND deleted=0 AND JSON_CONTAINS(body,JSON_QUOTE(?),'$.allowedIdentities') FOR SHARE")
+                .bind(self.workspace).bind(text(&auth["secretRef"])?).bind(version).bind(&identity).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         }
-        Ok(())
+        serde_json::from_value(source).map_err(|_| DENIED)
     }
     pub async fn next(&mut self, pending: Pending) -> Result<bool> {
         let page = pending
@@ -236,10 +295,9 @@ impl Preview {
         self.cursor = self.mapper.append(&self.doc, &page)?;
         if self.cursor.is_some() {
             self.number += 1;
-            if self.number
-                > self.doc["source"]["pagination"]["maxPages"]
-                    .as_u64()
-                    .ok_or(DENIED)?
+            if self.doc["source"]["pagination"]["maxPages"]
+                .as_u64()
+                .is_some_and(|limit| self.number > limit)
             {
                 return Err(mapping::PARTIAL);
             }

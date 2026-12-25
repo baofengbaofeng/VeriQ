@@ -3,6 +3,9 @@ mod approval;
 pub use approval::review_mcp;
 mod generation;
 mod model;
+pub fn valid_providers(raw: &str) -> bool {
+    model::parse_providers(raw).is_ok()
+}
 mod turns;
 
 use serde::{Deserialize, de::DeserializeOwned};
@@ -71,7 +74,7 @@ struct Actor {
 impl Actor {
     async fn audit(self, db: &mut MySqlConnection, operation: &str, target: &str) -> Result<()> {
         let id = Uuid::new_v4().to_string();
-        query("INSERT INTO audit_events(workspace_id,public_id,actor,operation,request_key,target,created_by,updated_by)
+        query("INSERT INTO veriq_audit_events(workspace_id,public_id,actor,operation,request_key,target,created_by,updated_by)
             VALUES(?,?,?,?,?,?,?,?)").bind(self.w).bind(&id).bind(self.user.to_string()).bind(operation)
             .bind(&id).bind(target).bind(self.user).bind(self.user).execute(db).await?;
         Ok(())
@@ -79,11 +82,11 @@ impl Actor {
 }
 
 async fn authorize(db: &mut MySqlConnection, token: &[u8], w: i64, user: i64) -> Result<Actor> {
-    let row=query("SELECT m.permissions,m.revision,s.csrf_hash FROM sessions s
-        JOIN accounts a ON a.id=s.account_id AND a.deleted=0
-        LEFT JOIN account_security sec ON sec.account_id=a.id
-        JOIN effective_memberships m ON m.account_id=a.id AND m.deleted=0
-        JOIN workspaces w ON w.id=m.workspace_id AND w.deleted=0
+    let row=query("SELECT m.permissions,m.revision,s.csrf_hash FROM veriq_sessions s
+        JOIN veriq_accounts a ON a.id=s.account_id AND a.deleted=0
+        LEFT JOIN veriq_account_security sec ON sec.account_id=a.id
+        JOIN veriq_effective_memberships m ON m.account_id=a.id AND m.deleted=0
+        JOIN veriq_workspaces w ON w.id=m.workspace_id AND w.deleted=0
         WHERE IFNULL(sec.disabled,0)=0 AND s.token_hash=? AND s.account_id=? AND m.workspace_id=?
         AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) FOR SHARE")
         .bind(token).bind(user).bind(w).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
@@ -155,11 +158,11 @@ pub async fn mcp(pool: &MySqlPool, token: &str, action: &str, input: Value) -> R
     )?;
     let mut tx = pool.begin().await?;
     let row = query(
-        "SELECT g.id,g.workspace_id,g.created_by,g.membership_revision,w.public_id AS workspace FROM mcp_grants g
-        JOIN accounts a ON a.id=g.created_by AND a.deleted=0
-        LEFT JOIN account_security sec ON sec.account_id=a.id
-        JOIN workspaces w ON w.id=g.workspace_id AND w.deleted=0
-        JOIN effective_memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND m.deleted=0
+        "SELECT g.id,g.workspace_id,g.created_by,g.membership_revision,w.public_id AS workspace FROM veriq_mcp_grants g
+        JOIN veriq_accounts a ON a.id=g.created_by AND a.deleted=0
+        LEFT JOIN veriq_account_security sec ON sec.account_id=a.id
+        JOIN veriq_workspaces w ON w.id=g.workspace_id AND w.deleted=0
+        JOIN veriq_effective_memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND m.deleted=0
         WHERE IFNULL(sec.disabled,0)=0 AND g.token_hash=? AND g.deleted=0 AND g.expires_at>UTC_TIMESTAMP(6)
         AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND g.membership_revision=m.revision FOR SHARE",
     )

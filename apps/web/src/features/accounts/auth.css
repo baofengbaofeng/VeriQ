@@ -55,7 +55,7 @@
     gap: 12px;
     z-index: 1;
 }
-:root .vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle, .vq-filter-button) {
+:root .vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle, .vq-filter-button, .vq-page-guide-trigger) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -70,10 +70,10 @@
     color: white;
     border: 0;
 }
-:root .vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle, .vq-filter-button):hover {
+:root .vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle, .vq-filter-button, .vq-page-guide-trigger):hover {
     background: #3641f5;
 }
-.vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle) .vq-nav-icon {
+.vq-auth-tools :is(.vq-theme-toggle, .vq-language-toggle, .vq-page-guide-trigger) > svg {
     width: 22px;
     height: 22px;
     flex-basis: 22px;
@@ -98,4 +98,68 @@
 .vq-auth-card form button[type="submit"] {
     justify-self: stretch;
     width: 100%;
+}
+
+.vq-desktop-approval {
+    box-sizing: border-box;
+    inline-size: min(400px, 100%);
+    min-inline-size: 0;
+    padding: 28px;
+    border: 1px solid var(--vq-border);
+    border-radius: 16px;
+    background: var(--vq-surface);
+    color: var(--vq-brand-text);
+    box-shadow: 0 4px 16px rgb(16 24 40 / 5%);
+    text-align: center;
+}
+.vq-desktop-mark {
+    display: grid;
+    place-items: center;
+    margin: 0 auto 16px;
+    inline-size: 48px;
+    block-size: 48px;
+    border-radius: 14px;
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand);
+}
+[data-theme="dark"] .vq-desktop-mark {
+    color: #a4bcfd;
+}
+.vq-desktop-approval p {
+    margin: 0;
+    color: var(--vq-secondary);
+    line-height: 1.6;
+    text-wrap: pretty;
+}
+.vq-desktop-account {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    margin-block: 20px;
+    border: 1px solid var(--vq-border);
+    border-radius: 10px;
+    background: var(--vq-canvas);
+    color: var(--vq-muted);
+    text-align: start;
+}
+.vq-desktop-account svg {
+    flex: none;
+}
+.vq-desktop-account bdi {
+    display: block;
+    margin-block-start: 2px;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+    color: var(--vq-brand-text);
+}
+.vq-desktop-approval [role="alert"] {
+    margin-block-end: 16px;
+    color: var(--vq-field-error-color, #b42318);
+    text-align: start;
+}
+.vq-desktop-actions {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 8px;
 }

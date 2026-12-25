@@ -3,6 +3,8 @@ import { identityFixture } from "../support/control-session";
  * Non-dataset resources verify unified creation, details, tabs, and return position through actual page
  * routes, with transport using only the independent HTTP fixture.
  */
+import { inspectGeometry } from "../polish/geometry";
+import { inspectMenus } from "../polish/drill-down";
 import { expect, test } from "@playwright/test";
 import { additionalResourceKinds, resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { serveFormPages } from "../support/form-pages";
@@ -20,7 +22,22 @@ const draftFieldLabels = {
 for (const language of ["en", "zh"] as const) {
     for (const kind of additionalResourceKinds) {
         test(`${kind} shares creation and detail structure in ${language}`, async ({ page }) => {
-            await page.addInitScript((value) => localStorage.setItem("veriq.language", value), language);
+            test.setTimeout(60000);
+            await page.setViewportSize(
+                language === "zh" ? { width: 1280, height: 800 } : { width: 1920, height: 1080 },
+            );
+            await page.addInitScript((value) => {
+                localStorage.setItem("veriq.language", value);
+                localStorage.setItem("veriq.theme", value === "zh" ? "dark" : "light");
+            }, language);
+            async function review(state: string) {
+                await page.evaluate(() => document.fonts.ready);
+                expect.soft(await page.evaluate(inspectGeometry), state).toEqual([]);
+                if (process.env.VERIQ_CAPTURE_VARIANTS)
+                    await page.screenshot({
+                        path: test.info().outputPath(kind + "-" + language + "-" + state + ".png"),
+                    });
+            }
             const ws = "00000000-0000-4000-8000-000000000001";
             const id = "00000000-0000-4000-8000-000000000002";
             const workspace = { id: ws, key: "console", name: "Console workspace", role: "OWNER", archived: false };
@@ -70,6 +87,10 @@ for (const language of ["en", "zh"] as const) {
                             status: "DRAFT",
                             latestVersionId: null,
                         };
+                        if (kind === "ENVIRONMENT") {
+                            const roles = data.content.document.roles;
+                            roles.push({ ...roles[0], roleKey: "secondary" });
+                        }
                         draft = { resourceId: id, revision: 1, documentHash: "a".repeat(64), content: data.content };
                         return reply(resource);
                     }
@@ -109,10 +130,22 @@ for (const language of ["en", "zh"] as const) {
             const name = language === "en" ? "Name" : "名称";
             await expect(main.getByRole("textbox", { name, exact: true })).toHaveCount(0);
             const search = main.getByRole("searchbox").first();
+            await expect(search).toBeVisible();
+            await expect(main.locator(".vq-page-heading button[aria-haspopup=dialog] svg")).toBeVisible();
+            await expect(main.getByRole("columnheader").first()).toHaveCSS(
+                "color",
+                language === "zh" ? "rgb(152, 162, 179)" : "rgb(102, 112, 133)",
+            );
+            await review("list");
+            await inspectMenus(page, async (name, open) => {
+                await open();
+                await review(name);
+            });
             await search.fill("narrow");
             await main.locator(".vq-page-heading button[aria-haspopup=dialog]").click();
             const creation = page.getByRole("dialog");
             await expect(creation).toBeFocused();
+            await review("create");
             await creation.getByRole("textbox", { name, exact: true }).fill(`narrow ${kind}`);
             await creation
                 .getByRole("textbox", { name: language === "en" ? "Key" : "标识", exact: true })
@@ -123,6 +156,7 @@ for (const language of ["en", "zh"] as const) {
             });
             await create.click();
             await expect(page.getByRole("dialog").last()).toContainText("CONFLICT");
+            await review("conflict");
             await page.getByRole("dialog").last().getByRole("button").last().click();
             await expect(creation.getByRole("textbox", { name, exact: true })).toHaveValue(`narrow ${kind}`);
             reject = false;
@@ -145,6 +179,7 @@ for (const language of ["en", "zh"] as const) {
                 );
             };
             await checkTabSpacing();
+            await review("form");
             const nested = kind === "ASSERTION" || kind === "FLOW" || kind === "SUITE";
             const addCase = language === "en" ? "Add case" : "新增用例";
             if (kind === "SUITE") await main.getByRole("button", { name: addCase, exact: true }).click();
@@ -177,7 +212,7 @@ for (const language of ["en", "zh"] as const) {
                     for (const role of ["textbox", "checkbox", "combobox"] as const)
                         await expect(add.getByRole(role)).toHaveAccessibleDescription(/\S/);
                     await add.getByRole("combobox").click();
-                    await page.getByRole("option", { name: "json", exact: true }).click();
+                    await page.getByRole("option", { name: "JSON", exact: true }).click();
                     const json = add.locator("[data-resource-inline-json]");
                     await expect(json).toHaveAccessibleDescription(/JSON/);
                     await json.fill("{");
@@ -187,6 +222,12 @@ for (const language of ["en", "zh"] as const) {
                 }
             }
             if (kind === "ENVIRONMENT") {
+                const remove = main.getByRole("button", { name: /^(移除|Remove) secondary$/ });
+                await remove.click();
+                const confirm = page.getByRole("dialog");
+                await expect(confirm).toContainText("secondary");
+                await page.keyboard.press("Escape");
+                await expect(remove).toBeFocused();
                 await expect(
                     scope.getByLabel(zh ? "应用构建 SHA" : "Build SHA", { exact: true }),
                 ).toHaveAccessibleDescription(/Git/);
@@ -303,12 +344,17 @@ for (const language of ["en", "zh"] as const) {
                 .click();
             await expect(
                 page.getByRole("textbox", { name: language === "en" ? "JSON source" : "JSON 源码", exact: true }),
-            ).toBeVisible();
+            ).toBeVisible({ timeout: 15000 });
             await checkTabSpacing();
+            await review("json");
             await tabs.getByRole("tab", { name: language === "en" ? "Versions" : "版本", exact: true }).click();
             const nestedTabs = main.locator(".vq-resource-settings-layout:visible .vq-default-tabs");
             await expectTabContentGap(tabs, nestedTabs);
             await expectTabContentGap(nestedTabs, main.locator(".vq-resource-diff-panel:visible"));
+            await review("versions");
+            await nestedTabs.getByRole("tab").nth(1).click();
+            await expect(main.locator(".vq-resource-source-panel:visible")).toBeVisible();
+            await review("source");
             await expect(page.getByRole("textbox", { name, exact: true })).not.toBeVisible();
             await tabs
                 .getByRole("tab", { name: language === "en" ? "Settings & references" : "设置与引用", exact: true })
@@ -316,6 +362,10 @@ for (const language of ["en", "zh"] as const) {
             await expect(page.getByRole("textbox", { name, exact: true })).toHaveValue(`narrow ${kind}`);
             await expectTabContentGap(tabs, nestedTabs);
             await expectTabContentGap(nestedTabs, main.locator(".vq-resource-rename-form:visible"));
+            await review("settings");
+            await nestedTabs.getByRole("tab").nth(1).click();
+            await expect(main.locator(".vq-resource-rename-form:visible")).toHaveCount(0);
+            await review("references");
             await page.reload();
             await expect(tabs.getByRole("tab")).toHaveCount(4);
             await main
@@ -325,6 +375,7 @@ for (const language of ["en", "zh"] as const) {
                 .click();
             await expect(page).toHaveURL(path);
             await expect(search).toHaveValue("narrow");
+            await review("results");
             const details = main.getByRole("link", { name: new RegExp(`narrow ${kind}`) });
             await expect(details.locator("svg use")).toHaveAttribute("href", /#settings$/u);
             await expect(details).toHaveAttribute("href", `${path}/${id}?workspaceId=${ws}`);

@@ -100,13 +100,15 @@ test("register a defect from a real failed manual execution and reopen it", asyn
         filter.locator(".vq-workspace-picker").filter({ has: page.getByRole("combobox", { name, exact: true }) });
     const statusBox = await picker("Status").boundingBox();
     const sourceBox = await picker("Source execution type").boundingBox();
-    const datesBox = await filter.getByRole("group", { name: "Registration dates (UTC)" }).boundingBox();
+    const datesBox = await filter.getByRole("group", { name: "Registration dates", exact: true }).boundingBox();
     const cancelBox = await filter.getByRole("button", { name: "Cancel", exact: true }).boundingBox();
     const applyBox = await filter.getByRole("button", { name: "Apply filters" }).boundingBox();
     if (!statusBox || !sourceBox || !datesBox || !cancelBox || !applyBox) {
         throw new Error("Defect filter layout is unavailable");
     }
-    expect(statusBox.y + statusBox.height).toBeLessThan(sourceBox.y);
+    expect(Math.abs(statusBox.y - sourceBox.y)).toBeLessThan(2);
+    expect(statusBox.x + statusBox.width).toBeLessThan(sourceBox.x);
+    expect(Math.abs(statusBox.width - sourceBox.width)).toBeLessThan(2);
     expect(sourceBox.y + sourceBox.height).toBeLessThan(datesBox.y);
     expect(Math.abs(statusBox.x - datesBox.x)).toBeLessThan(2);
     expect(Math.abs(sourceBox.x + sourceBox.width - datesBox.x - datesBox.width)).toBeLessThan(2);
@@ -124,6 +126,35 @@ for (const [theme, language] of [
     ["light", "zh"],
     ["dark", "en"],
 ]) {
+    test(`defect filters stay side by side after multiple selections in ${language}`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await consoleFixture(page, language);
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
+        await page.route(`**/api/v1/workspaces/${workspace.id}/test-defects?*`, (route) =>
+            route.fulfill({ json: pageData([]) }),
+        );
+        await page.goto(`/quality/test-defects?workspaceId=${workspace.id}`);
+        await page.getByRole("button", { name: /^(筛选|Filter)$/ }).click();
+        const dialog = page.getByRole("dialog", { name: /筛选测试缺陷|Filter test defects/ });
+        const fields = dialog.locator(".vq-workspace-picker");
+        await expect(fields).toHaveCount(2);
+        for (const field of await fields.all()) {
+            const input = field.getByRole("combobox");
+            for (let i = 0; i < 2; i++) {
+                if ((await input.getAttribute("aria-expanded")) !== "true") await input.click();
+                await dialog.getByRole("option").nth(i).click();
+            }
+            await expect(dialog.getByRole("option", { selected: true })).toHaveCount(2);
+            await input.press("Escape");
+        }
+        const [status, source] = await fields.evaluateAll((elements) =>
+            elements.map((e) => e.getBoundingClientRect().toJSON()),
+        );
+        expect(Math.abs(status.y - source.y)).toBeLessThan(2);
+        expect(status.right).toBeLessThan(source.left);
+        expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    });
+
     test(`defect list titles use regular body weight in ${theme} theme`, async ({ page }) => {
         await consoleFixture(page, language);
         await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
@@ -146,3 +177,40 @@ for (const [theme, language] of [
         await expect(title).toHaveCSS("font-weight", "400");
     });
 }
+
+test("report defect links open only the exact workspace record and never a registration form", async ({ page }) => {
+    await consoleFixture(page);
+    const id = randomUUID();
+    const root = `/api/v1/workspaces/${workspace.id}/test-defects`;
+    const list = `/quality/test-defects?workspaceId=${workspace.id}`;
+    const link = `${list}&defectId=${id}`;
+    const reads: string[] = [];
+    await page.route(`**${root}?*`, (route) => route.fulfill({ json: pageData([]) }));
+    await page.route(`**${root}/${id}/repair-context`, (route) =>
+        route.fulfill({ json: { suggestedActions: [], logCount: 0, repositoryConfigured: false } }),
+    );
+    await page.route("**/workspaces/*/test-defects/*", (route) => {
+        reads.push(new URL(route.request().url()).pathname);
+        return route.fulfill({
+            json: { id, title: "Linked defect", state: "OPEN", revision: 1, createdAt: "2026-01-01T00:00:00Z" },
+        });
+    });
+    for (const url of [
+        link + "&defectId=" + randomUUID(),
+        link + "&caseExecutionId=" + randomUUID(),
+        list + "&defectId=invalid",
+        link + "&workspaceId=" + randomUUID(),
+    ]) {
+        await page.goto(url);
+        await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeVisible();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+    expect(reads).toEqual([]);
+    await page.goto(link);
+    const details = page.getByRole("dialog", { name: "Test defect details" });
+    await expect(details).toContainText("Linked defect");
+    expect(reads).toEqual([`${root}/${id}`]);
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+    await expect(page).toHaveURL(list);
+});

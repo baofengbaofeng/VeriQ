@@ -63,7 +63,7 @@ pub(crate) async fn record(
     };
     let tid = Uuid::parse_str(turn).map_err(|_| INVALID)?;
     checked(permitted(a, cap), FORBIDDEN)?;
-    let count=query("UPDATE assistant_turns t JOIN conversations c ON c.workspace_id=t.workspace_id AND c.id=t.conversation_id
+    let count=query("UPDATE veriq_assistant_turns t JOIN veriq_conversations c ON c.workspace_id=t.workspace_id AND c.id=t.conversation_id
         SET t.routing=JSON_SET(t.routing,'$.workspaceFormReceipts',JSON_ARRAY_APPEND(COALESCE(t.routing->'$.workspaceFormReceipts',JSON_ARRAY()),'$',JSON_OBJECT('id',?,'action',?,'capability',?,'targetId',?,'createdAt',DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%dT%H:%i:%s.%fZ'))))
         WHERE t.public_id=? AND t.workspace_id=? AND t.created_by=? AND t.deleted=0 AND t.state='COMPLETED'
         AND c.created_by=? AND c.archived=0 AND c.deleted=0 AND t.routing->>'$.workspaceForm.capability'=?")

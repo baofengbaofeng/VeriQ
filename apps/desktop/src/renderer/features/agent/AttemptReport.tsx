@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, FormDialog, useAppLocale } from "@veriq/web/desktop";
 import type { AttemptReport, Scope } from "../../../shared/concurrency";
 
@@ -9,32 +9,52 @@ export function OriginalReport({ scope, attempt, generation }: { scope: Scope; a
     const [error, failed] = useState(false);
     const [result, setResult] = useState<AttemptReport>();
     const title = label("原报告", "Original report");
+    const request = useRef(0);
     const load = window.veriq.attemptReport;
     if (!load) return null;
+    const read = async () => {
+        const current = ++request.current;
+        failed(false);
+        setResult(undefined);
+        try {
+            const response = await load(scope, attempt, generation);
+            if (response.attemptId !== attempt) throw new Error("SCOPE_MISMATCH");
+            if (current === request.current) setResult(response);
+        } catch {
+            if (current === request.current) failed(true);
+        }
+    };
     return (
         <>
             <Button
                 tone="secondary"
-                onClick={async () => {
+                onClick={() => {
                     show(true);
-                    failed(false);
-                    setResult(undefined);
-                    try {
-                        const response = await load(scope, attempt, generation);
-                        if (response.attemptId !== attempt) throw new Error("SCOPE_MISMATCH");
-                        setResult(response);
-                    } catch {
-                        failed(true);
-                    }
+                    void read();
                 }}
             >
                 {title}
             </Button>
-            <FormDialog open={open} onOpenChange={show} title={title} description={<code>{attempt}</code>}>
+            <FormDialog
+                open={open}
+                size="large"
+                onOpenChange={(next) => {
+                    // Closing a report retires its read even if the same attempt is immediately reopened.
+                    if (!next) request.current++;
+                    show(next);
+                }}
+                title={title}
+                description={<code>{attempt}</code>}
+            >
                 {error ? (
-                    <p role="alert">{label("报告暂不可用。", "Report unavailable.")}</p>
+                    <div className="agent-actions">
+                        <p role="alert">{label("暂时无法读取原报告", "Report unavailable")}</p>
+                        <Button tone="secondary" onClick={read}>
+                            {label("重试", "Retry")}
+                        </Button>
+                    </div>
                 ) : result ? (
-                    <dl className="agent-metrics">
+                    <dl className="agent-metrics agent-report-details">
                         {[
                             ["Run", result.runId],
                             ["Job", result.jobId],

@@ -1,4 +1,4 @@
-import { useAppLocale, useOperationFeedback } from "@veriq/web/desktop";
+import { Button, useAppLocale, useOperationFeedback } from "@veriq/web/desktop";
 import { desktopErrorMessage } from "../../../shared/desktop-errors";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -53,11 +53,10 @@ export function RetentionPanel({
         };
     }, []);
     const fields: { name: keyof typeof localRetentionDefaults; label: string }[] = [
-        { name: "rawSuccessDays", label: "成功原始证据天数 / Successful raw evidence days" },
-        { name: "rawFailureDays", label: "失败原始证据天数 / Failed raw evidence days" },
-        { name: "metadataDays", label: "执行元数据天数 / Run metadata days" },
-        { name: "bundleDays", label: "未访问资源包天数 / Unused package days" },
-        { name: "batchSize", label: "本次批量上限 / Batch limit" },
+        { name: "rawSuccessDays", label: language === "zh" ? "成功原始证据天数" : "Successful raw evidence days" },
+        { name: "rawFailureDays", label: language === "zh" ? "其他结果原始证据天数" : "Other raw evidence days" },
+        // Metadata and bundle ages are required by IPC but do not control run-cache cleanup.
+        { name: "batchSize", label: language === "zh" ? "本次批量上限" : "Batch limit" },
     ];
     /**
      * A submission first parses the limited numbers and calls only the explicit pruneCache capability, refreshing the
@@ -74,8 +73,9 @@ export function RetentionPanel({
         running.current = true;
         setPending(true);
         const pending = showPending(
-            "正在等待原生确认或清理；已开始的操作不能通过关闭界面撤销。 / " +
-                "Awaiting native confirmation or cleanup; closing the UI cannot undo a started operation.",
+            language === "zh"
+                ? "正在等待原生确认或清理；已开始的操作不能通过关闭界面撤销。"
+                : "Awaiting native confirmation or cleanup; closing the UI cannot undo a started operation.",
             {
                 trigger: document.activeElement instanceof HTMLElement ? document.activeElement : document.body,
                 onClose: () => {},
@@ -96,8 +96,9 @@ export function RetentionPanel({
                 await onCompleted();
             } catch {
                 warning =
-                    "本批已返回真实结果，但界面刷新未完成；请先刷新，不要重复清理。 / " +
-                    "The batch returned an outcome, but refreshing failed. Refresh before requesting another cleanup.";
+                    language === "zh"
+                        ? "本批已返回真实结果，但界面刷新未完成；请先刷新，不要重复清理。"
+                        : "The batch returned an outcome, but refreshing failed. Refresh before requesting another cleanup.";
             }
             if (mounted.current)
                 pending.complete("success", {
@@ -105,11 +106,7 @@ export function RetentionPanel({
                     details: <RetentionOutcome workspaceId={command.workspaceId} outcome={value} warning={warning} />,
                 });
         } catch (failure) {
-            if (mounted.current)
-                pending.complete(
-                    "failure",
-                    `${desktopErrorMessage(failure, "zh")} / ${desktopErrorMessage(failure, "en")}`,
-                );
+            if (mounted.current) pending.complete("failure", desktopErrorMessage(failure, language));
         } finally {
             running.current = false;
             if (pendingFeedback.current === pending) pendingFeedback.current = undefined;
@@ -118,7 +115,7 @@ export function RetentionPanel({
     }
     /**
      * All retention options use associated labels and native number constraints, and the disabled fieldset covers both
-     * keyboard and mouse submission; results are presented as bilingual counter tables and explicitly retain retained
+     * keyboard and mouse submission; results are presented as localized counters and explicitly retain retained
      * items and later batches, and an empty array or successful HTTP status cannot be painted as the profile being
      * cleared.
      * When the workspace is missing, the reason is still shown, so the user need not guess why the button is
@@ -130,26 +127,26 @@ export function RetentionPanel({
      * No arbitrary file browser or command argument input is rendered.
      */
     return (
-        <section className="panel" aria-busy={pending}>
-            <h2>本机保留期清理 / Local retention cleanup</h2>
+        <section className="panel desktop-retention" aria-busy={pending}>
+            <h2>{language === "zh" ? "本机保留期清理" : "Local retention cleanup"}</h2>
             <p>
-                仅清理当前本机工作区的过期材料。未回传结果、活动执行和未知或隔离进程会保留。 / Only expired data in the
-                current local workspace is eligible. Pending uploads, active work and unknown or quarantined ownership
-                remain protected.
+                {language === "zh"
+                    ? "仅清理当前工作区中已确认上传、已结束且超过保留期的运行缓存。执行元数据、离线包和待回传材料会保留。"
+                    : "Only expired caches from completed, acknowledged runs in this workspace are eligible. Run metadata, offline packages and pending uploads are kept."}
             </p>
             <p>
-                旧缓存首次观察后开始计龄；访问已验签资源会刷新访问时间。 / Legacy cache starts aging when first
-                observed; verified package access refreshes its age.
+                {language === "zh"
+                    ? "成功与其他结果分别计龄。若设备设置了更长的最低保留期，按设备设置执行。"
+                    : "Successes and other outcomes have separate retention periods. A longer device minimum takes precedence."}
             </p>
             <form
-                className="form-grid"
                 onSubmit={(event) => {
                     event.preventDefault();
                     void prune();
                 }}
             >
                 <fieldset disabled={pending || unavailable || !workspaceId}>
-                    <legend>保留策略 / Retention policy</legend>
+                    <legend>{language === "zh" ? "保留策略" : "Retention policy"}</legend>
                     {fields.map(({ name, label }) => (
                         <label key={name}>
                             <span className="field-required" aria-hidden="true">
@@ -172,16 +169,17 @@ export function RetentionPanel({
                             />
                         </label>
                     ))}
-                    <button type="submit" className="vq-btn vq-btn-danger danger">
-                        核对并清理一批 / Confirm and clean one batch
-                    </button>
+                    <Button tone="danger" type="submit">
+                        {language === "zh" ? "核对并清理一批" : "Confirm and clean one batch"}
+                    </Button>
                 </fieldset>
             </form>
-            {!workspaceId && <p>请先选择本机工作区。 / Choose a local workspace first.</p>}
+            {!workspaceId && <p>{language === "zh" ? "请先选择本机工作区。" : "Choose a local workspace first."}</p>}
             {unavailable && (
                 <p>
-                    请先停止执行、在线领取与查看器，再重试。 / Stop execution, online polling and viewers before
-                    retrying.
+                    {language === "zh"
+                        ? "请先停止执行、在线领取与查看器，再重试。"
+                        : "Stop execution, online polling and viewers before retrying."}
                 </p>
             )}
         </section>
@@ -201,27 +199,32 @@ function RetentionOutcome({
     outcome: LocalRetentionOutcome;
     warning: string;
 }) {
+    const { language } = useAppLocale();
     return (
-        <div>
-            <p>本批工作区 / Workspace: {workspaceId}</p>
+        <div className="desktop-retention-result">
+            <p>
+                {language === "zh" ? "本批工作区" : "Workspace:"} <code>{workspaceId}</code>
+            </p>
             <dl>
-                <dt>已检查执行 / Runs examined</dt>
+                <dt>{language === "zh" ? "已检查执行" : "Runs examined"}</dt>
                 <dd>{outcome.examinedRuns}</dd>
-                <dt>已退休原始证据 / Runs with raw evidence retired</dt>
+                <dt>{language === "zh" ? "已清理原始证据" : "Runs with raw evidence retired"}</dt>
                 <dd>{outcome.rawRetiredRuns}</dd>
-                <dt>已退休执行元数据 / Run metadata retired</dt>
+                <dt>{language === "zh" ? "已清理执行元数据" : "Run metadata retired"}</dt>
                 <dd>{outcome.metadataRetiredRuns}</dd>
-                <dt>已退休资源包 / Packages retired</dt>
+                <dt>{language === "zh" ? "已清理资源包" : "Packages retired"}</dt>
                 <dd>{outcome.bundlesRetired}</dd>
-                <dt>保留或未满足条件 / Retained or ineligible candidates</dt>
+                <dt>{language === "zh" ? "保留或未满足条件" : "Retained or ineligible candidates"}</dt>
                 <dd>{outcome.retained}</dd>
             </dl>
             <p>
                 {outcome.hasMore
-                    ? "仍有后续候选，可核对后再次发起一批。 / " +
-                      "More candidates remain; explicitly request another batch after checking."
-                    : "本批已结束；保留项不代表所有材料都已清除。 / " +
-                      "This batch ended; retained candidates do not mean all data was cleared."}
+                    ? language === "zh"
+                        ? "仍有后续候选，可核对后再次发起一批。"
+                        : "More candidates remain; explicitly request another batch after checking."
+                    : language === "zh"
+                      ? "本批已结束；保留项不代表所有材料都已清除。"
+                      : "This batch ended; retained candidates do not mean all data was cleared."}
             </p>
             {warning && <p>{warning}</p>}
         </div>

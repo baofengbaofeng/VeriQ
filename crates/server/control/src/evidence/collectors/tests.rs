@@ -113,3 +113,48 @@ fn logs_are_scoped_and_secrets_are_always_hidden() {
     assert!(!json!(logs.records).to_string().contains("hide"));
     assert!(!json!(logs.records).to_string().contains("secret-string"));
 }
+
+#[test]
+fn connection_check_classifies_log_errors_without_upstream_text() {
+    for (status, code) in [
+        (401, "EVIDENCE_SEARCH_AUTH_FAILED"),
+        (403, "EVIDENCE_SEARCH_ACCESS_DENIED"),
+        (404, "EVIDENCE_SEARCH_NOT_FOUND"),
+        (429, "EVIDENCE_SEARCH_RATE_LIMITED"),
+        (503, "EVIDENCE_SEARCH_SERVER_ERROR"),
+    ] {
+        let error = search_status(reqwest::StatusCode::from_u16(status).unwrap()).unwrap_err();
+        assert_eq!((error.0, error.1), (502, code));
+    }
+    assert!(search_status(reqwest::StatusCode::OK).is_ok());
+    let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "private-path");
+    assert_eq!(local_read_error(denied).1, "EVIDENCE_LOG_ACCESS_DENIED");
+}
+
+#[tokio::test]
+async fn connection_check_distinguishes_missing_and_non_file_logs() {
+    let dir = tempfile::tempdir().unwrap();
+    let grant: Grant =
+        serde_json::from_value(json!({"workspaceId":id(),"kind":"LOCAL","settings":{}})).unwrap();
+    let missing = dir.path().join("missing.log");
+    assert_eq!(
+        tail("LOCAL", &json!({}), missing.to_str().unwrap(), "", &grant)
+            .await
+            .unwrap_err()
+            .1,
+        "EVIDENCE_LOG_NOT_FOUND"
+    );
+    assert_eq!(
+        tail(
+            "LOCAL",
+            &json!({}),
+            dir.path().to_str().unwrap(),
+            "",
+            &grant
+        )
+        .await
+        .unwrap_err()
+        .1,
+        "EVIDENCE_LOG_INVALID_FILE"
+    );
+}

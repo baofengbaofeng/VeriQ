@@ -205,6 +205,7 @@ export interface DesktopBridge {
      * The host saves an authorized requirement, defect or Agent attachment. Callers cannot set the target path or obtain
      * the raw network response and authentication information.
      */
+    previewDownload(operation: DownloadOperation): Promise<Uint8Array>;
     saveDownload(operation: DownloadOperation): Promise<void>;
     /**
      * Sends a limited local business command through the Rust host, and resources are referenced by registered
@@ -265,9 +266,8 @@ export interface DesktopBridge {
      */
     directory(): Promise<void>;
     /**
-     * The manual update entry only opens the host file picker and verifies the signature manifest and native installer;
-     * the page cannot choose an executable path or skip the idle gate. On success the UI exits and shows the staged
-     * installation file, while user data and old-version recovery material remain externally retained.
+     * The host picker accepts a signed desktop archive. After confirmation and a drained backup,
+     * the host reveals the verified files and quits. Activation requires a separate trusted installer.
      */
     installUpdate(): Promise<void>;
 }

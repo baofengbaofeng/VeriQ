@@ -11,7 +11,40 @@ struct Directory {
     key: Option<String>,
     status: Option<String>,
     exclude_status: Option<String>,
+    dataset_formats: Option<String>,
+    assertion_types: Option<String>,
+    severities: Option<String>,
 }
+
+const DATASET_FORMATS: &[&str] = &["STATIC_TABLE", "STATIC_TREE", "HTTP_TABLE", "HTTP_TREE"];
+const ASSERTION_TYPES: &[&str] = &[
+    "ui",
+    "url",
+    "request",
+    "httpStatus",
+    "requestField",
+    "responseField",
+    "responseSchema",
+    "eventually",
+    "duration",
+    "requestCount",
+    "template",
+];
+const SEVERITIES: &[&str] = &["BLOCK", "CONTINUE_FAIL", "WARN"];
+
+fn selection_filter(input: Option<&str>, allowed: &[&str]) -> Result<Option<String>> {
+    let Some(input) = input else { return Ok(None) };
+    let mut values = Vec::new();
+    for value in input.split(',') {
+        checked(
+            allowed.contains(&value) && !values.contains(&value),
+            INVALID,
+        )?;
+        values.push(value);
+    }
+    Ok(Some(json!(values).to_string()))
+}
+
 impl Directory {
     fn terms(&self) -> Result<(i64, i64, String)> {
         let n = self.page.unwrap_or(1);
@@ -76,7 +109,7 @@ pub(super) async fn dependents(
     rid: &str,
 ) -> Result<Response> {
     let pk: i64 = query_scalar(
-        "SELECT id FROM authoring_resources WHERE workspace_id=? AND public_id=? AND deleted=0",
+        "SELECT id FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND deleted=0",
     )
     .bind(a.w)
     .bind(rid)
@@ -94,40 +127,75 @@ async fn project(
     dependency: Option<i64>,
 ) -> Result<Response> {
     let (n, size, order) = f.terms()?;
-    // Window lightweight headers before reading counters from any typed JSON.
+    if f.assertion_types.is_some() || f.severities.is_some() {
+        checked(
+            f.kind.as_deref() == Some("ASSERTION") && dependency.is_none(),
+            INVALID,
+        )?;
+    }
+    if f.dataset_formats.is_some() {
+        checked(
+            f.kind.as_deref() == Some("DATASET") && dependency.is_none(),
+            INVALID,
+        )?;
+    }
+    let formats = selection_filter(f.dataset_formats.as_deref(), DATASET_FORMATS)?;
+    let types = selection_filter(f.assertion_types.as_deref(), ASSERTION_TYPES)?;
+    let severities = selection_filter(f.severities.as_deref(), SEVERITIES)?;
+    // Each selection matches the current draft independently, before counting and paging.
     // No full draft bodies or credentials are returned by the directory.
     let rows=query(&format!("WITH refs AS (
         SELECT DISTINCT source.resource_id AS consumer,target.resource_id AS target
-        FROM resource_dependencies e JOIN resource_versions source ON source.id=e.version_id AND source.workspace_id=e.workspace_id
-        JOIN resource_versions target ON target.id=e.dependency_id AND target.workspace_id=e.workspace_id
+        FROM veriq_resource_dependencies e JOIN veriq_resource_versions source ON source.id=e.version_id AND source.workspace_id=e.workspace_id
+        JOIN veriq_resource_versions target ON target.id=e.dependency_id AND target.workspace_id=e.workspace_id
         WHERE e.workspace_id=? AND e.deleted=0 AND source.deleted=0 AND target.deleted=0),
         candidates AS (
         SELECT r.id,r.public_id,r.resource_key,r.kind,r.name,r.created_at,
         IF(r.archived=1,'ARCHIVED',IF(p.id IS NULL,'DRAFT','PUBLISHED')) AS state,d.created_at AS draft_at,d.id AS draft_id,d.revision AS draft_revision,
+        CASE WHEN r.kind='DATASET' THEN CONCAT(COALESCE(d.content->>'$.document.source.kind','STATIC'),'_',
+            COALESCE(d.content->>'$.document.shape','TABLE')) END AS dataset_format,
         p.version_no AS published_version,p.public_id AS latest_id,p.created_at AS published_at,q.draft_id AS published_draft
-        FROM authoring_resources r JOIN authoring_drafts d ON d.workspace_id=r.workspace_id AND d.resource_id=r.id
-        AND d.revision=(SELECT MAX(v.revision) FROM authoring_drafts v WHERE v.workspace_id=r.workspace_id AND v.resource_id=r.id AND v.deleted=0)
-        LEFT JOIN resource_versions p ON p.workspace_id=r.workspace_id AND p.resource_id=r.id
-        AND p.version_no=(SELECT MAX(z.version_no) FROM resource_versions z WHERE z.resource_id=r.id AND z.workspace_id=r.workspace_id AND z.deleted=0)
-        LEFT JOIN draft_validations q ON q.workspace_id=r.workspace_id AND q.id=p.validation_id
+        FROM veriq_authoring_resources r JOIN veriq_authoring_drafts d ON d.workspace_id=r.workspace_id AND d.resource_id=r.id
+        AND d.revision=(SELECT MAX(v.revision) FROM veriq_authoring_drafts v WHERE v.workspace_id=r.workspace_id AND v.resource_id=r.id AND v.deleted=0)
+        LEFT JOIN veriq_resource_versions p ON p.workspace_id=r.workspace_id AND p.resource_id=r.id
+        AND p.version_no=(SELECT MAX(z.version_no) FROM veriq_resource_versions z WHERE z.resource_id=r.id AND z.workspace_id=r.workspace_id AND z.deleted=0)
+        LEFT JOIN veriq_draft_validations q ON q.workspace_id=r.workspace_id AND q.id=p.validation_id
         WHERE r.workspace_id=? AND r.deleted=0 AND (? IS NULL OR EXISTS(SELECT 1 FROM refs WHERE consumer=r.id AND target=?))
         AND (? IS NULL OR r.public_id=?) AND (? IS NULL OR r.kind=?)
         AND (? IS NULL OR FIND_IN_SET(r.kind,?)=0) AND (? IS NULL OR UPPER(r.resource_key)=?)
+        AND (? IS NULL OR JSON_OVERLAPS(d.content->'$.document.assertions[*].type',CAST(? AS JSON)))
+        AND (? IS NULL OR JSON_OVERLAPS(d.content->'$.document.assertions[*].severity',CAST(? AS JSON)))
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',r.resource_key,r.name)))>0),
-        matches AS (SELECT * FROM candidates WHERE (? IS NULL OR state=?) AND (? IS NULL OR state<>?)),
+        matches AS (SELECT * FROM candidates WHERE (? IS NULL OR state=?) AND (? IS NULL OR state<>?)
+            AND (? IS NULL OR JSON_CONTAINS(CAST(? AS JSON),JSON_QUOTE(dataset_format)))),
         chosen AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {order}) AS pos FROM matches ORDER BY {order} LIMIT ? OFFSET ?)
         SELECT totals.n,h.*,(SELECT COUNT(*) FROM refs WHERE target=h.id) AS uses_count,
         CAST(JSON_LENGTH(frozen.content,'$.document.steps') AS SIGNED) AS published_steps,CAST(JSON_LENGTH(frozen.content,'$.document.cases') AS SIGNED) AS published_cases,u.public_id AS editor,COALESCE(p.display_name,u.email) AS editor_name,
-        JSON_OBJECT('steps',JSON_LENGTH(d.content,'$.document.steps'),'cases',JSON_LENGTH(d.content,'$.document.cases'),
-            'elements',JSON_LENGTH(d.content,'$.document.elements'),'fields',COALESCE(JSON_LENGTH(d.content,'$.document.fields'),JSON_LENGTH(d.content,'$.document.columns')),
-            'source',d.content->'$.document.source.kind','shape',d.content->'$.document.shape',
-            'entries',COALESCE(JSON_LENGTH(d.content,'$.document.source.rows'),JSON_LENGTH(d.content,'$.document.rows'))) AS summary
+        CASE h.kind
+        WHEN 'DATASET' THEN JSON_OBJECT(
+            'format',h.dataset_format,
+            'fieldCount',COALESCE(JSON_LENGTH(d.content,'$.document.fields'),JSON_LENGTH(d.content,'$.document.columns')),
+            'entryCount',COALESCE(JSON_LENGTH(d.content,'$.document.source.rows'),JSON_LENGTH(d.content,'$.document.rows')))
+        WHEN 'ASSERTION' THEN JSON_OBJECT(
+            'assertionCount',JSON_LENGTH(d.content,'$.document.assertions'),
+            'parameterCount',COALESCE(JSON_LENGTH(d.content,'$.document.parameters'),0),
+            'assertionTypes',d.content->'$.document.assertions[*].type',
+            'severities',d.content->'$.document.assertions[*].severity')
+        WHEN 'FIXTURE' THEN JSON_OBJECT(
+            'ttlSeconds',d.content->'$.document.ttlSeconds',
+            'inputParameterCount',IF(JSON_TYPE(d.content->'$.document.inputSchema.properties')='OBJECT',
+                JSON_LENGTH(d.content,'$.document.inputSchema.properties'),0),
+            'outputParameterCount',IF(JSON_TYPE(d.content->'$.document.outputSchema.properties')='OBJECT',
+                JSON_LENGTH(d.content,'$.document.outputSchema.properties'),0))
+        ELSE JSON_OBJECT('steps',JSON_LENGTH(d.content,'$.document.steps'),'cases',JSON_LENGTH(d.content,'$.document.cases'),
+            'elements',JSON_LENGTH(d.content,'$.document.elements')) END AS summary
         FROM (SELECT COUNT(*) AS n FROM matches) totals LEFT JOIN chosen h ON TRUE
-        LEFT JOIN authoring_drafts frozen ON frozen.id=h.published_draft LEFT JOIN authoring_drafts d ON d.id=h.draft_id LEFT JOIN accounts u ON u.id=d.created_by
-        LEFT JOIN account_profiles p ON p.account_id=u.id AND p.deleted=0 ORDER BY h.pos"))
+        LEFT JOIN veriq_authoring_drafts frozen ON frozen.id=h.published_draft LEFT JOIN veriq_authoring_drafts d ON d.id=h.draft_id LEFT JOIN veriq_accounts u ON u.id=d.created_by
+        LEFT JOIN veriq_account_profiles p ON p.account_id=u.id AND p.deleted=0 ORDER BY h.pos"))
         .bind(a.w).bind(a.w).bind(dependency).bind(dependency).bind(rid).bind(rid).bind(&f.kind).bind(&f.kind).bind(&f.exclude_kind).bind(&f.exclude_kind).bind(&f.key).bind(&f.key)
+        .bind(&types).bind(&types).bind(&severities).bind(&severities)
         .bind(f.q.trim()).bind(&f.status).bind(&f.status).bind(&f.exclude_status).bind(&f.exclude_status)
-        .bind(size).bind((n-1)*size).fetch_all(db).await?;
+        .bind(&formats).bind(&formats).bind(size).bind((n-1)*size).fetch_all(db).await?;
     let total: i64 = rows.first().ok_or(BUSY)?.try_get("n")?;
     let mut items = Vec::new();
     for row in rows {
@@ -150,18 +218,47 @@ async fn project(
             "SUITE" => {
                 item["suiteSummary"] = json!({"draftCaseCount":data["cases"],"draftUpdatedAt":time,"hasUnpublishedChanges":modified})
             }
-            "ELEMENT_CATALOG" => {
-                item["catalogSummary"] = json!({"elementCount":data["elements"],"referenceCount":row.try_get::<i64,_>("uses_count")?,
-                "lastSavedAt":time,"lastModifiedBy":{"id":row.try_get::<String,_>("editor")?,"displayName":row.try_get::<String,_>("editor_name")?}})
-            }
-            "DATASET" => {
-                let source = data["source"].as_str().unwrap_or("STATIC");
-                let shape = data["shape"].as_str().unwrap_or("TABLE");
-                let mut summary = json!({"format":format!("{source}_{shape}"),"fieldCount":data["fields"],"lastSavedAt":time,"hasUnpublishedChanges":modified});
-                if source == "STATIC" {
-                    summary["entryCount"] = data["entries"].clone();
-                }
-                item["datasetSummary"] = summary;
+            "ELEMENT_CATALOG" | "FIXTURE" | "ASSERTION" | "DATASET" => {
+                let mut summary = if kind == "ELEMENT_CATALOG" {
+                    json!({"elementCount":data["elements"]})
+                } else {
+                    let mut draft = data;
+                    if kind == "DATASET"
+                        && matches!(draft["format"].as_str(), Some("HTTP_TABLE" | "HTTP_TREE"))
+                    {
+                        draft.as_object_mut().ok_or(BUSY)?.remove("entryCount");
+                    }
+                    if kind == "ASSERTION" {
+                        for field in ["assertionTypes", "severities"] {
+                            let values = draft[field].as_array_mut().ok_or(BUSY)?;
+                            let mut seen = std::collections::HashSet::new();
+                            values.retain(|value| seen.insert(value.clone()));
+                            if field == "severities" {
+                                values.sort_by_key(|value| {
+                                    SEVERITIES.iter().position(|level| value == level)
+                                });
+                            }
+                        }
+                    }
+                    draft["hasUnpublishedChanges"] = json!(modified);
+                    if let Some(version) = row.try_get::<Option<i64>, _>("published_version")? {
+                        draft["latestVersionNo"] = json!(version);
+                    }
+                    draft
+                };
+                summary["referenceCount"] = json!(row.try_get::<i64, _>("uses_count")?);
+                summary["lastSavedAt"] = json!(time);
+                summary["lastModifiedBy"] = json!({
+                    "id": row.try_get::<String, _>("editor")?,
+                    "displayName": row.try_get::<String, _>("editor_name")?
+                });
+                let key = match kind.as_str() {
+                    "DATASET" => "datasetSummary",
+                    "FIXTURE" => "fixtureSummary",
+                    "ASSERTION" => "assertionSummary",
+                    _ => "catalogSummary",
+                };
+                item[key] = summary;
             }
             _ => {}
         }

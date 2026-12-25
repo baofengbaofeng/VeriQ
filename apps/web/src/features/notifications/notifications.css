@@ -37,9 +37,6 @@
     container-type: inline-size;
 }
 @container (max-width: 599.98px) {
-    .vq-notification-table {
-        --vq-table-row-number-width: 28px;
-    }
     table.vq-notification-table[data-vq-table] > :is(thead, tbody) > tr > :is(th, td) {
         padding-inline: 4px;
     }

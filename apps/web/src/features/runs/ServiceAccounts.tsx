@@ -9,7 +9,7 @@ import { StatusTag } from "../../components/StatusTag";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { DialogActions } from "@veriq/ui";
 import { canExportWorkspaceTable } from "../workspaces/workspace-access";
-import { pageQueryString } from "../../lib/page-query";
+import { pageQueryString, type PageQuery } from "../../lib/page-query";
 import { useCollectionPage, useSelectedOptions } from "../../components/collection-page";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useRef, useState } from "react";
@@ -20,9 +20,9 @@ import { runtimeApi } from "../runtimes/adapters";
 import { IconButton, Button } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
 import { OneTimeTokenField } from "../../components/OneTimeTokenField";
-import { usePagedOptions } from "../../components/PagedSearchCombobox";
+import { PagedSearchCombobox, usePagedOptions } from "../../components/PagedSearchCombobox";
 import { ConfirmDialog } from "../../i18n/locale-ui";
-import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { SettingsPanel } from "../../components/SettingsTabs";
 import { Field } from "../../components/Field";
 import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
@@ -34,6 +34,13 @@ type S = PlatformComponents["schemas"];
 export type ServiceTab = "accounts" | "tokens";
 const TOKEN_PURPOSES = ["EXECUTION", "MAINTENANCE", "RUNTIME_ENROLLMENT"] as const;
 const TOKEN_STATUSES = ["ISSUED", "CONSUMED", "REVOKED"] as const;
+const accountStatusLabel = (row: S["ServiceAccountDTO"]) => tx(row.disabled ? "Disabled" : "Enabled");
+const accountFields = (row: S["ServiceAccountDTO"]) => [row.name, accountStatusLabel(row)];
+
+function AccountStatus({ account }: { account: S["ServiceAccountDTO"] }) {
+    return <StatusTag tone={account.disabled ? "neutral" : "success"}>{accountStatusLabel(account)}</StatusTag>;
+}
+
 function TokenReference({ id, label }: { id: string; label: string }) {
     return (
         <Tooltip content={<code>{id}</code>}>
@@ -93,14 +100,16 @@ export function ServiceAccounts({
             runtimeApi.accounts(workspace, { ...pageParam, disabled }, AbortSignal.any([signal, q])),
         enabled: tab === "accounts",
     });
-    const tokenAccounts = usePagedOptions({
+    const accountSource = {
         queryKey: ["workspace", workspace, "token-account-options", executionOnly],
-        read: (params, q) =>
+        read: (params: PageQuery, q: AbortSignal) =>
             runtimeApi.accounts(workspace, { ...params, disabled: executionOnly ? false : undefined }, q),
-        rowId: (row) => row.id,
+        rowId: (row: S["ServiceAccountDTO"]) => row.id,
         signal,
         enabled: tab === "tokens",
-    });
+    };
+    // Share the first page with the picker, keeping the default account independent of its search results.
+    const tokenAccounts = usePagedOptions(accountSource);
     const account = selectedAccount || tokenAccounts.rows[0]?.id || "";
     const accountRead = async (id: string, q: AbortSignal) =>
         (await runtimeApi.accounts(workspace, { id, size: 1 }, q)).items[0];
@@ -115,12 +124,9 @@ export function ServiceAccounts({
     const accountsLabel = tx(executionOnly ? "CI service accounts tab" : "Service accounts");
     const tokensLabel = tx(executionOnly ? "Plan tokens" : "Service tokens");
     const currentAccount = accountOptions.find((row) => row.id === account);
+    const selectedFields = currentAccount && accountFields(currentAccount);
     const canManageSelected = !!currentAccount && !currentAccount.disabled;
-    const tokenAccountPrefix = `${prefix}-token-account`;
-    const tokenAccountRows =
-        currentAccount && !tokenAccounts.rows.some((row) => row.id === account)
-            ? [...tokenAccounts.rows, currentAccount]
-            : tokenAccounts.rows;
+    const tokenAccountId = `${prefix}-token-account`;
     const tokens = useCollectionPage({
         sorting: {
             table: "serviceTokens",
@@ -176,7 +182,7 @@ export function ServiceAccounts({
         {
             label: tx("Status"),
             className: "vq-table-center",
-            value: (row: S["ServiceAccountDTO"]) => tx(row.disabled ? "Disabled" : "Enabled"),
+            value: accountStatusLabel,
         },
     ];
     // Search and download share the token metadata projection already displayed by the UI; the secret delivered
@@ -262,6 +268,12 @@ export function ServiceAccounts({
             },
             { waitingFrom, signal },
         );
+    const createAccountAction = (
+        <Button size="regular" disabled={busy} onClick={() => setCreateOpen(true)}>
+            {addIcon}
+            {tx("创建账号 / Create account")}
+        </Button>
+    );
     return (
         <section className="vq-plan-section vq-plan-identities" aria-label={accountsLabel} hidden={tab === "plans"}>
             {(error || accounts.error || tokens.error) && (
@@ -320,14 +332,11 @@ export function ServiceAccounts({
                 </form>
             </FormDialog>
             <SettingsPanel tab="accounts" selected={tab} prefix={prefix}>
-                <div className="vq-plan-identity-actions">
-                    <Button size="regular" disabled={busy} onClick={() => setCreateOpen(true)}>
-                        {addIcon}
-                        {tx("创建账号 / Create account")}
-                    </Button>
-                </div>
-                {!accounts.isError && (
+                {accounts.isError ? (
+                    <div className="vq-plan-identity-actions">{createAccountAction}</div>
+                ) : (
                     <DataTable
+                        actions={createAccountAction}
                         label={accountsLabel}
                         view={{ ...accounts.view, rows: accounts.data?.items ?? [] }}
                         searchLabel={tx("Search service accounts")}
@@ -400,9 +409,7 @@ export function ServiceAccounts({
                                                     );
                                                 })}
                                             <td>
-                                                <StatusTag tone={row.disabled ? "neutral" : "success"}>
-                                                    {tx(row.disabled ? "Disabled" : "Enabled")}
-                                                </StatusTag>
+                                                <AccountStatus account={row} />
                                             </td>
                                             <TableActionCell>
                                                 <IconButton
@@ -421,9 +428,7 @@ export function ServiceAccounts({
                                                         requestAnimationFrame(() => {
                                                             if (!signal.aborted)
                                                                 document
-                                                                    .getElementById(
-                                                                        `${tokenAccountPrefix}-${row.id}-tab`,
-                                                                    )
+                                                                    .getElementById(tokenAccountId)
                                                                     ?.focus({ preventScroll: true });
                                                         });
                                                     }}
@@ -442,72 +447,51 @@ export function ServiceAccounts({
                 )}
             </SettingsPanel>
             <SettingsPanel tab="tokens" selected={tab} prefix={prefix} className="vq-plan-token-layout">
-                <div className="vq-plan-account-nav">
-                    {tokenAccounts.error && (
+                <div className="vq-plan-token-toolbar">
+                    {account ? (
+                        <PagedSearchCombobox
+                            {...accountSource}
+                            id={tokenAccountId}
+                            value={account}
+                            disabled={busy}
+                            toggleLabel={tx("Service account")}
+                            placeholder={tx("Search service accounts")}
+                            loadingLabel={tx("Loading service accounts…")}
+                            columnHeaders={[tx("账号名称 / Account name"), tx("Status")]}
+                            rowColumns={accountFields}
+                            renderColumn={(row, column) => (column === 1 ? <AccountStatus account={row} /> : null)}
+                            selectionSummary={([primary]) => ({
+                                primary,
+                                badge: currentAccount && <AccountStatus account={currentAccount} />,
+                            })}
+                            fallbackLabel={selectedFields?.join(" ") ?? ""}
+                            fallbackColumns={selectedFields}
+                            emptyLabel={tx("No matching service accounts.")}
+                            singleLineOptions
+                            portal
+                            minPopupWidth={340}
+                            onChange={(id) => {
+                                if (busy || id === account) return;
+                                setAccount(id);
+                                setDelivery(undefined);
+                            }}
+                        />
+                    ) : tokenAccounts.error ? (
                         <div role="alert">
                             <p>{tx(tokenAccounts.error.message)}</p>
                             <Button tone="secondary" onClick={tokenAccounts.retry}>
                                 {tx("Retry")}
                             </Button>
                         </div>
+                    ) : tokenAccounts.busy ? (
+                        <Spinner label={tx("Loading service accounts…")} size="compact" />
+                    ) : (
+                        <p>{tx("No service accounts yet.")}</p>
                     )}
-                    {!tokenAccountRows.length &&
-                        !tokenAccounts.error &&
-                        (tokenAccounts.busy ? (
-                            <Spinner label={tx("Loading service accounts…")} size="compact" />
-                        ) : (
-                            <p>{tx("No service accounts yet.")}</p>
-                        ))}
-                    {!!tokenAccountRows.length && (
-                        <>
-                            <SettingsTabList
-                                tabs={tokenAccountRows.map((row) => {
-                                    const label = row.name + (row.disabled ? tx(" (disabled)") : "");
-                                    return {
-                                        id: row.id,
-                                        icon: "key",
-                                        label: (
-                                            <Tooltip content={label}>
-                                                <span>{label}</span>
-                                            </Tooltip>
-                                        ),
-                                    };
-                                })}
-                                selected={account}
-                                activate={(id) => {
-                                    if (busy || id === account) return;
-                                    setAccount(id);
-                                    setDelivery(undefined);
-                                }}
-                                prefix={tokenAccountPrefix}
-                                label={accountsLabel}
-                                variant="default"
-                            />
-                            {tokenAccounts.more && (
-                                <Button
-                                    tone="secondary"
-                                    disabled={tokenAccounts.busy}
-                                    pendingLabel={
-                                        tokenAccounts.loadingMore ? tx("Loading service accounts…") : undefined
-                                    }
-                                    onClick={tokenAccounts.loadMore}
-                                >
-                                    {tx("Load more")}
-                                </Button>
-                            )}
-                        </>
-                    )}
+                    {tokenActions && <div className="vq-plan-identity-actions">{tokenActions}</div>}
                 </div>
-                {tokenAccountRows
-                    .filter((row) => row.id !== account)
-                    .map((row) => (
-                        <SettingsPanel key={row.id} tab={row.id} selected={account} prefix={tokenAccountPrefix}>
-                            {null}
-                        </SettingsPanel>
-                    ))}
                 {currentAccount && (
-                    <SettingsPanel tab={account} selected={account} prefix={tokenAccountPrefix}>
-                        {tokenActions && <div className="vq-plan-actions">{tokenActions}</div>}
+                    <>
                         {canManageSelected && (
                             <TokenIssueDialog
                                 key={account}
@@ -719,7 +703,7 @@ export function ServiceAccounts({
                                 </TableViewport>
                             </DataTable>
                         )}
-                    </SettingsPanel>
+                    </>
                 )}
             </SettingsPanel>
         </section>

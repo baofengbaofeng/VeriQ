@@ -8,6 +8,15 @@
     min-width: 0;
 }
 
+/* Eight English tabs need about 928px before the seven gaps. Allow wrapping for longer translations. */
+.vq-workspace-settings > .vq-settings-tabs {
+    height: auto;
+    min-height: var(--vq-control-height);
+    flex-wrap: wrap;
+    column-gap: clamp(8px, (100% - 928px) / 7, 32px);
+    row-gap: 4px;
+}
+
 .vq-workspace-settings .vq-user-filters {
     align-items: center;
     gap: 8px;
@@ -144,6 +153,10 @@
     --vq-workspace-warning-text: #fedf89;
     --vq-workspace-warning-border: #a87f39;
     --vq-workspace-warning-hover: #55431d;
+}
+
+.vq-workspace-dialog[data-vq-confirmation]:has(.vq-workspace-revoke-confirm) {
+    --vq-dialog-height: var(--vq-dialog-large-height);
 }
 
 .vq-workspace-settings .vq-btn.vq-workspace-overview-rename,

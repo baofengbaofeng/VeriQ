@@ -1,13 +1,13 @@
+import { PreviewButton } from "../../../components/attachments/PreviewButton";
 import { PageLoading } from "../../../components/PageLoading";
 import { Spinner } from "../../../components/Spinner";
 import { StatusTag } from "../../../components/StatusTag";
 import { useContext, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { attachmentBatchCount, attachmentFileBytes, attachmentNameCharacters } from "@veriq/contracts";
 import type { components } from "@veriq/contracts/openapi";
 import { DialogActions } from "@veriq/ui";
-import { Button, Field, FileInput, Input, Select, SelectItem, Textarea } from "../../../components";
+import { Button, Field, Input, Select, SelectItem } from "../../../components";
 import { IconButton } from "../../../components/Button";
 import { FilterDateRange, FilterMultiSelect } from "../../../components/CollectionFilterFields";
 import { DetailTable } from "../../../components/DetailTable";
@@ -17,7 +17,6 @@ import { RowActions, TableActionCell, TableActionHeader } from "../../../compone
 import { TableResetButton } from "../../../components/TableFilters";
 import { Tooltip } from "../../../components/Tooltip";
 import { useCollectionPage } from "../../../components/collection-page";
-import { nonBlankTextPattern } from "../../../components/inline-form-validation";
 import {
     TableViewport,
     Table,
@@ -28,8 +27,8 @@ import {
 } from "../../../components/table-view";
 import { Notice, Panel, useAction, values } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { useTableTimestamp } from "../../../i18n/display-time-zone";
-import { uploadAttachment, type AttachmentReference } from "../../../transport/attachment-upload";
+import { useDisplayTimeZone, useTableTimestamp } from "../../../i18n/display-time-zone";
+import { dateRangeInstants } from "../../../components/collection-dates";
 import { pageQueryString } from "../../../lib/page-query";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { ApiError, binaryRequest, request } from "../../../transport/api";
@@ -41,6 +40,8 @@ import type { Workspace } from "../../workspaces/adapters";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../../workspaces/workspace-access";
 import { FilterDialogButton } from "../../../components/FilterDialogButton";
 import { RepairContext, type DefectRepairContext } from "./RepairContext";
+import { evidenceLabels, submitter, uuid, type SourceEvidenceDraft } from "./defect-form";
+import { CreateDefectDrawer } from "./CreateDefectDrawer";
 import { DefectExecutionCombobox } from "./DefectExecutionCombobox";
 import "./defects.css";
 
@@ -55,17 +56,10 @@ const transitions = {
     READY_FOR_RETEST: ["IN_PROGRESS", "CLOSED"],
     CLOSED: ["OPEN"],
 } satisfies Record<DefectState, DefectState[]>;
-type EvidenceType = "manual" | "automated";
-type SourceEvidenceDraft = { type: EvidenceType; executionId: string };
 type DrawerMode = { type: "create"; open: boolean } | { type: "detail"; id: string; open: boolean };
 type DefectFilters = { states: DefectState[]; sources: string[]; from: string; to: string };
 const emptyFilters: DefectFilters = { states: [], sources: [], from: "", to: "" };
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$(?![\s\S])/i;
-const evidenceLabels = {
-    manual: "Test defect manual execution",
-    automated: "Test defect automated execution",
-} as const;
 const stateTones = {
     OPEN: "neutral",
     IN_PROGRESS: "neutral",
@@ -164,9 +158,9 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     const writable = viewAllowed && !workspace.archived && hasWorkspacePermission(workspace, "edit");
     const root = `/workspaces/${workspace.id}/test-defects`;
     const listKey = ["workspace", workspace.id, "test-defects"] as const;
+    const timeZone = useDisplayTimeZone();
     const conditions = {
-        from: filters.from,
-        to: filters.to,
+        ...dateRangeInstants(filters.from, filters.to, timeZone),
         state: [...filters.states].sort().join(","),
         source: [...filters.sources].sort().join(","),
     };
@@ -186,7 +180,21 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     const rows = data?.items ?? [];
     const title = tx("Test defects");
     const hasFilters = Boolean(list.params.q || Object.values(conditions).some(Boolean));
-    const draft = writable ? draftFromLink(params, workspace.id) : undefined;
+    const linkedId = params.get("defectId");
+    const linkedDetail =
+        viewAllowed &&
+        linkedId &&
+        uuid.test(linkedId) &&
+        params.getAll("defectId").length === 1 &&
+        params.getAll("workspaceId").length === 1 &&
+        params.get("workspaceId")?.toLowerCase() === workspace.id &&
+        !params.has("caseExecutionId") &&
+        !params.has("manualExecutionId")
+            ? linkedId.toLowerCase()
+            : undefined;
+    const detail =
+        drawer?.type === "detail" ? drawer : !drawer && linkedDetail ? { id: linkedDetail, open: true } : undefined;
+    const draft = writable && !params.has("defectId") ? draftFromLink(params, workspace.id) : undefined;
     const finishCreate = () => {
         setDrawer(undefined);
         if (draft) {
@@ -211,29 +219,31 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     ];
 
     return (
-        <Panel
-            title="Test defects"
-            hideTitle
-            action={
-                writable && (
-                    <Button
-                        ref={createTrigger}
-                        className="vq-test-defect-register"
-                        size="regular"
-                        onClick={() => setDrawer({ type: "create", open: true })}
-                    >
-                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                            <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                        </svg>
-                        {tx("Create test defect")}
-                    </Button>
-                )
-            }
-        >
+        <Panel title="Test defects" hideTitle>
             <WorkspaceStatus />
             {viewAllowed && <PageLoading pending={list.isPending} initialOnly />}
             {viewAllowed && (
                 <DataTable
+                    actions={
+                        writable && (
+                            <Button
+                                ref={createTrigger}
+                                className="vq-test-defect-register"
+                                size="regular"
+                                onClick={() => setDrawer({ type: "create", open: true })}
+                            >
+                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                                    <path
+                                        d="M8 3v10M3 8h10"
+                                        stroke="currentColor"
+                                        strokeWidth="1.5"
+                                        strokeLinecap="round"
+                                    />
+                                </svg>
+                                {tx("Create test defect")}
+                            </Button>
+                        )
+                    }
                     label={title}
                     searchLabel={tx("Search defect titles or external issue keys")}
                     view={{ ...list.view, rows, filteredCount: data?.total }}
@@ -341,21 +351,27 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                     signal={signal}
                     close={() => setDrawer({ type: "create", open: false })}
                     afterClose={finishCreate}
-                    saved={refresh}
                 />
             )}
-            {viewAllowed && drawer?.type === "detail" && (
+            {viewAllowed && detail && (
                 <DefectDetailsDrawer
-                    key={drawer.id}
-                    open={drawer.open}
+                    key={detail.id}
+                    open={detail.open}
                     fallbackFocus={viewTrigger}
-                    path={`${root}/${encodeURIComponent(drawer.id)}`}
+                    path={`${root}/${encodeURIComponent(detail.id)}`}
                     workspaceId={workspace.id}
                     signal={signal}
                     writable={writable}
                     canAskAgent={writable && hasWorkspacePermission(workspace, "execute")}
                     canInspectRepository={hasWorkspacePermission(workspace, "manage_workspace")}
-                    close={() => setDrawer({ ...drawer, open: false })}
+                    close={() => {
+                        setDrawer({ type: "detail", id: detail.id, open: false });
+                        if (linkedDetail) {
+                            const next = new URLSearchParams(params);
+                            next.delete("defectId");
+                            setParams(next, { replace: true });
+                        }
+                    }}
                     afterClose={() =>
                         setDrawer((current) => (current?.type === "detail" && !current.open ? undefined : current))
                     }
@@ -397,29 +413,34 @@ function DefectFilterDialog({
                     apply(draft);
                 }}
             >
-                <Field label={tx("Status")} htmlFor={`${id}-status`}>
-                    <FilterMultiSelect
-                        id={`${id}-status`}
-                        label={tx("Status")}
-                        value={draft.states}
-                        choices={(Object.keys(transitions) as DefectState[]).map((state) => [state, stateLabel(state)])}
-                        onChange={(states) => setDraft((current) => ({ ...current, states }))}
-                    />
-                </Field>
-                <Field label={tx("Test defect source type")} htmlFor={`${id}-source`}>
-                    <FilterMultiSelect
-                        id={`${id}-source`}
-                        label={tx("Test defect source type")}
-                        value={draft.sources}
-                        choices={[
-                            ["MANUAL", tx(evidenceLabels.manual)],
-                            ["AUTOMATED", tx(evidenceLabels.automated)],
-                        ]}
-                        onChange={(sources) => setDraft((current) => ({ ...current, sources }))}
-                    />
-                </Field>
+                <div className="vq-collection-filter-row">
+                    <Field label={tx("Status")} htmlFor={`${id}-status`}>
+                        <FilterMultiSelect
+                            id={`${id}-status`}
+                            label={tx("Status")}
+                            value={draft.states}
+                            choices={(Object.keys(transitions) as DefectState[]).map((state) => [
+                                state,
+                                stateLabel(state),
+                            ])}
+                            onChange={(states) => setDraft((current) => ({ ...current, states }))}
+                        />
+                    </Field>
+                    <Field label={tx("Test defect source type")} htmlFor={`${id}-source`}>
+                        <FilterMultiSelect
+                            id={`${id}-source`}
+                            label={tx("Test defect source type")}
+                            value={draft.sources}
+                            choices={[
+                                ["MANUAL", tx(evidenceLabels.manual)],
+                                ["AUTOMATED", tx(evidenceLabels.automated)],
+                            ]}
+                            onChange={(sources) => setDraft((current) => ({ ...current, sources }))}
+                        />
+                    </Field>
+                </div>
                 <FilterDateRange
-                    label={tx("Registration dates (UTC)")}
+                    label={tx("Registration dates")}
                     startLabel={tx("Registration start date")}
                     endLabel={tx("Registration end date")}
                     startDate={draft.from}
@@ -438,228 +459,6 @@ function DefectFilterDialog({
                 </DialogActions>
             </form>
         </FormDialog>
-    );
-}
-
-function CreateDefectDrawer({
-    open,
-    fallbackFocus,
-    workspaceId,
-    sourceDraft,
-    signal,
-    close,
-    afterClose,
-    saved,
-}: {
-    open: boolean;
-    fallbackFocus: RefObject<HTMLButtonElement>;
-    workspaceId: string;
-    sourceDraft?: SourceEvidenceDraft;
-    signal?: AbortSignal;
-    close: () => void;
-    afterClose: () => void;
-    saved: () => void;
-}) {
-    const id = useId();
-    const root = `/workspaces/${workspaceId}/test-defects`;
-    const [source, setSource] = useState<EvidenceType>(sourceDraft?.type ?? "manual");
-    const [sourceExecutionId, setSourceExecutionId] = useState(sourceDraft?.executionId ?? "");
-    const [invalidExecution, setInvalidExecution] = useState(false);
-    const [files, setFiles] = useState<File[]>([]);
-    const [fileError, setFileError] = useState("");
-    const replay = useRef<{ fingerprint: string; files: File[]; requestId: string }>();
-    const action = useAction();
-
-    function submit(event: FormEvent<HTMLFormElement>) {
-        const form = values(event);
-        if (action.busy || signal?.aborted || fileError) return;
-        if (!uuid.test(sourceExecutionId)) {
-            setInvalidExecution(true);
-            return;
-        }
-        const input: Omit<Schemas["TestDefectCreate"], "requestId"> = {
-            title: form.title.trim(),
-            description: form.description.trim(),
-            issueKey: form.issueKey.trim(),
-            [source === "manual" ? "manualExecutionId" : "caseExecutionId"]: sourceExecutionId,
-        };
-        const fingerprint = JSON.stringify(input);
-        if (replay.current?.fingerprint !== fingerprint || replay.current.files !== files) {
-            replay.current = { fingerprint, files, requestId: crypto.randomUUID() };
-        }
-        const { requestId } = replay.current;
-        void action.submit(
-            async (complete) => {
-                const attachments: AttachmentReference<Schemas["DefectAttachmentUpload"]>[] = [];
-                for (const file of files) attachments.push(await uploadAttachment(workspaceId, "DEFECT", file, signal));
-                await request<Defect>(
-                    root,
-                    "POST",
-                    { ...input, requestId, ...(attachments.length && { attachments }) },
-                    signal,
-                );
-                saved();
-                complete(tx("Test defect created."), close);
-            },
-            { signal, waitingFrom: submitter(event), dismissible: false },
-        );
-    }
-
-    return (
-        <Sheet
-            open={open}
-            title={tx("Create test defect")}
-            size="narrow"
-            resizable
-            fallbackFocus={fallbackFocus}
-            onAfterClose={afterClose}
-            onOpenChange={(next) => {
-                if (!next && !action.busy) close();
-            }}
-        >
-            <form className="vq-form" onSubmit={submit}>
-                <Field
-                    label={tx("Test defect title")}
-                    htmlFor={`${id}-title`}
-                    required
-                    hint={tx("Enter a short title for this test defect.")}
-                >
-                    <Input
-                        id={`${id}-title`}
-                        name="title"
-                        required
-                        maxLength={200}
-                        pattern={nonBlankTextPattern(200)}
-                    />
-                </Field>
-                <Field
-                    label={tx("Test defect description")}
-                    htmlFor={`${id}-description`}
-                    required
-                    hint={tx("Describe the observed failure.")}
-                >
-                    <Textarea
-                        id={`${id}-description`}
-                        name="description"
-                        required
-                        maxLength={8000}
-                        onChange={({ currentTarget }) =>
-                            currentTarget.setCustomValidity(
-                                currentTarget.value && !currentTarget.value.trim()
-                                    ? tx("Describe the observed failure.")
-                                    : "",
-                            )
-                        }
-                    />
-                </Field>
-                <div className="vq-defect-attachment-field">
-                    <Field
-                        label={tx("Defect attachments")}
-                        htmlFor={`${id}-attachments`}
-                        hint={fileError || tx("Select up to ten files, each at most 10 MiB.")}
-                        invalid={Boolean(fileError)}
-                    >
-                        <FileInput
-                            id={`${id}-attachments`}
-                            multiple
-                            disabled={action.busy}
-                            onChange={({ currentTarget }) => {
-                                const selected = Array.from(currentTarget.files ?? []);
-                                const invalid =
-                                    selected.length > attachmentBatchCount ||
-                                    selected.some(
-                                        (file) =>
-                                            file.size === 0 ||
-                                            file.size > attachmentFileBytes ||
-                                            [...file.name].length > attachmentNameCharacters,
-                                    );
-                                const message = invalid
-                                    ? tx("Use 1–10 nonempty files, up to 10 MiB each and 255 characters per name.")
-                                    : "";
-                                if (invalid) currentTarget.value = "";
-                                currentTarget.setCustomValidity(message);
-                                setFileError(message);
-                                setFiles(invalid ? [] : selected);
-                            }}
-                        />
-                    </Field>
-                    {files.length > 0 && (
-                        <ul className="vq-defect-selected-files" aria-label={tx("Selected files")}>
-                            {files.map((file, index) => (
-                                // biome-ignore lint/suspicious/noArrayIndexKey: Selection replaces the list.
-                                <li key={index}>{file.name}</li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
-                <Field
-                    label={tx("External issue Key")}
-                    htmlFor={`${id}-issue`}
-                    hint={tx("Enter the external ticket key, if available (for example, QA-123).")}
-                >
-                    <Input id={`${id}-issue`} name="issueKey" maxLength={100} />
-                </Field>
-                <Field
-                    label={tx("Test defect source type")}
-                    htmlFor={`${id}-type`}
-                    hint={tx("Choose the type of execution in which the defect was found.")}
-                    required
-                >
-                    <Select
-                        id={`${id}-type`}
-                        value={source}
-                        onValueChange={(value) => {
-                            const next = value === "manual" ? "manual" : "automated";
-                            if (next !== source) {
-                                setSource(next);
-                                setSourceExecutionId("");
-                                setInvalidExecution(false);
-                            }
-                        }}
-                        required
-                        escapeClosesSelectOnly
-                    >
-                        <SelectItem value="manual">{tx(evidenceLabels.manual)}</SelectItem>
-                        <SelectItem value="automated">{tx(evidenceLabels.automated)}</SelectItem>
-                    </Select>
-                </Field>
-                <Field
-                    label={tx("Source execution ID")}
-                    htmlFor={`${id}-source`}
-                    required
-                    hint={tx(
-                        source === "manual"
-                            ? "Select a failed or blocked manual execution."
-                            : "Select a failed execution of a published test case.",
-                    )}
-                    invalid={invalidExecution}
-                >
-                    <DefectExecutionCombobox
-                        key={source}
-                        id={`${id}-source`}
-                        root={root}
-                        scope={{ source }}
-                        signal={signal}
-                        value={sourceExecutionId}
-                        required
-                        disabled={action.busy}
-                        onChange={(value) => {
-                            setSourceExecutionId(value);
-                            setInvalidExecution(false);
-                        }}
-                        onFocus={() => setInvalidExecution(false)}
-                    />
-                </Field>
-                <div className="vq-actions vq-test-defect-form-actions">
-                    <Button size="regular" tone="secondary" onClick={close} disabled={action.busy}>
-                        {tx("Cancel")}
-                    </Button>
-                    <Button size="regular" type="submit" disabled={action.busy}>
-                        {tx("Create test defect")}
-                    </Button>
-                </div>
-            </form>
-        </Sheet>
     );
 }
 
@@ -707,7 +506,6 @@ function DefectDetailsDrawer({
         <Sheet
             open={open}
             title={title}
-            size="narrow"
             resizable
             fallbackFocus={fallbackFocus}
             onAfterClose={() => {
@@ -787,6 +585,10 @@ function DefectDetailsDrawer({
                                                   <ul className="vq-defect-attachments">
                                                       {defect.attachments.map((file) => (
                                                           <li key={file.id}>
+                                                              <PreviewButton
+                                                                  name={file.name}
+                                                                  path={path + "/attachments/" + file.id}
+                                                              />
                                                               <a
                                                                   href={`/api/v1${path}/attachments/${file.id}`}
                                                                   download={file.name}
@@ -994,9 +796,4 @@ function EditDefectForm({
             </div>
         </form>
     );
-}
-
-function submitter(event: FormEvent<HTMLFormElement>) {
-    const button = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
-    return button instanceof HTMLElement ? button : event.currentTarget;
 }

@@ -320,6 +320,7 @@ function WorkspaceConversation({
     const retryingSessions = useRef(false);
     const creation = useRef(false);
     const autoDraftAttempted = useRef(false);
+    const initialSelection = useRef(true);
     const activeSelection = useRef<AbortController>();
     const cache = useQueryClient();
     const key = ["workspace", workspace.id, "agent", owner, "sessions"];
@@ -354,6 +355,7 @@ function WorkspaceConversation({
 
     const choose = useCallback(
         (id?: string, initialMessage = "", focusTurnId?: string) => {
+            initialSelection.current = false;
             activeSelection.current?.abort();
             if (resume && id) {
                 resume.current ??= { drafts: new Map() };
@@ -384,8 +386,38 @@ function WorkspaceConversation({
     // authorized detail API and selection generation, avoiding traversal of unrelated sessions for location.
     useEffect(() => {
         if (target?.workspaceId === workspace.id) choose(target.sessionId, "", target.turnId);
-        else if (!activeSelection.current && resume?.current?.sessionId) choose(resume.current.sessionId);
-    }, [choose, resume, target, workspace.id]);
+        else if (!activeSelection.current && resume?.current?.sessionId) {
+            const id = resume.current.sessionId;
+            const session = resume.current.drafts.get(id);
+            const draft = session?.draft;
+            if (
+                rail ||
+                shortcut ||
+                session?.shortcutSession ||
+                draft?.text ||
+                draft?.attachments.length ||
+                draft?.sourceAttachments?.length ||
+                draft?.reattach ||
+                draft?.editedContext
+            )
+                choose(id);
+        }
+    }, [choose, rail, resume, shortcut, target, workspace.id]);
+
+    // Use the first fresh, unfiltered server page once. Refetches must not move
+    // the user away from a manual choice, a shortcut draft or a denied session.
+    const recent = activeRows[0]?.id;
+    const ready = activeSessions.isFetchedAfterMount && activeSessions.isSuccess && !activeSessions.isFetching;
+    useEffect(() => {
+        if (!initialSelection.current || signal.aborted || shortcut || target || creating || creation.current) return;
+        if (historyOpen || archived || sessionSearch || search) {
+            initialSelection.current = false;
+            return;
+        }
+        if (!ready) return;
+        initialSelection.current = false;
+        if (recent) choose(recent);
+    }, [archived, choose, creating, historyOpen, ready, recent, search, sessionSearch, shortcut, signal, target]);
 
     // A thread-level denial immediately stops reads, writes, and reports for that selected generation while retaining
     // other sessions' query data and still-authorized shared reports.

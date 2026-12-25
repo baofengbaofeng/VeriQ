@@ -56,7 +56,7 @@ test("Runtime account operations retain the one-time enrollment token dialog", a
     await acknowledgeOperation(page, "Enrollment token issued");
     const issued = page.getByRole("dialog", { name: "Enrollment token issued", exact: true });
     expect((await issued.getByLabel("One-time enrollment token").inputValue()).length).toBeGreaterThan(40);
-    await issued.getByRole("button", { name: "Dismiss token" }).click();
+    await issued.getByRole("button", { name: "Close", exact: true }).click();
     await expect(issued).toHaveCount(0);
     await account.getByRole("button", { name: "Disable service account" }).click();
     await page
@@ -121,7 +121,8 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         name: "Runtime Browser",
     });
     await selectRuntimeWorkspace(page, ws);
-    await expect(page.getByText("No registered Runtimes in this Workspace")).toBeVisible();
+    const devices = page.getByRole("table", { name: "Registered devices", exact: true });
+    await expect(devices.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-browser-device-"));
     const child = spawn(process.env.VERIQ_TEST_CLI ?? "veriq", ["login", "--name", "Browser laptop"], {
         env: cliEnv(directory, origin),
@@ -254,7 +255,8 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
     await account.getByRole("button", { name: "Issue enrollment token" }).click();
     await acknowledgeOperation(page, "Enrollment token issued");
     const token = await page.getByLabel("One-time enrollment token").inputValue();
-    await page.getByRole("button", { name: "Dismiss token" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByLabel("One-time enrollment token")).toHaveCount(0);
     const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-cloud-device-"));
     const run = (args: string[], input = "") =>
         new Promise<{ status: number | null; output: string; stderr: string }>((resolve) => {
@@ -336,23 +338,67 @@ test("browser mode uses the current revision and requires an available display t
     let mode = { health: "READY", headless: false, headedAvailable: true, revision: 7 };
     const writes: unknown[] = [];
     await page.route("**" + base + "?*", (route) => route.fulfill({ json: pageData([device]) }));
+    await page.route("**" + base + "/" + runtimeId + "/quota", (route) =>
+        route.fulfill({ json: { revision: 1, quota: 2 } }),
+    );
     await page.route("**" + base + "/" + runtimeId + "/browser", (route) => {
         if (route.request().method() === "PUT") {
             writes.push(route.request().postDataJSON());
-            mode = { ...mode, revision: 8, headless: true, headedAvailable: false };
+            mode = { ...mode, revision: 8, headless: true, health: "SWITCHING" };
         }
         return route.fulfill({ json: mode });
     });
     await page.goto("/runtimes?workspaceId=" + workspace.id);
     await page.getByRole("button", { name: "View device details" }).click();
-    const toggle = page.getByRole("checkbox", { name: "Enable headless browser" });
-    await expect(toggle).toBeEnabled();
-    await expect(toggle).not.toBeChecked();
-    await toggle.click();
+    const drawer = page.getByRole("dialog", { name: device.name, exact: true });
+    const group = drawer.getByRole("radiogroup", { name: "Browser mode:", exact: true });
+    const quota = drawer.getByRole("spinbutton", { name: "Concurrency quota:", exact: true });
+    const headless = group.getByRole("radio", { name: "Headless" });
+    const windowed = group.getByRole("radio", { name: "Windowed" });
+    await expect(windowed).toBeChecked();
+    await expect(headless).not.toBeChecked();
+    await headless.click();
     const feedback = page.getByRole("dialog", { name: "Operation succeeded" });
     await expect(feedback).toContainText("Browser mode saved");
     await feedback.getByRole("button", { name: "OK" }).click();
-    await expect(toggle).toBeChecked();
-    await expect(toggle).toBeDisabled();
+    await expect(headless).toBeChecked();
+    await expect(headless).toBeDisabled();
+    await expect(windowed).toBeDisabled();
+    const message = "Waiting for the device to switch to headless mode";
+    const progress = group.getByRole("status", { name: message });
+    await expect(progress).toBeVisible();
+    await expect(group).not.toContainText(message);
+    await expect(drawer.locator(".vq-runtime-browser-mode")).toHaveCSS("border-top-width", "1px");
+    await expect(drawer.locator(".vq-runtime-form")).toHaveCSS("border-top-width", "0px");
+    const offsets = await drawer.locator(".vq-detail-table tbody tr").evaluateAll((rows) => {
+        function textCenter(cell: Element) {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            const { top, bottom } = range.getBoundingClientRect();
+            return (top + bottom) / 2;
+        }
+        return rows.flatMap((row) => {
+            const label = row.querySelector("th");
+            const value = row.querySelector("td");
+            return label && value?.textContent ? [Math.abs(textCenter(label) - textCenter(value))] : [];
+        });
+    });
+    expect(offsets.length).toBeGreaterThan(0);
+    expect(Math.max(...offsets)).toBeLessThanOrEqual(1);
+    const radioTop = await headless.evaluate((radio) => radio.getBoundingClientRect().top);
+    expect(await progress.evaluate((icon) => icon.getBoundingClientRect().top)).toBeCloseTo(radioTop, 0);
+    await progress.focus();
+    await expect(page.getByRole("tooltip", { name: message })).toBeVisible();
+    await expect(group).not.toContainText("SWITCHING");
+    const valueStart = await drawer
+        .getByText(runtimeId, { exact: true })
+        .evaluate((id) => id.getBoundingClientRect().x);
+    for (const control of [headless, quota]) {
+        expect(await control.evaluate((element) => element.getBoundingClientRect().x)).toBeCloseTo(valueStart, 0);
+    }
+    mode = { ...mode, health: "READY", headedAvailable: false };
+    await expect(headless).toBeEnabled({ timeout: 10000 });
+    await expect(windowed).toBeDisabled();
+    await expect(group.getByRole("status")).toHaveCount(0);
     expect(writes).toEqual([{ revision: 7, headless: true }]);
 });

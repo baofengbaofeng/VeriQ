@@ -20,8 +20,8 @@ pub(crate) async fn events(db: &mut Db, pk: i64, aid: &str, raw: &str) -> Result
 
 pub(super) async fn display(db: &mut Db, w: i64, run: i64, attempt: &str) -> Result<Value> {
     let rows=query("SELECT j.id,e.payload->'$.result' AS summary
-        FROM jobs j JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
-        LEFT JOIN execution_events e ON e.attempt_id=a.id AND e.deleted=0 AND e.payload->>'$.type'='CASE_RESULT'
+        FROM veriq_jobs j JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
+        LEFT JOIN veriq_execution_events e ON e.attempt_id=a.id AND e.deleted=0 AND e.payload->>'$.type'='CASE_RESULT'
         WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND a.public_id=? LIMIT 2")
         .bind(w).bind(run).bind(attempt).fetch_all(&mut *db).await?;
     // Missing attempts are out of scope. Missing results are valid for an in-flight attempt.
@@ -46,7 +46,7 @@ pub(crate) async fn attempt(
     action: &str,
     raw: &str,
 ) -> Result<Response> {
-    let (pk,run):(i64,i64)=sqlx::query_as("SELECT a.id,j.run_id FROM attempts a JOIN jobs j ON a.workspace_id=j.workspace_id AND a.job_id=j.id
+    let (pk,run):(i64,i64)=sqlx::query_as("SELECT a.id,j.run_id FROM veriq_attempts a JOIN veriq_jobs j ON a.workspace_id=j.workspace_id AND a.job_id=j.id
         WHERE a.workspace_id=? AND a.public_id=? AND a.deleted=0 AND j.deleted=0")
         .bind(w).bind(aid).fetch_one(&mut *db).await?;
     Ok(response(match action {
@@ -131,6 +131,12 @@ pub(crate) async fn artifacts(
             if f.include_labels {
                 item["caseTitle"] = json!(row.try_get::<&str, _>("title")?);
             }
+        }
+        if f.include_labels
+            && let Some(filename) = row.try_get::<Option<&str>, _>("filename")?
+            && !filename.trim().is_empty()
+        {
+            item["filename"] = json!(filename);
         }
         items.push(item)
     }

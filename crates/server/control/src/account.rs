@@ -109,7 +109,7 @@ pub(super) async fn list(db: &mut Db, r: &Request<'_>, uid: i64, token: &str) ->
         .iter()
         .any(|label| label.contains(&q));
     let filter = format!(
-        " FROM sessions s LEFT JOIN session_devices d ON d.session_id=s.id
+        " FROM veriq_sessions s LEFT JOIN veriq_session_devices d ON d.session_id=s.id
         WHERE s.account_id=? AND s.deleted=0 AND s.expires_at>UTC_TIMESTAMP(6)
         AND (LOCATE(?,LOWER(CONCAT_WS(' ',{EXTERNAL},IF(d.browser='EDGE','Microsoft Edge',d.browser),d.version,'/',d.platform)))>0 OR IF(s.token_hash=?, ?, ?))"
     );
@@ -169,7 +169,7 @@ async fn rotate(app: &App, uid: i64, change: Change) -> Result<(String, String)>
         INVALID,
     )?;
     let before: String =
-        query_scalar("SELECT password_hash FROM accounts WHERE id=? AND deleted=0")
+        query_scalar("SELECT password_hash FROM veriq_accounts WHERE id=? AND deleted=0")
             .bind(uid)
             .fetch_one(&app.pool)
             .await?;
@@ -224,18 +224,19 @@ pub(super) async fn change(
     // Reset consumes its one-time link before locking the account. Preserve
     // that order so an old pending link cannot undo a successful change.
     if password.is_some() {
-        query("UPDATE access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
-            AND email=(SELECT email FROM accounts WHERE id=?)").bind(uid).bind(uid).execute(&mut *tx).await?;
+        query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
+            AND email=(SELECT email FROM veriq_accounts WHERE id=?)").bind(uid).bind(uid).execute(&mut *tx).await?;
     }
-    let current: String =
-        query_scalar("SELECT password_hash FROM accounts WHERE id=? AND deleted=0 FOR UPDATE")
-            .bind(uid)
-            .fetch_one(&mut *tx)
-            .await?;
+    let current: String = query_scalar(
+        "SELECT password_hash FROM veriq_accounts WHERE id=? AND deleted=0 FOR UPDATE",
+    )
+    .bind(uid)
+    .fetch_one(&mut *tx)
+    .await?;
     checked(auth::actor(&mut tx, r).await? == uid, UNAUTH)?;
     if let Some((previous, hash)) = password {
         checked(current == previous, CONFLICT)?;
-        query("UPDATE accounts SET password_hash=?,updated_by=? WHERE id=?")
+        query("UPDATE veriq_accounts SET password_hash=?,updated_by=? WHERE id=?")
             .bind(hash)
             .bind(uid)
             .bind(uid)
@@ -244,7 +245,7 @@ pub(super) async fn change(
     }
     if let Some(id) = target {
         let row = query(&format!(
-            "SELECT s.id,s.token_hash FROM sessions s WHERE s.account_id=? AND s.deleted=0
+            "SELECT s.id,s.token_hash FROM veriq_sessions s WHERE s.account_id=? AND s.deleted=0
             AND s.expires_at>UTC_TIMESTAMP(6) AND {EXTERNAL}=? FOR UPDATE"
         ))
         .bind(uid)
@@ -255,7 +256,7 @@ pub(super) async fn change(
             row.get::<Vec<u8>, _>("token_hash") != digest(token),
             CONFLICT,
         )?;
-        query("UPDATE sessions SET deleted=1,updated_by=? WHERE id=?")
+        query("UPDATE veriq_sessions SET deleted=1,updated_by=? WHERE id=?")
             .bind(uid)
             .bind(row.get::<i64, _>("id"))
             .execute(&mut *tx)

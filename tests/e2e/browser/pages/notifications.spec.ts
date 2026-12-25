@@ -141,9 +141,11 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     await tableReply.locator(".vq-message-trigger").hover();
     const title = page.locator(".vq-popover-header").getByRole("heading");
     await expect(title).toHaveText("Agent 回复");
-    await expect(title).toHaveCSS("font-size", "16px");
+    await expect(title).toHaveCSS("font-size", "12px");
     const popup = page.locator(".vq-popover-scroll");
-    await expect(popup).toHaveCSS("font-size", "14px");
+    await expect(popup).toHaveCSS("font-size", "12px");
+    await expect(popup).toHaveCSS("font-weight", "400");
+    await expect(popup.locator(".vq-agent-md li").first()).toHaveCSS("font-size", "12px");
     await expect(popup).toContainText(workspaceName + " · " + sessionTitle);
     await expect(popup.locator("strong")).toHaveText("Formatted");
     await expect(title).toHaveCSS("font-weight", "600");
@@ -270,6 +272,10 @@ test("the account item opens the notification list directly and restores focus o
         await checkAnchor(x, y);
     }
     await expect(popover.getByRole("heading")).toHaveText("Plan run finished");
+    await expect(popover.getByRole("heading")).toHaveCSS("font-size", "12px");
+    await expect(popover.getByRole("heading")).toHaveCSS("font-weight", "600");
+    await expect(popover.locator(".vq-popover-scroll")).toHaveCSS("font-size", "12px");
+    await expect(popover.locator(".vq-popover-scroll")).toHaveCSS("font-weight", "400");
     await expect(popover.locator(".vq-popover-scroll")).toHaveText(englishSummary);
     await expect(popover.locator(".vq-popover-header")).toHaveCSS("padding", "12px 20px");
     await expect(popover.locator(".vq-popover-scroll")).toHaveCSS("padding", "20px");
@@ -293,6 +299,10 @@ test("the account item opens the notification list directly and restores focus o
     await localizedTable.getByRole("columnheader").first().hover();
     await localizedTable.locator(".vq-message-trigger").hover();
     await expect(popover.getByRole("heading")).toHaveText("计划运行已结束");
+    await expect(popover.getByRole("heading")).toHaveCSS("font-size", "12px");
+    await expect(popover.getByRole("heading")).toHaveCSS("font-weight", "600");
+    await expect(popover.locator(".vq-popover-scroll")).toHaveCSS("font-size", "12px");
+    await expect(popover.locator(".vq-popover-scroll")).toHaveCSS("font-weight", "400");
     await expect(popover).toHaveCSS("background-color", "rgb(30, 38, 53)");
     await expect(popover.locator(".vq-popover-scroll")).toHaveText("【Notification workspace】Earlier run（通过）");
     await page.keyboard.press("Escape");

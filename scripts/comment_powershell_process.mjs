@@ -116,7 +116,9 @@ async function supervise({ args, dir, deadline, reserve, limit }) {
                 status = UNCONFIRMED;
                 break;
             }
-            signalGroup(child.pid, "SIGKILL");
+            // Darwin can return EPERM on a second kill while the direct child is exiting.
+            // Wait for its exit before signalling any surviving group members again.
+            if (child.exitCode !== null || child.signalCode !== null) signalGroup(child.pid, "SIGKILL");
             await delay(5);
         }
     }

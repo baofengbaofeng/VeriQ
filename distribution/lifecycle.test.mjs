@@ -6,11 +6,12 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { native } from "./platform.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function fixture(t) {
-    const folder = fs.mkdtempSync(join(tmpdir(), "veriq-install-test-"));
+    const folder = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), "veriq-install-test-"));
     t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
     const { privateKey, publicKey } = generateKeyPairSync("ed25519");
     const key = join(folder, "test.pub");
@@ -35,12 +36,12 @@ function fixture(t) {
             schema: 1,
             product: "cli",
             version,
-            target: "x86_64-unknown-linux-gnu",
+            target: native.target,
             roles: ["veriq"],
             files: [{ path: "bin/veriq", size: body.length, executable: true, sha256: hash(body) }],
         };
         fs.writeFileSync(join(tree, "manifest.json"), JSON.stringify(manifest));
-        const name = "veriq-cli-" + version + "-linux-x64.tar.gz";
+        const name = `veriq-cli-${version}-${native.label}.tar.gz`;
         const archive = join(folder, name);
         execFileSync("tar", ["-czf", archive, "-C", tree, "."]);
         const digest = Buffer.from(hash(fs.readFileSync(archive)) + "  " + name + "\n");
@@ -73,13 +74,18 @@ test("upgrade and uninstall preserve state and refuse active, foreign and modifi
     call("upgrade", next, false);
     assert.equal(fs.readlinkSync(current), old);
     prepare("0.2.0");
-    const lock = fs.openSync(root, "r");
-    execFileSync("flock", ["-sn", "3"], { stdio: ["ignore", "pipe", "pipe", lock] });
+    // Hold the native installer lock without changing any release files.
+    const linux = native.platform === "linux";
+    const lockPath = join(root, ".veriq-install.lock");
+    const lock = linux ? fs.openSync(root, "r") : fs.openSync(lockPath, "wx", 0o600);
     try {
-        assert.match(call("upgrade", next, false), /active/);
-        assert.match(call("uninstall", null, false), /active/);
+        if (linux) execFileSync("flock", ["-sn", "3"], { stdio: ["ignore", "pipe", "pipe", lock] });
+        const conflict = linux ? /active/ : /EEXIST.*\.veriq-install\.lock/;
+        assert.match(call("upgrade", next, false), conflict);
+        assert.match(call("uninstall", null, false), conflict);
     } finally {
         fs.closeSync(lock);
+        if (!linux) fs.unlinkSync(lockPath);
     }
     call("upgrade", next);
     assert.ok(fs.existsSync(join(root, old)));

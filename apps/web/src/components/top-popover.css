@@ -27,7 +27,7 @@
 .vq-popover-header > h2 {
     margin: 0;
     color: oklch(27.8% 0.033 256.848);
-    font-size: 16px;
+    font-size: var(--vq-text-size);
     line-height: 24px;
     font-weight: 600;
 }
@@ -39,11 +39,15 @@
     overflow-wrap: anywhere;
     white-space: normal;
     color: oklch(55.1% 0.027 264.364);
-    font-size: 14px;
+    font-size: var(--vq-text-size);
+    font-weight: 400;
     line-height: 20px;
 }
 .vq-popover-scroll > * + * {
     margin-block-start: 12px;
+}
+.vq-popover-scroll :where(*) {
+    font-size: inherit;
 }
 .vq-popover-scroll :is(.vq-agent-md, p) {
     color: inherit;

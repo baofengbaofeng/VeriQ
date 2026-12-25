@@ -6,7 +6,23 @@
  */
 :root {
     --vq-table-row-height: 48px;
-    --vq-table-row-number-width: 44px;
+    --vq-table-column-min-width: 100px;
+    --vq-table-selection-width: 50px;
+    --vq-table-row-number-width: 50px;
+}
+
+/* Native tables and the borderless option grid share the same heading foreground. */
+thead th,
+th[scope="col"],
+.vq-user-table th,
+[role="columnheader"],
+.vq-option-header {
+    color: var(--vq-muted);
+}
+
+/* A select is a field, even when its trigger is a button in a table cell. */
+:root table[data-vq-table] :is(td, th) .vq-select-trigger {
+    margin: 0;
 }
 
 table > tbody > tr {
@@ -16,6 +32,16 @@ table > tbody > tr {
 table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(th, td) {
     vertical-align: middle;
     white-space: nowrap;
+    min-inline-size: var(--vq-table-column-min-width);
+}
+
+table[data-vq-table] > :is(thead, tbody) > tr > .vq-table-selection-column {
+    box-sizing: border-box;
+    inline-size: var(--vq-table-selection-width);
+    min-inline-size: var(--vq-table-selection-width);
+    max-inline-size: var(--vq-table-selection-width);
+    padding-inline: 8px;
+    text-align: center;
 }
 
 /*
@@ -26,8 +52,7 @@ table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(th, td) {
 table[data-vq-table]:where(:not(.vq-directory-table)):has(> thead)
     > tbody
     > tr
-    > td:where(:not([colspan])):has(> :is(time[datetime], .vq-state):only-child),
-table[data-vq-table] > :is(thead, tbody) > tr > .vq-table-sequence {
+    > td:where(:not([colspan])):has(> :is(time[datetime], .vq-state):only-child) {
     inline-size: 1px;
 }
 
@@ -74,6 +99,9 @@ table[data-vq-table] > tbody > tr > :is(td, th) button:where(:not([class], [role
     color: var(--vq-icon-danger);
 }
 
+:root table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(td, th)[data-vq-start] {
+    text-align: start;
+}
 :root table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(td, th)[data-vq-center] {
     text-align: center;
     font-variant-numeric: tabular-nums;
@@ -151,7 +179,7 @@ table td.vq-table-empty {
 
 :root .vq-select-content.vq-data-table-size-menu {
     --vq-select-option-gap: 0px;
-    padding: 4px;
+    padding-block: 4px;
     border-radius: 6px;
     background: var(--vq-surface, var(--vq-text-input-background));
 }
@@ -164,6 +192,11 @@ table td.vq-table-empty {
     flex-wrap: wrap;
     justify-content: flex-end;
     margin-inline-start: auto;
+}
+
+/* Resource creation shares the table's action row, including the optional dataset copy action. */
+.vq-data-table-controls > .vq-page-heading {
+    margin-block: 0;
 }
 
 .vq-data-table .vq-data-table-download {
@@ -253,16 +286,21 @@ table td.vq-table-empty {
     border-spacing: 0;
 }
 
-.vq-table-row-number {
+table[data-vq-table] > colgroup > .vq-table-row-number,
+table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(.vq-table-row-number, .vq-table-sequence) {
+    box-sizing: border-box;
     inline-size: var(--vq-table-row-number-width);
     min-inline-size: var(--vq-table-row-number-width);
-}
-
-table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-table-sequence) {
+    max-inline-size: var(--vq-table-row-number-width);
     padding-inline: 4px;
     text-align: center;
     vertical-align: middle;
     font-variant-numeric: tabular-nums;
+}
+
+.vq-table-sequence > .vq-sort-header {
+    --vq-current-control-inline-padding: 0px;
+    gap: 2px;
 }
 
 .table-scroll > table > :is(tbody, tfoot) {
@@ -336,7 +374,6 @@ table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-ta
     padding: 6px 11px;
     text-align: start;
     font-weight: 500;
-    color: var(--vq-muted);
 }
 /* Record names may use row headers for accessibility, but are ordinary table data. */
 table[data-vq-table]:has(> thead) > tbody > tr > th {
@@ -348,9 +385,12 @@ table[data-vq-table]:has(> thead) > tbody > tr > th {
     border-color: var(--vq-border);
 }
 
+.table-scroll > table[data-vq-table] > thead > tr > th {
+    background: var(--vq-pinned-cell-background);
+}
+
 .vq-data-table > .table-scroll > table thead th {
     border-block-start: 0;
-    background: var(--vq-rail, var(--vq-brand-soft));
 }
 
 .vq-data-table > .table-scroll > table > tbody > tr:last-child > :is(th, td) {
@@ -378,6 +418,55 @@ table[data-vq-table]:has(> thead) > tbody > tr > th {
 
 .vq-data-table-footer .vq-pagination button {
     margin: 0;
+}
+
+/* Compact drawer controls keep the search and pagination outside the scrolling table. */
+.vq-data-table[data-compact-controls]
+    :is(.vq-data-table-toolbar, .vq-data-table-controls, .vq-data-table-footer, .vq-pagination) {
+    flex-wrap: nowrap;
+    gap: 8px;
+}
+
+.vq-data-table[data-compact-controls] .vq-data-table-size {
+    flex: none;
+}
+
+.vq-data-table[data-compact-controls] .vq-data-table-controls {
+    flex: 1;
+}
+
+.vq-data-table[data-compact-controls] .vq-user-search {
+    flex: 1;
+    max-inline-size: 240px;
+}
+
+.vq-data-table[data-compact-controls] .vq-user-search input {
+    flex: 1;
+    text-overflow: ellipsis;
+}
+
+.vq-data-table[data-compact-controls] .vq-user-search input::-webkit-search-cancel-button {
+    appearance: none;
+}
+
+.vq-data-table[data-compact-controls] .vq-user-search .vq-icon-button {
+    margin-inline-end: -8px;
+    inline-size: 26px;
+    block-size: 26px;
+}
+
+.vq-data-table[data-compact-controls] .vq-data-table-count {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.vq-data-table[data-compact-controls] .vq-pagination {
+    gap: 2px;
+}
+
+.vq-data-table[data-compact-controls] .vq-page {
+    --vq-current-control-inline-padding: 5px;
+    min-inline-size: 28px;
 }
 
 .vq-table-empty,

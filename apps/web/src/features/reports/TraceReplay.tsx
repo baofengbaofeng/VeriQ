@@ -13,7 +13,7 @@ export function TraceReplay({
     artifactId,
     signal,
 }: {
-    adapter: ReportAdapter;
+    adapter: Pick<ReportAdapter, "download">;
     attemptId: string;
     artifactId: string;
     signal: AbortSignal;

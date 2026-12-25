@@ -22,13 +22,15 @@ import { tx } from "../i18n/locale";
 import { Tooltip } from "./Tooltip";
 import { ButtonLabel } from "./Button";
 import { Spinner } from "./Spinner";
+import { OptionSummary, type SelectionSummary } from "./OptionSummary";
+import { OptionGridHeader } from "./OptionGridHeader";
 import "./search-combobox.css";
 
 type Option = {
     id: string;
     label: string;
     columns?: readonly string[];
-    prefix?: string;
+    renderColumn?: (column: number) => ReactNode;
     tooltip?: string | false;
     disabled?: boolean;
 };
@@ -44,12 +46,14 @@ function SelectionTags({
     expanded,
     onRemove,
     onShowSelected,
+    selectionSummary,
 }: {
     selection: MultipleSelection;
     disabled: boolean;
     expanded: boolean;
     onRemove: (id: string) => void;
     onShowSelected: () => void;
+    selectionSummary?: SelectionSummary;
 }) {
     const tags = useRef<HTMLUListElement>(null);
     const counter = useRef<HTMLLIElement>(null);
@@ -102,7 +106,11 @@ function SelectionTags({
                 <li data-vq-selection-tag key={item.id} aria-hidden={index >= visibleCount || undefined}>
                     <Tooltip content={item.label} disableHoverableContent>
                         <span>
-                            <UuidText withTooltip={false}>{item.label}</UuidText>
+                            {item.columns ? (
+                                <OptionSummary columns={item.columns} format={selectionSummary} />
+                            ) : (
+                                <UuidText withTooltip={false}>{item.label}</UuidText>
+                            )}
                         </span>
                     </Tooltip>
                     <button
@@ -139,6 +147,19 @@ function SelectionTags({
     );
 }
 
+function OptionFields({
+    columns,
+    renderColumn,
+}: {
+    columns: readonly string[];
+    renderColumn?: Option["renderColumn"];
+}) {
+    return columns.map((value, column) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: Fields have fixed column positions.
+        <span key={column}>{renderColumn?.(column) ?? <UuidText withTooltip={false}>{value}</UuidText>}</span>
+    ));
+}
+
 export function SearchCombobox({
     id,
     value,
@@ -155,6 +176,9 @@ export function SearchCombobox({
     fitPopupToContent = false,
     popupBoundary,
     singleLineOptions = false,
+    columnHeaders,
+    selectedColumns,
+    selectionSummary,
     onChange,
     more,
     loadingMore = false,
@@ -196,6 +220,9 @@ export function SearchCombobox({
      */
     popupBoundary?: RefObject<HTMLElement>;
     singleLineOptions?: boolean;
+    columnHeaders?: readonly string[];
+    selectedColumns?: readonly string[];
+    selectionSummary?: SelectionSummary;
     onChange: (value: string) => void;
     more?: boolean;
     loadingMore?: boolean;
@@ -233,6 +260,10 @@ export function SearchCombobox({
     }, []);
     const options: readonly Option[] = showSelected && multiple ? multiple.selected : results;
     const columnCount = options.find((item) => item.columns)?.columns?.length;
+    const fields =
+        !open && !multiple && !onInputChange && value
+            ? (selectedColumns ?? results.find((item) => item.id === value)?.columns)
+            : undefined;
     const option = options[active];
     const isMultiple = multiple !== undefined;
     const selectedIds = new Set(multiple ? multiple.selected.map((item) => item.id) : [value]);
@@ -361,16 +392,15 @@ export function SearchCombobox({
             <div
                 id={listId}
                 role="listbox"
-                aria-label={showSelected ? multiple?.label : isMultiple ? toggleLabel : undefined}
-                aria-labelledby={isMultiple ? undefined : id}
+                aria-label={showSelected ? multiple?.label : toggleLabel}
                 aria-multiselectable={isMultiple || undefined}
                 aria-busy={!showSelected && busy}
                 data-option-columns={columnCount ?? undefined}
-                style={columnCount ? ({ "--vq-option-fields": columnCount - 1 } as CSSProperties) : undefined}
+                style={columnCount ? ({ "--vq-option-fields": columnCount } as CSSProperties) : undefined}
             >
+                {columnCount && columnHeaders && <OptionGridHeader labels={columnHeaders} />}
                 {options.map((item, index) => {
-                    const fullLabel =
-                        item.columns?.join(" · ") ?? (item.prefix ? `${item.prefix} · ${item.label}` : item.label);
+                    const fullLabel = item.columns?.filter(Boolean).join(" · ") ?? item.label;
                     const showsUuid = compactUuidText(fullLabel) !== fullLabel;
                     const tooltip = item.tooltip || (showsUuid ? fullLabel : item.label);
                     const optionRow = (
@@ -379,9 +409,8 @@ export function SearchCombobox({
                             id={`${listId}-${index}`}
                             role="option"
                             tabIndex={-1}
-                            aria-label={
-                                item.prefix ? `${item.prefix} · ${item.label}` : item.columns ? item.label : undefined
-                            }
+                            data-option-fields={item.columns ? "" : undefined}
+                            aria-label={item.columns ? item.label : undefined}
                             aria-selected={selectedIds.has(item.id)}
                             aria-disabled={item.disabled || undefined}
                             className="vq-workspace-combobox-option"
@@ -401,24 +430,11 @@ export function SearchCombobox({
                             }}
                         >
                             {item.columns ? (
-                                item.columns.map((value, column) => (
-                                    // biome-ignore lint/suspicious/noArrayIndexKey: Fields have fixed column positions.
-                                    <span key={column}>
-                                        <UuidText withTooltip={false}>{value}</UuidText>
-                                    </span>
-                                ))
+                                <OptionFields columns={item.columns} renderColumn={item.renderColumn} />
                             ) : (
-                                <>
-                                    {item.prefix && (
-                                        <span className="vq-combobox-option-prefix">
-                                            <UuidText withTooltip={false}>{item.prefix}</UuidText>
-                                        </span>
-                                    )}
-                                    <span className="vq-combobox-option-label">
-                                        {item.prefix && " · "}
-                                        <UuidText withTooltip={false}>{item.label}</UuidText>
-                                    </span>
-                                </>
+                                <span className="vq-combobox-option-label">
+                                    <UuidText withTooltip={false}>{item.label}</UuidText>
+                                </span>
                             )}
                             {selectedIds.has(item.id) && (
                                 <svg aria-hidden="true" width="14" height="14">
@@ -531,6 +547,7 @@ export function SearchCombobox({
                     <div className="vq-combobox-multiple-content">
                         {multiple.selected.length > 0 && (
                             <SelectionTags
+                                selectionSummary={selectionSummary}
                                 selection={multiple}
                                 disabled={disabled}
                                 expanded={showSelected}
@@ -555,13 +572,14 @@ export function SearchCombobox({
                     searchInput
                 ) : (
                     <Tooltip
-                        content={labelTooltip || label || null}
+                        content={labelTooltip || fields?.filter(Boolean).join(" · ") || label || null}
                         className="vq-combobox-tooltip"
                         disableHoverableContent
                     >
                         {searchInput}
                     </Tooltip>
                 )}
+                {fields && <OptionSummary columns={fields} format={selectionSummary} hiddenFromReader />}
                 <button
                     type="button"
                     data-vq-icon-only=""

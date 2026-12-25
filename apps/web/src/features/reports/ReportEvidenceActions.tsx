@@ -1,3 +1,4 @@
+import { PreviewButton } from "../../components/attachments/PreviewButton";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { traceViewerPreferences } from "@veriq/ui/trace-viewer";
@@ -131,22 +132,32 @@ export function useReportEvidenceActions(
             return (
                 <RowActions>
                     <RowActionSlot>
-                        {canPreview && (
-                            <Tooltip
-                                content={<span className="report-evidence-action-tooltip">{previewLabel}</span>}
-                                disableHoverableContent
-                            >
-                                <IconButton
-                                    aria-label={previewLabel}
-                                    onClick={(event) =>
-                                        openPreview(artifact, attemptId, kindLabel, event.currentTarget)
-                                    }
+                        {artifact.kind === "DOWNLOAD" && artifact.filename?.trim() && !adapter.nativeArtifact ? (
+                            <PreviewButton
+                                label={previewLabel}
+                                name={artifact.filename.trim()}
+                                signal={signal}
+                                load={(active) => adapter.download(attemptId, artifact.id, active)}
+                                save={(trigger) => download(artifact, attemptId, trigger)}
+                            />
+                        ) : (
+                            canPreview && (
+                                <Tooltip
+                                    content={<span className="report-evidence-action-tooltip">{previewLabel}</span>}
+                                    disableHoverableContent
                                 >
-                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
-                                        <use href={`${icons}#view`} />
-                                    </svg>
-                                </IconButton>
-                            </Tooltip>
+                                    <IconButton
+                                        aria-label={previewLabel}
+                                        onClick={(event) =>
+                                            openPreview(artifact, attemptId, kindLabel, event.currentTarget)
+                                        }
+                                    >
+                                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                                            <use href={`${icons}#view`} />
+                                        </svg>
+                                    </IconButton>
+                                </Tooltip>
+                            )
                         )}
                     </RowActionSlot>
                     <Tooltip

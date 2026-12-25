@@ -147,7 +147,7 @@ impl Materials {
 
     pub async fn persist(self, db: &mut Db, w: i64, u: i64, turn: u64) -> Result<()> {
         for (file, data) in self.originals {
-            query("INSERT INTO assistant_files(workspace_id,public_id,turn_id,sealed,created_by,updated_by) VALUES(?,?,?,?,?,?)")
+            query("INSERT INTO veriq_assistant_files(workspace_id,public_id,turn_id,sealed,created_by,updated_by) VALUES(?,?,?,?,?,?)")
             .bind(w).bind(file).bind(turn).bind(data).bind(u).bind(u).execute(&mut *db).await?;
         }
         Ok(())
@@ -211,7 +211,7 @@ pub(super) async fn download(
     checked(a.download, FORBIDDEN)?;
     let c: i64 = owned(db, a, sid, false).await?.get("id");
     let (w, u) = (a.w, a.uid);
-    let sealed:Vec<u8>=query_scalar("SELECT f.sealed FROM assistant_files f JOIN assistant_turns t ON f.turn_id=t.id AND f.workspace_id=t.workspace_id
+    let sealed:Vec<u8>=query_scalar("SELECT f.sealed FROM veriq_assistant_files f JOIN veriq_assistant_turns t ON f.turn_id=t.id AND f.workspace_id=t.workspace_id
         WHERE f.workspace_id=? AND f.created_by=? AND t.created_by=? AND t.conversation_id=? AND t.public_id=? AND f.public_id=? AND f.deleted=0 AND t.deleted=0")
         .bind(w).bind(u).bind(u).bind(c).bind(tid).bind(file).fetch_one(db).await?;
     let (turn, key) = (tid.to_owned(), file.to_owned());

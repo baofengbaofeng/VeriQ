@@ -11,7 +11,12 @@ import { Input, Field as FormField } from ".";
 import { useOperationFeedback } from "./operation-feedback";
 
 type CompleteAction = (message: string, onDismiss?: () => void) => boolean;
-type WaitingAction = { waitingFrom: HTMLElement | null; signal?: AbortSignal; dismissible?: boolean };
+type WaitingAction = {
+    waitingFrom: HTMLElement | null;
+    signal?: AbortSignal;
+    dismissible?: boolean;
+    failureMessage?: (error: unknown) => string;
+};
 /**
  * Render the passed error and success messages under role=alert and role=status respectively, giving login, account,
  * and administrator forms a consistent feedback region that assistive technology can identify, while keeping the
@@ -146,7 +151,9 @@ export function useAction() {
             } catch (e) {
                 if (!current() || options?.signal?.aborted || (e instanceof DOMException && e.name === "AbortError"))
                     return;
-                const message = e instanceof ApiError ? e.message : "Unable to reach VeriQ. Please try again.";
+                const message =
+                    options?.failureMessage?.(e) ??
+                    (e instanceof ApiError ? e.message : "Unable to reach VeriQ. Please try again.");
                 if (!dialog || succeeded) setError(message);
                 else if (waiting) waiting.complete("failure", message);
                 else feedback.showFailure(message);

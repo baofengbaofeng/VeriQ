@@ -9,8 +9,9 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{MySqlPool, Row, query};
 use sqlx_mysql::MySqlConnection;
+#[cfg(test)]
+use std::env;
 use std::{
-    env,
     sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
@@ -237,7 +238,7 @@ async fn audit(
     state: &str,
 ) -> Result<()> {
     query(
-        "INSERT INTO audit_events(workspace_id,public_id,actor,operation,request_key,target)
+        "INSERT INTO veriq_audit_events(workspace_id,public_id,actor,operation,request_key,target)
         VALUES(?,UUID(),'delivery-worker',?,?,?)",
     )
     .bind(workspace)
@@ -252,7 +253,7 @@ async fn audit(
 async fn expire(pool: &MySqlPool) -> Result<bool> {
     let mut tx = pool.begin().await?;
     let Some(row) = query(
-        "SELECT id,workspace_id,attempts FROM deliveries WHERE state='SENDING'
+        "SELECT id,workspace_id,attempts FROM veriq_deliveries WHERE state='SENDING'
         AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
     .fetch_optional(&mut *tx)
@@ -261,7 +262,7 @@ async fn expire(pool: &MySqlPool) -> Result<bool> {
         return Ok(false);
     };
     let id: i64 = row.get("id");
-    query("UPDATE deliveries SET state='UNKNOWN' WHERE id=?")
+    query("UPDATE veriq_deliveries SET state='UNKNOWN' WHERE id=?")
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -279,28 +280,28 @@ async fn expire(pool: &MySqlPool) -> Result<bool> {
 
 async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
     // The read-only candidate query does not lock historical events. Recheck eligibility after locking.
-    let Some(candidate)=query("SELECT o.id FROM outbox o JOIN workspaces w ON w.id=o.workspace_id
-        JOIN audit_events e ON e.workspace_id=w.id AND e.id=o.event_id
-        LEFT JOIN deliveries d ON d.event_id=o.event_id AND d.channel=? AND d.recipient_hash=?
+    let Some(candidate)=query("SELECT o.id FROM veriq_outbox o JOIN veriq_workspaces w ON w.id=o.workspace_id
+        JOIN veriq_audit_events e ON e.workspace_id=w.id AND e.id=o.event_id
+        LEFT JOIN veriq_deliveries d ON d.event_id=o.event_id AND d.channel=? AND d.recipient_hash=?
         WHERE w.public_id=? AND w.deleted=0 AND o.deleted=0 AND e.deleted=0 AND o.topic='workspace' AND o.state='SENT'
         AND o.created_at>=? AND (d.id IS NULL OR (d.state='RETRY' AND d.next_at<=UTC_TIMESTAMP(6) AND d.deleted=0))
         ORDER BY o.id LIMIT 1")
         .bind(route.channel).bind(&route.fingerprint).bind(route.workspace.to_string())
         .bind(veriq_clock::plain(route.since)).fetch_optional(pool).await? else {return Ok(None)};
     let mut tx = pool.begin().await?;
-    let Some(event)=query("SELECT e.id,e.workspace_id,e.operation,e.public_id FROM outbox o
-        JOIN workspaces w ON w.id=o.workspace_id JOIN audit_events e ON e.workspace_id=w.id AND e.id=o.event_id
+    let Some(event)=query("SELECT e.id,e.workspace_id,e.operation,e.public_id FROM veriq_outbox o
+        JOIN veriq_workspaces w ON w.id=o.workspace_id JOIN veriq_audit_events e ON e.workspace_id=w.id AND e.id=o.event_id
         WHERE o.id=? AND w.public_id=? AND w.deleted=0 AND e.deleted=0 AND o.deleted=0 AND o.topic='workspace'
         AND o.state='SENT' AND o.created_at>=? FOR UPDATE SKIP LOCKED")
         .bind(candidate.get::<i64,_>("id")).bind(route.workspace.to_string()).bind(veriq_clock::plain(route.since))
         .fetch_optional(&mut *tx).await? else{return Ok(None)};
     let key: i64 = event.get("id");
     let workspace: i64 = event.get("workspace_id");
-    let prior=query("SELECT id,attempts FROM deliveries WHERE event_id=? AND channel=? AND recipient_hash=? FOR UPDATE")
+    let prior=query("SELECT id,attempts FROM veriq_deliveries WHERE event_id=? AND channel=? AND recipient_hash=? FOR UPDATE")
         .bind(key).bind(route.channel).bind(&route.fingerprint).fetch_optional(&mut *tx).await?;
     let (id, attempt) = if let Some(row) = prior {
         let id: i64 = row.get("id");
-        let count=query("UPDATE deliveries SET attempts=attempts+1,state='SENDING',next_at=UTC_TIMESTAMP(6)+INTERVAL 45 SECOND
+        let count=query("UPDATE veriq_deliveries SET attempts=attempts+1,state='SENDING',next_at=UTC_TIMESTAMP(6)+INTERVAL 45 SECOND
             WHERE id=? AND deleted=0 AND state='RETRY' AND attempts<5 AND next_at<=UTC_TIMESTAMP(6)")
             .bind(id).execute(&mut *tx).await?.rows_affected();
         if count != 1 {
@@ -308,7 +309,7 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
         }
         (id, row.get::<i32, _>("attempts") + 1)
     } else {
-        let id=query("INSERT INTO deliveries(workspace_id,event_id,channel,recipient_hash,state,attempts,next_at)
+        let id=query("INSERT INTO veriq_deliveries(workspace_id,event_id,channel,recipient_hash,state,attempts,next_at)
             VALUES(?,?,?,?,'SENDING',1,UTC_TIMESTAMP(6)+INTERVAL 45 SECOND)")
             .bind(workspace).bind(key).bind(route.channel).bind(&route.fingerprint).execute(&mut *tx).await?.last_insert_id();
         (id as i64, 1)
@@ -330,7 +331,10 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
 
 async fn finish(pool: &MySqlPool, n: &Notice, outcome: Outcome) -> Result<()> {
     let mut tx = pool.begin().await?;
-    let state = if outcome == Outcome::Retry && n.attempt >= 5 {
+    let state = if !veriq_settings::lock_current(&mut tx).await {
+        // The remote side may have processed this message. Never retry automatically.
+        Outcome::Unknown
+    } else if outcome == Outcome::Retry && n.attempt >= 5 {
         Outcome::Dead
     } else {
         outcome
@@ -338,7 +342,7 @@ async fn finish(pool: &MySqlPool, n: &Notice, outcome: Outcome) -> Result<()> {
     .name();
     let seconds = 5_i64 << (n.attempt - 1);
     let updated = query(
-        "UPDATE deliveries SET state=?,next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6))
+        "UPDATE veriq_deliveries SET state=?,next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6))
         WHERE id=? AND attempts=? AND state='SENDING' AND next_at>UTC_TIMESTAMP(6)",
     )
     .bind(state)
@@ -358,7 +362,7 @@ async fn finish(pool: &MySqlPool, n: &Notice, outcome: Outcome) -> Result<()> {
 /// Drain at most one committed event/recipient pair or mark a lost attempt uncertain.
 /// No network operation runs inside a database transaction.
 pub async fn deliver(pool: &MySqlPool) -> Result<bool> {
-    let raw = env::var("VERIQ_DELIVERY_TARGETS").unwrap_or_else(|_| "[]".to_owned());
+    let raw = veriq_settings::read("VERIQ_DELIVERY_TARGETS").unwrap_or_else(|_| "[]".to_owned());
     let targets: Vec<Target> =
         serde_json::from_str(&raw).map_err(|_| anyhow!("Invalid notification configuration"))?;
     process(pool, &targets).await
@@ -379,6 +383,7 @@ async fn process(pool: &MySqlPool, targets: &[Target]) -> Result<bool> {
     for offset in 0..targets.len() {
         let i = start.wrapping_add(offset) % targets.len();
         if let Some(event) = claim(pool, &routes[i]).await? {
+            ensure!(veriq_settings::current().await, "Delivery policy changed");
             let outcome = targets[i].send(&event).await;
             finish(pool, &event, outcome).await?;
             return Ok(true);
@@ -399,18 +404,15 @@ pub struct IdentityRelay {
     transport: smtp::Transport,
 }
 impl IdentityRelay {
-    pub fn recovery() -> Result<Option<Self>> {
-        Self::load("VERIQ_RECOVERY_SMTP")
-    }
-    pub fn invitations() -> Result<Option<Self>> {
-        Self::load("VERIQ_INVITATION_SMTP")
-    }
-    fn load(key: &str) -> Result<Option<Self>> {
-        let Ok(raw) = env::var(key) else {
+    pub fn configured() -> Result<Option<Self>> {
+        let Ok(raw) = veriq_settings::read("VERIQ_SMTP") else {
             return Ok(None);
         };
+        Self::from_settings(&raw)
+    }
+    pub fn from_settings(raw: &str) -> Result<Option<Self>> {
         let relay: Self =
-            serde_json::from_str(&raw).map_err(|_| anyhow!("Invalid identity relay"))?;
+            serde_json::from_str(raw).map_err(|_| anyhow!("Invalid identity relay"))?;
         ensure!(
             relay.port > 0
                 && smtp::valid_host(&relay.host)
@@ -421,6 +423,7 @@ impl IdentityRelay {
         Ok(Some(relay))
     }
     pub async fn send(&self, to: &str, link: &str) -> Result<()> {
+        ensure!(veriq_settings::current().await, "Mail policy changed");
         self.deliver_link(
             to,
             link,
@@ -431,6 +434,7 @@ impl IdentityRelay {
         .await
     }
     pub async fn invite(&self, to: &str, link: &str) -> Result<()> {
+        ensure!(veriq_settings::current().await, "Mail policy changed");
         self.deliver_link(
             to,
             link,

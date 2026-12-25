@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { DialogActions, DialogCloseButton, DialogHeading, DialogSurface } from "@veriq/ui";
+import { DialogActions } from "@veriq/ui";
+import { FormDialog } from "./FormDialog";
 import { tx, useAppLocale } from "../i18n/locale";
 import { Button } from "./Button";
 
@@ -22,20 +23,15 @@ export function ActionDialog({
 }) {
     useAppLocale();
     return (
-        <Dialog.Root open={open} onOpenChange={onOpenChange}>
-            <DialogSurface confirmation>
-                <DialogHeading title={title} description={description} confirmation>
-                    <DialogCloseButton label={tx("Close")} />
-                </DialogHeading>
-                <DialogActions>
-                    <Dialog.Close asChild>
-                        <Button size="regular" tone="secondary">
-                            {tx("Cancel")}
-                        </Button>
-                    </Dialog.Close>
-                    {action}
-                </DialogActions>
-            </DialogSurface>
-        </Dialog.Root>
+        <FormDialog open={open} onOpenChange={onOpenChange} title={title} description={description} confirmation>
+            <DialogActions>
+                <Dialog.Close asChild>
+                    <Button size="regular" tone="secondary">
+                        {tx("Cancel")}
+                    </Button>
+                </Dialog.Close>
+                {action}
+            </DialogActions>
+        </FormDialog>
     );
 }

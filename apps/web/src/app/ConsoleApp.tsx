@@ -29,6 +29,7 @@ import { Auth } from "../features/accounts/auth-context";
 import { AuthLayout } from "./auth-layout";
 import { SignIn, Setup, ResetRequest, ResetConfirm } from "../features/accounts/auth";
 import { Account } from "../features/accounts/account";
+import { RuntimeConfiguration } from "../features/configuration/RuntimeConfiguration";
 import { AdminUsers } from "../features/accounts/users";
 import { WorkspaceProvider } from "../features/workspaces/WorkspaceContext";
 import { AcceptInvitation } from "../features/workspaces/WorkspacePage";
@@ -292,6 +293,7 @@ export function employeePages(report: React.ReactElement = <ReportPage />) {
     return (
         <>
             <Route path="/account" element={<Account />} />
+            <Route path="/admin/config" element={<RuntimeConfiguration />} />
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/audit" element={<OperationAuditPage system />} />
             <Route path="/workspaces" element={<WorkspaceSettingsPage />} />

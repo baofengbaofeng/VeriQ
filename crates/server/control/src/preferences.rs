@@ -20,7 +20,7 @@ pub(super) fn validate_sort(table: &str, sort: &str) -> Result<()> {
     if sort.is_empty() {
         return Ok(());
     }
-    let limit = if matches!(table, "events" | "databaseEvidence" | "planDevices") {
+    let limit = if matches!(table, "events" | "planDevices") {
         1
     } else {
         10
@@ -53,7 +53,7 @@ pub(super) fn validate_sort(table: &str, sort: &str) -> Result<()> {
 // Account ownership and the exclusive PATCH lock both come from the authenticated session.
 pub(super) async fn handle(db: &mut Db, uid: i64, r: &Request<'_>) -> Result<Response> {
     let mut state = query_scalar::<_, Option<Value>>(
-        "SELECT preferences FROM accounts WHERE id=? AND deleted=0",
+        "SELECT preferences FROM veriq_accounts WHERE id=? AND deleted=0",
     )
     .bind(uid)
     .fetch_one(&mut *db)
@@ -87,7 +87,7 @@ pub(super) async fn handle(db: &mut Db, uid: i64, r: &Request<'_>) -> Result<Res
             }
             state[key] = value;
         }
-        query("UPDATE accounts SET preferences=?,updated_by=? WHERE id=?")
+        query("UPDATE veriq_accounts SET preferences=?,updated_by=? WHERE id=?")
             .bind(&state)
             .bind(uid)
             .bind(uid)

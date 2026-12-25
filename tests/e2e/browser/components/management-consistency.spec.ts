@@ -5,7 +5,7 @@ import { resizeDrawer } from "../support/resize-drawer";
  * The browser follows real production page routes while the test provides isolated responses at the HTTP
  * boundary, verifying console interaction without a database.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { Runtime } from "../../../../apps/web/src/features/runtimes/adapters";
 import { editSource, expectAiActionSize, openAiSection, searchAiReference } from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
@@ -31,7 +31,228 @@ test("the console keeps its desktop layout and scrolls the page below the minimu
         .toBe(280);
 });
 
+async function installClipboardFixture(page: Page) {
+    await page.addInitScript(() => {
+        let attempts = 0;
+        Object.defineProperty(navigator, "clipboard", {
+            value: {
+                async writeText(value: string) {
+                    if (!attempts++) throw new Error("Clipboard unavailable");
+                    document.body.dataset.copiedFixture = value;
+                },
+            },
+        });
+    });
+}
+
 for (const language of ["en", "zh"] as const) {
+    test(`attachment library uses matching search controls, KB sizes and uppercase versions (${language})`, async ({
+        page,
+    }) => {
+        const zh = language === "zh";
+        await consoleFixture(page, language);
+        const files = [779, 1024, 1048576, 1].map((sizeBytes, index) => ({
+            id: crypto.randomUUID(),
+            name: `sample-${index}.txt`,
+            source: "LIBRARY",
+            type: "text",
+            uploader: "Owner",
+            version: index + 1,
+            references: 0,
+            createdAt: workspace.createdAt,
+            sizeBytes,
+        }));
+        const path = `**/workspaces/${workspace.id}/attachment-library`;
+        await page.route(path + "?*", (route) => route.fulfill({ json: pageData(files) }));
+        await page.route(path + "/*/versions?*", (route) => route.fulfill({ json: pageData([files[0]]) }));
+        await page.goto("/workspaces?tab=attachments");
+        const table = page.getByRole("main").locator("table.vq-library-table");
+        for (const [index, size] of ["0.761 KB", "1 KB", "1024 KB", "0.001 KB"].entries()) {
+            const row = table.locator("tbody tr").nth(index);
+            await expect(row.getByRole("cell", { name: size, exact: true })).toBeVisible();
+            await expect(row.getByRole("cell", { name: `V${index + 1}`, exact: true })).toBeVisible();
+        }
+        const preview = { name: zh ? "附件预览" : "Attachment preview", exact: true };
+        await expect(table.getByRole("button", preview).first()).toBeVisible();
+        for (const label of [zh ? "上传附件" : "Upload attachment", zh ? "上传新版本" : "Upload new version"]) {
+            await page.getByRole("button", { name: label, exact: true }).first().click();
+            const dialog = page.getByRole("dialog", { name: label, exact: true });
+            await dialog.locator('input[type="file"]').setInputFiles({
+                name: "sample-0.txt",
+                mimeType: "text/plain",
+                buffer: Buffer.from("Example"),
+            });
+            await expect(dialog.getByRole("button", { name: label, exact: true })).toBeEnabled();
+            await expect(dialog.getByRole("button", preview)).toHaveCount(0);
+            await page.keyboard.press("Escape");
+            await expect(dialog).toBeHidden();
+        }
+        const uploader = page.getByRole("searchbox", { name: zh ? "上传人" : "Uploaded by" });
+        for (const field of [page.getByRole("searchbox", { name: zh ? "搜索文件名" : "Search filenames" }), uploader]) {
+            const control = page.locator(".vq-user-search").filter({ has: field });
+            const icon = control.locator("svg[aria-hidden=true]");
+            await expect(icon).toBeVisible();
+            await expect(icon).toHaveCSS("width", "16px");
+            await expect(control.locator("svg.lucide-user-round")).toHaveCount(field === uploader ? 1 : 0);
+            await expect(control).toHaveCSS("height", "36px");
+        }
+        const requested = page.waitForRequest((req) => {
+            const url = new URL(req.url());
+            return url.pathname.endsWith("/attachment-library") && url.searchParams.get("uploader") === "Owner";
+        });
+        await uploader.fill(" Owner ");
+        await requested;
+        await table
+            .getByRole("button", { name: zh ? "版本历史" : "Version history" })
+            .first()
+            .click();
+        await expect(page.getByRole("dialog").getByRole("cell", { name: "V1", exact: true })).toBeVisible();
+    });
+
+    test(`administrator reset links open in a copy dialog (${language})`, async ({ page }) => {
+        const zh = language === "zh";
+        await consoleFixture(page, language);
+        const target = { ...user, id: crypto.randomUUID(), email: "recipient@example.test", systemAdmin: false };
+        const url = "https://example.test/reset/confirm#token=synthetic-dialog-fixture";
+        let issued = 0;
+        await page.route("**/api/v1/admin/users?*", (route) => route.fulfill({ json: pageData([target]) }));
+        await page.route(`**/api/v1/admin/users/${target.id}/reset-link`, (route) => {
+            issued++;
+            return route.fulfill({ json: { url, expiresAt: "2099-01-01T05:30:00Z" } });
+        });
+        await installClipboardFixture(page);
+        await page.goto("/admin/users");
+        const label = zh ? "重置链接" : "Reset link";
+        const trigger = page.getByRole("button", { name: label, exact: true });
+        const dialog = page.getByRole("dialog", { name: zh ? "一次性重置链接" : "One-time reset link" });
+        await trigger.click();
+        const input = dialog.getByRole("textbox", { name: label });
+        await expect(input).toHaveValue(url);
+        await expect(input).not.toBeEditable();
+        await expect(dialog).toContainText(zh ? "过期" : "expires");
+        await expect(page.getByRole("dialog")).toHaveCount(1);
+        const copy = dialog.getByRole("button", { name: zh ? "复制链接" : "Copy link", exact: true });
+        await expect(dialog.locator(".vq-one-time-token")).toHaveCSS("height", "36px");
+        await copy.click();
+        await expect(dialog.getByRole("alert")).toContainText(zh ? "手动复制" : "manually");
+        await copy.click();
+        await expect(page.locator("body")).toHaveAttribute("data-copied-fixture", url);
+        await expect(dialog.getByRole("alert")).toHaveCount(0);
+        await expect(dialog.getByRole("button", { name: zh ? "已复制" : "Copied!" })).toBeVisible();
+        await expect(copy).toBeVisible();
+        if (zh) await page.keyboard.press("Escape");
+        else await dialog.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(trigger).toBeFocused();
+        await expect(page.getByRole("textbox", { name: label })).toHaveCount(0);
+        expect(issued).toBe(1);
+    });
+
+    test(`configuration instance roles use localized names (${language})`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const instances = ["api", "worker", "scheduler", "custom"].map((role, index) => ({
+            id: crypto.randomUUID(),
+            instance: `node-${index}`,
+            role,
+            checked: "1",
+            applied: "1",
+            status: "applied",
+            heartbeat: "2026-01-01T00:00:00Z",
+        }));
+        const zh = language === "zh";
+        const requests: URLSearchParams[] = [];
+        await page.route("**/api/v1/admin/config?*", (route) => {
+            const query = new URL(route.request().url()).searchParams;
+            requests.push(query);
+            const pageNumber = Number(query.get("page"));
+            const data = query.has("roles")
+                ? pageData([instances[0]])
+                : {
+                      ...pageData(instances),
+                      size: 10,
+                      page: pageNumber,
+                      total: 14,
+                      totalPages: 2,
+                  };
+            return route.fulfill({ json: { ...data, generation: "1" } });
+        });
+        await page.goto("/admin/config?tab=consumers");
+        const table = page.getByRole("table", { name: language === "zh" ? "实例状态" : "Instances" });
+        const header = table.getByRole("columnheader", { name: language === "zh" ? "角色" : "Role", exact: true });
+        const column = await header.evaluate((cell: HTMLTableCellElement) => cell.cellIndex + 1);
+        await expect(table.locator(`tbody tr td:nth-child(${column})`)).toHaveText(
+            language === "zh"
+                ? ["API 服务", "后台任务处理", "任务调度", "custom"]
+                : ["API service", "Background worker", "Task scheduler", "custom"],
+        );
+        await page.getByRole("button", { name: zh ? "下一页" : "Next", exact: true }).click();
+        await expect.poll(() => requests.at(-1)?.get("page")).toBe("2");
+        await page.getByRole("button", { name: zh ? "筛选" : "Filter", exact: true }).click();
+        await page.getByRole("menuitem", { name: zh ? "角色" : "Role", exact: true }).hover();
+        for (const name of zh ? ["API 服务", "后台任务处理"] : ["API service", "Background worker"]) {
+            await page.getByRole("menuitemcheckbox", { name, exact: true }).click();
+        }
+        await expect.poll(() => requests.at(-1)?.get("roles")).toBe("api,worker");
+        expect(requests.at(-1)?.get("page")).toBe("1");
+        await page.keyboard.press("Escape");
+        await page.getByRole("menuitem", { name: zh ? "状态" : "Status", exact: true }).hover();
+        for (const name of zh ? ["已应用", "离线"] : ["Applied", "Offline"]) {
+            await page.getByRole("menuitemcheckbox", { name, exact: true }).click();
+        }
+        await expect.poll(() => requests.at(-1)?.get("statuses")).toBe("applied,offline");
+        expect(requests.at(-1)?.get("roles")).toBe("api,worker");
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await page.getByRole("searchbox").fill("node");
+        await expect.poll(() => requests.at(-1)?.get("q")).toBe("node");
+        expect(requests.at(-1)?.get("statuses")).toBe("applied,offline");
+        await page.getByRole("button", { name: zh ? "查看全部" : "All", exact: true }).click();
+        await expect
+            .poll(() => Object.fromEntries(requests.at(-1) ?? []))
+            .toEqual({
+                view: "consumers",
+                page: "1",
+                size: "10",
+            });
+    });
+
+    test(`skill upload uses 12px text and emphasizes only the drop title (${language})`, async ({ page }) => {
+        const zh = language === "zh";
+        await consoleFixture(page, language);
+        await page.goto("/account");
+        await page.getByRole("tab", { name: zh ? "我的技能" : "My skills", exact: true }).click();
+        const upload = zh ? "上传技能" : "Upload skill";
+        await page.getByRole("button", { name: upload, exact: true }).click();
+        const drop = page.getByRole("dialog", { name: upload, exact: true }).locator(".vq-skill-drop");
+        const check = async (selector: string, weight = "400") => {
+            await expect(drop.locator(selector)).toHaveCSS("font-size", "12px");
+            await expect(drop.locator(selector)).toHaveCSS("font-weight", weight);
+        };
+        await check("strong", "600");
+        await check("strong + span");
+        await check("u");
+        await page.evaluate(() => document.fonts.ready);
+        const box = requirePresent(await drop.boundingBox());
+        const icon = requirePresent(await drop.locator(".vq-skill-upload-icon").boundingBox());
+        const hint = requirePresent(await drop.locator("strong + span").boundingBox());
+        const browse = requirePresent(await drop.locator("u").boundingBox());
+        const top = icon.y - box.y;
+        const bottom = box.y + box.height - browse.y - browse.height;
+        expect(box.height).toBeLessThanOrEqual(220);
+        expect(Math.abs(top - bottom)).toBeLessThanOrEqual(1);
+        expect(hint.width).toBeGreaterThanOrEqual(box.width - 50);
+        const input = drop.locator('input[type="file"]');
+        await input.setInputFiles({ name: "invalid.txt", mimeType: "text/plain", buffer: Buffer.from("test") });
+        await check('[role="alert"]');
+        const fileName = "long-skill-name-".repeat(10) + ".md";
+        const chooser = page.waitForEvent("filechooser");
+        await drop.press("Enter");
+        await (await chooser).setFiles({ name: fileName, mimeType: "text/markdown", buffer: Buffer.from("test") });
+        await expect(drop.locator("strong")).toHaveText(fileName);
+        await expect(drop.getByRole("alert")).toHaveCount(0);
+        expect(await drop.evaluate((area) => area.scrollWidth - area.clientWidth)).toBe(0);
+        await check("strong");
+    });
+
     test(`skill labels follow the console language in settings and Agent chat (${language})`, async ({ page }) => {
         const zh = language === "zh";
         const upload = zh ? "上传技能" : "Upload skill";
@@ -57,26 +278,125 @@ for (const language of ["en", "zh"] as const) {
         await page.getByRole("button", { name: zh ? "打开 Agent 窗口" : "Open Agent window", exact: true }).click();
         await page.getByRole("button", { name: zh ? "会话历史" : "Session history", exact: true }).click();
         await page.getByRole("button", { name: session.title, exact: true }).click();
-        await page
-            .getByRole("button", { name: zh ? "技能 · 继承会话默认值" : "Skill · Session defaults", exact: true })
-            .click();
+        const footer = page.locator(".vq-agent-composer-footer");
+        const skillName = zh ? "技能 · 继承会话默认值" : "Skill · Session defaults";
+        const skill = footer.getByRole("button", { name: skillName, exact: true });
+        const attach = footer.getByRole("button", { name: zh ? "添加附件" : "Add attachments", exact: true });
+        await expect(skill).toHaveText("");
+        await expect(skill.locator("svg")).toBeVisible();
+        const [left, right] = await Promise.all([skill.boundingBox(), attach.boundingBox()]);
+        if (!left || !right) throw new Error("Missing composer tools");
+        const toolCount = await footer.getByRole("button").count();
+        expect(left.y).toBeCloseTo(right.y, 0);
+        expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+        await skill.focus();
+        await expect(page.getByRole("tooltip")).toHaveText(skillName);
+        const choices = Array.from({ length: 101 }, (_, i) => ({
+            versionId: crypto.randomUUID(),
+            name: "Demo " + i,
+            code: "CHECK_" + i,
+            revision: 1,
+            scripted: false,
+            enabled: true,
+            permitted: true,
+            uses: 0,
+        }));
+        const requests: URLSearchParams[] = [];
+        await page.route("**/workspaces/*/skills?*", (route) => {
+            const query = new URL(route.request().url()).searchParams;
+            if (query.has("manage")) return route.fallback();
+            requests.push(query);
+            const rows = query.get("q") === "CHECK_100" ? [choices[100]] : choices;
+            return route.fulfill({ json: { ...pageData(rows), size: rows.length } });
+        });
+        await skill.press("Enter");
         const picker = page.getByRole("dialog", { name: zh ? "选择技能" : "Select skills", exact: true });
-        await expect(
-            picker.getByRole("button", { name: zh ? "不使用技能" : "Use no skills", exact: true }),
-        ).toBeVisible();
-        await expect(picker.getByRole("table", { name: library, exact: true })).toBeVisible();
+        const defaults = picker.getByRole("radio", { name: zh ? "继承会话默认值" : "Use session defaults" });
+        const none = picker.getByRole("radio", { name: zh ? "不使用技能" : "Use no skills" });
+        await expect(defaults).toBeChecked();
+        const table = picker.getByRole("table", { name: library, exact: true });
+        const rows = table.locator("tbody tr");
+        await expect(rows).toHaveCount(101);
+        expect(requests).toHaveLength(1);
+        expect([...requests[0].entries()]).toEqual([["all", "true"]]);
+        await expect(picker.locator(".vq-data-table-size, .vq-data-table-footer")).toHaveCount(0);
+        const toolbar = picker.locator(".vq-data-table-toolbar");
+        const reset = toolbar.getByRole("button", { name: zh ? "查看全部" : "All", exact: true });
+        await expect(toolbar.getByRole("button")).toHaveCount(1);
+        await expect(reset).toBeVisible();
+        await toolbar.getByRole("searchbox").fill("CHECK_100");
+        await expect(rows).toHaveCount(1);
+        expect(requests.at(-1)?.get("q")).toBe("CHECK_100");
+        await table.getByRole("button", { name: zh ? "选择" : "Select", exact: true }).click();
+        await expect(defaults).not.toBeChecked();
+        await expect(none).not.toBeChecked();
+        await expect(picker.getByRole("status")).toContainText("1 / 8");
+        await reset.click();
+        await expect(rows).toHaveCount(101);
+        await page.keyboard.press("Escape");
+        const selectedSkill = footer.getByRole("button", { name: zh ? "技能 · 1" : "Skill · 1", exact: true });
+        await expect(selectedSkill).toBeFocused();
+        await expect(footer.getByRole("button")).toHaveCount(toolCount);
+        expect((await selectedSkill.boundingBox())?.x).toBeCloseTo(left.x, 0);
+        expect((await attach.boundingBox())?.x).toBeCloseTo(right.x, 0);
+        await selectedSkill.click();
+        await table.getByRole("button", { name: zh ? "移除" : "Remove", exact: true }).click();
+        await expect(none).toBeChecked();
+        await defaults.check();
+        await expect(none).not.toBeChecked();
+        await none.check();
+        await page.keyboard.press("Escape");
+        await expect(footer.getByRole("button", { name: zh ? "技能 · 不使用" : "Skill · None" })).toBeFocused();
+        const draft = page.locator(".vq-agent-composer textarea");
+        await draft.fill("/");
+        await expect(picker).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(draft).toHaveValue("");
+    });
+
+    test(`skill review actions distinguish requesting and revoking access (${language})`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const zh = language === "zh";
+        const skills = [false, true].map((reviewRequested) => ({
+            skillId: crypto.randomUUID(),
+            versionId: crypto.randomUUID(),
+            name: reviewRequested ? "Submitted" : "Draft",
+            code: reviewRequested ? "SUBMITTED" : "DRAFT",
+            revision: 1,
+            enabled: true,
+            scripted: true,
+            shared: false,
+            reviewRequested,
+            mine: true,
+            isLatest: true,
+            uses: 0,
+        }));
+        await page.route("**/account/skills?*", (route) => route.fulfill({ json: pageData(skills) }));
+        await page.goto("/account");
+        await page.getByRole("tab", { name: zh ? "我的技能" : "My skills", exact: true }).click();
+        const submit = page.getByRole("button", { name: zh ? "申请审批" : "Request approval", exact: true });
+        const revoke = page.getByRole("button", { name: zh ? "撤回审核授权" : "Revoke review access", exact: true });
+        await expect(submit.locator("svg.lucide-send")).toBeVisible();
+        await expect(revoke.locator("svg.lucide-undo-2")).toBeVisible();
     });
 
     test(`skill deletion requires a danger confirmation (${language})`, async ({ page }) => {
         await consoleFixture(page, language);
         const zh = language === "zh";
+        const skillId = crypto.randomUUID();
+        const name = zh ? "【演示】多文件 · 发布验收助手" : "Release checklist";
+        const changes: unknown[] = [];
+        await page.route("**/account/skills/" + skillId, async (route) => {
+            changes.push(route.request().postDataJSON());
+            await route.fulfill({ json: {} });
+        });
         await page.route("**/account/skills?*", (route) =>
             route.fulfill({
                 json: pageData([
                     {
-                        skillId: crypto.randomUUID(),
+                        skillId,
                         versionId: crypto.randomUUID(),
-                        name: "Review",
+                        name,
                         code: "review",
                         revision: 1,
                         enabled: true,
@@ -90,19 +410,49 @@ for (const language of ["en", "zh"] as const) {
         );
         await page.goto("/account");
         await page.getByRole("tab", { name: zh ? "我的技能" : "My skills", exact: true }).click();
-        await page.getByRole("button", { name: zh ? "删除" : "Delete", exact: true }).click();
-        const dialog = page.getByRole("dialog");
-        await expect(dialog.getByRole("button", { name: zh ? "确认删除" : "Delete", exact: true })).toHaveClass(
-            /vq-btn-danger/,
-        );
+        const trigger = page.getByRole("button", { name: zh ? "删除" : "Delete", exact: true });
+        await trigger.click();
+        const dialog = page.getByRole("dialog", {
+            name: zh ? "删除该技能的全部版本？" : "Delete all versions of this skill?",
+        });
+        const message = zh
+            ? `删除“${name}”后工作区将无法继续使用。`
+            : `Workspaces will no longer be able to use “${name}” after deletion.`;
+        await expect(dialog).toHaveAccessibleDescription(message);
+        await expect(dialog.locator(".vq-dialog-description")).toHaveText(message);
+        const actions = dialog.locator(".vq-workspace-form-actions");
+        const cancel = actions.getByRole("button", { name: zh ? "取消" : "Cancel", exact: true });
+        const confirm = actions.getByRole("button", { name: zh ? "确认删除" : "Delete", exact: true });
+        await expect(confirm).toHaveClass(/vq-btn-danger/);
+        const [left, right, row] = await Promise.all([
+            cancel.boundingBox(),
+            confirm.boundingBox(),
+            actions.boundingBox(),
+        ]);
+        if (!left || !right || !row) throw new Error("Missing skill confirmation controls");
+        expect(left.y).toBeCloseTo(right.y, 0);
+        expect(left.x + left.width).toBeLessThan(right.x);
+        expect(right.x + right.width).toBeCloseTo(row.x + row.width, 0);
+        const heading = await dialog.locator(".vq-card-heading").boundingBox();
+        if (!heading) throw new Error("Missing confirmation heading");
+        expect(right.x + right.width).toBeCloseTo(heading.x + heading.width, 0);
+        await cancel.click();
+        await expect(dialog).toBeHidden();
+        await trigger.click();
         await page.keyboard.press("Escape");
-        await expect(page.getByRole("cell", { name: "Review", exact: true })).toBeVisible();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
+        expect(changes).toEqual([]);
+        await trigger.click();
+        await confirm.click();
+        await expect(dialog).toBeHidden();
+        expect(changes).toEqual([{ action: "DELETE", revision: 1 }]);
     });
 
     test(`report deep links select the ordered Execution submenu (${language})`, async ({ page }) => {
         const zh = language === "zh";
         const labels = zh ? ["执行计划", "执行设备", "报告"] : ["Plans", "Runtimes", "Reports"];
-        const executionLabel = zh ? "执行" : "Execution";
+        const executionLabel = zh ? "执行" : "Execute";
         const runId = "44444444-4444-4444-8444-444444444444";
         const header = {
             run: { id: runId, state: "FINISHED", source: "MANUAL", outcome: "PASSED" },
@@ -236,8 +586,9 @@ for (const language of ["en", "zh"] as const) {
             await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
             await expect(history).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
             await expect(generate).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-            const selected = await ai.evaluate((element) => getComputedStyle(element).backgroundColor);
-            await expect(history).toHaveCSS("background-color", selected);
+            await expect(ai).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+            const selected = await ai.evaluate((element) => getComputedStyle(element).color);
+            await expect(history).toHaveCSS("color", selected);
         }
         await expect(breadcrumb.getByRole("listitem")).toHaveText([zh ? "首页" : "Home", "AI", historyLabel]);
         await expect(page.getByRole("region", { name: historyLabel, exact: true }).getByRole("table")).toBeVisible();
@@ -555,7 +906,7 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     await form.getByRole("button", { name: "Save provider", exact: true }).click();
     const result = page.locator(".vq-operation-result");
     await expect(result).toHaveAttribute("data-result", "failure");
-    await expect(result).toContainText("For private services, ask your administrator");
+    await expect(result).toContainText("Check the model endpoint");
     await expect(result).not.toContainText("AI_ENDPOINT_DENIED");
     await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
     await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
@@ -1129,10 +1480,12 @@ test("administrator audit keeps the table during loading and clears backend filt
     const today = datePopup.locator("[data-today]");
     const monthDays = datePopup.locator(".react-aria-CalendarCell:not([data-outside-month])");
     await startCalendar.click();
+    await expect(datePopup.getByRole("dialog")).toHaveAccessibleName(/Select start date/);
     await expect(today).toHaveCSS("height", "24px");
     await today.click();
     await expect(datePopup).toHaveCount(0);
     await endCalendar.click();
+    await expect(datePopup.getByRole("dialog")).toHaveAccessibleName(/Select end date/);
     await today.click();
     const requestCount = requests.length;
     const normalBorder = await dates.first().evaluate((field) => getComputedStyle(field).borderTopColor);
@@ -1512,7 +1865,7 @@ test("AI history uses localized business values and All refreshes the list", asy
     const diagnostics = details.getByRole("heading", { name: "诊断", exact: true });
     await expect(diagnostics).toBeVisible();
     await expect(diagnostics.locator("..").locator(".view-lines")).toContainText("example");
-    await expect(details.getByRole("heading", { name: "原草稿", exact: true })).toBeVisible();
+    await expect(details.getByRole("heading", { level: 4 })).toHaveText(["诊断"]);
     await page.setViewportSize({ width: 1280, height: 800 });
     const dialogLayout = await details.locator(".vq-sheet-body").evaluate((element) => {
         const style = getComputedStyle(element);
@@ -1597,8 +1950,11 @@ for (const [language, theme] of [
         await page.route(`**/resources/${existingCase}`, (route) => route.fulfill({ json: caseRow }));
         await page.route("**/runs?*", (route) => {
             const params = new URL(route.request().url()).searchParams;
-            runSearches.push(params.get("q") ?? "");
-            return route.fulfill({ json: pageData(params.get("q") === runId ? [run] : []) });
+            expect(params.get("sort")).toBe("createdAt:desc");
+            expect(params.has("order")).toBe(false);
+            const term = params.get("q") ?? "";
+            runSearches.push(term);
+            return route.fulfill({ json: pageData(!term || term === runId ? [run] : []) });
         });
         await page.route(`**/runs/${runId}`, (route) => route.fulfill({ json: run }));
         let previewBody: unknown;
@@ -1651,7 +2007,8 @@ for (const [language, theme] of [
         expect((await prompt.boundingBox())?.height).toBeGreaterThanOrEqual(96);
         await expect(prompt).toHaveAttribute("rows", "5");
         await expect(prompt).toHaveCSS("resize", "vertical");
-        await expect(prompt).toHaveCSS("padding-left", "5px");
+        await expect(prompt).toHaveCSS("padding-inline", "12px");
+        await expect(provider).toHaveCSS("padding-inline", "12px");
         await expect(basics.getByText(zh ? "本次请求" : "Request basics", { exact: true })).toBeVisible();
         await expect(references.getByText(zh ? "参考资料" : "Reference material", { exact: true })).toBeVisible();
         await expect(
@@ -1755,18 +2112,28 @@ for (const [language, theme] of [
         await expect(catalog).toHaveAttribute("aria-selected", "false");
         await versions.press("Escape");
         await expect(versionList).toHaveCount(0);
-        await expect(selectedVersions).toContainText("v3 Search data");
+        await expect(selectedVersions.getByRole("listitem").locator(".vq-option-summary")).toHaveText(
+            /^Search data.* · V3$/,
+        );
         await pickerFrame.click({ position: { x: 3, y: 3 } });
         await expect(versionList).toBeVisible();
         await expect(versions).toBeFocused();
         await versions.press("Escape");
         await searchAiReference(candidate, "case-b", /Case B · case-b/);
         await expect(candidate).toHaveValue("Case B · case-b");
-        await searchAiReference(runPicker, runId, new RegExp(runId));
+        await expect(candidate.locator("..").locator(".vq-option-summary")).toHaveText(
+            zh ? "Case B（case-b）" : "Case B (case-b)",
+        );
+        await runPicker.click();
+        const runOption = page.getByRole("option", { name: new RegExp(runId) });
+        await expect(runOption).toBeVisible();
+        expect(runSearches).toContain("");
+        await runPicker.fill(runId);
+        await expect.poll(() => runSearches.includes(runId)).toBe(true);
+        await runOption.click();
         await expect(runPicker).toHaveValue(new RegExp(runId.slice(-12) + "$"));
         expect(versionSearches).toContain("Search");
         expect(caseSearches).toContain("case-b");
-        expect(runSearches).toContain(runId);
         const openapi = references.getByRole("textbox", { name: zh ? "提供的 OpenAPI JSON" : "Supplied OpenAPI JSON" });
         const data = references.getByRole("textbox", {
             name: zh ? "提供的非敏感测试数据 JSON" : "Supplied nonsecret test data JSON",
@@ -1833,19 +2200,27 @@ for (const [language, theme] of [
         await generate.click();
         const completed = page.getByRole("dialog", { name: zh ? "建议输出 · 已完成" : "Proposed output · Completed" });
         await expect(completed).toHaveClass(/\bvq-sheet\b/);
-        await expect(completed).toHaveCSS("width", "375px");
+        await expect(completed).toHaveCSS("width", "425px");
         await expect(result).toHaveCount(0);
         const generated = completed.locator(".vq-monaco");
         await expect(generated).toHaveCount(2);
         for (const [index, title] of ["Current case", "Proposed case"].entries()) {
             const pane = generated.nth(index);
-            await expect(pane).toHaveCSS("height", "176px");
+            await expect.poll(() => pane.evaluate((node) => node.clientHeight)).toBeGreaterThan(200);
             await expect(pane.locator(".monaco-editor")).toHaveClass(theme === "dark" ? /\bvs-dark\b/ : /\bvs(?:\s|$)/);
             const lines = pane.locator(".view-lines");
             await expect(lines).toContainText(title);
             await expect(lines).toHaveCSS("font-size", "12px");
             await expect(lines.locator("span[class^='mtk']").first()).toBeVisible();
         }
+        const heights = await generated.evaluateAll((panes) => panes.map((pane) => pane.clientHeight));
+        await page.setViewportSize({ width: 1280, height: 1080 });
+        for (const [index, height] of heights.entries()) {
+            await expect
+                .poll(() => generated.nth(index).evaluate((node) => node.clientHeight))
+                .toBeGreaterThan(height + 100);
+        }
+        await page.setViewportSize({ width: 1280, height: 800 });
         const proposal = completed.getByRole("textbox", { name: zh ? "建议输出" : "Proposed output" });
         await proposal.focus();
         await page.keyboard.insertText("SHOULD_NOT_EDIT");
@@ -1943,6 +2318,39 @@ test("AI context preview validates references and JSON before sending", async ({
     await expect(failed.getByRole("alert")).toHaveText("Review the refreshed context");
 });
 
+test("AI history gives the full review space to suggestions without an original draft", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await consoleFixture(page, "zh");
+    const generation = {
+        id: "boundary-review",
+        purpose: "BOUNDARY_SUGGESTION",
+        status: "SUCCEEDED",
+        createdAt: "2026-12-06T00:00:00Z",
+        costUsd: 0,
+        original: null,
+        output: {
+            basis: "每 300 积分可兑换一张券",
+            suggestions: Array.from({ length: 80 }, (_, index) => `验证 ${260 + index} 积分兑换一张券的结果`),
+        },
+    };
+    await page.route("**/ai/generations?*", (route) => route.fulfill({ json: pageData([generation]) }));
+    await page.route("**/ai/generations/boundary-review", (route) => route.fulfill({ json: generation }));
+    await page.goto("/ai/history");
+    await page.getByRole("table", { name: "调用历史" }).getByRole("button", { name: "查看" }).click();
+    const drawer = page.getByRole("dialog", { name: "建议输出 · 已完成" });
+    await expect(drawer.getByRole("heading", { level: 4 })).toHaveText(["建议输出"]);
+    const pane = drawer.locator(".vq-monaco");
+    await expect(pane).toHaveCount(1);
+    await expect(pane.locator(".view-lines")).toContainText("每 300 积分");
+    const reject = drawer.getByRole("button", { name: "拒绝" });
+    await expect(reject).toBeInViewport({ ratio: 1 });
+    const height = await pane.evaluate((node) => node.clientHeight);
+    expect(height).toBeGreaterThan(450);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect.poll(() => pane.evaluate((node) => node.clientHeight)).toBeGreaterThan(height + 200);
+    await expect(reject).toBeInViewport({ ratio: 1 });
+});
+
 for (const [language, theme] of [
     ["en", "light"],
     ["zh", "dark"],
@@ -1988,7 +2396,7 @@ for (const [language, theme] of [
         const content = page.locator(".vq-sheet-layout-body");
         await trigger.click();
         await expect(drawer).toHaveClass(/\bvq-sheet\b/);
-        await expect(drawer).toHaveCSS("width", "375px");
+        await expect(drawer).toHaveCSS("width", "425px");
         await expect(drawer).toHaveCSS("right", "0px");
         await expect(content).toHaveCSS("margin-inline-end", "0px");
         const diagnosticNotice = drawer.locator(".vq-ai-diagnostic-note");
@@ -2041,7 +2449,7 @@ for (const [language, theme] of [
 
         await page.setViewportSize({ width: 1920, height: 900 });
         await expect(content).toHaveAttribute("data-vq-sheet-reserved", "");
-        await expect(drawer).toHaveCSS("width", "375px");
+        await expect(drawer).toHaveCSS("width", "425px");
         await expect(drawer).toHaveCSS("top", "0px");
         const bannerHeight = await page.locator(".vq-header").evaluate((banner) => getComputedStyle(banner).height);
         await expect(drawer.locator(".vq-sheet-header")).toHaveCSS("height", bannerHeight);
@@ -2060,7 +2468,7 @@ for (const [language, theme] of [
         const keyBottom = await key.evaluate((input) => input.getBoundingClientRect().bottom);
         expect(await name.evaluate((input) => input.getBoundingClientRect().top)).toBeGreaterThan(keyBottom);
         await resizeDrawer(drawer, "narrow");
-        await expect(drawer).toHaveCSS("width", "375px");
+        await expect(drawer).toHaveCSS("width", "425px");
         await expect(key).toHaveValue("DRAWER-CASE");
         await expect(drawer.locator(".vq-sheet-resizer")).toBeAttached();
         await drawer.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
@@ -2293,7 +2701,7 @@ test("AI usage and history share period controls while pagination changes only t
         expect(reads.at(-1)?.get("page")).toBe("1");
         expect(usageReads.at(-1)?.has("page")).toBe(false);
         expect(usageReads.at(-1)?.has("size")).toBe(false);
-        if (filter === "24H") await expect(usage).toContainText("24 UTC hourly intervals including the current hour");
+        if (filter === "24H") await expect(usage).toContainText("24 hourly intervals including the current hour");
     }
     await expect(table.getByText("History caller", { exact: true })).toHaveCount(0);
     await page.locator(".vq-data-table").getByRole("button", { name: "All", exact: true }).click();
@@ -2523,10 +2931,18 @@ for (const language of ["en", "zh"]) {
 
         await accounts.getByRole("button", { name: zh ? "管理计划令牌" : "Manage plan tokens" }).click();
         const tokens = drawer.getByRole("tabpanel", { name: zh ? "计划令牌" : "Plan tokens", exact: true });
-        await expect(tokens.getByRole("tab", { name: account.name, exact: true })).toHaveAttribute(
-            "aria-selected",
-            "true",
-        );
+        const picker = tokens.getByRole("combobox", { name: zh ? "服务账号" : "Service account", exact: true });
+        await expect(picker).toHaveValue(`${account.name} ${zh ? "已启用" : "Enabled"}`);
+        await expect(picker).toBeFocused();
+        await picker.press("Enter");
+        const menu = page.getByRole("listbox", { name: zh ? "服务账号" : "Service account", exact: true });
+        await expect(menu.locator(".vq-option-header > span")).toHaveText([
+            zh ? "账号名称" : "Account name",
+            zh ? "状态" : "Status",
+            "",
+        ]);
+        await expect(menu.getByRole("option").locator('[data-tone="success"]')).toHaveText(zh ? "已启用" : "Enabled");
+        await picker.press("Escape");
         const issueName = zh ? "签发令牌" : "Issue token";
         await tokens.getByRole("button", { name: issueName, exact: true }).click();
         const issue = page.getByRole("dialog", { name: issueName, exact: true });
@@ -2596,6 +3012,229 @@ test("service token scope has inline validation and purpose stays a server filte
     await expect(tokens.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
 });
 
+test("workspace skills load once and toggle default versions in the same row", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    const skills = Array.from({ length: 101 }, (_, index) => ({
+        versionId: `33333333-3333-4333-8333-${String(index).padStart(12, "0")}`,
+        name: `Checklist ${index}`,
+        code: `CHECK_${index}`,
+        revision: 1,
+        scripted: false,
+        enabled: true,
+        permitted: true,
+        hasGrant: true,
+        shared: true,
+        uses: 0,
+    }));
+    const requests: URLSearchParams[] = [];
+    await page.route("**/workspaces/*/skills?*", (route) => {
+        requests.push(new URL(route.request().url()).searchParams);
+        return route.fulfill({ json: { ...pageData(skills), size: skills.length } });
+    });
+    await page.goto("/workspaces?tab=agent-settings");
+    const table = page.getByRole("table", { name: "工作区技能" });
+    await expect(table.locator("tbody tr")).toHaveCount(101);
+    const widths = await table
+        .locator("thead th")
+        .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+    expect(widths[0]).toBe(50);
+    expect(Math.min(...widths.slice(1))).toBeGreaterThanOrEqual(100);
+    const section = table.locator("xpath=ancestor::section[1]");
+    await expect(section.locator(".vq-data-table-size, .vq-data-table-footer")).toHaveCount(0);
+    await expect(table.getByRole("columnheader", { name: "选中状态" })).toBeVisible();
+    const row = table.getByRole("row").filter({ hasText: "Checklist 100" });
+    const select = row.getByRole("button", { name: "选择", exact: true });
+    const remove = row.getByRole("button", { name: "移除", exact: true });
+    await expect(row.getByText("未选中", { exact: true })).toBeVisible();
+    await select.click();
+    await expect(row.getByText("已选中", { exact: true })).toBeVisible();
+    await expect(remove.locator("svg.lucide-circle-minus")).toBeVisible();
+    await expect(section.getByText(skills[100].versionId)).toHaveCount(0);
+    await expect(remove).toHaveClass(/vq-btn-danger/);
+    const [red, green, blue] = await remove
+        .locator("svg")
+        .evaluate((icon) => getComputedStyle(icon).color.match(/\d+/g)!.map(Number));
+    expect(red).toBeGreaterThan(Math.max(green, blue));
+    await remove.click();
+    await expect(row.getByText("未选中", { exact: true })).toBeVisible();
+    await expect(select.locator("svg.lucide-circle-plus")).toBeVisible();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].get("manage")).toBe("true");
+    expect(requests[0].get("all")).toBe("true");
+    expect(requests[0].has("page") || requests[0].has("size")).toBe(false);
+});
+
+test("skill file preview renders markdown and switches between attachments and read-only source", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    const versionId = "33333333-3333-4333-8333-333333333333";
+    const skill = {
+        versionId,
+        name: "Preview",
+        code: "PREVIEW",
+        revision: 1,
+        enabled: true,
+        permitted: true,
+        shared: true,
+        uses: 0,
+    };
+    const main = "# 操作说明\n\n**检查**\n\n<img src='https://invalid.example/sample' onerror='alert(1)'>";
+    const script = "print('preview')";
+    const text = "文".repeat(8192);
+    const image = "assets/demo.png";
+    const svg = "assets/icon.SVG";
+    const external: string[] = [];
+    await page.route("https://invalid.example/svg-resource", (route) => {
+        external.push(route.request().url());
+        return route.abort();
+    });
+    const notes = "docs/附录.md";
+    const source = "scripts/check.py";
+    const csv = "data/results.csv";
+    const rows = '\uFEFF编号,名称,备注,数量\r\n001,"优惠券,会员","第一行\n""第二行""",0\r\n002,,=1+2,3\r\n';
+    const large = "data/large.csv";
+    const largeRows = "code,name\n" + "A,Large sample\n".repeat(5500);
+    const empty = "data/empty.CSV";
+    const broken = "data/broken.csv";
+    const wide = "data/wide.csv";
+    const contents: Record<string, string> = {
+        "SKILL.md": main,
+        [svg]: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24"/><image href="https://invalid.example/svg-resource" width="16" height="16"/></svg>',
+        [notes]: text + "\n\n## 末尾",
+        [source]: script,
+        [csv]: rows,
+        [empty]: "code,name\n",
+        [broken]: 'code,name\n001,"invalid',
+        [wide]: "code,notes\n" + ("012," + "W".repeat(120) + "\n").repeat(32),
+        [large]: largeRows,
+    };
+    const fetched: string[] = [];
+    let single = false;
+    await page.route("**/workspaces/*/skills?*", (route) => route.fulfill({ json: pageData([skill]) }));
+    await page.route("**/workspaces/*/skills/" + versionId + "**", (route) => {
+        const file = new URL(route.request().url()).searchParams.get("file");
+        if (file) {
+            fetched.push(file);
+            const base64 =
+                file === image
+                    ? "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                    : Buffer.from(contents[file]).toString("base64");
+            return route.fulfill({ json: { base64 } });
+        }
+        const paths = single ? ["SKILL.md"] : [image, ...Object.keys(contents)];
+        const files = Object.fromEntries(
+            paths.filter((path) => path !== image).map((path) => [path, contents[path].substring(0, 8192)]),
+        );
+        return route.fulfill({
+            json: {
+                files,
+                manifest: {
+                    files: paths.map((path) => ({
+                        path,
+                        script: path === source,
+                        size: Buffer.byteLength(contents[path] ?? ""),
+                    })),
+                },
+            },
+        });
+    });
+    await page.goto("/workspaces?tab=agent-settings");
+    const view = page.getByRole("table", { name: "工作区技能" }).getByRole("button", { name: "查看", exact: true });
+    await view.click();
+    const dialog = page.getByRole("dialog", { name: "Preview" });
+    const checkPreview = async () => {
+        await expect(dialog.getByRole("note")).toHaveCount(0);
+        await expect(dialog.getByRole("button", { name: "附件预览" })).toHaveCount(0);
+        const heading = requirePresent(await dialog.locator(".vq-card-heading").boundingBox());
+        const body = requirePresent(await dialog.locator(".vq-skill-preview").boundingBox());
+        expect(body.y - heading.y - heading.height).toBeCloseTo(20, 0);
+    };
+    await expect(dialog.getByRole("heading", { name: "操作说明" })).toBeVisible();
+    await checkPreview();
+    await expect(dialog.locator(".vq-agent-md strong")).toHaveText("检查");
+    await expect(dialog.locator("img")).toHaveCount(0);
+    const box = await dialog.boundingBox();
+    const open = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
+    await open(source);
+    const editor = dialog.locator(".monaco-editor");
+    await expect(editor.locator(".view-lines")).toContainText("preview", { timeout: 20000 });
+    await checkPreview();
+    await editor.locator(".view-line").first().click();
+    await page.keyboard.type("edited");
+    await expect(editor.locator(".view-lines")).toHaveText(script);
+    await page.keyboard.press("Tab");
+    await expect(editor.locator(":focus")).toHaveCount(0);
+    await expect(dialog.getByText("隔离运行")).toHaveCount(0);
+    expect(await dialog.boundingBox()).toEqual(box);
+    expect(fetched).toEqual([]);
+    await open(image);
+    await expect(dialog.getByRole("img", { name: image })).toHaveJSProperty("naturalWidth", 1);
+    await open(svg);
+    const icon = dialog.getByRole("img", { name: svg });
+    await expect(icon).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
+    await expect(icon).toHaveJSProperty("naturalWidth", 24);
+    await expect(dialog.locator("section svg, section object, section iframe")).toHaveCount(0);
+    expect(external).toEqual([]);
+    await open(notes);
+    await expect(dialog.getByRole("heading", { name: "末尾" })).toBeVisible();
+    await open(csv);
+    const table = dialog.getByRole("table", { name: csv });
+    const viewport = dialog.locator(".vq-skill-csv");
+    await expect(viewport).toHaveCSS("border-width", "1px");
+    await expect(table).toHaveCSS("border-width", "0px");
+    await expect(table.getByRole("columnheader").first()).toHaveCSS("border-top-width", "0px");
+    await expect(table.getByRole("columnheader")).toHaveText(["#", "编号", "名称", "备注", "数量"]);
+    await expect(table.getByRole("row")).toHaveCount(3);
+    expect(await table.getByRole("row").nth(1).getByRole("cell").allTextContents()).toEqual([
+        "1",
+        "001",
+        "优惠券,会员",
+        '第一行\n"第二行"',
+        "0",
+    ]);
+    await expect(table.getByRole("row").nth(2).getByRole("cell")).toHaveText(["2", "002", "", "=1+2", "3"]);
+    await open(empty);
+    await expect(dialog.getByRole("table", { name: empty })).toContainText("暂无数据");
+    await open(broken);
+    await expect(dialog.getByRole("alert")).toContainText("CSV 格式有误");
+    await expect(dialog.locator("pre")).toHaveText(contents[broken]);
+    await open(wide);
+    const header = dialog.getByRole("columnheader", { name: "code", exact: true });
+    const origin = requirePresent(await header.boundingBox());
+    await viewport.evaluate((el) => el.scrollTo(150, 200));
+    expect(await viewport.evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual([150, 200]);
+    expect(await header.boundingBox()).toEqual(origin);
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect(fetched).toEqual([image, svg, notes]);
+    await open(large);
+    await expect(dialog.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
+    const frame = dialog.frameLocator("iframe");
+    await expect(frame.locator("body")).toContainText("Large sample", { timeout: 15000 });
+    expect(fetched).toEqual([image, svg, notes, large]);
+    await open(csv);
+    await expect(table).toBeVisible();
+    expect(await dialog.boundingBox()).toEqual(box);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    single = true;
+    await view.click();
+    await expect(dialog.getByRole("heading", { name: "操作说明" })).toBeVisible();
+    await expect(dialog.getByRole("navigation")).toHaveCount(0);
+    await checkPreview();
+    const singleBox = await dialog.evaluate((element) => {
+        const body = element.querySelector(".vq-skill-preview > section")!;
+        const { width, height } = element.getBoundingClientRect();
+        return {
+            width,
+            height,
+            overflow: body.scrollHeight - body.clientHeight,
+        };
+    });
+    expect(singleBox.width).toBeLessThan(800);
+    expect(singleBox.height).toBeLessThan(480);
+    expect(singleBox.width / singleBox.height).toBeCloseTo(5 / 3, 2);
+    expect(singleBox.overflow).toBe(0);
+});
+
 test("Agent model settings keep the same feedback dialog and rejected selection", async ({ page }) => {
     await consoleFixture(page);
     const model = { id: "33333333-3333-4333-8333-333333333333", name: "Example model", model: "model", enabled: true };
@@ -2625,7 +3264,7 @@ test("Agent model settings keep the same feedback dialog and rejected selection"
     await expect(provider).toHaveAccessibleDescription(/\S+/);
     await expect(provider).toHaveCSS("font-weight", "400");
     await provider.click();
-    await page.getByRole("option", { name: "Example model · model", exact: true }).click();
+    await page.getByRole("option", { name: "Example model model", exact: true }).click();
     await settings.getByRole("button", { name: "Save model settings", exact: true }).click();
     const result = page.locator(".vq-operation-result");
     await expect(result).toHaveAttribute("data-result", "pending");
@@ -2635,7 +3274,7 @@ test("Agent model settings keep the same feedback dialog and rejected selection"
     await expect(result).toHaveAttribute("data-result", "failure");
     await result.getByRole("button", { name: "OK", exact: true }).click();
     await expect(settings.getByRole("combobox", { name: "Workspace default provider", exact: true })).toHaveValue(
-        "Example model · model",
+        "Example model model",
     );
     await expect(settings).toBeVisible();
 });
@@ -2788,40 +3427,96 @@ for (const succeeds of [true, false]) {
         await expect(trigger).toBeFocused();
     });
 }
-test("inviting a member keeps one feedback dialog before handing over the private link", async ({ page }) => {
-    await consoleFixture(page);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-        release = resolve;
-    });
-    await page.route("**/workspaces/*/invitations", async (route) => {
-        await gate;
-        return route.fulfill({
-            status: 201,
-            json: { invitationUrl: "https://example.invalid/invite#token=private-fixture", delivery: "SKIPPED" },
+for (const language of ["en", "zh"] as const) {
+    test(`inviting a member keeps one feedback dialog before handing over the private link (${language})`, async ({
+        page,
+    }) => {
+        const zh = language === "zh";
+        await consoleFixture(page, language);
+        await installClipboardFixture(page);
+        const url = "https://example.invalid/invite#token=private-fixture-" + "a".repeat(150);
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
         });
+        await page.route("**/workspaces/*/invitations", async (route) => {
+            await gate;
+            return route.fulfill({
+                status: 201,
+                json: { invitationUrl: url, delivery: "SKIPPED" },
+            });
+        });
+        await page.goto("/workspaces?tab=members");
+        await page.getByRole("tab", { name: zh ? "邀请" : "Invitations", exact: true }).click();
+        const trigger = page.getByRole("button", { name: zh ? "邀请成员" : "Invite a member", exact: true });
+        await trigger.click();
+        const form = page.getByRole("dialog", { name: zh ? "邀请成员" : "Invite a member", exact: true });
+        await form.getByRole("textbox", { name: zh ? "邮箱" : "Email", exact: true }).fill("member@example.com");
+        await form.getByRole("button", { name: zh ? "创建邀请" : "Create invitation", exact: true }).click();
+        const result = page.locator(".vq-operation-result");
+        await expect(result).toHaveAttribute("data-result", "pending");
+        const original = await result.elementHandle();
+        release();
+        await expect(result).toHaveAttribute("data-result", "success");
+        expect(await result.evaluate((node, previous) => node === previous, original)).toBe(true);
+        await expect(result).not.toContainText("private-fixture");
+        await result.getByRole("button", { name: zh ? "确定" : "OK", exact: true }).click();
+        const link = page.getByRole("dialog", { name: zh ? "邀请链接" : "Invitation link", exact: true });
+        await expect(link).toBeVisible();
+        await expect(form).toHaveCount(0);
+        const group = link.locator(".vq-one-time-token");
+        const input = group.getByRole("textbox", { name: zh ? "邀请链接" : "Invitation link" });
+        const copy = group.getByRole("button", { name: zh ? "复制" : "Copy", exact: true });
+        await expect(input).toHaveValue(url);
+        await expect(input).not.toBeEditable();
+        await expect(link.getByRole("button")).toHaveCount(2);
+        await expect(group).toHaveCSS("height", "36px");
+        await expect(group).toBeInViewport();
+        await expect(copy).toBeInViewport();
+        expect(await link.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        await input.focus();
+        expect(
+            await input.evaluate(
+                (el: HTMLInputElement) => el.selectionStart === 0 && el.selectionEnd === el.value.length,
+            ),
+        ).toBe(true);
+        await copy.click();
+        await expect(link.getByRole("alert")).toContainText(zh ? "手动复制" : "manually");
+        await copy.press("Enter");
+        await expect(page.locator("body")).toHaveAttribute("data-copied-fixture", url);
+        await expect(link.getByRole("alert")).toHaveCount(0);
+        await expect(group.getByRole("button", { name: zh ? "已复制" : "Copied" })).toBeVisible();
+        await expect(copy).toBeVisible();
+        if (zh) await link.getByRole("button", { name: "关闭", exact: true }).click();
+        else await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
     });
-    await page.goto("/workspaces?tab=members");
-    await page.getByRole("tab", { name: "Invitations", exact: true }).click();
-    const trigger = page.getByRole("button", { name: "Invite a member", exact: true });
-    await trigger.click();
-    const form = page.getByRole("dialog", { name: "Invite a member", exact: true });
-    await form.getByRole("textbox", { name: "Email", exact: true }).fill("member@example.com");
-    await form.getByRole("button", { name: "Create invitation", exact: true }).click();
-    const result = page.locator(".vq-operation-result");
-    await expect(result).toHaveAttribute("data-result", "pending");
-    const original = await result.elementHandle();
-    release();
-    await expect(result).toHaveAttribute("data-result", "success");
-    expect(await result.evaluate((node, previous) => node === previous, original)).toBe(true);
-    await expect(result).not.toContainText("private-fixture");
-    await result.getByRole("button", { name: "OK", exact: true }).click();
-    const link = page.getByRole("dialog", { name: "Invitation link", exact: true });
-    await expect(link).toBeVisible();
-    await expect(form).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(trigger).toBeFocused();
+}
+test("AI provider options align status independently of the selected name", async ({ page }) => {
+    await consoleFixture(page);
+    const providers = [
+        { id: "33333333-3333-4333-8333-333333333333", name: "Example · QA", model: "model", enabled: true },
+        { id: "55555555-5555-4555-8555-555555555555", name: "Inactive provider", model: "model", enabled: false },
+    ];
+    await page.route("**/ai/providers?*", (route) => route.fulfill({ json: pageData(providers) }));
+    await page.goto("/ai/generation-analysis");
+    const picker = page.getByRole("combobox", { name: "Provider", exact: true });
+    await picker.click();
+    const first = page.getByRole("option", { name: "Example · QA Enabled", exact: true });
+    const second = page.getByRole("option", { name: "Inactive provider Disabled", exact: true });
+    const enabled = first.getByText("Enabled", { exact: true });
+    const disabled = second.getByText("Disabled", { exact: true });
+    await expect(enabled).toBeVisible();
+    await expect(disabled).toBeVisible();
+    await expect(page.getByRole("listbox")).toHaveCSS("padding-inline", "6px");
+    await expect(first).toHaveCSS("padding-inline", "6px");
+    expect(await enabled.evaluate((cell) => cell.getBoundingClientRect().left)).toBe(
+        await disabled.evaluate((cell) => cell.getBoundingClientRect().left),
+    );
+    await second.click();
+    await expect(picker.locator(".vq-option-summary")).toHaveText("Inactive provider · Disabled");
 });
+
 test("AI accepted generation remains pending until its confirmed terminal state", async ({ page }) => {
     await consoleFixture(page);
     const model = { id: "33333333-3333-4333-8333-333333333333", name: "Example model", model: "model", enabled: true };
@@ -2953,6 +3648,12 @@ test("plan triggers retry an ambiguous receipt after another plan and reload", a
         archived: false,
     }));
     await page.route("**/execution-plans?*", (route) => route.fulfill({ json: pageData(plans) }));
+    await page.route("**/execution-plans/*/step-files", (route) => {
+        const id = new URL(route.request().url()).pathname.split("/").at(-2);
+        return route.fulfill({
+            json: { revision: requirePresent(plans.find((plan) => plan.id === id)).revision, files: {} },
+        });
+    });
     const keys: string[] = [];
     const runs = new Map<string, string>();
     await page.route("**/execution-plans/*/trigger", (route) => {
@@ -3098,5 +3799,42 @@ for (const theme of ["light", "dark"]) {
         expect(keys[0]).not.toBe(keys[2]);
         await page.keyboard.press("Escape");
         await expect(trigger).toBeFocused();
+    });
+}
+
+for (const [language, errorCode, expected] of [
+    ["zh", "AI_PROVIDER_TIMEOUT", "等待模型响应超时"],
+    ["en", "AI_OUTPUT_INVALID", "The model output failed validation"],
+    ["zh", "AI_PROVIDER_ERROR", "未记录具体失败原因"],
+] as const) {
+    test(`generation failure explains ${errorCode} without resubmitting`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const zh = language === "zh";
+        const model = { id: crypto.randomUUID(), name: "Example model", enabled: true };
+        let calls = 0;
+        await page.route("**/ai/providers?*", (route) => route.fulfill({ json: pageData([model]) }));
+        await page.route("**/ai/context", (route) =>
+            route.fulfill({
+                json: { context: {}, provenance: [], inputTokenBound: 10, reservedUsd: 0.1, contextHash: "context" },
+            }),
+        );
+        await page.route("**/ai/generations", (route) => {
+            calls++;
+            return route.fulfill({
+                status: 201,
+                json: { id: crypto.randomUUID(), purpose: "CASE_DRAFT", status: "FAILED", errorCode },
+            });
+        });
+        await page.goto("/ai/generation-analysis");
+        await page.locator('.vq-ai-request textarea[id$="-prompt"]').fill("Open the home page");
+        await page.locator('.vq-ai-request button[type="submit"]').click();
+        await page
+            .getByRole("dialog")
+            .getByRole("button", { name: zh ? "确定" : "OK", exact: true })
+            .click();
+        await page.locator(".vq-ai-context-preview .vq-ai-generation-actions button").click();
+        await expect(page.getByRole("dialog").getByRole("alert")).toContainText(expected);
+        await expect(page.locator(".vq-ai-review")).toHaveCount(0);
+        expect(calls).toBe(1);
     });
 }

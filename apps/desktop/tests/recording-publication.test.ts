@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import { useSourceAdapters } from "./source-adapters";
 import test from "node:test";
 import type { PlatformComponents } from "@veriq/contracts";
 
 type Draft = PlatformComponents["schemas"]["DraftDTO"];
 
-// Unit runs precede the desktop bundle. Resolve the public adapter entry
-// to its TypeScript source for this test process only, keeping one transport.
 test("recording only accepts an existing candidate after an explicit choice and a fresh read", async () => {
-    const hooks = registerHooks({
-        resolve(specifier, context, next) {
-            if (specifier === "@veriq/web/adapters")
-                return { url: new URL("../../web/src/desktop-adapters.ts", import.meta.url).href, shortCircuit: true };
-            return next(specifier, context);
-        },
-    });
+    const hooks = useSourceAdapters();
     try {
         const { createRecordingServices, ExistingPublication } = await import(
             "../src/renderer/features/recording/services"

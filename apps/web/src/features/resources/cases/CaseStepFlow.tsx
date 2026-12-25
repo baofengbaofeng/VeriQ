@@ -12,7 +12,7 @@ import {
     type FieldPath,
     type FieldValues,
 } from "react-hook-form";
-import { Button } from "../../../components/Button";
+import { AddIcon, Button, IconButton } from "../../../components/Button";
 import { DetailTable } from "../../../components/DetailTable";
 import { FormDialog } from "../../../components/FormDialog";
 import { Sheet } from "../../../components/Sheet";
@@ -21,6 +21,8 @@ import { EditorChoices, StepIndex } from "../editor-choices";
 import { clean, invalidInlineJson } from "../editor-support";
 import { type EditorValues, useSet, useValue } from "../fields";
 import { OrderedResourceFlow, ResourceFlowCard } from "../OrderedResourceFlow";
+
+import { StepFilePending } from "./StepFileField";
 
 const fieldName = "content.document.steps";
 const validationPath = fieldName as FieldPath<EditorValues>;
@@ -57,6 +59,7 @@ function StepEditor({
     });
     const step = form.watch("step") as StepV1;
     const { dirtyFields } = form.formState;
+    const [uploading, setUploading] = useState(false);
     const [error, setError] = useState("");
     return (
         <FormProvider {...form}>
@@ -65,7 +68,7 @@ function StepEditor({
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (readOnly || busy) return;
+                    if (readOnly || busy || uploading) return;
                     const invalidInput = invalidInlineJson(event.currentTarget);
                     if (invalidInput) {
                         invalidInput.focus();
@@ -112,7 +115,9 @@ function StepEditor({
                         onChange={() => setError("")}
                     >
                         <EditorChoices source={choiceSource(step)}>
-                            <StepIndex.Provider value={index}>{fields("step")}</StepIndex.Provider>
+                            <StepFilePending.Provider value={setUploading}>
+                                <StepIndex.Provider value={index}>{fields("step")}</StepIndex.Provider>
+                            </StepFilePending.Provider>
                         </EditorChoices>
                     </fieldset>
                 </div>
@@ -127,7 +132,7 @@ function StepEditor({
                             {tx(readOnly ? "Close" : "Cancel")}
                         </Button>
                         {!readOnly && (
-                            <Button type="submit" disabled={busy}>
+                            <Button type="submit" disabled={busy || uploading}>
                                 {tx("Save")}
                             </Button>
                         )}
@@ -239,15 +244,16 @@ export function CaseStepFlow({
                         </fieldset>
                     )}
                     {!readOnly && (
-                        <Button
+                        <IconButton
                             ref={addStepButton}
-                            tone="secondary"
+                            tone="ghost"
+                            aria-label={tx("Add case step")}
+                            tooltip={tx("Add case step")}
                             disabled={busy}
                             onClick={() => setEditor({ step: createStep() })}
                         >
-                            <span aria-hidden="true">＋</span>
-                            {tx("Add case step")}
-                        </Button>
+                            <AddIcon />
+                        </IconButton>
                     )}
                 </div>
             </div>
@@ -325,7 +331,6 @@ export function CaseStepFlow({
                     open={!!editorForm}
                     onOpenChange={handleEditorOpenChange}
                     title={tx("Case step editor")}
-                    size="narrow"
                     fallbackFocus={addStepButton}
                     resizable
                 >

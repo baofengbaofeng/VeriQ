@@ -24,10 +24,10 @@ const db = (sql) =>
     execFileSync("mysql", flags, { input: sql + ";\n", encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
 const [workspaceId, environmentId, run, attemptId, job] =
     db(`SELECT w.public_id,e.public_id,r.public_id,a.public_id,j.public_id
- FROM jobs j JOIN workspaces w ON j.workspace_id=w.id JOIN attempts a ON a.job_id=j.id JOIN runs r ON r.id=j.run_id
- JOIN attempt_evidence_policies safe ON safe.workspace_id=j.workspace_id AND safe.attempt_id=a.id AND safe.is_sensitive=0
- JOIN execution_bindings b ON b.job_id=j.id JOIN resource_versions v ON v.id=b.environment_version
- JOIN authoring_resources e ON e.id=v.resource_id
+ FROM veriq_jobs j JOIN veriq_workspaces w ON j.workspace_id=w.id JOIN veriq_attempts a ON a.job_id=j.id JOIN veriq_runs r ON r.id=j.run_id
+ JOIN veriq_attempt_evidence_policies safe ON safe.workspace_id=j.workspace_id AND safe.attempt_id=a.id AND safe.is_sensitive=0
+ JOIN veriq_execution_bindings b ON b.job_id=j.id JOIN veriq_resource_versions v ON v.id=b.environment_version
+ JOIN veriq_authoring_resources e ON e.id=v.resource_id
  WHERE e.archived=0 AND e.deleted=0 AND v.deleted=0 AND b.deleted=0 AND a.deleted=0 AND j.deleted=0 ORDER BY a.id LIMIT 1`).split(
         "\t",
     );
@@ -55,7 +55,7 @@ try {
     db(`CREATE TABLE ${database}.orders(run_id VARCHAR(50),tenant VARCHAR(30),state VARCHAR(20),token VARCHAR(80));
  INSERT INTO ${database}.orders VALUES ('${run}','ours','paid','${privateValue}'),('${run}','other','private-tenant','${privateValue}');
  GRANT SELECT ON ${database}.orders TO ${user}`);
-    const env = { ...process.env, VERIQ_ORIGIN: api, VERIQ_EVIDENCE_DATABASE_TARGETS: JSON.stringify([approved]) };
+    const env = { ...process.env, VERIQ_ORIGIN: api };
     delete env.VERIQ_ADMIN_PASSWORD;
     delete env.MYSQL_DEFAULTS;
     child = spawn(process.argv[2], ["--listen", new URL(api).host], { env, stdio: "ignore" });
@@ -103,7 +103,7 @@ try {
         allowExploration: true,
     };
     const input = { kind: "DATABASE", name: "test " + randomUUID(), enabled: true, settings };
-    await call(path, { ...input, secret, settings: { ...settings, host: "127.0.0.2" } }, 403);
+    // No installation-wide host registration is required for a workspace connection.
     await call(path, { ...input, secret, settings: { ...settings, rules: [{ ...rule, field: "token" }] } }, 400);
     const conn = await call(path, { ...input, secret }, 201);
     assert.equal(conn.credentialConfigured, true);
@@ -119,15 +119,15 @@ try {
         check = root + "/verify-v2";
     const list = root + "?attemptId=" + attemptId + "&includeObservedAt=true&caseExecutionId=" + job;
     // Restoring the workspace policy must not expose earlier protected attempts.
-    const [protectedRun, protectedAttempt] = db(`SELECT r.public_id,a.public_id FROM attempts a
-        JOIN attempt_evidence_policies p ON p.workspace_id=a.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=1
-        JOIN jobs j ON j.id=a.job_id JOIN runs r ON r.id=j.run_id
-        JOIN execution_bindings b ON b.job_id=j.id JOIN resource_versions v ON v.id=b.environment_version
-        JOIN authoring_resources e ON e.id=v.resource_id
+    const [protectedRun, protectedAttempt] = db(`SELECT r.public_id,a.public_id FROM veriq_attempts a
+        JOIN veriq_attempt_evidence_policies p ON p.workspace_id=a.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=1
+        JOIN veriq_jobs j ON j.id=a.job_id JOIN veriq_runs r ON r.id=j.run_id
+        JOIN veriq_execution_bindings b ON b.job_id=j.id JOIN veriq_resource_versions v ON v.id=b.environment_version
+        JOIN veriq_authoring_resources e ON e.id=v.resource_id
         WHERE e.public_id='${environmentId}' AND j.deleted=0 AND a.deleted=0 ORDER BY a.id LIMIT 1`).split("\t");
     assert.ok(protectedAttempt);
     const hidden = await call(base + "runs/" + protectedRun + "/database-evidence?attemptId=" + protectedAttempt);
-    assert.deepEqual(hidden, { items: [], plans: [] });
+    assert.deepEqual(hidden, { items: [], plans: [], page: 1, size: 25, total: 0, totalPages: 0 });
     const plans = await call(list);
     assert.equal(plans.plans[0].attemptId, attemptId);
     assert.deepEqual(plans.plans[0].rules, ["paid", "pending"]);
@@ -162,6 +162,45 @@ try {
     assert.equal((await call(list)).items.length, 3);
     assert.ok((await call(list)).items.every((x) => x.observedAt));
     assert.ok((await call(root)).items.every((x) => !("observedAt" in x)));
+    const labeled = list + "&includeLabels=true";
+    const filtered = await call(labeled + "&objects=orders&outcomes=SUPPORTED,INCONSISTENT");
+    assert.deepEqual(filtered.objectOptions, ["orders"]);
+    assert.deepEqual(filtered.items.map((item) => item.outcome).sort(), ["INCONSISTENT", "SUPPORTED"]);
+    assert.ok([...filtered.items, ...filtered.plans].every((item) => item.connectionName === input.name));
+    const ordered = labeled + "&objects=orders&outcomes=SUPPORTED,INCONSISTENT&size=1&sort=outcome:asc,createdAt:desc";
+    const second = await call(ordered + "&page=2");
+    assert.equal(second.page, 2);
+    assert.equal(second.size, 1);
+    assert.equal(second.total, 2);
+    assert.equal(second.totalPages, 2);
+    assert.deepEqual(
+        second.items.map((row) => row.outcome),
+        ["SUPPORTED"],
+    );
+    assert.deepEqual(second.objectOptions, filtered.objectOptions);
+    assert.deepEqual(second.plans, filtered.plans);
+    assert.deepEqual(
+        (await call(ordered + "&page=1")).items.map((row) => row.outcome),
+        ["INCONSISTENT"],
+    );
+    assert.deepEqual(await call(ordered + "&page=3"), { ...second, items: [], page: 3 });
+    const empty = await call(labeled + "&objects=other&outcomes=SUPPORTED");
+    assert.deepEqual(empty.items, []);
+    assert.deepEqual(empty.plans, filtered.plans);
+    assert.deepEqual(empty.objectOptions, filtered.objectOptions);
+    for (const invalid of [
+        "page=0",
+        "page=2&page=1",
+        "size=101",
+        "sort=objects:asc",
+        "sort=outcome:desc,outcome:asc",
+        "objects=orders,orders",
+        "objects=x.y",
+        "outcomes=INVALID",
+        "outcomes=OBSERVATION&outcomes=SUPPORTED",
+    ])
+        await call(labeled + "&" + invalid, undefined, 422);
+    assert.equal((await call(list)).items.length, 3);
     if (process.env.VERIQ_TEST_WORKSPACE_UI === "1")
         await (
             await import("../../e2e/browser/journeys/rust-database-evidence.mjs")
@@ -206,7 +245,7 @@ try {
     await pending;
     assert.equal(
         db(
-            "SELECT COUNT(*) FROM database_observations WHERE request_key='" +
+            "SELECT COUNT(*) FROM veriq_database_observations WHERE request_key='" +
                 blocked.requestId +
                 "' AND result IS NULL",
         ),
@@ -214,7 +253,11 @@ try {
     );
     token = (await call("login", { email: "admin@example.test", password: process.env.VERIQ_ADMIN_PASSWORD })).token;
     await call(check, blocked, 409);
-    db("UPDATE database_observations SET deadline=UTC_TIMESTAMP(6) WHERE request_key='" + blocked.requestId + "'");
+    db(
+        "UPDATE veriq_database_observations SET deadline=UTC_TIMESTAMP(6) WHERE request_key='" +
+            blocked.requestId +
+            "'",
+    );
     assert.equal((await call(check, blocked)).outcome, "OBSERVATION");
     const changed = { ...input, settings: { ...settings, objects: [{ ...object, key: "missing_key" }] }, revision: 1 };
     assert.equal((await call(edit, changed, 200, "PUT")).revision, 2);
@@ -233,11 +276,11 @@ try {
             .some((s) => !pool.split("\n").includes(s)),
     );
     await call(edit, { ...input, revision: 3, enabled: false }, 200, "PUT");
-    assert.deepEqual(await call(list), { items: [], plans: [] });
-    await call(edit + "/check", {}, 404);
+    assert.deepEqual(await call(list), { items: [], plans: [], page: 1, size: 25, total: 0, totalPages: 0 });
+    assert.equal((await call(edit + "/check", {}, 409)).code, "EVIDENCE_CONNECTION_DISABLED");
     assert.equal(
         db(
-            "SELECT COUNT(*) FROM evidence_connections WHERE public_id='" +
+            "SELECT COUNT(*) FROM veriq_evidence_connections WHERE public_id='" +
                 conn.id +
                 "' AND LOCATE('" +
                 replacement +

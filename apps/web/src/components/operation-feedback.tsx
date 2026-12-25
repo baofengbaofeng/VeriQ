@@ -16,7 +16,7 @@ import "./operation-feedback.css";
  */
 type OperationFeedback = {
     showSuccess: (message: string, onDismiss?: () => void) => void;
-    showFailure: (message: string, trigger?: HTMLElement | null) => void;
+    showFailure: (message: FeedbackMessage, trigger?: HTMLElement | null) => void;
     showPending: (message: string, options: PendingOptions) => PendingOperation;
 };
 type TerminalVariant = "success" | "failure";

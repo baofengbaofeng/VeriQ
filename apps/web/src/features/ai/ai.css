@@ -138,7 +138,7 @@
     margin: 0;
     background: transparent;
 }
-:is(.vq-ai-request-json, .vq-ai-context-preview, .vq-ai-generation-result) .vq-monaco:not(.vq-monaco-compact) {
+:is(.vq-ai-request-json, .vq-ai-context-preview) .vq-monaco:not(.vq-monaco-compact) {
     block-size: 176px;
     margin: 0;
 }
@@ -357,9 +357,26 @@
     gap: 0.5rem;
 }
 .vq-ai-generation-detail {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    min-block-size: 100%;
     gap: 12px;
+}
+.vq-ai-generation-pane {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1 0 144px;
+    min-block-size: 0;
+}
+.vq-ai-generation-pane .vq-monaco-field {
+    min-block-size: 0;
+}
+/* Keep compact Monaco's content-based inline size within the space allocated by the drawer. */
+.vq-ai-generation-pane .vq-monaco {
+    min-block-size: 100%;
+    max-block-size: 100%;
+    margin: 0;
 }
 .vq-ai-generation-detail > p {
     margin: 0;

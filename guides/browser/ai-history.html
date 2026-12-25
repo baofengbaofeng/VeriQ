@@ -29,10 +29,17 @@
                     name, email, or ID to choose a current workspace member, including disabled members. Enter a date
                     range in your selected time zone.
                 </dd>
+                <dt>Agent chat and Agent background analysis</dt>
+                <dd>
+                    Filter by either purpose to see usage and status. Each chat turn includes its tool continuations.
+                    Open a failed call you made to check the error and suggested action. Prompts, replies and tool
+                    results remain private to the Agent conversation.
+                </dd>
                 <dt>Cost, Input tokens, and Output tokens</dt>
                 <dd>
                     Cost uses configured estimates. <strong>Unknown cost / reservation retained</strong> means verified
-                    usage was unavailable and the reservation remains held. A cost range uses known costs in USD.
+                    usage was unavailable and the reservation remains held. If the connection failed before sending,
+                    that request costs zero. Earlier confirmed usage still counts. A cost range uses known costs in USD.
                 </dd>
             </dl>
             <h2>Inspect a recent failed case draft</h2>
@@ -54,11 +61,17 @@
             <h2>Result and cancellation</h2>
             <p>
                 Reviewing a history row lets you investigate the saved result and, for an accepted draft, return to its
-                case. An authorized editor can use <strong>Cancel local result</strong> for an eligible running call.
-                If your session ends during generation, the result is withheld. Verified usage still counts toward
-                the original budget. The provider may continue processing or billing after cancellation.
-                Cancelling a requirement
-                transcription prevents publication. Once parsing fails, you can retry from the requirement details.
+                case. An authorized editor can use <strong>Cancel local result</strong> for an eligible running call. If
+                your session ends during generation, the result is withheld. Verified usage still counts toward the
+                original budget. The provider may continue processing or billing after cancellation. Cancelling a
+                requirement transcription prevents publication. Once parsing fails, you can retry from the requirement
+                details.
+            </p>
+            <h2>Read the Prompt column</h2>
+            <p>
+                For a visible requirement, Prompt shows the first line. Private Agent conversations and background
+                tasks use labels in its place. An expired or withheld result can also have a status
+                label. Open the original conversation to review your messages and tool calls.
             </p>
         </article>
         <article lang="zh-CN">
@@ -77,10 +90,16 @@
                     在「筛选」中可以多选用途和状态，按姓名、邮箱或 ID 搜索当前工作区成员，禁用成员也可选择。
                     日期范围使用已选时区。
                 </dd>
+                <dt>Agent 对话与 Agent 后台分析</dt>
+                <dd>
+                    按这两种用途筛选可查看状态和用量。一次对话按一轮计入，包含调用工具后的模型续调。
+                    点击本人失败记录的「查看」可核对错误原因和处理建议。提问、回答和工具结果仅在私有会话中展示。
+                </dd>
                 <dt>费用、输入 Token 与输出 Token</dt>
                 <dd>
                     费用按配置估算。「费用未知 /
-                    保留预算」表示未取得可核实的用量，预算继续预留。费用区间仅匹配已知费用，按美元填写。
+                    保留预算」表示未取得可核实的用量，预算继续预留。确认发送前连接失败的请求按零费用结算，
+                    同一轮之前已确认的用量仍然计入。费用区间仅匹配已知费用，按美元填写。
                 </dd>
             </dl>
             <h2>失败的用例草稿调用查询示例</h2>
@@ -102,6 +121,8 @@
                 生成期间登录失效时，系统不会交付结果，已核实的用量仍按调用时的费率结算。
                 取消需求解析调用后，本轮正文不会发布。解析失败后可从需求详情重新解析。
             </p>
+            <h2>查看提示词列</h2>
+            <p>「提示词」显示可见需求的首行。私有 Agent 对话和后台任务在此处显示相应标识。结果过期或被扣留时也可能显示状态提示。要核对自己的消息和工具调用，请回到原会话。</p>
         </article>
     </body>
 </html>

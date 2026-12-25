@@ -5,6 +5,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import {
     AgentWorkspaceView,
+    IconButton,
+    NavigationIcon,
     DesktopManagementForm,
     canExportWorkspaceTable,
     formLabel,
@@ -128,9 +130,13 @@ export function DesktopAgentForms({
                 <aside className="agent-native-form" aria-labelledby="desktop-agent-form-title" key={form.mountId}>
                     <header className="agent-native-form-header">
                         <h3 id="desktop-agent-form-title">{formLabel(form.reference.capability, language)}</h3>
-                        <button type="button" ref={closeButton} onClick={() => close(form, true)}>
-                            {language === "zh" ? "关闭表单" : "Close form"}
-                        </button>
+                        <IconButton
+                            ref={closeButton}
+                            aria-label={language === "zh" ? "关闭表单" : "Close form"}
+                            onClick={() => close(form, true)}
+                        >
+                            <NavigationIcon name="close" />
+                        </IconButton>
                     </header>
                     {form.destination.tab === "management" && (
                         <DesktopManagementForm

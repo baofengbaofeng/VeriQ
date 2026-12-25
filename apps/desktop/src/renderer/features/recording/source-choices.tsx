@@ -1,6 +1,14 @@
 import { requirePresent } from "@veriq/contracts/required";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { CollectionControls, latestTask, useCollectionPage, type Page, type PageQuery } from "@veriq/web/desktop";
+import {
+    Button,
+    tx,
+    CollectionControls,
+    latestTask,
+    useCollectionPage,
+    type Page,
+    type PageQuery,
+} from "@veriq/web/desktop";
 import type { ChoiceSelector, RecordingChoiceSource } from "../../../shared/local-query";
 
 export type ChoiceRow = { id: string; label: string; disabled?: boolean };
@@ -155,11 +163,13 @@ export function useSourcePage(selector?: ChoiceSelector, explicit?: Reader, enab
 export function SourceControls({ page, label }: { page: ReturnType<typeof useSourcePage>; label: string }) {
     return (
         <>
-            <CollectionControls view={page.view} label={label} busy={!page.available || page.isFetching} />
+            {(page.view.pageCount > 1 || page.view.search) && (
+                <CollectionControls view={page.view} label={label} busy={!page.available || page.isFetching} />
+            )}
             {page.available && page.error && (
-                <button type="button" onClick={page.retryQuery}>
-                    重试 / Retry
-                </button>
+                <Button tone="secondary" type="button" onClick={page.retryQuery}>
+                    {tx("Retry")}
+                </Button>
             )}
         </>
     );

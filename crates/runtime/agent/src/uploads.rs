@@ -73,12 +73,12 @@ impl Cursor {
         hash: &str,
         receipt: Option<uuid::Uuid>,
     ) -> Result<()> {
-        let written=sqlx::query("INSERT INTO upload_queue(attempt,sha256,size_bytes,confirmed_bytes,chunks,sealed) VALUES(?,?,?,?,?,?)
+        let written=sqlx::query("INSERT INTO veriq_upload_queue(attempt,sha256,size_bytes,confirmed_bytes,chunks,sealed) VALUES(?,?,?,?,?,?)
            ON CONFLICT(attempt,sha256) DO UPDATE SET confirmed_bytes=excluded.confirmed_bytes, chunks=excluded.chunks,
            sealed=excluded.sealed,updated_at=CURRENT_TIMESTAMP WHERE size_bytes=excluded.size_bytes AND
            sealed<=excluded.sealed AND (confirmed_bytes<=excluded.confirmed_bytes OR
-           (sealed=0 AND EXISTS(SELECT 1 FROM offline_queue o JOIN offline_receipts r ON r.attempt=o.attempt
-              WHERE o.attempt=upload_queue.attempt AND o.receipt IS NULL AND o.deleted=0 AND r.deleted=0
+           (sealed=0 AND EXISTS(SELECT 1 FROM veriq_offline_queue o JOIN veriq_offline_receipts r ON r.attempt=o.attempt
+              WHERE o.attempt=veriq_upload_queue.attempt AND o.receipt IS NULL AND o.deleted=0 AND r.deleted=0
                 AND r.receipt=?)))")
            .bind(attempt.to_string()).bind(hash).bind(self.size as i64).bind(self.offset as i64)
            .bind(serde_json::to_string(&self.chunks)?).bind(self.complete).bind(receipt.map(|id|id.to_string()))
@@ -202,17 +202,19 @@ mod tests {
         let receipt = uuid::Uuid::new_v4();
         let hash = "a".repeat(64);
         sqlx::query(
-            "INSERT INTO attempt_journal(slot,attempt,assignment,phase,started)
+            "INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started)
             VALUES(1,?,'{}','CLOSED','now')",
         )
         .bind(attempt.to_string())
         .execute(&db)
         .await?;
-        sqlx::query("INSERT INTO offline_queue(package,attempt,digest) VALUES('package',?,'hash')")
-            .bind(attempt.to_string())
-            .execute(&db)
-            .await?;
-        sqlx::query("INSERT INTO offline_receipts(attempt,receipt) VALUES(?,?)")
+        sqlx::query(
+            "INSERT INTO veriq_offline_queue(package,attempt,digest) VALUES('package',?,'hash')",
+        )
+        .bind(attempt.to_string())
+        .execute(&db)
+        .await?;
+        sqlx::query("INSERT INTO veriq_offline_receipts(attempt,receipt) VALUES(?,?)")
             .bind(attempt.to_string())
             .bind(receipt.to_string())
             .execute(&db)
@@ -231,7 +233,7 @@ mod tests {
             assert!(cursor.record(&db, attempt, &hash, invalid).await.is_err());
         }
         cursor.record(&db, attempt, &hash, Some(receipt)).await?;
-        sqlx::query("UPDATE upload_queue SET sealed=1,confirmed_bytes=size_bytes")
+        sqlx::query("UPDATE veriq_upload_queue SET sealed=1,confirmed_bytes=size_bytes")
             .execute(&db)
             .await?;
         assert!(

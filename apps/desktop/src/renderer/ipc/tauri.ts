@@ -11,6 +11,12 @@ function denied(): never {
 
 const api: Partial<DesktopBridge> = {
     artifact: (input) => invoke("artifact", { input }),
+    previewDownload: async (command) => {
+        if (catalog[command.operation]?.channel !== "download") return denied();
+        const value = await invoke<ArrayBuffer>("preview_download", { command });
+        if (!(value instanceof ArrayBuffer)) return denied();
+        return new Uint8Array(value);
+    },
     saveDownload: async (command) => {
         if (catalog[command.operation]?.channel !== "download") return denied();
         await invoke("save_download", { command });

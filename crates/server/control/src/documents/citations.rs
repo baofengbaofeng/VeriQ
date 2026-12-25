@@ -134,7 +134,7 @@ struct Link {
 }
 
 async fn document(db: &mut Db, a: &Access, did: &str) -> Result<(String, i64, Value)> {
-    Ok(sqlx::query_as("SELECT asset_key,revision,body FROM asset_versions WHERE workspace_id=? AND public_id=? AND kind='REQUIREMENT' AND deleted=0")
+    Ok(sqlx::query_as("SELECT asset_key,revision,body FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND kind='REQUIREMENT' AND deleted=0")
         .bind(a.w).bind(did).fetch_one(db).await?)
 }
 
@@ -150,15 +150,15 @@ async fn list(
     let rows=query(&format!("WITH matches AS (
         SELECT l.id,l.public_id,l.created_at,l.anchor,v.public_id AS cited,p.public_id AS publication,p.id AS pid,p.title,p.revision,
         JSON_EXTRACT(v.body,CONCAT('$.anchors.',JSON_QUOTE(l.anchor))) AS original
-        FROM case_links l JOIN asset_versions v ON v.workspace_id=l.workspace_id AND v.id=l.version_id
-        JOIN publications p ON p.workspace_id=l.workspace_id AND p.id=l.publication_id
+        FROM veriq_case_links l JOIN veriq_asset_versions v ON v.workspace_id=l.workspace_id AND v.id=l.version_id
+        JOIN veriq_publications p ON p.workspace_id=l.workspace_id AND p.id=l.publication_id
         WHERE l.workspace_id=? AND v.asset_key=? AND v.revision<=? AND v.kind='REQUIREMENT' AND v.deleted=0 AND l.deleted=0 AND p.deleted=0
         AND (? IS NULL OR l.public_id=?) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',p.title,l.anchor)))>0),
         selected AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {order}) AS pos FROM matches ORDER BY {order} LIMIT ? OFFSET ?)
         SELECT counts.n,x.*,
-          (SELECT JSON_OBJECT('id',t.public_id,'outcome',t.outcome) FROM attempts t JOIN jobs j ON j.id=t.job_id AND j.workspace_id=t.workspace_id
+          (SELECT JSON_OBJECT('id',t.public_id,'outcome',t.outcome) FROM veriq_attempts t JOIN veriq_jobs j ON j.id=t.job_id AND j.workspace_id=t.workspace_id
             WHERE j.workspace_id=? AND j.publication_id=x.pid AND j.debug=0 AND j.deleted=0 AND t.deleted=0 AND t.outcome IS NOT NULL ORDER BY t.id DESC LIMIT 1) AS automated,
-          (SELECT JSON_OBJECT('id',m.public_id,'outcome',m.outcome) FROM manual_tests m
+          (SELECT JSON_OBJECT('id',m.public_id,'outcome',m.outcome) FROM veriq_manual_tests m
             WHERE m.workspace_id=? AND m.publication_id=x.pid AND m.deleted=0 AND m.outcome IS NOT NULL ORDER BY m.id DESC LIMIT 1) AS manual_evidence
         FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE ORDER BY x.pos"))
         .bind(a.w).bind(key).bind(revision).bind(selected).bind(selected).bind(f.q.trim()).bind(size).bind((n-1)*size).bind(a.w).bind(a.w).fetch_all(&mut *db).await?;

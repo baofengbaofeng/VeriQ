@@ -2,15 +2,15 @@
 use super::*;
 use auth::Access;
 
-const FIELDS:&str="SELECT d.public_id,d.name,d.engine,d.deleted,d.enrolled,d.last_seen,d.quota,d.revision,(SELECT headless FROM runtime_browsers WHERE runtime_id=d.id) as headless,
- CAST(EXISTS(SELECT 1 FROM claim_receipts cr WHERE cr.workspace_id=d.workspace_id
+const FIELDS:&str="SELECT d.public_id,d.name,d.engine,d.deleted,d.enrolled,d.last_seen,d.quota,d.revision,(SELECT headless FROM veriq_runtime_browsers WHERE runtime_id=d.id) as headless,
+ CAST(EXISTS(SELECT 1 FROM veriq_claim_receipts cr WHERE cr.workspace_id=d.workspace_id
    AND cr.runtime_id=d.id AND cr.deleted=0) AS SIGNED) AS reported,
  CAST(IFNULL(d.last_seen>UTC_TIMESTAMP(6)-INTERVAL 60 SECOND,0) AS SIGNED) AS online,
  dp.owner_id,u.public_id AS owner,CAST(u.password_hash='SERVICE_DISABLED' AS SIGNED) AS machine,dp.member_ids,dp.workspace_access,dp.managed,dp.credential_delivery";
-const SCOPE:&str=" FROM runtimes d
- JOIN device_permissions dp ON dp.runtime_id=d.id AND dp.workspace_id=d.workspace_id AND dp.deleted=0
- JOIN accounts u ON u.id=dp.owner_id
- JOIN accounts viewer ON viewer.id=? AND viewer.deleted=0
+const SCOPE:&str=" FROM veriq_runtimes d
+ JOIN veriq_device_permissions dp ON dp.runtime_id=d.id AND dp.workspace_id=d.workspace_id AND dp.deleted=0
+ JOIN veriq_accounts u ON u.id=dp.owner_id
+ JOIN veriq_accounts viewer ON viewer.id=? AND viewer.deleted=0
  WHERE d.workspace_id=? AND
  (? OR dp.owner_id=viewer.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(viewer.public_id)))";
 
@@ -57,8 +57,15 @@ async fn browser(db: &mut Db, r: &Request<'_>, a: &Access, did: &str) -> Result<
         headless: bool,
     }
     checked(r.query.is_empty() && r.scope().is_none(), INVALID)?;
+    // Authentication already holds a shared lock on the viewer. Do not upgrade it
+    // when browser polling overlaps another device request from the same account.
+    let lock = if r.method == "PUT" {
+        "FOR UPDATE OF d,dp FOR SHARE OF u,viewer"
+    } else {
+        "FOR SHARE"
+    };
     let row = query(&format!(
-        "SELECT d.id,dp.owner_id {SCOPE} AND d.public_id=? FOR UPDATE"
+        "SELECT d.id,dp.owner_id {SCOPE} AND d.public_id=? {lock}"
     ))
     .bind(a.uid)
     .bind(a.w)
@@ -74,7 +81,7 @@ async fn browser(db: &mut Db, r: &Request<'_>, a: &Access, did: &str) -> Result<
         )?;
         let input: Update = parse(r.body)?;
         checked((0..=9007199254740990).contains(&input.revision), INVALID)?;
-        let changed=query("UPDATE runtime_browsers SET headless=?,health='SWITCHING',revision=revision+1,updated_by=? WHERE runtime_id=? AND revision=? AND (? OR headed_available=1)")
+        let changed=query("UPDATE veriq_runtime_browsers SET headless=?,health='SWITCHING',revision=revision+1,updated_by=? WHERE runtime_id=? AND revision=? AND (? OR headed_available=1)")
             .bind(input.headless).bind(a.uid).bind(pk).bind(input.revision).bind(input.headless).execute(&mut *db).await?;
         checked(changed.rows_affected() == 1, CONFLICT)?;
         audit(
@@ -90,7 +97,7 @@ async fn browser(db: &mut Db, r: &Request<'_>, a: &Access, did: &str) -> Result<
         checked(r.body.is_empty(), INVALID)?;
     }
     let data = query(
-        "SELECT headless,health,headed_available,revision FROM runtime_browsers WHERE runtime_id=?",
+        "SELECT headless,health,headed_available,revision FROM veriq_runtime_browsers WHERE runtime_id=?",
     )
     .bind(pk)
     .fetch_optional(db)
@@ -134,7 +141,7 @@ fn plan_scope(lock: bool) -> String {
     let suffix = if lock { " FOR SHARE" } else { "" };
     format!("{SCOPE} AND d.deleted=0 AND d.enrolled=1 AND dp.managed=1
         AND dp.credential_delivery=1 AND d.engine=?
-        AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=dp.owner_id AND sec.disabled=1{suffix})")
+        AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=dp.owner_id AND sec.disabled=1{suffix})")
 }
 
 pub(super) async fn eligible(db: &mut Db, a: &Access, devices: &Value) -> Result<Vec<String>> {
@@ -307,8 +314,8 @@ async fn directory_or_grants(
     let row = query(
         "SELECT d.id,dp.owner_id,dp.managed,w.public_id,
         CAST(dp.workspace_access OR JSON_LENGTH(dp.member_ids)>0 AS SIGNED) AS shared
-        FROM runtimes d JOIN device_permissions dp ON dp.runtime_id=d.id AND dp.deleted=0
-        JOIN workspaces w ON w.id=d.workspace_id
+        FROM veriq_runtimes d JOIN veriq_device_permissions dp ON dp.runtime_id=d.id AND dp.deleted=0
+        JOIN veriq_workspaces w ON w.id=d.workspace_id
         WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0 FOR UPDATE OF d,dp",
     )
     .bind(a.w)
@@ -330,20 +337,20 @@ async fn directory_or_grants(
             checked(g.user_ids.len() <= 100, INVALID)?;
             let mut members = std::collections::BTreeSet::new();
             for id in g.user_ids {
-                let uid:i64=query_scalar("SELECT m.account_id FROM effective_memberships m JOIN accounts u ON m.account_id=u.id WHERE m.workspace_id=? AND u.public_id=? AND u.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
+                let uid:i64=query_scalar("SELECT m.account_id FROM veriq_effective_memberships m JOIN veriq_accounts u ON m.account_id=u.id WHERE m.workspace_id=? AND u.public_id=? AND u.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE) FOR SHARE")
                     .bind(a.w).bind(&id).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
                 if uid != owner {
                     checked(!g.shared_with_workspace && members.insert(id), INVALID)?;
                 }
             }
-            query("UPDATE device_permissions SET workspace_access=?,member_ids=?,managed=0,credential_delivery=0,updated_by=? WHERE runtime_id=?")
+            query("UPDATE veriq_device_permissions SET workspace_access=?,member_ids=?,managed=0,credential_delivery=0,updated_by=? WHERE runtime_id=?")
                 .bind(g.shared_with_workspace).bind(json!(members)).bind(a.uid).bind(pk).execute(&mut *db).await?;
             // Revoking access requests a stop. The independent lease and
             // capacity are retained until a verified stop or external review.
             query(
-                "UPDATE attempts a JOIN jobs j ON j.id=a.job_id
-                   JOIN accounts u ON u.id=j.created_by
-                   JOIN device_permissions dp ON dp.runtime_id=a.runtime_id
+                "UPDATE veriq_attempts a JOIN veriq_jobs j ON j.id=a.job_id
+                   JOIN veriq_accounts u ON u.id=j.created_by
+                   JOIN veriq_device_permissions dp ON dp.runtime_id=a.runtime_id
                    SET a.cancel=1 WHERE a.runtime_id=? AND a.workspace_id=?
                    AND a.capacity='HELD' AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')
                    AND dp.owner_id<>u.id AND dp.workspace_access=0
@@ -355,14 +362,14 @@ async fn directory_or_grants(
             .await?;
         }
         "trust" => {
-            checked(query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE").bind(a.uid).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
+            checked(query("SELECT id FROM veriq_account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE").bind(a.uid).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
             let t: Trust = parse(r.body)?;
             checked(
                 matches!(t.trust_status.as_str(), "MANAGED" | "USER_REGISTERED"),
                 INVALID,
             )?;
             checked(shared || t.trust_status != "MANAGED", CONFLICT)?;
-            query("UPDATE device_permissions SET managed=?,credential_delivery=0,updated_by=? WHERE runtime_id=?")
+            query("UPDATE veriq_device_permissions SET managed=?,credential_delivery=0,updated_by=? WHERE runtime_id=?")
                 .bind(t.trust_status=="MANAGED").bind(a.uid).bind(pk).execute(&mut *db).await?;
         }
         "credential-delivery" => {
@@ -372,12 +379,12 @@ async fn directory_or_grants(
                 !d.allow_credential_delivery || (shared && row.get::<bool, _>("managed")),
                 CONFLICT,
             )?;
-            query("UPDATE device_permissions SET credential_delivery=?,updated_by=? WHERE runtime_id=?")
+            query("UPDATE veriq_device_permissions SET credential_delivery=?,updated_by=? WHERE runtime_id=?")
                 .bind(d.allow_credential_delivery).bind(a.uid).bind(pk).execute(&mut *db).await?;
         }
         _ => return Err(MISSING),
     }
-    query("UPDATE runtimes SET revision=revision+1,updated_by=? WHERE id=?")
+    query("UPDATE veriq_runtimes SET revision=revision+1,updated_by=? WHERE id=?")
         .bind(a.uid)
         .bind(pk)
         .execute(&mut *db)
@@ -442,10 +449,10 @@ pub(super) async fn members(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<
     }
     order.push("m.id DESC".to_owned());
     let order = order.join(",");
-    let cond = " FROM memberships m JOIN accounts a ON a.id=m.account_id AND a.deleted=0
-        LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0
-        LEFT JOIN account_security sec ON sec.account_id=a.id
-        LEFT JOIN membership_suspensions ms ON ms.workspace_id=m.workspace_id AND ms.membership_id=m.id AND ms.revision=m.revision AND ms.deleted=0
+    let cond = " FROM veriq_memberships m JOIN veriq_accounts a ON a.id=m.account_id AND a.deleted=0
+        LEFT JOIN veriq_account_profiles p ON p.account_id=a.id AND p.deleted=0
+        LEFT JOIN veriq_account_security sec ON sec.account_id=a.id
+        LEFT JOIN veriq_membership_suspensions ms ON ms.workspace_id=m.workspace_id AND ms.membership_id=m.id AND ms.revision=m.revision AND ms.deleted=0
         WHERE m.workspace_id=? AND (m.deleted=0 OR ms.id IS NOT NULL) AND a.password_hash<>'SERVICE_DISABLED'
         AND (? IS NULL OR m.deleted<>?) AND (? IS NULL OR IFNULL(sec.disabled,0)=?) AND (? IS NULL OR a.public_id=?)
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',a.email,p.display_name)))>0";

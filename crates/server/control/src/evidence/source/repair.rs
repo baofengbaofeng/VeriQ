@@ -45,7 +45,7 @@ async fn mirrors(db: &mut Db, a: &auth::Access, wid: &str, id: &str) -> Result<M
     if !a.workspace || !a.database_view || !a.download {
         return Ok(result);
     }
-    let Ok(raw) = std::env::var("VERIQ_EVIDENCE_SOURCES") else {
+    let Ok(raw) = veriq_settings::read("VERIQ_EVIDENCE_SOURCES") else {
         return Ok(result);
     };
     let sources: HashMap<String, Source> = serde_json::from_str(&raw).map_err(|_| UNAVAILABLE)?;
@@ -75,8 +75,8 @@ async fn mirrors(db: &mut Db, a: &auth::Access, wid: &str, id: &str) -> Result<M
         return Ok(result);
     }
     let rows:Vec<Value>=query_scalar("SELECT CAST(CONVERT(f.content USING utf8mb4) AS JSON)
-        FROM defects d JOIN defect_attachments f ON f.workspace_id=d.workspace_id AND f.defect_id=d.id
-        JOIN source_receipts sr ON sr.workspace_id=f.workspace_id AND sr.attachment_id=f.id
+        FROM veriq_defects d JOIN veriq_defect_attachments f ON f.workspace_id=d.workspace_id AND f.defect_id=d.id
+        JOIN veriq_source_receipts sr ON sr.workspace_id=f.workspace_id AND sr.attachment_id=f.id
         WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0 AND f.deleted=0 AND sr.deleted=0
         AND OCTET_LENGTH(f.content)<=8192 AND UNHEX(SHA2(f.content,256))=sr.content_hash
         AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(CONVERT(f.content USING utf8mb4)),CONVERT(f.content USING utf8mb4),'{}'),'$.kind'))='GIT'

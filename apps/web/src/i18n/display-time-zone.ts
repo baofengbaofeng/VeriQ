@@ -35,9 +35,8 @@ export function createTableTimestampFormatter(timeZone: string) {
     };
 }
 
-export function useTableTimestamp(zoneOverride?: string) {
-    const selectedZone = useDisplayTimeZone();
-    const zone = zoneOverride ?? selectedZone;
+export function useTableTimestamp() {
+    const zone = useDisplayTimeZone();
     return useMemo(() => createTableTimestampFormatter(zone), [zone]);
 }
 

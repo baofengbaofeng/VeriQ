@@ -101,3 +101,13 @@ test("device operations give scoped recovery instructions without echoing privat
     assert.match(desktopErrorMessage("DEVICE_STORAGE_UNAVAILABLE", "zh"), /系统密钥库/);
     assert.doesNotMatch(desktopErrorMessage("DEVICE_STORAGE_UNAVAILABLE /private/token", "en"), /private\/token/);
 });
+
+test("desktop update guidance matches native archive preparation failures", () => {
+    for (const language of ["zh", "en"] as const) {
+        const message = (code: string) => desktopErrorMessage(new Error(code), language);
+        assert.match(message("DESKTOP_PACKAGED_UPDATE_REQUIRED"), /公钥|public key/);
+        assert.match(message("UPDATE_SAME_VERSION"), /当前版本|current version/);
+        const rejected = message("UPDATE_VERIFICATION_FAILED");
+        for (const extension of [".tar.gz", ".sha256", ".sig"]) assert.ok(rejected.includes(extension));
+    }
+});

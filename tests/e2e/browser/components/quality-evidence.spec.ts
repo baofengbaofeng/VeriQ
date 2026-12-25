@@ -1,5 +1,7 @@
 import { tableDownload } from "../support/table-download";
 import { expectTabContentGap } from "../support/console-controls";
+import { resizeDrawer } from "../support/resize-drawer";
+import { captureUploads } from "../support/attachment-uploads";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import type { PlatformComponents } from "@veriq/contracts";
 import { expect, test, type Page } from "@playwright/test";
@@ -70,6 +72,9 @@ async function defectFixture(
 test("defect filters use the server query and the row action edits in the same drawer", async ({ page }) => {
     await consoleFixture(page, "en", "OWNER");
     await page.addInitScript(() => localStorage.setItem("veriq.theme", "dark"));
+    await page.route("**/api/v1/account/preferences", (route) =>
+        route.fulfill({ json: { sorts: {}, timeZone: "Asia/Shanghai" } }),
+    );
     let current = { ...defect, issueKey: "QA-27" };
     const root = `${workspacePath}/test-defects`;
     await page.route(`**${root}**`, (route) => {
@@ -101,6 +106,7 @@ test("defect filters use the server query and the row action edits in the same d
     const filter = page.getByRole("button", { name: "Filter", exact: true });
     await filter.click();
     const dates = page.getByRole("dialog", { name: "Filter test defects" });
+    await expect(dates.getByRole("group", { name: "Registration dates", exact: true })).toBeVisible();
     for (const [label, choices] of [
         ["Status", ["Open", "In progress"]],
         ["Source execution type", ["Manual test execution", "Automated case execution"]],
@@ -110,8 +116,10 @@ test("defect filters use the server query and the row action edits in the same d
             if ((await field.getAttribute("aria-expanded")) !== "true") await field.click();
             await page.getByRole("option", { name, exact: true }).click();
         }
-        if ((await field.getAttribute("aria-expanded")) === "true") await field.press("Escape");
-        for (const name of choices) await expect(dates.getByRole("button", { name: "Remove " + name })).toBeVisible();
+        for (const name of choices) {
+            await expect(page.getByRole("option", { name, exact: true, selected: true })).toBeVisible();
+        }
+        await field.press("Escape");
     }
     async function setDate(name: string, isoDate: string) {
         const group = dates.getByRole("group", { name, exact: true });
@@ -127,7 +135,7 @@ test("defect filters use the server query and the row action edits in the same d
     await dates.getByRole("button", { name: "Apply filters" }).click();
     await expect(dates.getByRole("group", { name: "Start date", exact: true })).toHaveAttribute("data-invalid", "true");
     await setDate("Start date", "2026-06-30");
-    const filtered = requestsList((params) => params.has("from"));
+    const filtered = requestsList((params) => params.has("fromAt"));
     await dates.getByRole("button", { name: "Apply filters" }).click();
     const params = new URL((await filtered).url()).searchParams;
     expect(Object.fromEntries(params)).toEqual({
@@ -136,11 +144,16 @@ test("defect filters use the server query and the row action edits in the same d
         q: "QA-27",
         state: "IN_PROGRESS,OPEN",
         source: "AUTOMATED,MANUAL",
-        from: "2026-06-30",
-        to: "2026-06-30",
+        fromAt: "2026-06-29T16:00:00.000Z",
+        toAt: "2026-06-30T16:00:00.000Z",
     });
     const reset = requestsList(
-        (params) => !params.has("q") && !params.has("state") && !params.has("source") && !params.has("from"),
+        (params) =>
+            !params.has("q") &&
+            !params.has("state") &&
+            !params.has("source") &&
+            !params.has("fromAt") &&
+            !params.has("toAt"),
     );
     await page.getByRole("button", { name: "All", exact: true }).click();
     await reset;
@@ -166,8 +179,9 @@ test("defect filters use the server query and the row action edits in the same d
     const logs = actions.getByRole("link", { name: "View system logs" });
     const agent = actions.getByRole("button", { name: "Analyze defect with Agent" });
     const edit = actions.getByRole("button", { name: "Edit", exact: true });
-    await expect(logs).toHaveClass(/vq-btn/);
-    await expect(agent).toHaveClass(/vq-btn/);
+    await expect(logs).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(logs).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    await expect(agent).toHaveClass(/vq-btn-secondary/);
     await expect(logs).toHaveCSS("text-decoration-line", "none");
     const [bar, logsBox, agentBox, editBox] = await Promise.all(
         [actions, logs, agent, edit].map((item) => item.boundingBox()),
@@ -190,11 +204,100 @@ test("defect filters use the server query and the row action edits in the same d
     await expect(row.getByText("QA-28", { exact: true })).toBeVisible();
 });
 
+for (const language of ["zh", "en"] as const) {
+    test(`defect attachment selection aligns file icons, previews and removal actions (${language})`, async ({
+        page,
+    }) => {
+        const zh = language === "zh";
+        await consoleFixture(page, language, "OWNER");
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "light" : "dark");
+        await page.route(`**${workspacePath}/test-defects**`, (route) => route.fulfill({ json: pageData() }));
+        await page.goto(`/quality/test-defects?workspaceId=${workspace.id}`);
+        const title = zh ? "登记测试缺陷" : "Create test defect";
+        await page.getByRole("button", { name: title }).click();
+        const drawer = page.getByRole("dialog", { name: title });
+        const files = drawer.getByLabel(zh ? "缺陷附件" : "Defect attachments");
+        const selected = drawer.getByRole("list", { name: zh ? "已选文件" : "Selected files" });
+        const names = [
+            "01-订单退款业务规则.md",
+            "02-refund.xlsx",
+            "03-退款回调与资金核对.docx",
+            "04-" + "退款异常分支".repeat(6) + ".xmind",
+        ];
+        await files.setInputFiles(
+            names.map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from("Refund notes") })),
+        );
+        const rows = selected.getByRole("listitem");
+        await expect(rows).toHaveText(names);
+        await expect(selected).toHaveCSS("list-style-type", "none");
+        await expect(selected).toHaveCSS("border-width", "1px");
+        await expect(selected).toHaveCSS("border-radius", "8px");
+        await expect(rows.first()).toHaveCSS("border-top-width", "0px");
+        await expect(rows.nth(1)).toHaveCSS("border-top-width", "1px");
+        const icons = rows.locator(":scope > svg use");
+        for (const [index, id] of ["code", "table", "nav-document", "nav-workflow"].entries()) {
+            await expect(icons.nth(index)).toHaveAttribute("href", new RegExp(`#${id}$`));
+        }
+        await resizeDrawer(drawer, "narrow");
+        const buttons = selected.getByRole("button", { name: zh ? "附件预览" : "Attachment preview" });
+        const remove = selected.getByRole("button", { name: zh ? /^删除第/ : /^Remove row/ });
+        await expect(buttons).toHaveCount(names.length);
+        await expect(remove).toHaveCount(names.length);
+        const bounds = requirePresent(await files.boundingBox());
+        for (const [index, name] of names.entries()) {
+            const filename = requirePresent(await rows.nth(index).getByText(name, { exact: true }).boundingBox());
+            const preview = requirePresent(await buttons.nth(index).boundingBox());
+            const icon = requirePresent(await rows.nth(index).locator(":scope > svg").boundingBox());
+            expect(icon.x).toBeCloseTo(bounds.x + 13, 0);
+            expect(filename.x).toBeCloseTo(icon.x + icon.width + 8, 0);
+            const trash = requirePresent(await remove.nth(index).boundingBox());
+            expect(trash.x + trash.width).toBeCloseTo(bounds.x + bounds.width - 9, 0);
+            expect(preview.x + preview.width + 8).toBeCloseTo(trash.x, 0);
+            expect(filename.y + filename.height / 2).toBeCloseTo(preview.y + preview.height / 2, 0);
+        }
+        const longName = rows.last().getByText(names[3]);
+        await expect(longName).toHaveCSS("text-overflow", "ellipsis");
+        await longName.focus();
+        await expect(page.getByRole("tooltip")).toHaveText(names[3]);
+        expect(await selected.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+        await buttons.first().press("Enter");
+        const preview = page.getByRole("dialog", { name: names[0] });
+        await expect(preview.frameLocator("iframe").getByText("Refund notes")).toBeVisible();
+        // Reproduce a new focus destination before the preview's deferred focus restoration.
+        await page.getByLabel(zh ? "缺陷附件" : "Defect attachments").evaluate((input) => {
+            const preview = document.querySelector(".vq-attachment-preview");
+            if (!preview) throw new Error("Missing attachment preview");
+            const observer = new MutationObserver(() => {
+                if (preview.isConnected) return;
+                observer.disconnect();
+                input.focus();
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+        });
+        await page.keyboard.press("Escape");
+        await expect(preview).toHaveCount(0);
+        await page.evaluate(
+            () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+        );
+        await expect(files).toBeFocused();
+        await remove.nth(1).press("Enter");
+        await expect(rows).toHaveText([names[0], names[2], names[3]]);
+        await expect(files).toBeFocused();
+        expect(
+            await files.evaluate((node: HTMLInputElement) => Array.from(node.files ?? [], (file) => file.name)),
+        ).toEqual([names[0], names[2], names[3]]);
+        for (let i = 0; i < 3; i++) await remove.first().click();
+        await expect(files).toHaveValue("");
+        await expect(selected).toHaveCount(0);
+    });
+}
+
 test("defect registration opens a drawer from the list and the execution link", async ({ page }) => {
     await consoleFixture(page, "en", "OWNER");
     await page.addInitScript(() => localStorage.setItem("veriq.theme", "light"));
     const root = `${workspacePath}/test-defects`;
     const title = "Track missing receipt";
+    const uploads = await captureUploads(page, "DEFECT");
     const manualId = "11111111-aaaa-4111-8111-111111111111";
     const olderId = "22222222-aaaa-4222-8222-222222222222";
     let created: typeof defect | undefined;
@@ -220,9 +323,11 @@ test("defect registration opens a drawer from the list and the execution link", 
         if (request.method() !== "POST") {
             return route.fulfill({ json: pageData(created ? [created] : []) });
         }
+        expect(uploads).toHaveLength(1);
         expect(request.postDataJSON()).toEqual({
             title,
             description: "The checkout did not return a receipt.",
+            attachments: [{ name: "keep.txt", ...uploads[0] }],
             issueKey: "",
             caseExecutionId: defectId,
             requestId: expect.any(String),
@@ -263,6 +368,12 @@ test("defect registration opens a drawer from the list and the execution link", 
     await expect(drawer.locator(".vq-test-defect-form-actions")).toHaveCSS("justify-content", /end$/);
     await drawer.getByLabel("Defect title").fill(title);
     await drawer.getByLabel("Defect description").fill("The checkout did not return a receipt.");
+    await drawer.getByLabel("Defect attachments").setInputFiles([
+        { name: "omit.txt", mimeType: "text/plain", buffer: Buffer.from("Omit") },
+        { name: "keep.txt", mimeType: "text/plain", buffer: Buffer.from("Keep") },
+    ]);
+    await drawer.getByRole("button", { name: "Remove row 1" }).click();
+    expect(uploads).toHaveLength(0);
     await drawer.getByRole("button", { name: "Create test defect" }).click();
     const confirmation = page.getByRole("dialog").filter({ hasText: "Test defect created" });
     await confirmation.getByRole("button", { name: "OK", exact: true }).click();
@@ -311,7 +422,11 @@ test("defect editing requires a selected passing execution before closing", asyn
     expect(writes).toEqual([]);
     await retest.fill("Checkout");
     await expect(retest).not.toHaveAttribute("aria-invalid", "true");
-    await page.getByRole("option", { name: /Checkout after correction/ }).click();
+    const option = page.getByRole("option", { name: /Checkout after correction/ });
+    const cells = option.locator(":scope > span");
+    await expect(cells).toHaveText(["Checkout after correction", "Passed", retestId.slice(-12)]);
+    expect(await cells.last().evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true);
+    await option.click();
     await expect(retest).toHaveValue(new RegExp(retestId.slice(-12)));
     await save.click();
     await page
@@ -462,6 +577,100 @@ test("log connections search and paginate through the workspace API", async ({ p
     await expect(logs.getByRole("searchbox", { name: "搜索日志连接" })).toHaveValue("");
     await page.getByRole("tab", { name: "Git 仓库" }).click();
     await expect.poll(() => reads).toContainEqual({ kind: "GIT", page: "1", size: "10" });
+});
+
+test("evidence check gives safe recovery instructions for each source", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    const examples = [
+        ["LOCAL", { paths: ["/sample.log"] }, 502, "EVIDENCE_LOG_NOT_FOUND", "请核对绝对路径"],
+        [
+            "ELK",
+            { url: "https://search.example.test", indices: ["test"] },
+            502,
+            "EVIDENCE_SEARCH_AUTH_FAILED",
+            "HTTP 401",
+        ],
+        ["SSH", sshConnection.settings, 502, "EVIDENCE_SOURCE_UNAVAILABLE", "主机指纹"],
+        [
+            "GIT",
+            { url: "https://git.example.test/example", branch: "main", role: "SOURCE" },
+            502,
+            "EVIDENCE_SOURCE_UNAVAILABLE",
+            "分支名称",
+        ],
+        [
+            "DATABASE",
+            {
+                engine: "MYSQL",
+                host: "db.example.test",
+                database: "sample",
+                port: 3306,
+                objects: [],
+                environmentId: runId,
+            },
+            502,
+            "DATABASE_EVIDENCE_UNAVAILABLE",
+            "请核对地址、端口、数据库名称和只读账号凭据",
+        ],
+    ] as const;
+    const rows = examples.map(([kind, settings], index) => ({
+        ...sshConnection,
+        kind,
+        settings,
+        id: sshConnection.id.slice(0, -1) + index,
+        name: "Check " + kind,
+    }));
+    await page.route(`**${connectionsPath}**`, (route) => {
+        const url = new URL(route.request().url());
+        if (route.request().method() === "GET") {
+            const kind = url.searchParams.get("kind");
+            return route.fulfill({
+                json: pageData(
+                    rows.filter((row) => (kind ? row.kind === kind : !["GIT", "DATABASE"].includes(row.kind))),
+                ),
+            });
+        }
+        const index = rows.findIndex((row) => url.pathname.endsWith("/" + row.id + "/check"));
+        const [, , status, code] = examples[index];
+        return route.fulfill({ status, json: { code, message: "upstream-private-text", requestId: runId } });
+    });
+    await page.goto("/workspaces?tab=evidence-sources");
+    for (const [kind, , , , expected] of examples) {
+        if (kind === "GIT" || kind === "DATABASE")
+            await page.getByRole("tab", { name: kind === "GIT" ? "Git 仓库" : "数据库连接" }).click();
+        await page.getByRole("button", { name: "测试连接 Check " + kind }).click();
+        const dialog = page.getByRole("dialog", { name: "操作失败" });
+        await expect(dialog).toContainText(expected);
+        await expect(dialog).not.toContainText("upstream-private-text");
+        await dialog.getByRole("button", { name: "确定" }).click();
+    }
+});
+
+test("evidence check distinguishes disabled connections from missing records", async ({ page }) => {
+    await consoleFixture(page);
+    let disabled = true;
+    await page.route(`**${connectionsPath}**`, (route) => {
+        if (route.request().method() === "GET")
+            return route.fulfill({ json: pageData([{ ...sshConnection, enabled: false }]) });
+        return route.fulfill({
+            status: disabled ? 409 : 404,
+            json: {
+                code: disabled ? "EVIDENCE_CONNECTION_DISABLED" : "NOT_FOUND",
+                message: "private details",
+                requestId: runId,
+            },
+        });
+    });
+    await page.goto("/workspaces?tab=evidence-sources");
+    const check = page.getByRole("button", { name: "Test connection Checkout log" });
+    const dialog = page.getByRole("dialog", { name: "Operation failed" });
+    await check.click();
+    await expect(dialog).toContainText("Enable connection");
+    await dialog.getByRole("button", { name: "OK" }).click();
+    disabled = false;
+    await check.click();
+    await expect(dialog).toContainText("Refresh the list");
+    await expect(dialog).not.toContainText("Enable connection");
 });
 
 test("ordinary edits preserve the existing SSH credential and check the saved connection", async ({ page }) => {

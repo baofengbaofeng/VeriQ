@@ -132,13 +132,7 @@ function DatasetDetail({
     return (
         <section className={authoring && kind !== "SUITE" ? "panel vq-case-detail" : "panel"}>
             <div className="vq-resources" data-console>
-                {authoring ? (
-                    <h1 className="vq-visually-hidden">{heading}</h1>
-                ) : (
-                    <div className="vq-page-heading">
-                        <h1 tabIndex={-1}>{heading}</h1>
-                    </div>
-                )}
+                <h1 className="vq-visually-hidden">{heading}</h1>
                 {!resource || denied ? (
                     (feedback ?? <PageLoading />)
                 ) : (

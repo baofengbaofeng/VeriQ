@@ -51,6 +51,8 @@ try {
     const sign = (query) => createHmac("sha256", secret).update(query).digest("hex");
     const sockets = new Set();
     let reads = 0;
+    let lastPage = 2;
+    let mode = "normal";
     source = createServer({ key: file("site.key"), cert: file("site.pem") }, (req, res) => {
         reads++;
         sockets.add(req.socket);
@@ -62,16 +64,20 @@ try {
         if (
             !req.url.startsWith("/orders?") ||
             req.headers["x-signature"] !== sign(query) ||
-            !query.startsWith("name=foo%20bar&name=%2B&page=")
+            !(mode === "cycle"
+                ? ["name=foo%20bar&name=%2B", "name=foo%20bar&name=%2B&page=repeat"].includes(query)
+                : query.startsWith("name=foo%20bar&name=%2B&page="))
         ) {
             res.writeHead(401);
             return res.end();
         }
-        const number = Number(query.slice(-1));
+        if (mode === "stall") return;
+        const number = mode === "cycle" ? reads : Number(new URLSearchParams(query).get("page"));
         res.setHeader("Content-Type", "application/json");
         res.end(
             JSON.stringify({
-                more: number < 2,
+                more: mode === "cycle" ? "repeat" : number < lastPage,
+                padding: mode === "large" ? "x".repeat(1100000) : undefined,
                 items: [{ id: "private-row-" + number, label: "Confidential", token: "Confidential" }],
             }),
         );
@@ -91,7 +97,16 @@ try {
             credentials: { [secretRef]: { versionId: credential.versionId, purposes: ["HMAC_SHA256"] } },
         },
     };
-    const env = { ...process.env, VERIQ_ORIGIN: api, VERIQ_HTTP_DATASETS: JSON.stringify(registry) };
+    const second = randomUUID();
+    registry[second] = registry[connection];
+    registry[randomUUID()] = { ...registry[connection], userIds: [randomUUID()] };
+    registry[randomUUID()] = { ...registry[connection], workspaceId: randomUUID() };
+    registry[randomUUID()] = { ...registry[connection], environmentVersionId: randomUUID() };
+    const env = {
+        ...process.env,
+        VERIQ_ORIGIN: api,
+        VERIQ_HTTP_DATASETS: JSON.stringify(registry),
+    };
     delete env.VERIQ_ADMIN_PASSWORD;
     child = spawn(process.argv[2], ["--listen", new URL(api).host], { env, stdio: "ignore" });
     for (let i = 0; i < 100; i++) {
@@ -105,6 +120,16 @@ try {
             break;
         await sleep(100);
     }
+    const connections = (query, status = 200) =>
+        call(api, prefix + "resources/http-connections" + query, token, undefined, status, "GET");
+    const ids = [connection, second].sort();
+    const items = ids.map((id) => ({ id, environmentVersionId: null }));
+    assert.deepEqual(await connections(""), { items, page: 1, size: 25, total: 2, totalPages: 1 });
+    assert.deepEqual((await connections("?size=1&page=2")).items, [items[1]]);
+    assert.deepEqual((await connections("?size=1&page=3")).items, []);
+    assert.deepEqual((await connections("?q=" + ids[1])).items, [items[1]]);
+    for (const bad of ["?size=101", "?page=0", "?q=a&q=b", "?userId=" + accountId]) await connections(bad, 422);
+    assert.equal(reads, 0);
     const document = {
         schemaVersion: "2.0",
         shape: "TABLE",
@@ -157,6 +182,9 @@ try {
     await override({ headers: { "X-Signature": "test" } }, 422);
     await override({ environmentVersionId: randomUUID() }, 422);
     await override({ auth: { ...document.source.auth, secretVersionId: randomUUID() } }, 422);
+    const paged = (maxPages, status, kind = "PAGE") =>
+        override({ pagination: { ...document.source.pagination, kind, maxPages } }, status);
+    for (const count of [0, -1, 1.5]) await paged(count, 400);
     assert.equal(reads, 0);
     const { context, rowCount } = await preview({ samplePage: {} });
     assert.equal(rowCount, 2);
@@ -170,6 +198,24 @@ try {
     assert.equal(reads, 2);
     await override({ path: "/redirect" }, 502);
     assert.equal(reads, 3);
+    await paged(1, 422);
+    assert.equal(reads, 4);
+    lastPage = 48;
+    assert.equal((await paged(48, 200)).rowCount, 48);
+    assert.equal(reads, 52);
+    lastPage = 2;
+    assert.equal((await paged(1001, 200)).rowCount, 2);
+    assert.equal((await paged(undefined, 200)).rowCount, 2);
+    mode = "cycle";
+    await paged(48, 422, "CURSOR");
+    assert.equal(reads, 58);
+    mode = "large";
+    await paged(48, 400);
+    assert.equal(reads, 60);
+    mode = "stall";
+    await paged(48, 502);
+    assert.equal(reads, 61);
+    mode = "normal";
     if (process.env.VERIQ_TEST_WORKSPACE_UI === "1")
         await (await import("../../e2e/browser/journeys/rust-http-preview.mjs")).checkHttpPreview(api, ws, resource.id);
     const beforeRevoke = reads;

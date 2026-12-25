@@ -1,11 +1,10 @@
-import { tableDownload } from "../support/table-download";
 import { createHash } from "node:crypto";
 import { captureUploads } from "../support/attachment-uploads";
 import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
-test("read-only requirement lists keep table download disabled", async ({ page }) => {
+test("read-only requirements disable list download and omit linked case actions", async ({ page }) => {
     await consoleFixture(page, "en", "VIEWER");
     const row = {
         documentId: crypto.randomUUID(),
@@ -40,7 +39,105 @@ test("read-only requirement lists keep table download disabled", async ({ page }
     const drawer = page.getByRole("dialog", { name: row.title, exact: true });
     await expect(drawer.getByRole("table", { name: "Linked test cases" })).toContainText("Refund boundary");
     const links = drawer.locator(".vq-requirement-links");
-    await expect(links.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+    await expect(links.getByRole("button", { name: /^(Download|Link case version)$/ })).toHaveCount(0);
+});
+
+test("linked cases keep search and pagination on single lines and clear back to the first page", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    const row = {
+        documentId: crypto.randomUUID(),
+        title: "退款申请",
+        key: "REFUND",
+        revision: 1,
+        sourceFormat: "MARKDOWN",
+        createdAt: workspace.createdAt,
+    };
+    const detail = `**/requirement-documents/${row.documentId}`;
+    await page.route("**/requirement-documents?*", (route) => route.fulfill({ json: pageData([row]) }));
+    await page.route(detail, (route) => route.fulfill({ json: { ...row, markdown: "退款规则" } }));
+    await page.route(`${detail}/case-links?*`, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const current = Number(params.get("page"));
+        const query = params.get("q");
+        expect(params.has("sort")).toBe(false);
+        const link = {
+            id: crypto.randomUUID(),
+            documentId: row.documentId,
+            caseName: `${query ?? "全部"}用例 ${current}`,
+            version: 1,
+            caseVersionId: crypto.randomUUID(),
+            location: { line: 2 },
+            status: "RETEST",
+        };
+        return route.fulfill({
+            json: { ...pageData([link]), page: current, size: 10, total: 123451, totalPages: 12346 },
+        });
+    });
+    await page.goto("/resources/requirements");
+    await page.getByRole("button", { name: "查看", exact: true }).click();
+    const links = page.locator(".vq-requirement-links");
+    const toolbar = links.locator(".vq-data-table-toolbar");
+    const search = toolbar.getByRole("searchbox");
+    const clear = toolbar.getByRole("button", { name: "清除搜索" });
+    const pager = links.getByRole("navigation");
+    await expect(links.getByRole("table")).toContainText("全部用例 1");
+    await expect(toolbar.getByRole("button", { name: /^(排序|下载|查看全部)$/ })).toHaveCount(0);
+    await expect(clear).toHaveCount(0);
+    await search.fill("退款");
+    await expect(links.getByRole("table")).toContainText("退款用例 1");
+    await pager.getByRole("button", { name: "尾页" }).click();
+    await expect(links.getByRole("table")).toContainText("退款用例 12346");
+    await expect(pager.getByRole("button", { name: "下一页" })).toBeDisabled();
+    const footer = links.locator(".vq-data-table-footer");
+    expect(await footer.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    for (const selector of [
+        ".vq-data-table-size, .vq-user-search, .vq-data-table-controls > .vq-icon-button",
+        ".vq-data-table-count, .vq-pagination button",
+    ]) {
+        const centers = await links.locator(selector).evaluateAll((items) =>
+            items.map((item) => {
+                const rect = item.getBoundingClientRect();
+                return rect.top + rect.height / 2;
+            }),
+        );
+        expect(centers.length).toBeGreaterThanOrEqual(3);
+        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+    }
+    await pager.getByRole("button", { name: "12345", exact: true }).click();
+    await expect(links.getByRole("table")).toContainText("退款用例 12345");
+    await clear.click();
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await expect(clear).toHaveCount(0);
+    await expect(links.getByRole("table")).toContainText("全部用例 1");
+    await expect(pager.getByRole("button", { name: "首页" })).toBeDisabled();
+});
+
+test("requirement rows show parsing badges and plain attachment counts", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    const rows = ["PENDING", "PARSED", "FAILED"].map((parseStatus, index) => ({
+        documentId: crypto.randomUUID(),
+        key: `DOC-${index}`,
+        title: `需求 ${index}`,
+        revision: 1,
+        sourceFormat: "MARKDOWN",
+        createdAt: workspace.createdAt,
+        parseStatus,
+        attachmentCount: [0, 4, 2][index],
+    }));
+    await page.route("**/requirement-documents?*", (route) => route.fulfill({ json: pageData(rows) }));
+    await page.goto("/resources/requirements");
+    const table = page.getByRole("table", { name: "需求文档" });
+    const badges = table.locator("tbody .vq-state");
+    await expect(badges).toHaveText(["待解析", "已解析", "解析失败"]);
+    expect(await badges.evaluateAll((tags) => tags.map((tag) => tag.getAttribute("data-tone")))).toEqual([
+        "warning",
+        "success",
+        "danger",
+    ]);
+    const counts = table.locator("tbody tr td:nth-child(6)");
+    await expect(counts).toHaveText(["0", "4", "2"]);
+    await expect(counts.locator("*")).toHaveCount(0);
 });
 
 test("imports a requirement revision and opens its source in Agent", async ({ page }) => {
@@ -161,6 +258,10 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
         { name: longName, mimeType: "text/markdown", buffer: Buffer.from("# Refund policy\n\nSeven days") },
         { name: "unused.md", mimeType: "text/markdown", buffer: Buffer.from("Excluded") },
     ]);
+    await dialog.getByRole("button", { name: "Attachment preview" }).last().click();
+    await expect(page.getByRole("dialog").last().frameLocator("iframe").locator("body")).toContainText("Excluded");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Remove unused.md" }).click();
     expect(await file.evaluate((el: HTMLInputElement) => Array.from(el.files ?? [], (f) => f.name))).toEqual([
         longName,
@@ -168,10 +269,10 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     await dialog.getByRole("button", { name: "Import", exact: true }).click();
     await page.getByRole("button", { name: "OK", exact: true }).click();
     await expect(table.getByRole("columnheader", { name: "File", exact: true })).toHaveCount(0);
-    await table.getByRole("button", { name: "1", exact: true }).hover();
-    await expect(page.getByRole("tooltip")).toContainText(data.sourceName);
+    await expect(table.getByRole("button", { name: "1", exact: true })).toHaveCount(0);
     await table.getByRole("button", { name: "View", exact: true }).click();
     const detail = page.getByRole("dialog", { name: data.title });
+    await expect(detail.getByText(data.sourceName, { exact: true })).toBeVisible();
     await expect(detail).toContainText("Seven days");
     await expect(detail.getByRole("table", { name: "Linked test cases" })).toContainText("Needs retest");
     await expect(detail.getByRole("link", { name: "PASSED", exact: true })).toHaveAttribute(
@@ -186,6 +287,48 @@ test("imports a requirement revision and opens its source in Agent", async ({ pa
     await expect(agent).not.toContainText("Model ready");
     await expect(agent.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
     expect(agentTurns).toBe(0);
+});
+
+test("limits the excerpt to 15 rendered lines and keeps the complete requirement available", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    const row = {
+        documentId: crypto.randomUUID(),
+        title: "退款申请",
+        key: "REFUND",
+        revision: 1,
+        sourceFormat: "MARKDOWN",
+        parseStatus: "PARSED",
+        createdAt: workspace.createdAt,
+    };
+    const detail = `**/requirement-documents/${row.documentId}`;
+    const markdown = [
+        "申请金额不得超过剩余可退金额。".repeat(12),
+        ...Array.from({ length: 20 }, (_, i) => `记录 ${i + 1}`),
+    ].join("\n");
+    await page.route("**/requirement-documents?*", (route) => route.fulfill({ json: pageData([row]) }));
+    await page.route(detail, (route) => route.fulfill({ json: { ...row, markdown } }));
+    await page.route(`${detail}/case-links?*`, (route) => route.fulfill({ json: pageData([]) }));
+    await page.goto("/resources/requirements");
+    await page.getByRole("button", { name: "查看", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: row.title, exact: true });
+    const excerpt = drawer.locator(".vq-requirement-excerpt");
+    await expect(excerpt).toBeVisible();
+    const text = await excerpt.locator(".vq-requirement-excerpt-text").evaluate((element) => ({
+        ...element.getBoundingClientRect().toJSON(),
+        lineHeight: parseFloat(getComputedStyle(element).lineHeight),
+    }));
+    expect(text.height / text.lineHeight).toBeCloseTo(15, 1);
+    const view = excerpt.getByRole("button", { name: "查看全文" });
+    const bounds = await excerpt.evaluate((element) => element.getBoundingClientRect().toJSON());
+    const button = await view.evaluate((element) => element.getBoundingClientRect().toJSON());
+    expect(button.right).toBeCloseTo(bounds.right, 0);
+    expect(button.top).toBeGreaterThanOrEqual(text.bottom);
+    expect(text.width).toBeCloseTo(bounds.width, 0);
+    await expect(drawer.locator(".vq-data-table-download")).toHaveCount(0);
+    await view.click();
+    await expect(page.locator(".vq-requirement-markdown")).toContainText("记录 20");
+    await page.keyboard.press("Escape");
+    await expect(view).toBeFocused();
 });
 
 test("shows a plain excerpt, unlinks the original case relation and stages requirement files for Agent", async ({
@@ -293,24 +436,16 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     const listing = page.getByRole("table", { name: "Requirement documents" });
     await listing.getByRole("button", { name: "View", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: title, exact: true });
-    await expect(drawer).toHaveCSS("width", "375px");
+    await expect(drawer).toHaveCSS("width", "425px");
     const excerpt = drawer.locator(".vq-requirement-excerpt");
     await expect(excerpt).toHaveText("Fourteen days.");
     const viewFullText = excerpt.getByRole("button", { name: "View full text" });
     await expect(viewFullText).toHaveText("");
     await expect(viewFullText.locator("svg")).toBeVisible();
-    const lastLine = await excerpt
-        .locator("span")
-        .first()
-        .evaluate((text) => {
-            const rects = text.getClientRects();
-            return rects[rects.length - 1].toJSON();
-        });
+    const text = excerpt.locator(".vq-requirement-excerpt-text");
     const icon = await viewFullText.evaluate((button) => button.getBoundingClientRect().toJSON());
-    expect(icon.x - lastLine.right).toBeGreaterThanOrEqual(0);
-    expect(icon.x - lastLine.right).toBeLessThan(8);
-    expect(icon.y + icon.height / 2).toBeGreaterThan(lastLine.top);
-    expect(icon.y + icon.height / 2).toBeLessThan(lastLine.bottom);
+    expect(icon.right).toBeCloseTo(await excerpt.evaluate((element) => element.getBoundingClientRect().right), 0);
+    expect(icon.top).toBeGreaterThanOrEqual(await text.evaluate((element) => element.getBoundingClientRect().bottom));
     await viewFullText.click();
     const full = page.locator(".vq-requirement-dialog");
     await expect(full).toHaveAccessibleName(title);
@@ -330,6 +465,16 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     await expect(full.locator("blockquote")).toHaveText("Fourteen days.");
     await full.press("Escape");
     await expect(viewFullText).toBeFocused();
+    await page.route("**/original?attachmentId=*", (route) =>
+        route.fulfill({ contentType: "text/plain", body: "Preview content" }),
+    );
+    const viewOriginal = drawer.getByRole("button", { name: "Attachment preview" }).first();
+    await viewOriginal.click();
+    await expect(page.getByRole("dialog").last().frameLocator("iframe").locator("body")).toContainText(
+        "Preview content",
+    );
+    await page.keyboard.press("Escape");
+    await expect(viewOriginal).toBeFocused();
     const files = drawer.getByRole("link", { name: /^Download / });
     await expect(files).toHaveCount(2);
     await expect(files.nth(1)).toHaveAttribute(
@@ -343,30 +488,13 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     );
     const cases = drawer.getByRole("table", { name: "Linked test cases" });
     const toolbar = drawer.locator(".vq-requirement-links .vq-data-table-toolbar");
-    const download = toolbar.getByRole("button", { name: "Download", exact: true });
-    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
-    const sheet = await tableDownload(page, file);
-    const cells = sheet.flat().join("\n");
-    expect(sheet[1].slice(0, 3)).toEqual(["Refund boundary · v1", "L2", "Needs retest"]);
-    expect(cells).not.toContain(caseLinkId);
-    expect(cells).not.toContain(link.caseVersionId);
+    await expect(cases.locator("tbody tr").first()).toContainText("Refund boundary · v1");
+    await expect(toolbar.getByRole("button", { name: /^(Download|Sort|All)$/ })).toHaveCount(0);
     const search = toolbar.getByRole("searchbox");
     await search.fill("Refund");
-    await toolbar.getByRole("button", { name: "All", exact: true }).click();
+    await toolbar.getByRole("button", { name: "Clear search" }).press("Enter");
     await expect(search).toHaveValue("");
-    for (const row of [
-        ".vq-data-table-size, .vq-user-search",
-        "button.vq-table-filter-button, .vq-data-table-download, .vq-icon-button",
-    ]) {
-        const centers = await toolbar.locator(row).evaluateAll((items) =>
-            items.map((item) => {
-                const rect = item.getBoundingClientRect();
-                return rect.top + rect.height / 2;
-            }),
-        );
-        expect(centers.length).toBeGreaterThanOrEqual(2);
-        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
-    }
+    await expect(search).toBeFocused();
     const viewport = drawer.locator(".vq-requirement-links .table-scroll");
     await expect.poll(() => viewport.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
     const unlink = cases.locator("tbody tr td:last-child").getByRole("button", { name: "Unlink case version" });
@@ -396,7 +524,7 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     await confirm.getByRole("button", { name: "Unlink", exact: true }).click();
     await page.getByRole("button", { name: "OK", exact: true }).click();
     await expect(cases).toContainText("No data");
-    await expect(download).toBeDisabled();
+    await expect(toolbar.locator(".vq-data-table-download")).toHaveCount(0);
     expect(deletes).toBe(1);
     await expect.poll(() => listReads).toBeGreaterThan(readsBeforeUnlink);
     await drawer.getByRole("button", { name: "Design tests with Agent" }).click();
@@ -424,6 +552,7 @@ for (const format of ["Markdown", "Excel", "multiple files"]) {
     const firstLine = multiple ? 2 : 25001;
     test(`links a published case in a dialog and refreshes the open drawer (${format})`, async ({ page }) => {
         await consoleFixture(page, excel ? "zh" : "en");
+        if (multiple) await page.addInitScript(() => localStorage.setItem("veriq.theme", "dark"));
         const root = `/api/v1/workspaces/${workspace.id}`;
         const documentId = "11111111-2222-4333-8444-555555555561";
         const detail = `${root}/requirement-documents/${documentId}`;
@@ -443,7 +572,7 @@ for (const format of ["Markdown", "Excel", "multiple files"]) {
         const lines = multiple
             ? [
                   { line: 2, text: `a.md line:1  ${longText}` },
-                  { line: 3, text: "a.md#b.md line:1  Seven days" },
+                  { line: 103, text: "a.md#b.md line:1  Seven days" },
               ]
             : Array.from({ length: 40 }, (_, i) => ({ line: firstLine + i, text: longText }));
         const source = excel ? { worksheets: [{ sheet: "Rules", rows: [{ B2: longText }] }] } : { lines };
@@ -509,11 +638,28 @@ for (const format of ["Markdown", "Excel", "multiple files"]) {
         await expect(summary).toHaveCSS("font-weight", "600");
         await expect(hint).toBeVisible();
         await expect(hint).toContainText(excel ? "工作表名称和单元格地址" : "line number in the original");
-        await summary.click();
+        await expect(summary.locator("..")).toHaveAttribute("open", "");
         const preview = dialog.locator(".vq-requirement-source .monaco-editor");
         const line = preview.locator(".view-line").nth(excel ? 1 : 0);
-        await expect(line).toHaveText(excel ? `B2  ${longText}` : `${firstLine}  ${lines[0].text}`, { timeout: 15000 });
-        if (multiple) await expect(preview.locator(".view-line").nth(1)).toHaveText("3  a.md#b.md line:1  Seven days");
+        const content = excel ? `B2  ${longText}` : lines[0].text;
+        await expect(line).toHaveText(content, { timeout: 15000 });
+
+        if (!excel) await expect(preview.locator(".line-numbers").first()).toHaveText(String(firstLine));
+        if (multiple) {
+            const second = preview.locator(".view-line").nth(1);
+            await expect(second).toHaveText(lines[1].text);
+            await expect(preview.locator(".line-numbers").nth(1)).toHaveText("103");
+            expect((await second.boundingBox())?.x).toBe((await line.boundingBox())?.x);
+            await second.dblclick({ position: { x: 60, y: 8 } });
+            const copied = await preview.evaluate(() => {
+                const clipboardData = new DataTransfer();
+                document.activeElement?.dispatchEvent(
+                    new ClipboardEvent("copy", { clipboardData, bubbles: true, cancelable: true }),
+                );
+                return clipboardData.getData("text/plain");
+            });
+            expect(copied).toBe(lines[1].text);
+        }
         await expect(hint).toBeVisible();
         expect(
             await hint.evaluate((element) => {
@@ -522,16 +668,24 @@ for (const format of ["Markdown", "Excel", "multiple files"]) {
                 return range.getClientRects().length;
             }),
         ).toBe(1);
-        const bounds = await preview.evaluate((element) => ({
-            height: element.clientHeight,
-            limit: Math.min(innerHeight / 4, 16 * parseFloat(getComputedStyle(document.documentElement).fontSize)),
-        }));
-        expect(bounds.height).toBeLessThanOrEqual(bounds.limit);
-        if (excel || multiple) expect(bounds.height).toBeLessThan(100);
-        else expect(bounds.height).toBeGreaterThanOrEqual(bounds.limit - 3);
+        const bounds = await dialog.evaluate((element) => element.getBoundingClientRect().toJSON());
+        expect(bounds.width).toBe(800);
+        expect(bounds.height).toBe(480);
+        expect(await preview.evaluate((element) => element.clientHeight)).toBeGreaterThan(150);
+        const locationInput = excel ? dialog.getByRole("textbox", { name: "工作表" }) : dialog.getByRole("spinbutton");
+        const versionBox = picker.locator("..");
+        expect((await locationInput.boundingBox())?.y).toBeCloseTo((await versionBox.boundingBox())?.y ?? 0, 0);
+        expect(await dialog.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+        await summary.press("Space");
+        await expect(preview).toBeHidden();
+        await summary.click();
+        await expect(line).toHaveText(content);
         const lineLeft = () => line.evaluate((element) => element.getBoundingClientRect().left);
         const before = await lineLeft();
-        await preview.hover();
+        await line.hover({ position: { x: 150, y: 6 } });
+        await expect(
+            preview.locator(".monaco-scrollable-element:has(> .lines-content) > .scrollbar.horizontal .slider"),
+        ).toBeVisible();
         await page.mouse.wheel(300, 0);
         await expect.poll(lineLeft).toBeLessThan(before);
         await line.click({ position: { x: 150, y: 6 } });
@@ -564,26 +718,11 @@ for (const format of ["Markdown", "Excel", "multiple files"]) {
 }
 
 for (const zh of [false, true]) {
-    test(`filters requirements from the standard menu and identifies submitters by UUID (${zh ? "zh" : "en"})`, async ({
+    test(`filters requirements from the standard menu by parsing status only (${zh ? "zh" : "en"})`, async ({
         page,
     }) => {
         await consoleFixture(page, zh ? "zh" : "en");
         const root = `/api/v1/workspaces/${workspace.id}`;
-        const name = zh ? "李明" : "Morgan";
-        const members = [0, 1].map((index) => ({
-            userId: `11111111-2222-4333-8444-55555555555${index}`,
-            displayName: name,
-            email: `member${index}@example.test`,
-        }));
-        let term: string | null = null;
-        await page.route(`**${root}/members**`, (route) => {
-            const params = new URL(route.request().url()).searchParams;
-            term = params.get("q");
-            const number = Number(params.get("page") || "1");
-            return route.fulfill({
-                json: { ...pageData([members[number - 1]]), page: number, total: 2, totalPages: 2 },
-            });
-        });
         let query = new URLSearchParams();
         await page.route(`**${root}/requirement-documents**`, (route) => {
             query = new URL(route.request().url()).searchParams;
@@ -609,33 +748,13 @@ for (const zh of [false, true]) {
         await expect.poll(() => query.get("parseStatuses")?.split(",").sort()).toEqual(["FAILED", "PENDING"]);
         await expect(status.locator(".vq-table-filter-count")).toHaveText("2");
         await page.keyboard.press("Escape");
-        const submitters = page.getByRole("menuitem", {
-            name: zh ? "需求提报人" : "Requirement submitter",
-            exact: true,
-        });
-        await submitters.hover();
-        const memberSearch = page.getByRole("searchbox", { name: zh ? "搜索工作区成员" : "Search workspace members" });
-        await memberSearch.fill(name);
-        await expect.poll(() => term).toBe(name);
-        await page.getByRole("menuitem", { name: zh ? "加载更多" : "Load more", exact: true }).click();
-        const options = page.getByRole("menuitemcheckbox", { name, exact: true });
-        await expect(options).toHaveText([name, name]);
-        await options.nth(1).hover();
-        await expect(page.getByRole("tooltip")).toHaveText(members[1].userId);
-        await options.nth(1).click();
-        await expect.poll(() => query.get("submitterIds")).toBe(members[1].userId);
-        await page.keyboard.press("ArrowUp");
-        await expect(options.first()).toBeFocused();
-        await expect(page.getByRole("tooltip")).toHaveText(members[0].userId);
-        await page.keyboard.press("Space");
-        await expect
-            .poll(() => query.get("submitterIds")?.split(",").sort())
-            .toEqual(members.map(({ userId }) => userId));
+        const submitter = zh ? "需求提报人" : "Requirement submitter";
+        await expect(page.getByRole("menuitem", { name: submitter, exact: true })).toHaveCount(0);
+        expect(query.has("submitterIds")).toBe(false);
         expect(query.get("q")).toBe("refund");
         expect(query.get("page")).toBe("1");
-        await expect(submitters.locator(".vq-table-filter-count")).toHaveText("2");
         await page.keyboard.press("Escape");
-        await page.keyboard.press("Escape");
+        await expect(page.getByRole("columnheader", { name: submitter, exact: true })).toBeVisible();
         await expect(open).toBeFocused();
         await page.getByRole("button", { name: zh ? "查看全部" : "All", exact: true }).click();
         await expect(search).toHaveValue("");

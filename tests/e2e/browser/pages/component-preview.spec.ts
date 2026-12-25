@@ -307,8 +307,8 @@ test("preview text, controls, and portaled dialogs use the same typography", asy
     }
     const search = page.getByRole("searchbox", { name: "Search examples" });
     await expect(search.locator("..")).toHaveCSS("height", "36px");
-    await expect(search.locator("..")).toHaveCSS("padding-left", "5px");
-    await expect(search.locator("..")).toHaveCSS("padding-right", "5px");
+    await expect(search.locator("..")).toHaveCSS("padding-left", "12px");
+    await expect(search.locator("..")).toHaveCSS("padding-right", "12px");
     await selectSection(page, "controls");
     await page.getByRole("tab", { name: "Searchable combobox" }).click();
     await expect(combobox).toHaveCSS("font-size", "12px");
@@ -317,8 +317,8 @@ test("preview text, controls, and portaled dialogs use the same typography", asy
     for (const control of [combobox.locator(".."), select]) {
         if (control === select) await page.getByRole("tab", { name: "Select", exact: true }).click();
         await expect(control).toHaveCSS("height", "36px");
-        await expect(control).toHaveCSS("padding-left", "5px");
-        await expect(control).toHaveCSS("padding-right", "5px");
+        await expect(control).toHaveCSS("padding-left", "12px");
+        await expect(control).toHaveCSS("padding-right", "12px");
     }
     await selectSection(page, "tables");
     await page.getByRole("tab", { name: "Details table", exact: true }).click();
@@ -534,21 +534,24 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     const opener = page.getByRole("button", { name: "Open drawer", exact: true });
     await opener.click();
     const drawer = page.getByRole("dialog", { name: "Drawer preview", exact: true });
-    await expect(drawer).toHaveCSS("width", "375px");
+    await expect(drawer).toHaveCSS("width", "425px");
     await expect(drawer).toBeFocused();
     const draft = drawer.getByRole("textbox", { name: "Draft note" });
+    const clear = drawer.getByRole("button", { name: "Clear draft", exact: true });
+    await expect(clear).toBeDisabled();
     expect((await draft.boundingBox())?.height).toBeGreaterThan(36);
     await expect(draft).toHaveCSS("resize", "vertical");
     await draft.fill("Preserve this note\nIncluding the second line");
     await resizeDrawer(drawer, "wide");
     await resizeDrawer(drawer, "narrow");
-    await expect(drawer).toHaveCSS("width", "375px");
+    await expect(drawer).toHaveCSS("width", "425px");
     await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
     await selectSection(page, "dialogs");
     await selectSection(page, "drawers");
     await opener.click();
+    await expect(drawer).toHaveCSS("width", "425px");
     await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
     await page.goBack();
     await expect(drawer).toBeHidden();
@@ -557,6 +560,18 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expect(drawer).toBeHidden();
     await opener.click();
     await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
+    await clear.click();
+    const clearDialog = page.getByRole("dialog", { name: "Clear draft", exact: true });
+    await expect(clearDialog).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(clear).toBeFocused();
+    await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
+    await clear.press("Enter");
+    await clearDialog.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(clearDialog).toBeHidden();
+    await expect(draft).toHaveValue("");
+    await expect(clear).toBeDisabled();
+    await expect(draft).toBeFocused();
 });
 
 for (const theme of ["light", "dark"]) {
@@ -721,21 +736,28 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await expect(page.getByText("Last action: Icon action", { exact: true })).toHaveCount(0);
 });
 
-test("text actions share dimensions across menus and the Agent composer", async ({ page }) => {
-    for (const [id, selectors] of [
-        ["VQ-C196", [".vq-btn"]],
-        ["VQ-C059", [".vq-agent-attach-labeled", ".vq-agent-send"]],
-    ] as const) {
-        await page.goto(`/component-preview#${id}`);
-        const samples = [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))];
-        for (const sample of samples) {
-            for (const selector of selectors) {
-                const action = sample.locator(`[data-number="${id}"] ${selector}`);
-                await expect(action).toBeVisible();
-                await expect(action).toHaveCSS("height", "36px");
-                await expect(action).toHaveCSS("padding-left", "12px");
-                await expect(action).toHaveCSS("padding-right", "12px");
-            }
+test("menu text actions share dimensions", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C196");
+    for (const sample of [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))]) {
+        const action = sample.locator('[data-number="VQ-C196"] .vq-btn');
+        await expect(action).toBeVisible();
+        await expect(action).toHaveCSS("height", "36px");
+        await expect(action).toHaveCSS("padding-left", "12px");
+        await expect(action).toHaveCSS("padding-right", "12px");
+    }
+});
+
+test("Agent composer uses icon controls in both themes and languages", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C059");
+    for (const sample of [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))]) {
+        const controls = sample.locator('[data-number="VQ-C059"] .vq-agent-composer-footer button');
+        await expect(controls).toHaveCount(3);
+        for (const action of await controls.all()) {
+            await expect(action).toHaveAccessibleName(/.+/);
+            await expect(action).toHaveText("");
+            await expect(action.locator("svg")).toBeVisible();
+            await expect(action).toHaveCSS("width", "36px");
+            await expect(action).toHaveCSS("height", "36px");
         }
     }
 });
@@ -1042,7 +1064,10 @@ test("desktop controls only update samples and never contact the host", async ({
     await page.getByRole("button", { name: "Sign in with browser" }).click();
     await expect(page.getByText(/No external applications/)).toHaveCount(0);
     await page.getByRole("tab", { name: "Language selector" }).click();
-    await page.getByRole("combobox").selectOption("zh");
+    const language = page.getByRole("region", { name: "English · Light" }).getByRole("button", { name: "Language" });
+    await language.click();
+    await page.getByRole("menuitemradio", { name: "Simplified Chinese" }).click();
+    await expect(language).toHaveText("Simplified Chinese");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await nav.getByRole("link", { name: "Desktop settings" }).click();
     await page.getByRole("button", { name: "Diagnostics", exact: true }).click();

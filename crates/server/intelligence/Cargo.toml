@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+veriq-settings = { version = "=0.1.0", path = "../settings" }
 hex.workspace = true
 reqwest.workspace = true
 serde.workspace = true

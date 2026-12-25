@@ -19,7 +19,7 @@ async fn inspect(
     store: &str,
 ) -> anyhow::Result<Plan> {
     let row=query("SELECT a.id,a.workspace_id,a.evidence,c.created_at<=UTC_TIMESTAMP(6)-INTERVAL ? DAY AS aged
-        FROM attempts a JOIN completion_receipts c ON c.attempt_id=a.id AND c.workspace_id=a.workspace_id
+        FROM veriq_attempts a JOIN veriq_completion_receipts c ON c.attempt_id=a.id AND c.workspace_id=a.workspace_id
         WHERE a.public_id=? AND c.public_id=? AND a.deleted=0 AND c.deleted=0
         AND a.phase='CLOSED' AND a.capacity='RELEASED' FOR UPDATE")
         .bind(days).bind(aid).bind(receipt).fetch_one(&mut *db).await?;
@@ -37,9 +37,9 @@ async fn inspect(
     // Writers of a new defect/retest take a shared lock on this same attempt
     // and refuse the transition once this transaction has marked it retiring.
     let pinned: i64 = query_scalar(
-        "SELECT CAST(EXISTS(SELECT 1 FROM defects WHERE attempt_id=? AND deleted=0)
-        OR EXISTS(SELECT 1 FROM retests WHERE attempt_id=? AND deleted=0)
-        OR EXISTS(SELECT 1 FROM uploads WHERE attempt_id=? AND sealed=0 AND deleted=0) AS SIGNED)",
+        "SELECT CAST(EXISTS(SELECT 1 FROM veriq_defects WHERE attempt_id=? AND deleted=0)
+        OR EXISTS(SELECT 1 FROM veriq_retests WHERE attempt_id=? AND deleted=0)
+        OR EXISTS(SELECT 1 FROM veriq_uploads WHERE attempt_id=? AND sealed=0 AND deleted=0) AS SIGNED)",
     )
     .bind(attempt)
     .bind(attempt)
@@ -48,7 +48,7 @@ async fn inspect(
     .await?;
     ensure!(pinned == 0, "Evidence is referenced or in transit");
     let keys: Vec<(String, i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT object_key,size_bytes,digest FROM artifacts
+        "SELECT object_key,size_bytes,digest FROM veriq_artifacts
         WHERE workspace_id=? AND attempt_id=? AND deleted=? ORDER BY id FOR UPDATE",
     )
     .bind(workspace)
@@ -62,7 +62,7 @@ async fn inspect(
             *key == format!("{workspace}/{aid}/{}", hex::encode(sha)),
             "Unexpected object ownership"
         );
-        let other=query("SELECT id FROM artifacts WHERE object_key=? AND attempt_id<>? AND deleted=0 LIMIT 1 FOR SHARE")
+        let other=query("SELECT id FROM veriq_artifacts WHERE object_key=? AND attempt_id<>? AND deleted=0 LIMIT 1 FOR SHARE")
             .bind(key).bind(attempt).fetch_optional(&mut *db).await?;
         ensure!(other.is_none(), "Object is shared");
     }
@@ -72,7 +72,7 @@ async fn inspect(
     if state != "ACKNOWLEDGED" {
         ensure!(
             query(
-                "SELECT id FROM audit_events WHERE workspace_id=? AND operation='evidence.retiring'
+                "SELECT id FROM veriq_audit_events WHERE workspace_id=? AND operation='evidence.retiring'
             AND target=? AND request_key=? AND deleted=0 FOR SHARE"
             )
             .bind(workspace)
@@ -152,7 +152,7 @@ pub async fn retire_evidence(
         let fresh = inspect(&mut tx, aid, receipt, days, &store).await?;
         ensure!(fresh.fingerprint == plan.fingerprint, "Evidence changed");
         if fresh.state == "ACKNOWLEDGED" {
-            query("UPDATE attempts SET evidence='RETIRING' WHERE id=?")
+            query("UPDATE veriq_attempts SET evidence='RETIRING' WHERE id=?")
                 .bind(plan.attempt)
                 .execute(&mut *tx)
                 .await?;
@@ -178,11 +178,11 @@ pub async fn retire_evidence(
         "Retirement intent changed"
     );
     if current.state == "RETIRING" {
-        query("UPDATE artifacts SET deleted=1 WHERE attempt_id=? AND deleted=0")
+        query("UPDATE veriq_artifacts SET deleted=1 WHERE attempt_id=? AND deleted=0")
             .bind(plan.attempt)
             .execute(&mut *tx)
             .await?;
-        query("UPDATE attempts SET evidence='RETIRED' WHERE id=?")
+        query("UPDATE veriq_attempts SET evidence='RETIRED' WHERE id=?")
             .bind(plan.attempt)
             .execute(&mut *tx)
             .await?;

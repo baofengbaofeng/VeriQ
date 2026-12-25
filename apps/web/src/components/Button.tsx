@@ -23,6 +23,15 @@ export function ButtonPath({ pending, d }: { pending: boolean; d?: string }) {
     );
 }
 
+/** Use the button's gap for spacing so the plus stays independent of the label font. */
+export function AddIcon() {
+    return (
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <ButtonPath pending={false} d="M8 3v10M3 8h10" />
+        </svg>
+    );
+}
+
 /** Text-only actions retain the localized label for sizing and the accessible name. */
 export function ButtonLabel({ pending, children }: { pending: boolean; children: ReactNode }) {
     if (!pending) return <>{children}</>;

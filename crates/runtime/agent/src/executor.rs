@@ -217,11 +217,12 @@ pub async fn execute(
                 chunk.clear();
                 output.set_limit(65536);
                 if event["type"]=="STOPPED"{reading=false;continue}
-                ensure!(event["type"]=="DATASET_REQUEST"&&transfers.is_empty(),"unexpected dataset request");
+                let file=event["type"]=="FILE_REQUEST";
+                ensure!((file||event["type"]=="DATASET_REQUEST")&&transfers.is_empty(),"unexpected dataset request");
                 let request=event["id"].clone();
-                let body=json!({"requestId":request,"versionId":event["version"],"parameters":event["parameters"],"leaseToken":a.lease_token,"sessionEpoch":rt.epoch,"fencingToken":a.fencing_token});
+                let body=if file {json!({"versionId":event["version"],"part":event["part"],"leaseToken":a.lease_token,"sessionEpoch":rt.epoch,"fencingToken":a.fencing_token})} else {json!({"requestId":request,"versionId":event["version"],"parameters":event["parameters"],"leaseToken":a.lease_token,"sessionEpoch":rt.epoch,"fencingToken":a.fencing_token})};
                 let api=rt.api.clone();
-                transfers.spawn(async move{(request,api.dataset(id,body,deadline).await)});
+                transfers.spawn(async move{(request,api.input(id,body,deadline).await)});
                 continue;
             }
             Some(reply)=transfers.join_next(),if !transfers.is_empty() && boot_ms()<renew_at=>{
@@ -406,7 +407,7 @@ pub async fn settle(rt: Runtime, record: Record, mut a: Assignment) -> Result<()
             rt.db.release_slot(a.attempt_id).await?;
             let manifest =
                 crate::uploads::manifest(&rt, &a, &dir, &files, sequence, &terminal).await?;
-            sqlx::query("UPDATE attempt_journal SET manifest=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?").bind(manifest.to_string()).bind(a.attempt_id.to_string()).execute(&rt.db.0).await?;
+            sqlx::query("UPDATE veriq_attempt_journal SET manifest=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?").bind(manifest.to_string()).bind(a.attempt_id.to_string()).execute(&rt.db.0).await?;
             manifest
         };
         rt.api

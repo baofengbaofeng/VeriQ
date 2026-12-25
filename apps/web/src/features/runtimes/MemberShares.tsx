@@ -184,7 +184,7 @@ function MemberGrantTable({
                     >
                         <thead>
                             <tr>
-                                <th scope="col" className="vq-runtime-member-selection">
+                                <th scope="col" className="vq-table-selection-column">
                                     <Checkbox
                                         ref={(input) => {
                                             if (input) input.indeterminate = partlyChecked;
@@ -225,7 +225,7 @@ function MemberGrantTable({
                                 const remove = tx("Remove {{name}} from sharing", { name: displayName });
                                 return (
                                     <tr key={userId}>
-                                        <td className="vq-runtime-member-selection">
+                                        <td className="vq-table-selection-column">
                                             <Checkbox
                                                 aria-label={tx("Share with {{name}}", { name: displayName })}
                                                 checked={checked}

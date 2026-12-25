@@ -113,7 +113,7 @@ pub(super) async fn handle(
     checked(a.owner, FORBIDDEN)?;
     checked(r.query.is_empty(), INVALID)?;
     let current = query(
-        "SELECT version,roles,deleted FROM workspace_role_policies WHERE workspace_id=? FOR SHARE",
+        "SELECT version,roles,deleted FROM veriq_workspace_role_policies WHERE workspace_id=? FOR SHARE",
     )
     .bind(a.w)
     .fetch_optional(&mut *db)
@@ -136,7 +136,7 @@ pub(super) async fn handle(
         version += 1;
         let encoded = json!(&change.roles);
         query(
-            "INSERT INTO workspace_role_policies(workspace_id,version,roles,created_by,updated_by)
+            "INSERT INTO veriq_workspace_role_policies(workspace_id,version,roles,created_by,updated_by)
               VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE version=?,roles=?,updated_by=?",
         )
         .bind(a.w)
@@ -154,7 +154,7 @@ pub(super) async fn handle(
                 // Restoring a previous matrix must not revive pending invitations,
                 // password links, MCP grants or already reviewed proposals.
                 query(
-                    "UPDATE memberships SET revision=revision+1,updated_by=?
+                    "UPDATE veriq_memberships SET revision=revision+1,updated_by=?
                     WHERE workspace_id=? AND role=? AND deleted=0",
                 )
                 .bind(a.uid)

@@ -2,9 +2,9 @@ import { Checkbox } from "@veriq/ui";
 import type { StepPhase } from "../../../shared/recording-draft.js";
 import { SourceControls, useSourcePage } from "./source-choices";
 import { ChoiceControls, useWorkingChoices } from "./working-choices";
-import { RecordingStepConfiguration, type RecordingVersionOption } from "@veriq/web/desktop";
+import { Button, useAppLocale, RecordingStepConfiguration, type RecordingVersionOption } from "@veriq/web/desktop";
 import type { LocatorV1 } from "@veriq/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
     editRecordingStep,
     editorStep,
@@ -14,12 +14,12 @@ import {
     type DraftStep,
 } from "./draft-model";
 
-const phases: Record<StepPhase, string> = {
-    prepare: "准备 / Prepare",
-    steps: "操作 / Actions",
-    SUCCESS: "成功后清理 / Cleanup after success",
-    FAILURE: "失败后清理 / Cleanup after failure",
-    CANCELLED: "取消后清理 / Cleanup after cancellation",
+const phases: Record<StepPhase, readonly [string, string]> = {
+    prepare: ["准备", "Prepare"],
+    steps: ["操作", "Actions"],
+    SUCCESS: ["成功后清理", "Cleanup after success"],
+    FAILURE: ["失败后清理", "Cleanup after failure"],
+    CANCELLED: ["取消后清理", "Cleanup after cancellation"],
 };
 
 interface StepListProps {
@@ -35,16 +35,22 @@ interface StepListProps {
 }
 
 export function PagedRecordingStepList(props: StepListProps) {
+    const { language } = useAppLocale();
     const page = useWorkingChoices(
         useMemo(
             () =>
                 props.steps.map((entry, index) => ({
                     id: entry.step.id,
-                    label: [index + 1, entry.step.action, entry.note, entry.disabled ? "disabled" : ""]
+                    label: [
+                        index + 1,
+                        entry.step.action,
+                        entry.note,
+                        entry.disabled ? (language === "zh" ? "已停用" : "disabled") : "",
+                    ]
                         .filter(Boolean)
                         .join(" "),
                 })),
-            [props.steps],
+            [props.steps, language],
         ),
         props.steps.length > 0,
     );
@@ -62,7 +68,9 @@ export function PagedRecordingStepList(props: StepListProps) {
     return (
         <>
             <RecordingStepList {...props} visibleIds={page.view.rows.map((row) => row.id)} />
-            {props.steps.length > 0 && <ChoiceControls state={page} label={phases[props.phase]} />}
+            {props.steps.length > 0 && (
+                <ChoiceControls state={page} label={phases[props.phase][language === "zh" ? 0 : 1]} />
+            )}
         </>
     );
 }
@@ -79,6 +87,7 @@ export function RecordingStepList({
     revealStepId,
     visibleIds,
 }: StepListProps & { visibleIds: readonly string[] }) {
+    const { language } = useAppLocale();
     const [opened, setOpened] = useState<Record<string, boolean>>({});
     const targets = useWorkingChoices(
         useMemo(() => catalog?.document.elements.map(({ key: id }) => ({ id, label: id })) ?? [], [catalog]),
@@ -92,11 +101,24 @@ export function RecordingStepList({
     function replace(id: string, updateItem: (item: DraftStep) => DraftStep) {
         update(steps.map((item) => (item.step.id === id ? updateItem(item) : item)));
     }
+    const heading = useId();
     return (
-        <fieldset>
-            <legend>{phases[phase]}</legend>
+        <section className="recording-phase" aria-labelledby={heading}>
+            <div className="recording-phase-header">
+                <h3 id={heading}>{phases[phase][language === "zh" ? 0 : 1]}</h3>
+                <Button
+                    tone="secondary"
+                    type="button"
+                    disabled={steps.length >= 500}
+                    onClick={() =>
+                        update([...steps, { step: { id: `step_${crypto.randomUUID()}`, action: "goto", path: "/" } }])
+                    }
+                >
+                    {language === "zh" ? "添加步骤" : "Add step"}
+                </Button>
+            </div>
             {catalog && steps.some((item) => requiresTarget(item.step)) && (
-                <ChoiceControls state={targets} label="目录元素 / Catalog elements" />
+                <ChoiceControls state={targets} label={language === "zh" ? "目录元素" : "Catalog elements"} />
             )}
             {visibleIds.map((id) => {
                 const index = steps.findIndex((entry) => entry.step.id === id);
@@ -119,8 +141,9 @@ export function RecordingStepList({
                     >
                         <summary>
                             {index + 1}. {step.action}
-                            {missingFillValue(step) && " · 待补业务值 / Business value required"}
-                            {item.disabled ? " · disabled" : ""}
+                            {missingFillValue(step) &&
+                                (language === "zh" ? " · 待补业务值" : " · Business value required")}
+                            {item.disabled ? (language === "zh" ? " · 已停用" : " · disabled") : ""}
                             {item.note ? ` · ${item.note}` : ""}
                         </summary>
                         <label>
@@ -130,10 +153,10 @@ export function RecordingStepList({
                                     replace(step.id, (current) => ({ ...current, disabled: !event.target.checked }))
                                 }
                             />
-                            启用 / Enabled
+                            {language === "zh" ? "启用" : "Enabled"}
                         </label>
                         <label>
-                            备注 / Note
+                            {language === "zh" ? "备注" : "Note"}
                             <input
                                 maxLength={160}
                                 value={item.note ?? ""}
@@ -144,7 +167,7 @@ export function RecordingStepList({
                         </label>
                         {requiresTarget(step) && (
                             <label>
-                                确认目录元素 / Confirm catalog element
+                                {language === "zh" ? "确认目录元素" : "Confirm catalog element"}
                                 <select
                                     value={target?.catalogVersionId === catalog?.versionId ? (target?.key ?? "") : ""}
                                     onChange={(event) => {
@@ -157,7 +180,9 @@ export function RecordingStepList({
                                         });
                                     }}
                                 >
-                                    <option value="">从唯一候选匹配 / Match unique recorded locator</option>
+                                    <option value="">
+                                        {language === "zh" ? "从唯一候选匹配" : "Match unique recorded locator"}
+                                    </option>
                                     {target?.key &&
                                         target.catalogVersionId === catalog?.versionId &&
                                         !targets.view.rows.some((row) => row.id === target.key) && (
@@ -188,14 +213,16 @@ export function RecordingStepList({
                         )}
                         <div className="header-actions">
                             {missingFillValue(step) && (
-                                <button
+                                <Button
+                                    tone="secondary"
                                     type="button"
                                     onClick={() => replace(step.id, (current) => ({ ...current, step: editable }))}
                                 >
-                                    将业务值设为空字符串 / Use empty string
-                                </button>
+                                    {language === "zh" ? "将业务值设为空字符串" : "Use empty string"}
+                                </Button>
                             )}
-                            <button
+                            <Button
+                                tone="secondary"
                                 type="button"
                                 disabled={index === 0}
                                 onClick={() => {
@@ -204,9 +231,10 @@ export function RecordingStepList({
                                     update(reordered);
                                 }}
                             >
-                                上移 / Move up
-                            </button>
-                            <button
+                                {language === "zh" ? "上移" : "Move up"}
+                            </Button>
+                            <Button
+                                tone="secondary"
                                 type="button"
                                 disabled={index === steps.length - 1}
                                 onClick={() => {
@@ -216,28 +244,20 @@ export function RecordingStepList({
                                     update(reordered);
                                 }}
                             >
-                                下移 / Move down
-                            </button>
-                            <button
+                                {language === "zh" ? "下移" : "Move down"}
+                            </Button>
+                            <Button
+                                tone="danger"
                                 type="button"
                                 onClick={() => update(steps.filter(({ step: candidate }) => candidate.id !== step.id))}
                             >
-                                移除 / Remove
-                            </button>
+                                {language === "zh" ? "移除" : "Remove"}
+                            </Button>
                         </div>
                     </details>
                 );
             })}
-            <button
-                type="button"
-                disabled={steps.length >= 500}
-                onClick={() =>
-                    update([...steps, { step: { id: `step_${crypto.randomUUID()}`, action: "goto", path: "/" } }])
-                }
-            >
-                添加步骤 / Add step
-            </button>
-        </fieldset>
+        </section>
     );
 }
 
@@ -258,6 +278,7 @@ function StepOptions({
     propose: (locator: LocatorV1) => void;
     onChange: (value: ReturnType<typeof editorStep>) => void;
 }) {
+    const { language } = useAppLocale();
     const step = editorStep(item.step),
         selector = { phase, stepId: step.id };
     const binds = ["fill", "press", "selectOption"].includes(step.action);
@@ -275,26 +296,27 @@ function StepOptions({
     const locators = useSourcePage({ ...selector, field: "stepLocators" }, undefined, !!item.recording);
     const ids = (page: typeof pages) => page.data?.items.map((row) => row.id) ?? [];
     return (
-        <>
+        <div className="recording-step-fields">
             {item.recording && (
                 <>
                     {(locators.data?.items ?? []).map((row) => (
                         <p key={row.id}>
                             {row.label}
                             {!row.disabled && (
-                                <button
+                                <Button
+                                    tone="secondary"
                                     type="button"
                                     onClick={() => {
                                         const candidate = item.recording?.candidates[Number(row.id)];
                                         if (candidate) propose(candidate.locator);
                                     }}
                                 >
-                                    加入目录草稿 / Add to catalog draft
-                                </button>
+                                    {language === "zh" ? "加入目录草稿" : "Add to catalog draft"}
+                                </Button>
                             )}
                         </p>
                     ))}
-                    <SourceControls page={locators} label="步骤定位候选 / Step locators" />
+                    <SourceControls page={locators} label={language === "zh" ? "步骤定位候选" : "Step locators"} />
                 </>
             )}
             <RecordingStepConfiguration
@@ -310,12 +332,21 @@ function StepOptions({
                 }}
                 onChange={onChange}
             />
-            {binds && <SourceControls page={bindings} label="冻结字段 / Frozen fields" />}
-            <SourceControls page={pages} label="动作与前置断言页面 / Action and before-assertion pages" />
-            <SourceControls page={afterPages} label="后置断言页面 / After-assertion pages" />
-            {needsRequests && <SourceControls page={requests} label="请求观测来源 / Request sources" />}
-            {needsResponses && <SourceControls page={responses} label="响应观测来源 / Response sources" />}
-            {needsSources && <SourceControls page={sources} label="网络观测来源 / Network sources" />}
-        </>
+            {binds && <SourceControls page={bindings} label={language === "zh" ? "冻结字段" : "Frozen fields"} />}
+            <SourceControls
+                page={pages}
+                label={language === "zh" ? "动作与前置断言页面" : "Action and before-assertion pages"}
+            />
+            <SourceControls page={afterPages} label={language === "zh" ? "后置断言页面" : "After-assertion pages"} />
+            {needsRequests && (
+                <SourceControls page={requests} label={language === "zh" ? "请求观测来源" : "Request sources"} />
+            )}
+            {needsResponses && (
+                <SourceControls page={responses} label={language === "zh" ? "响应观测来源" : "Response sources"} />
+            )}
+            {needsSources && (
+                <SourceControls page={sources} label={language === "zh" ? "网络观测来源" : "Network sources"} />
+            )}
+        </div>
     );
 }

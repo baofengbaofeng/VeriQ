@@ -45,7 +45,7 @@ struct History {
 use collection::{envelope, order, pagination, selection};
 fn summary(where_clause: &str) -> String {
     format!("SELECT r.id,r.public_id,r.created_at,r.digest,w.public_id AS workspace,
-        (SELECT state FROM run_archives z WHERE z.workspace_id=r.workspace_id AND z.run_id=r.id) AS archive_state,
+        (SELECT state FROM veriq_run_archives z WHERE z.workspace_id=r.workspace_id AND z.run_id=r.id) AS archive_state,
         'CONNECTED_LOCAL' AS source,{STATE} AS state,
         IF(MAX(j.debug)=1,'DEBUG',IF(MAX(d.id) IS NOT NULL,'HTTP_TRIGGER','MANUAL')) AS trigger_kind,
         COUNT(*) AS total,COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) AS done,
@@ -53,8 +53,8 @@ fn summary(where_clause: &str) -> String {
         COUNT(IF(j.state='CLOSED' AND j.fence>1 AND a.outcome='PASSED',1,NULL)) AS retry_pass,
         COUNT(IF(j.state='CLOSED' AND a.outcome='ERROR',1,NULL)) AS errors,
         {OUTCOME} AS result {FINAL_ATTEMPTS}
-        JOIN runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN workspaces w ON w.id=r.workspace_id
-        LEFT JOIN execution_delegations d ON d.workspace_id=r.workspace_id AND d.run_id=r.id
+        JOIN veriq_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN veriq_workspaces w ON w.id=r.workspace_id
+        LEFT JOIN veriq_execution_delegations d ON d.workspace_id=r.workspace_id AND d.run_id=r.id
         WHERE r.workspace_id=? AND r.deleted=0 AND j.deleted=0 {where_clause}
         GROUP BY w.public_id,r.id,t.cancelled")
 }
@@ -83,7 +83,7 @@ fn gate(outcome: Option<&str>) -> Value {
         other => json!({"passed":false,"reasons":[other.unwrap_or("PENDING")]}),
     }
 }
-async fn header_view(db: &mut Db, w: i64, rid: &str) -> Result<(i64, Value)> {
+pub(super) async fn header_view(db: &mut Db, w: i64, rid: &str) -> Result<(i64, Value)> {
     let row = query(&summary("AND r.public_id=?"))
         .bind(w)
         .bind(rid)
@@ -231,13 +231,13 @@ impl Case {
 async fn overview(db: &mut Db, w: i64, run: i64) -> Result<Vec<Case>> {
     let rows=query(&format!("SELECT j.id,j.public_id,j.created_at,j.fence,j.matrix_index,COALESCE(p.public_id,tr.public_id) AS version,COALESCE(p.title,tr.title) AS title,
         {STATE} AS state,{OUTCOME} AS result,
-        (SELECT x.outcome FROM attempts x WHERE x.job_id=j.id AND x.fence=1) AS first_result,
-        (SELECT GROUP_CONCAT(DISTINCT x.outcome ORDER BY x.outcome) FROM attempts x WHERE x.job_id=j.id AND x.outcome IN ('FAILED','ERROR','INCOMPLETE')) AS codes,
+        (SELECT x.outcome FROM veriq_attempts x WHERE x.job_id=j.id AND x.fence=1) AS first_result,
+        (SELECT GROUP_CONCAT(DISTINCT x.outcome ORDER BY x.outcome) FROM veriq_attempts x WHERE x.job_id=j.id AND x.outcome IN ('FAILED','ERROR','INCOMPLETE')) AS codes,
         JSON_OBJECT('matrixIndex',j.matrix_index,'debug',j.debug,'suiteEntryIndex',IF(b.id IS NULL,NULL,CAST(j.payload->>'$.execution.suiteEntryIndex' AS SIGNED)),
         'rowKey',IF(b.id IS NULL,NULL,j.payload->>'$.execution.dataRow.key'),'roleKey',IF(b.id IS NULL,NULL,j.payload->>'$.execution.roleKey'),
         'browser',IF(b.id IS NULL,NULL,j.payload->>'$.execution.browser')) AS provenance
-        {FINAL_ATTEMPTS} LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
-        LEFT JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
+        {FINAL_ATTEMPTS} LEFT JOIN veriq_publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
+        LEFT JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
         WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0
         GROUP BY j.id,p.id,tr.id,b.id,t.cancelled ORDER BY j.matrix_index")).bind(w).bind(run).fetch_all(db).await?;
     rows.into_iter()
@@ -278,16 +278,16 @@ async fn attempts(db: &mut Db, w: i64, ids: Vec<i64>) -> Result<BTreeMap<i64, Ve
         return Ok(history);
     }
     let rows=query("SELECT a.public_id,a.job_id,a.fence,a.phase,a.outcome,a.capacity,a.evidence,a.created_at,a.closed_at,
-        CAST(a.sequence_no+COALESCE((SELECT SUM(1+JSON_LENGTH(detail.assertions)) FROM execution_events result
+        CAST(a.sequence_no+COALESCE((SELECT SUM(1+JSON_LENGTH(detail.assertions)) FROM veriq_execution_events result
             JOIN JSON_TABLE(result.payload,'$.result.steps[*]' COLUMNS(assertions JSON PATH '$.assertions')) detail
             WHERE result.attempt_id=a.id AND result.deleted=0 AND result.payload->>'$.type'='CASE_RESULT'),0)
-            +COALESCE((SELECT SUM(1+JSON_LENGTH(detail.assertions)) FROM execution_events result
+            +COALESCE((SELECT SUM(1+JSON_LENGTH(detail.assertions)) FROM veriq_execution_events result
             JOIN JSON_TABLE(result.payload,'$.result.locations.steps[*].children[*]' COLUMNS(assertions JSON PATH '$.assertions')) detail
             WHERE result.attempt_id=a.id AND result.deleted=0 AND result.payload->>'$.type'='CASE_RESULT'),0) AS SIGNED) AS sequence_no,d.public_id AS device,
-        (SELECT MIN(e.created_at) FROM audit_events e WHERE e.workspace_id=a.workspace_id AND e.operation='activate' AND e.target=a.public_id) AS activated,
+        (SELECT MIN(e.created_at) FROM veriq_audit_events e WHERE e.workspace_id=a.workspace_id AND e.operation='activate' AND e.target=a.public_id) AS activated,
         (SELECT JSON_OBJECT('business',e.payload->>'$.result.businessOutcome','cleanup',e.payload->>'$.result.cleanupStatus')
-            FROM execution_events e WHERE e.attempt_id=a.id AND e.payload->>'$.type'='CASE_RESULT' ORDER BY e.sequence_no DESC LIMIT 1) AS summary
-        FROM attempts a JOIN runtimes d ON d.workspace_id=a.workspace_id AND d.id=a.runtime_id
+            FROM veriq_execution_events e WHERE e.attempt_id=a.id AND e.payload->>'$.type'='CASE_RESULT' ORDER BY e.sequence_no DESC LIMIT 1) AS summary
+        FROM veriq_attempts a JOIN veriq_runtimes d ON d.workspace_id=a.workspace_id AND d.id=a.runtime_id
         JOIN JSON_TABLE(?,'$[*]' COLUMNS(job BIGINT PATH '$')) selected ON selected.job=a.job_id
         WHERE a.workspace_id=? AND a.deleted=0 ORDER BY a.job_id,a.fence LIMIT 4097")
         .bind(json!(ids)).bind(w).fetch_all(db).await?;

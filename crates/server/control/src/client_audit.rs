@@ -35,10 +35,11 @@ pub(super) async fn ingest(
         checked(batch.account_id.is_none(), INVALID)?;
         ("desktop", routes::DESKTOP_ACTIONS)
     } else {
-        let actor: String = query_scalar("SELECT public_id FROM accounts WHERE id=? AND deleted=0")
-            .bind(uid)
-            .fetch_one(&mut *db)
-            .await?;
+        let actor: String =
+            query_scalar("SELECT public_id FROM veriq_accounts WHERE id=? AND deleted=0")
+                .bind(uid)
+                .fetch_one(&mut *db)
+                .await?;
         checked(
             batch.account_id.ok_or(INVALID)?.to_string() == actor,
             CONFLICT,
@@ -83,7 +84,7 @@ pub(super) async fn ingest(
         ));
         let workspace: Option<i64> = if let Some(wid) = scope {
             query_scalar(
-                "SELECT w.id FROM workspaces w JOIN effective_memberships m ON m.workspace_id=w.id
+                "SELECT w.id FROM veriq_workspaces w JOIN veriq_effective_memberships m ON m.workspace_id=w.id
                 WHERE w.public_id=? AND m.account_id=? AND w.deleted=0 AND m.deleted=0 FOR SHARE",
             )
             .bind(wid)
@@ -93,11 +94,11 @@ pub(super) async fn ingest(
         } else {
             None
         };
-        query("INSERT INTO client_observations(public_id,account_id,workspace_id,source,event_id,action,occurred_at,fingerprint,created_by,updated_by)
-            VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=client_observations.id")
+        query("INSERT INTO veriq_client_observations(public_id,account_id,workspace_id,source,event_id,action,occurred_at,fingerprint,created_by,updated_by)
+            VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=veriq_client_observations.id")
             .bind(id()).bind(uid).bind(workspace).bind(source).bind(e.id.to_string()).bind(action)
             .bind(occurred).bind(&fingerprint).bind(uid).bind(uid).execute(&mut *db).await?;
-        let saved:Vec<u8>=query_scalar("SELECT fingerprint FROM client_observations WHERE account_id=? AND source=? AND event_id=? FOR UPDATE")
+        let saved:Vec<u8>=query_scalar("SELECT fingerprint FROM veriq_client_observations WHERE account_id=? AND source=? AND event_id=? FOR UPDATE")
             .bind(uid).bind(source).bind(e.id.to_string()).fetch_one(&mut *db).await?;
         checked(saved == fingerprint, CONFLICT)?;
     }

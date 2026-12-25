@@ -1,9 +1,10 @@
-// Linux. Build veriq-agent and veriq-supervisor first and provision the pinned browser.
+// Build veriq-agent and veriq-supervisor first and provision the pinned browser.
+// The supervisor-loss fixture verifies child identity with Linux /proc or macOS libproc.
 // A local HTTP fixture injects response loss. The Agent, Supervisor and Worker are real.
 import assert from "node:assert/strict";
 import { reattach } from "../desktop/reattach.mjs";
 import { checkControl } from "../../contracts/logging/verify.mjs";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
@@ -17,7 +18,7 @@ import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const engineId = "node24-playwright1.65.0-chromium1254-linux-x64";
+const engineId = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
 const device = randomUUID();
 const workspace = randomUUID();
 const token = randomUUID();
@@ -30,6 +31,14 @@ async function until(check) {
         await sleep(100);
     }
     assert.fail("timed out waiting for runtime transition");
+}
+
+// On macOS "running" precedes browser discovery. Interrupt only after the Supervisor
+// has armed its exit watch, since these scenarios require a verifiable stop receipt.
+async function waitForBrowserWatch(profile, attempt) {
+    if (process.platform !== "darwin") return;
+    const dir = join(profile, "execution/attempts", attempt);
+    await until(async () => (await readdir(dir)).includes("controlled.json"));
 }
 
 // The socket is bound before the nonce is published. After a crash both
@@ -416,11 +425,15 @@ test(
         const legacy = new DatabaseSync(join(profile, "database/runtime.db"));
         try {
             const record = legacy
-                .prepare("SELECT j.phase,o.report FROM attempt_journal j JOIN offline_queue o USING(attempt)")
+                .prepare(
+                    "SELECT j.phase,o.report FROM veriq_attempt_journal j JOIN veriq_offline_queue o USING(attempt)",
+                )
                 .get();
             assert.equal(record.phase, "CLOSED");
             assert.deepEqual(JSON.parse(record.report), exported);
-            legacy.prepare("UPDATE attempt_journal SET phase='SETTLING',receipt=NULL WHERE attempt=?").run(offlineId);
+            legacy
+                .prepare("UPDATE veriq_attempt_journal SET phase='SETTLING',receipt=NULL WHERE attempt=?")
+                .run(offlineId);
         } finally {
             legacy.close();
         }
@@ -449,7 +462,9 @@ test(
         await until(async () => {
             const db = new DatabaseSync(join(profile, "database/runtime.db"), { readOnly: true });
             try {
-                const row = db.prepare("SELECT phase,receipt FROM attempt_journal WHERE attempt=?").get(offlineId);
+                const row = db
+                    .prepare("SELECT phase,receipt FROM veriq_attempt_journal WHERE attempt=?")
+                    .get(offlineId);
                 return row.phase === "CLOSED" && row.receipt === "LOCAL_EXPORT";
             } finally {
                 db.close();
@@ -465,6 +480,7 @@ test(
         assert.equal(snapshot.running, 2);
         assert.equal((await call("maintenance")).ok, false);
         assert.equal((await call("status")).data.running, 2);
+        await waitForBrowserWatch(profile, a.attemptId);
         const slot = snapshot.slots.find((s) => s.attempt === a.attemptId);
         const cancel = { slot: slot.slot, state: "running", attempt: slot.attempt, generation: slot.generation };
         assert.equal((await call("cancel", { ...cancel, generation: 2 })).ok, false);
@@ -514,6 +530,7 @@ test(
             assert.equal(assigned.size, 3);
             console.log("PASS Tauri SIGKILL, same Agent PID and running Attempt, generation and slot after reopen");
         }
+        await waitForBrowserWatch(profile, c.attemptId);
         agent.kill("SIGKILL");
         await resumedExit;
         await until(async () => (await readdir(join(attempts, c.attemptId))).includes("stopped.json"));
@@ -538,7 +555,7 @@ test(
         const database = join(profile, "database/runtime.db");
         const fixture = new DatabaseSync(database);
         try {
-            fixture.exec("UPDATE attempt_journal SET updated_at=datetime('now','-32 days')");
+            fixture.exec("UPDATE veriq_attempt_journal SET updated_at=datetime('now','-32 days')");
         } finally {
             fixture.close();
         }
@@ -600,7 +617,9 @@ test(
         assert.equal((await lastExit)[0], 0);
         const audit = new DatabaseSync(database, { readOnly: true });
         try {
-            const summary = audit.prepare("SELECT phase,receipt,cleanup_state FROM attempt_journal WHERE attempt=?");
+            const summary = audit.prepare(
+                "SELECT phase,receipt,cleanup_state FROM veriq_attempt_journal WHERE attempt=?",
+            );
             assert.deepEqual(
                 { ...summary.get(b.attemptId) },
                 {
@@ -725,6 +744,31 @@ test(
     },
 );
 
+// Read the same microsecond process start time as the native macOS Supervisor.
+// ps only exposes whole seconds and cannot safely identify a reused PID.
+function macProcessReader(profile) {
+    const path = join(profile, "read-child");
+    execFileSync("/usr/bin/xcrun", ["clang", "-x", "c", "-", "-o", path], {
+        input: `
+#include <libproc.h>
+#include <stdio.h>
+#include <stdlib.h>
+int main(int argc, char **argv) {
+    struct proc_bsdinfo info;
+    if (argc != 2) return 1;
+    int pid = atoi(argv[1]);
+    if (pid <= 1 || proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != sizeof info) return 1;
+    printf("%u %llu", info.pbi_ppid, (unsigned long long)info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec);
+    return 0;
+}
+`,
+    });
+    return (pid) =>
+        execFileSync(path, [String(pid)], { encoding: "utf8" })
+            .split(" ")
+            .map(Number);
+}
+
 test("supervisor loss leaves an occupied quarantined slot across restart", { timeout: 85000 }, async (t) => {
     const profile = await mkdtemp(join(tmpdir(), "vq-supervisor-"));
     const dir = resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug");
@@ -767,10 +811,15 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
             assert.equal(ready.attempt_id, task.attemptId);
             assert.equal(ready.nonce, task.nonce);
             const pid = ready.supervisor_pid;
-            const stat = await readFile("/proc/" + pid + "/stat", "utf8");
-            const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-            assert.equal(Number(fields[1]), agent.pid);
-            assert.equal(Number(fields[19]), ready.supervisor_start);
+            assert.ok(Number.isSafeInteger(pid) && pid > 1);
+            if (readChild) {
+                assert.deepEqual(readChild(pid), [agent.pid, ready.supervisor_start]);
+            } else {
+                const stat = await readFile("/proc/" + pid + "/stat", "utf8");
+                const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+                assert.equal(Number(fields[1]), agent.pid);
+                assert.equal(Number(fields[19]), ready.supervisor_start);
+            }
             process.kill(pid, "SIGKILL");
             killed = true;
             return send({
@@ -795,6 +844,7 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
         server.close();
         await rm(profile, { recursive: true, force: true });
     });
+    const readChild = process.platform === "darwin" ? macProcessReader(profile) : null;
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const env = {
@@ -945,6 +995,7 @@ test("desktop package shares Agent admission, cancellation and proof", { timeout
     const attempt = admitted.data.execution.startupId;
     assert.equal((await call("uploadpackage", { target })).ok, false);
     await until(async () => (await call("status")).data.local?.state === "running");
+    await waitForBrowserWatch(profile, attempt);
     assert.equal((await call("cancelstartup", { target: attempt })).ok, false);
     assert.equal((await call("cancelpackage", { target: randomUUID() })).ok, false);
     assert.equal((await call("cancelpackage", { target })).data.execution.state, "stopping");

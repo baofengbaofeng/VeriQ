@@ -1,4 +1,6 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { PreviewButton } from "../../components/attachments/PreviewButton";
+import { FileInput } from "../../components/Input";
+import { useState, lazy, Suspense, type ComponentType } from "react";
 import {
     AvatarExample,
     ButtonExample,
@@ -86,6 +88,7 @@ const dialogCategory: PreviewCategory = {
         { id: "VQ-C039", label: "successButton", Demo: (props) => <FeedbackExample {...props} result="success" /> },
         { id: "VQ-C040", label: "failureButton", Demo: (props) => <FeedbackExample {...props} result="failure" /> },
         { id: "VQ-C002", label: "action", Demo: ActionExample },
+        { id: "VQ-C201", label: "attachmentPreview", Demo: AttachmentExample },
         { id: "VQ-C003", label: "form", Demo: FormExample },
     ],
 };
@@ -584,5 +587,21 @@ export function getPreviewSelection(hash: string) {
         locations.find(({ group, category, leaf, example }) =>
             [group.id, category.id, leaf.id, example.id].includes(fragment),
         ) ?? locations[0]
+    );
+}
+
+function AttachmentExample() {
+    const [file, setFile] = useState(() => new File(["# VeriQ\n\n**Markdown**"], "VeriQ.md"));
+    return (
+        <div className="vq-preview-controls">
+            <FileInput
+                aria-label={tx("Local file")}
+                onChange={(e) => {
+                    const next = e.currentTarget.files?.[0];
+                    if (next) setFile(next);
+                }}
+            />
+            <PreviewButton name={file.name} file={file} />
+        </div>
     );
 }

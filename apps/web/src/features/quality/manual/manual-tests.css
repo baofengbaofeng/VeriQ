@@ -10,6 +10,10 @@
     margin-block-start: 12px;
 }
 
+.vq-manual-original-link {
+    text-decoration: none;
+}
+
 .vq-manual-steps {
     margin: 0;
     padding: 0;

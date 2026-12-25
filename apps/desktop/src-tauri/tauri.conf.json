@@ -8,7 +8,7 @@
     "app": {
         "windows": [{ "label": "main", "title": "VeriQ", "width": 1280, "height": 800, "minWidth": 1000, "minHeight": 650 }],
         "security": {
-            "csp": "default-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src veriq: http://veriq.guide https://veriq.guide"
+            "csp": "default-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; worker-src 'self' blob:; media-src 'self' blob:; frame-src 'self' veriq: http://veriq.guide https://veriq.guide"
         }
     }
 }

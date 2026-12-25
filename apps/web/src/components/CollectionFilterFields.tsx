@@ -1,4 +1,4 @@
-import { parseDate, type DateValue } from "@internationalized/date";
+import { parseDate, parseDateTime, today, toCalendarDateTime, type DateValue } from "@internationalized/date";
 import { useState, type ComponentProps } from "react";
 import {
     Button as CalendarButton,
@@ -12,8 +12,11 @@ import {
     Group,
     Heading,
     I18nProvider,
+    Label,
     Popover,
 } from "react-aria-components";
+import { useDisplayTimeZone } from "../i18n/display-time-zone";
+import timeZoneRegions from "../i18n/time-zone-regions.json";
 import { tx, useAppLocale } from "../i18n/locale";
 import { SearchCombobox } from "./SearchCombobox";
 import "./collection-filter-fields.css";
@@ -80,6 +83,7 @@ export function FilterDateRange({
     onStartChange,
     onEndChange,
     invalid = false,
+    granularity = "day",
     onFocus,
     label = tx("Date range"),
     startLabel = tx("Audit start date"),
@@ -90,7 +94,8 @@ export function FilterDateRange({
     endDate: string;
     onStartChange: (value: string) => void;
     onEndChange: (value: string) => void;
-    invalid?: boolean;
+    invalid?: boolean | { start: boolean; end: boolean };
+    granularity?: "day" | "minute";
     onFocus?: () => void;
     label?: string;
     startLabel?: string;
@@ -98,6 +103,7 @@ export function FilterDateRange({
     calendarPlacement?: ComponentProps<typeof Popover>["placement"];
 }) {
     const { language } = useAppLocale();
+    const parse = granularity === "minute" ? parseDateTime : parseDate;
     return (
         <I18nProvider locale={language === "zh" ? "zh-CN" : "en-US"}>
             <fieldset className="vq-audit-dates" onFocus={onFocus}>
@@ -107,16 +113,18 @@ export function FilterDateRange({
                         label={startLabel}
                         calendarLabel={tx("Select audit start date")}
                         placement={calendarPlacement}
-                        value={startDate ? parseDate(startDate) : null}
-                        invalid={invalid}
+                        value={startDate ? parse(startDate) : null}
+                        granularity={granularity}
+                        invalid={typeof invalid === "boolean" ? invalid : invalid.start}
                         onChange={(date) => onStartChange(date?.toString() ?? "")}
                     />
                     <FilterDatePicker
                         label={endLabel}
                         calendarLabel={tx("Select audit end date")}
                         placement={calendarPlacement}
-                        value={endDate ? parseDate(endDate) : null}
-                        invalid={invalid}
+                        value={endDate ? parse(endDate) : null}
+                        granularity={granularity}
+                        invalid={typeof invalid === "boolean" ? invalid : invalid.end}
                         onChange={(date) => onEndChange(date?.toString() ?? "")}
                     />
                 </div>
@@ -125,7 +133,38 @@ export function FilterDateRange({
     );
 }
 
+// Public-domain IANA tzdb 2026f zone.tab plus Intl aliases. A UTC offset alone cannot identify a region.
+const regions: Record<string, string> = timeZoneRegions;
+
+function dateInputLocale(timeZone: string) {
+    const region = regions[timeZone];
+    if (!region) return "en-CA-u-hc-h23";
+    // Keep the region explicit. Some engines resolve en-Latn-GB to US formatting.
+    const { language } = new Intl.Locale(`und-${region}`).maximize();
+    return `${language}-${region}-u-ca-gregory-nu-latn`;
+}
+
+function segmentText(segment: ComponentProps<typeof DateSegment>["segment"], twelveHour: boolean) {
+    if (segment.type === "literal") return segment.text.replace(/[,،]\s*/u, " ");
+    if (!segment.isPlaceholder) return segment.text;
+    switch (segment.type) {
+        case "year":
+            return "YYYY";
+        case "month":
+            return "MM";
+        case "day":
+            return "DD";
+        case "hour":
+            return twelveHour ? "hh" : "HH";
+        case "minute":
+            return "mm";
+        default:
+            return segment.text;
+    }
+}
+
 function FilterDatePicker({
+    granularity,
     label,
     calendarLabel,
     placement,
@@ -133,6 +172,7 @@ function FilterDatePicker({
     invalid,
     onChange,
 }: {
+    granularity: "day" | "minute";
     label: string;
     calendarLabel: string;
     placement: ComponentProps<typeof Popover>["placement"];
@@ -140,19 +180,36 @@ function FilterDatePicker({
     invalid: boolean;
     onChange: (date: DateValue | null) => void;
 }) {
+    const timeZone = useDisplayTimeZone();
+    const { language } = useAppLocale();
+    const currentDay = today(timeZone);
+    const withTime = granularity === "minute";
+    const locale = dateInputLocale(timeZone);
+    const twelveHour = withTime && new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12;
     const [calendarHost, setCalendarHost] = useState<HTMLDivElement | null>(null);
     return (
         <DatePicker
             className="vq-audit-date-picker"
-            aria-label={label}
+            aria-label={withTime ? undefined : label}
             value={value}
             onChange={onChange}
             isInvalid={invalid}
             validationBehavior="aria"
-            granularity="day"
+            granularity={granularity}
+            shouldForceLeadingZeros
+            placeholderValue={withTime ? toCalendarDateTime(currentDay) : currentDay}
         >
+            {withTime && <Label>{label}</Label>}
             <Group className="vq-audit-date-control">
-                <DateInput>{(segment) => <DateSegment segment={segment} />}</DateInput>
+                <I18nProvider locale={locale}>
+                    <DateInput>
+                        {(segment) => (
+                            <I18nProvider locale={language === "zh" ? "zh-CN" : "en-US"}>
+                                <DateSegment segment={segment}>{segmentText(segment, !!twelveHour)}</DateSegment>
+                            </I18nProvider>
+                        )}
+                    </DateInput>
+                </I18nProvider>
                 <CalendarButton type="button" className="vq-icon-button" aria-label={calendarLabel}>
                     <svg
                         aria-hidden="true"
@@ -177,7 +234,7 @@ function FilterDatePicker({
                     UNSTABLE_portalContainer={calendarHost}
                     offset={4}
                 >
-                    <Dialog>
+                    <Dialog aria-label={calendarLabel}>
                         <Calendar>
                             <header>
                                 <CalendarButton
@@ -192,7 +249,29 @@ function FilterDatePicker({
                                     ›
                                 </CalendarButton>
                             </header>
-                            <CalendarGrid>{(date) => <CalendarCell date={date} />}</CalendarGrid>
+                            <CalendarGrid>
+                                {(date) => (
+                                    <CalendarCell
+                                        date={date}
+                                        render={(props, { isToday }) => {
+                                            // React Aria uses the browser zone for date-only cells.
+                                            const current = currentDay.compare(date) === 0;
+                                            if (current === isToday) return <div {...props} />;
+                                            // Keep React Aria's button role, focus and keyboard handlers.
+                                            const dayProps = {
+                                                ...props,
+                                                "data-today": current || undefined,
+                                                "aria-current": current ? ("date" as const) : undefined,
+                                                "aria-label": date.toDate(timeZone).toLocaleDateString(language, {
+                                                    timeZone,
+                                                    dateStyle: "full",
+                                                }),
+                                            };
+                                            return <div {...dayProps} />;
+                                        }}
+                                    />
+                                )}
+                            </CalendarGrid>
                         </Calendar>
                     </Dialog>
                 </Popover>

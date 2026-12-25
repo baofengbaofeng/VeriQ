@@ -269,6 +269,45 @@ Node Worker → system under test and its fixture services
 - [ ] Platform differences are in the adapter layer; contracts precede UI
 - [ ] Extensions do not weaken invariants such as authorization/signing/stop proof
 
+### 9.7 UI consistency and visual regression
+
+Apply the confirmed VeriQ control standards to every equivalent Web and desktop entry point. Reuse the shared
+component before introducing local styling. Use the project [UI polish skill](../skills/veriq-ui-polish/SKILL.md)
+and [verification instructions](../../tests/visual/README.md) for cross-page changes.
+
+- In editable rows, align the visible top, center and bottom of single-line peers and the left and right
+  edges of repeated controls in each column within one CSS pixel. Align labels and hints to the control start.
+  Center action icons and checkboxes on the control. Let help text wrap below it without displacing other fields.
+  Allocate space to readable names and values before leaving excess space around an icon.
+  Compare the visible leading and trailing field borders of a grouped editor row to the full-width selector
+  above it within one CSS pixel. Check field content and action hit targets independently.
+- Exercise list menus, editable rows, drawers, nested dialogs and their open dropdowns as distinct states.
+  Measure after layout settles. Check keyboard return and review masked screenshots at supported widths.
+  Include a negative layout fixture and a constrained case where wrapping is necessary.
+
+- Highlight the current destination separately from expanded navigation groups. Keep labels aligned when
+  selected or focused. Reveal the current link without moving keyboard focus or scrolling the document.
+- Group list creation with the related table controls where space permits. Preserve permission checks,
+  accessible headings, recovery actions and a clear priority among actions. Use the active interface language.
+- Run `pnpm check:ui` for shared component misuse in feature views. Review context-dependent findings with
+  `node scripts/check_ui_consistency.mjs --review` and compare rendered states before and after the change.
+- Use shared 12px typography, 36px standard controls, 12px horizontal text padding, and 6px menu gutters plus
+  6px option padding. Measure compound controls at the visible border. Keep icon-only actions borderless.
+- Use `--vq-muted` for column header text in Web and desktop tables and option grids. Check the rendered text
+  in both themes (`#667085` in light and `#98A2B3` in dark), including pinned columns, sorting buttons, editable
+  column names and nested version labels. Preserve separate colors for sort indicators and form controls.
+- Reserve 50px each for row numbers and standalone select-all columns. Center single-status columns and left-align
+  multi-badge columns including their headings, even when the current page has only one badge per row.
+- Use a readable business label where available. Keep identifiers and timestamps consistent with AGENTS.md.
+  Display and edit time in the selected zone. Keep server validation and authorization independent of UI behavior.
+- Use 425px for both the initial and minimum right drawer width. Preserve responsive push behavior.
+  Check label and value alignment, orderly tab traversal, keyboard dismissal and restoration of the opening context.
+  Show a centered, accessibly named spinner while attachment previews load. Check actual rendered content.
+- Test English and Chinese, light and dark themes, supported desktop sizes and constrained surfaces.
+  Distinguish intentional table scrolling from unintended surface overflow. Check loading, empty, long, invalid
+  and failure states. Keep business data and session material out of screenshot baselines.
+  Review differences before updating a baseline. Record missing fixtures, skipped routes and native coverage.
+
 ## 10. Asset Compilation and Immutable Artifacts
 
 Constrain the DSL, validation, compilation, publication and execution snapshot to guarantee reproducible execution and
@@ -572,6 +611,13 @@ frozen structure.
 
 ### 13.1 Naming and Storage Conventions
 
+- Every VeriQ-owned physical table and view must use exactly one lowercase `veriq_` prefix and a snake_case
+  name. This includes MySQL business, audit, association and migration tables (`veriq_schema_versions`),
+  `veriq_effective_memberships` and SQLite runtime, recording and desktop audit stores. Database engine objects
+  and external evidence source schemas are outside this namespace. Keep API fields and object keys independent.
+- Never edit a released migration or checksum to change a table name. Use an append-only, data-preserving rename
+  migration. Legacy names are limited to historical DDL, guarded upgrade paths and their fixtures. Verify both
+  clean installation and upgrade with populated rows, interruption recovery, foreign keys, views and backup tooling.
 - Use the migration inventory and compare the physical schema in the target database before startup.
 - Externally visible platform business identifiers use stable UUIDs. MySQL project tables (including the project version
   table) use an `id BIGINT NOT NULL AUTO_INCREMENT` primary key. UUIDs, composite domain keys, workspace and digest, and
@@ -581,8 +627,17 @@ frozen structure.
   `unq_` index. Internal row numbers do not replace business identifiers in HTTP, IPC or resource references.
 - Every relational table contains non-null `created_at`, `created_by`, `updated_at`, `updated_by`. MySQL time defaults to
   `CURRENT_TIMESTAMP(6)`, and update columns additionally have `ON UPDATE CURRENT_TIMESTAMP(6)`; SQLite uses database
-  `CURRENT_TIMESTAMP` UTC expressions and update triggers. Timestamps are stored in UTC; display defaults to
-  Asia/Shanghai.
+  `CURRENT_TIMESTAMP` UTC expressions and update triggers. Store instants in UTC.
+- Web and desktop date and time controls use the account's selected IANA time zone for typing, calendar selection,
+  today, defaults, validation, restored values and filter or export bounds. Resolve the shared display preference
+  before falling back to device settings. Changing the display zone preserves stored instants.
+- Use the shared picker and the selected zone's regional numeric date order, separators and hour cycle. For UTC
+  and zones without a region use `YYYY-MM-DD` and a 24-hour clock. Keep the shared table timestamp format.
+  Omit zone suffixes from ordinary labels and headers. Keep zone names in the time zone selector.
+- Convert local input to UTC at the request boundary or on the server with the explicit zone. For inclusive local
+  dates, convert the first midnight and the midnight after the last day separately. Use an exclusive upper bound
+  and never assume a day lasts 24 hours. Reject nonexistent local times and preserve an unchanged repeated instant.
+  Verify different account and device zones, midnight, daylight saving transitions, reopened filters and exports.
 - The audit principal comes from an authenticated employee, service account, Runtime or explicit background operation, and
   is not accepted from a request field; historical values with unknown origins are explicitly marked, and the owner or
   token creator must not impersonate the operator. Existing user foreign keys for permissions and display are stored
@@ -633,7 +688,7 @@ frozen structure.
 
 ### 13.6 Local and Offline Storage
 
-- Runtime local SQLite tables still use the `veriq_` prefix and restricted file permissions. Online flows may persist task
+- All VeriQ-owned SQLite tables use the `veriq_` prefix and restricted file permissions. Online flows may persist task
   state and authorized reports, but must not persist execution dataset bodies. Historical local records are limited to
   compatible reads, checks and cleanup per the specification.
 - Local database crash recovery, WAL/sync modes and generational CAS follow the existing ADR/implementation conventions; do
@@ -641,7 +696,7 @@ frozen structure.
 
 ### 13.7 Checklist
 
-- [ ] New table/column naming, UTC, platform entity UUIDs and approved physical primary key conventions are correct
+- [ ] All project tables and views have the `veriq_` prefix. New table/column naming, UTC, platform entity UUIDs and approved physical primary key conventions are correct
 - [ ] Unique constraints and ownership validation are in place
 - [ ] Migrations are reviewable and rollback-capable, or have explicit risk notes
 - [ ] Queue/capacity paths are atomic
@@ -1027,3 +1082,17 @@ For any new capability that strongly depends on an external system, state:
 - [ ] User-controllable URLs are protected against SSRF
 - [ ] Keys are not in the repository or frontend; adapter boundaries are clear
 - [ ] Failures do not amplify into retry storms
+
+### Attachment previews
+
+- Use the shared attachment preview dialog for downloaded and staged files. Never send files, names,
+  links or tokens to an external viewer. Bundle parsers, workers and viewer assets with the application.
+  Do not require an installed office suite, daemon, container or additional service.
+- Read a stored file using its existing authorized download operation. Recheck native caller, workspace,
+  permission, session generation and digest before returning bytes. Keep local selections in memory.
+  Only pass bytes and presentation settings to an isolated renderer. Never pass credentials or paths.
+- Bound input, decompression and parser time. Render documents read-only, deny external resources, scripts
+  supplied by the file and macros. Keep export and download decisions with the business entry point.
+  Cancel reads and release workers, ports and object URLs on dismissal.
+- Exercise preview success, malformed input, unauthorized reads, keyboard return, language and theme,
+  and verify that no request reaches external hosts. Preserve specialized evidence and trace viewers.

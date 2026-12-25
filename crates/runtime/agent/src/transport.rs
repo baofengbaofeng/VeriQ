@@ -384,17 +384,22 @@ impl Api {
     // activation, with the active device epoch and per-attempt fence.
     /// The transfer budget is independent of lease renewal. A dynamic HTTP
     /// read must not be replayed after an uncertain response.
-    pub async fn dataset(&self, attempt: Uuid, body: Value, deadline: u64) -> Result<Value> {
+    pub async fn input(&self, attempt: Uuid, body: Value, deadline: u64) -> Result<Value> {
         let _permit = self
             .transfers
             .acquire(deadline, Duration::from_secs(2))
             .await?;
+        let (endpoint, operation) = if body.get("part").is_some() {
+            ("step-files", "runtime.step_file_read")
+        } else {
+            ("datasets", "runtime.dataset_read")
+        };
         let req = self
             .upload
-            .post(self.path(&format!("attempts/{attempt}/datasets")))
+            .post(self.path(&format!("attempts/{attempt}/{endpoint}")))
             .json(&body);
         let budget = Duration::from_millis(deadline.saturating_sub(boot_ms()).min(12000));
-        let response = tokio::time::timeout(budget, self.send(req, "runtime.dataset_read"))
+        let response = tokio::time::timeout(budget, self.send(req, operation))
             .await??
             .ok_or_else(|| anyhow::anyhow!("dataset unavailable"))?;
         ensure!(

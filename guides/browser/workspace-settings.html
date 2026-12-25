@@ -13,7 +13,7 @@
             <h2>Model endpoint and workspace access</h2>
             <p>
                 Use an HTTP or HTTPS base URL. HTTP sends credentials, prompts and replies in clear text. Prefer HTTPS
-                and contact the operator to authorize a private destination. Archiving makes a workspace read-only.
+                for both public and internal services. Archiving makes a workspace read-only.
                 Finish active jobs first.
             </p>
             <h2>Agent settings</h2>
@@ -21,6 +21,11 @@
                 Select the default providers, role, prompt and shared skills. New conversations retain these
                 instructions. Access is checked again on use. Enable automatic failure analysis only after reviewing the
                 provider budget. Authorize log excerpts, repository excerpts and database verdicts separately.
+            </p>
+            <p>
+                For streaming providers, replies appear as they arrive. Expand Reasoning summary for a public summary
+                when the model supplies one. Tool activity shows actual lookups, including failures. Reopen a conversation
+                to review these records. If a request fails, check its error code and guidance before retrying.
             </p>
             <h2>Protecting test data</h2>
             <p>
@@ -65,7 +70,7 @@
                 </dd>
                 <dt>Role and membership status</dt>
                 <dd>
-                    An existing member's role determines their workspace permissions. Set membership status to
+                    You can change another member’s role or membership status, but you cannot edit your own membership. Set membership status to
                     <strong>Active</strong> to allow access under that role, or <strong>Disabled</strong> to suspend
                     access to this workspace.
                 </dd>
@@ -99,6 +104,18 @@
                 permissions needed to recover the policy.
             </p>
 
+            <h2>Attachment library</h2>
+            <p>
+                Open Attachment library and filter by source, file type or usage. Search by filename. Upload attachment
+                accepts a nonempty file up to 10 MiB. Review Version history and References before
+                uploading a new version. A step keeps its pinned version until you select a different
+                one.
+            </p>
+            <p>
+                Open the source of a requirement, defect or personal Agent attachment to inspect the original record.
+                To clean up an unused reusable file, check every version first. Confirming removes the
+                entire group. A reference to any version prevents cleanup.
+            </p>
             <h2>Authentication adapters and credentials</h2>
             <p>
                 Use <strong>Authentication and credentials</strong> to create fixed versions for the system under test.
@@ -123,7 +140,7 @@
                     Browser login requires protected evidence and an allowed identity.
                 </li>
                 <li>
-                    In <strong>Credentials</strong>, choose <strong>Create reference</strong>, enter
+                    In <strong>Credential versions</strong>, choose <strong>Create reference</strong>, enter
                     <code>checkout-reader</code> as the <strong>Secret ref</strong>, and specify
                     <code>checkout-reader</code> under <strong>Allowed identities</strong>. Separate multiple allowed
                     identities with commas. Supply a real test token for <code>HTTP_BEARER</code> or a test username and
@@ -144,7 +161,7 @@
             <h2>AI providers</h2>
             <p>
                 Use <strong>New provider</strong> to add a workspace model configuration. Set <strong>Name</strong>,
-                <strong>Adapter</strong>, approved <strong>Base URL</strong>, <strong>Model</strong>, and a
+                <strong>Adapter</strong>, <strong>Base URL</strong>, <strong>Model</strong>, and a
                 <strong>Write-only API key</strong>. Input and output prices per million tokens drive estimated costs.
                 The monthly budget, maximum request amount, and maximum output tokens bound use. Enable image support
                 only for a model that accepts images.
@@ -156,7 +173,7 @@
             <p>
                 For an example, name the configuration <code>Checkout QA Model</code>, choose the OpenAI-compatible
                 adapter, and replace <code>https://models.example.test/v1</code> and <code>checkout-model</code> with
-                your approved endpoint and model ID. Set a monthly budget of <code>10</code> USD, maximum request amount
+                your endpoint and model ID. Set a monthly budget of <code>10</code> USD, maximum request amount
                 of <code>0.25</code> USD, and maximum output of <code>1024</code> tokens. Enter the actual rates and
                 key, enable the provider when ready, and save.
             </p>
@@ -176,18 +193,18 @@
                 </dd>
                 <dt>Elasticsearch</dt>
                 <dd>
-                    Enter an approved HTTPS origin such as <code>https://logs.example.test:9200</code> and exact indices
+                    Enter an HTTPS origin such as <code>https://logs.example.test:9200</code> and exact indices
                     such as <code>checkout-qa-events</code>, one per line. Select no authentication, API Key, or Basic
                     authentication. Basic requires a username and password.
                 </dd>
                 <dt>SSH log files</dt>
                 <dd>
-                    Enter an approved host, port, username, SSH private key, and one absolute remote path per line. The
+                    Enter a host, port, username, SSH private key, and one absolute remote path per line. The
                     server uses the installation's trusted host key.
                 </dd>
                 <dt>Git repositories</dt>
                 <dd>
-                    Choose a source code or knowledge role, then enter an approved repository address, the exact branch,
+                    Choose a source code or knowledge role, then enter a repository address, the exact branch,
                     and its authentication method. An example is
                     <code>https://git.example.test/qa/checkout.git</code> on <code>release/checkout</code>. Supply an
                     access token or SSH key when the method requires it.
@@ -196,11 +213,11 @@
             <ol>
                 <li>
                     Under <strong>Evidence sources</strong>, open Log connections or Git repositories, then choose
-                    <strong>Add log connection</strong> or <strong>Add Git repository</strong>, enter the approved
+                    <strong>Add log connection</strong> or <strong>Add Git repository</strong>, enter the connection
                     settings for your project, and select <strong>Save connection</strong>.
                 </li>
                 <li>
-                    In the connection row, use <strong>Check connection</strong>. A successful Git check displays the
+                    In the connection row, use <strong>Test connection</strong>. A successful Git check displays the
                     commit resolved from the selected branch.
                 </li>
             </ol>
@@ -211,6 +228,18 @@
                 the saved credential, and changing the authentication mode or Basic username requires a new credential
                 when authentication is enabled.
             </p>
+            <h2>Database connections</h2>
+            <p>
+                In Evidence sources, open Database connections and choose Add database connection. Select the database
+                type and the environment that can use the connection. For MongoDB check the
+                authentication database and replica set. Fill in the schema if prompted.
+            </p>
+            <p>
+                Add an evidence object. Specify its correlation field, approved return fields and any fields to mask.
+                Save the object, then open its verification rules to add a rule. Allow read-only
+                exploration permits observation of approved fields without a rule. Save the connection
+                and test it. If disabled, review its configuration before enabling it.
+            </p>
         </article>
 
         <article lang="zh-CN">
@@ -218,11 +247,16 @@
             <h2>模型地址和工作区访问</h2>
             <p>
                 模型基础地址可以使用 HTTP 或 HTTPS。HTTP 会明文传输凭证、提示词和回复，建议优先使用
-                HTTPS。访问私网地址需由部署管理员授权。归档前先结束活动任务，归档后工作区只读。
+                HTTPS。可直接填写内网服务地址。归档前先结束活动任务，归档后工作区只读。
             </p>
             <h2>Agent 设置</h2>
             <p>
                 设置默认模型、角色、提示词和默认共享技能。新建对话采用当时的配置，使用时仍检查权限。开启失败自动分析前请确认模型预算。日志、仓库片段和数据库验证结论需分别授权。
+            </p>
+            <p>
+                支持流式输出的模型会逐步显示回答。模型提供公开摘要时，可展开「推理摘要」查看。
+                「工具调用」显示实际查询及其结果，包括失败原因。重新打开会话可查看这些记录。
+                如果请求失败，请先按错误码旁的建议排查，再决定是否重试。
             </p>
             <h2>测试数据保护</h2>
             <p>
@@ -259,7 +293,7 @@
                 </dd>
                 <dt>角色与成员状态</dt>
                 <dd>
-                    现有成员的角色决定其工作区权限。成员状态设为<strong>有效</strong>时按角色授予访问，设为<strong>已禁用</strong>时暂停对本工作区的访问。
+                    可以编辑其他成员的角色与成员状态，不能修改自己的成员关系。成员状态设为<strong>有效</strong>时按角色授予访问，设为<strong>已禁用</strong>时暂停对本工作区的访问。
                 </dd>
             </dl>
             <ol>
@@ -281,6 +315,9 @@
                 所有者保有恢复策略所需的权限。
             </p>
 
+            <h2>附件管理</h2>
+            <p>打开「附件管理」，可按来源、文件类型或引用状态筛选，也可搜索文件名。「上传附件」接受不超过 10 MiB 的非空文件。上传新版本前先查看版本历史和引用关系。已固定版本的步骤不会自动换用新文件。</p>
+            <p>需求附件、缺陷附件和本人 AI 会话附件可通过来源回到原记录。清理未引用的可复用附件前，请核对全部版本。确认后会清理整组文件，任一版本仍被引用时无法清理。</p>
             <h2>认证适配器与凭证</h2>
             <p>
                 在<strong>认证与凭证</strong>中为被测系统创建固定版本。适配器定义登录或校验身份的方式，凭证提供测试身份的秘密值。
@@ -300,7 +337,7 @@
                     配置额外验证控件后，控件可见即停止登录。使用浏览器登录须开启敏感证据保护并指定允许的身份。
                 </li>
                 <li>
-                    在<strong>凭证</strong>中选择<strong>创建引用</strong>，将 <code>checkout-reader</code> 填为<strong
+                    在<strong>凭证固定版本</strong>中选择<strong>创建引用</strong>，将 <code>checkout-reader</code> 填为<strong
                         >引用 Key</strong
                     >，并在允许身份中填写 <code>checkout-reader</code>。多个允许身份用逗号分隔。<code>HTTP_BEARER</code>
                     填实际测试令牌，<code>HTTP_SESSION</code>
@@ -318,7 +355,7 @@
             <h2>AI 提供方</h2>
             <p>
                 通过<strong>新建 Provider</strong
-                >添加工作区模型配置。填写<strong>名称</strong>、<strong>适配器</strong>、获准的
+                >添加工作区模型配置。填写<strong>名称</strong>、<strong>适配器</strong>、
                 <strong>Base URL</strong>、<strong>模型</strong>及<strong>只写 API Key</strong>。每百万输入和输出 Token
                 单价用于估算费用。每月预算、单次预算和最大输出 Token 限制用量。模型支持图片时才开启图片支持。
             </p>
@@ -344,18 +381,18 @@
                 </dd>
                 <dt>Elasticsearch</dt>
                 <dd>
-                    填写获准的 HTTPS Origin，例如 <code>https://logs.example.test:9200</code>，及精确索引名，例如
+                    填写 HTTPS Origin，例如 <code>https://logs.example.test:9200</code>，及精确索引名，例如
                     <code>checkout-qa-events</code>，每行一个索引。选择无需认证、API Key 或 Basic 认证。Basic
                     需要用户名和密码。
                 </dd>
                 <dt>SSH 日志文件</dt>
                 <dd>
-                    填写获准的主机、端口、用户名、SSH
+                    填写主机、端口、用户名、SSH
                     私钥及远端绝对路径，每行一个路径。服务使用安装时配置的可信主机公钥。
                 </dd>
                 <dt>Git 仓库</dt>
                 <dd>
-                    选择源码仓库或知识库仓库角色，填写获准的仓库地址、准确分支名及认证方式。例如仓库
+                    选择源码仓库或知识库仓库角色，填写仓库地址、准确分支名及认证方式。例如仓库
                     <code>https://git.example.test/qa/checkout.git</code> 的
                     <code>release/checkout</code> 分支。按所选认证方式填写访问令牌或 SSH 私钥。
                 </dd>
@@ -365,12 +402,21 @@
                     在<strong>证据来源</strong>下打开日志连接或 Git 仓库页签，选择<strong>添加日志连接</strong>
                     或<strong>添加 Git 仓库</strong>，填入项目获准使用的设置并选择<strong>保存连接</strong>。
                 </li>
-                <li>在连接行选择<strong>检查连接</strong>。Git 检查成功时会显示所选分支解析出的提交。</li>
+                <li>在连接行选择<strong>测试连接</strong>。Git 检查成功时会显示所选分支解析出的提交。</li>
             </ol>
             <p>
                 启用的日志连接为获准的运行及其时间范围提供证据。Git 仓库为调查提供获准的上下文。VeriQ
                 服务使用已保存的连接读取这些位置，连接凭据只写。Elasticsearch
                 切换为无需认证会清除已有凭据，启用认证时若更换认证方式或 Basic 用户名，需填写新凭据。
+            </p>
+            <h2>数据库连接</h2>
+            <p>在「证据来源」下打开「数据库连接」，点击「添加数据库连接」。选择数据库类型和允许使用此连接的环境。MongoDB 需核对认证数据库和副本集，其他类型按界面提示填写 Schema。</p>
+            <p>
+                添加证据对象，填写关联字段、允许返回的字段及其中需要脱敏的字段。
+                保存对象后，打开该对象的验证规则并添加规则。
+                「允许只读探索」允许在不应用规则时查看获准字段。
+                保存连接后再测试。
+                若连接已停用，请先检查配置，再决定是否启用。
             </p>
         </article>
     </body>

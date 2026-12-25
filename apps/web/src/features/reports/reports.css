@@ -16,6 +16,13 @@
     white-space: nowrap;
 }
 
+.report-history-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    vertical-align: middle;
+}
+
 .report-history-table td .vq-btn {
     margin: 0;
 }
@@ -62,10 +69,6 @@
 .report-attempt-diagnostics {
     display: flex;
     gap: 6px;
-}
-
-.report-attempt-diagnostics {
-    justify-content: center;
 }
 
 .report-attempt-capsules .report-attempt-capsule {

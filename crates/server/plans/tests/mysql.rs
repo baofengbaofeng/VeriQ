@@ -12,21 +12,21 @@ async fn ownership_races_revision_and_dependencies() -> anyhow::Result<()> {
     let db: String = query_scalar("SELECT DATABASE()").fetch_one(&pool).await?;
     anyhow::ensure!(db == "veriq_plans_test");
     let mut tx = pool.begin().await?;
-    let uid=query("INSERT INTO accounts(public_id,email,password_hash) VALUES(UUID(),CONCAT(UUID(),'@example.test'),'test')")
+    let uid=query("INSERT INTO veriq_accounts(public_id,email,password_hash) VALUES(UUID(),CONCAT(UUID(),'@example.test'),'test')")
         .execute(&mut *tx).await?.last_insert_id() as i64;
-    let w = query("INSERT INTO workspaces(public_id,name) VALUES(UUID(),'isolated')")
+    let w = query("INSERT INTO veriq_workspaces(public_id,name) VALUES(UUID(),'isolated')")
         .execute(&mut *tx)
         .await?
         .last_insert_id() as i64;
-    query("INSERT INTO memberships(workspace_id,account_id,role) VALUES(?,?,'EDITOR')")
+    query("INSERT INTO veriq_memberships(workspace_id,account_id,role) VALUES(?,?,'EDITOR')")
         .bind(w)
         .bind(uid)
         .execute(&mut *tx)
         .await?;
-    let compile=query("INSERT INTO compilations(public_id,workspace_id,title,source,dependencies,timeout_ms,state,engine,created_by) VALUES(UUID(),?,'case','source',JSON_ARRAY(),30000,'PUBLISHED','test',?)")
+    let compile=query("INSERT INTO veriq_compilations(public_id,workspace_id,title,source,dependencies,timeout_ms,state,engine,created_by) VALUES(UUID(),?,'case','source',JSON_ARRAY(),30000,'PUBLISHED','test',?)")
         .bind(w).bind(uid).execute(&mut *tx).await?.last_insert_id();
     let publication = Uuid::new_v4();
-    query("INSERT INTO publications(public_id,workspace_id,compilation_id,revision,title,script,digest,inventory,frozen,timeout_ms,engine,created_by) VALUES(?,?,?,1,'case','script',UNHEX(SHA2('script',256)),JSON_OBJECT(),JSON_OBJECT(),30000,'test',?)")
+    query("INSERT INTO veriq_publications(public_id,workspace_id,compilation_id,revision,title,script,digest,inventory,frozen,timeout_ms,engine,created_by) VALUES(?,?,?,1,'case','script',UNHEX(SHA2('script',256)),JSON_OBJECT(),JSON_OBJECT(),30000,'test',?)")
         .bind(publication.to_string()).bind(w).bind(compile).bind(uid).execute(&mut *tx).await?;
     let definition = json!({"name":"nightly","at":"02:30","timeZone":"America/New_York","fold":"SECOND","missed":"CATCH_UP",
         "publicationId":publication,"sequential":true,"matrix":[{"x":1},{"x":2},{"x":3}]});
@@ -55,7 +55,7 @@ async fn ownership_races_revision_and_dependencies() -> anyhow::Result<()> {
     );
     let plan = dispatch(&mut tx, w, uid, "create", definition.clone()).await?;
     let paired: i64 = query_scalar(
-        "SELECT COUNT(*) FROM audit_events e JOIN outbox o ON e.id=o.event_id AND e.workspace_id=o.workspace_id
+        "SELECT COUNT(*) FROM veriq_audit_events e JOIN veriq_outbox o ON e.id=o.event_id AND e.workspace_id=o.workspace_id
         WHERE e.workspace_id=? AND e.operation='plan.create' AND e.target=? AND e.request_key=e.target
         AND o.topic='workspace' AND o.state='PENDING'",
     )
@@ -74,30 +74,30 @@ async fn ownership_races_revision_and_dependencies() -> anyhow::Result<()> {
         manual
     );
     let states: Vec<String> =
-        query_scalar("SELECT state FROM jobs WHERE workspace_id=? ORDER BY matrix_index")
+        query_scalar("SELECT state FROM veriq_jobs WHERE workspace_id=? ORDER BY matrix_index")
             .bind(w)
             .fetch_all(&mut *tx)
             .await?;
     assert_eq!(states, ["QUEUED", "WAITING", "WAITING"]);
-    let device=query("INSERT INTO runtimes(workspace_id,public_id,name,token_hash,engine) VALUES(?,UUID(),'test',UNHEX(SHA2(UUID(),256)),'test')")
+    let device=query("INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine) VALUES(?,UUID(),'test',UNHEX(SHA2(UUID(),256)),'test')")
         .bind(w).execute(&mut *tx).await?.last_insert_id();
     tx.commit().await?;
     for (i, outcome) in ["PASSED", "FAILED"].into_iter().enumerate() {
         let mut work = pool.begin().await?;
         let job: i64 = query_scalar(
-            "SELECT id FROM jobs WHERE workspace_id=? AND matrix_index=? AND state='QUEUED'",
+            "SELECT id FROM veriq_jobs WHERE workspace_id=? AND matrix_index=? AND state='QUEUED'",
         )
         .bind(w)
         .bind(i as i32)
         .fetch_one(&mut *work)
         .await?;
-        query("UPDATE jobs SET state='CLOSED',fence=1 WHERE id=?")
+        query("UPDATE veriq_jobs SET state='CLOSED',fence=1 WHERE id=?")
             .bind(job)
             .execute(&mut *work)
             .await?;
-        query("INSERT INTO attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence,outcome) VALUES(?,UUID(),?,?,1,1,UNHEX(SHA2(UUID(),256)),UUID(),UTC_TIMESTAMP(),'CLOSED','RELEASED','ACKNOWLEDGED',?)")
+        query("INSERT INTO veriq_attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence,outcome) VALUES(?,UUID(),?,?,1,1,UNHEX(SHA2(UUID(),256)),UUID(),UTC_TIMESTAMP(),'CLOSED','RELEASED','ACKNOWLEDGED',?)")
             .bind(w).bind(device).bind(job).bind(outcome).execute(&mut *work).await?;
-        let aid: String = query_scalar("SELECT public_id FROM attempts WHERE job_id=?")
+        let aid: String = query_scalar("SELECT public_id FROM veriq_attempts WHERE job_id=?")
             .bind(job)
             .fetch_one(&mut *work)
             .await?;
@@ -126,23 +126,23 @@ async fn ownership_races_revision_and_dependencies() -> anyhow::Result<()> {
         check.rollback().await?;
     }
     let last: String =
-        query_scalar("SELECT state FROM jobs WHERE workspace_id=? AND matrix_index=2")
+        query_scalar("SELECT state FROM veriq_jobs WHERE workspace_id=? AND matrix_index=2")
             .bind(w)
             .fetch_one(&pool)
             .await?;
     assert_eq!(last, "SKIPPED");
-    query("UPDATE execution_plans SET next_at=UTC_TIMESTAMP()-INTERVAL 5 DAY WHERE workspace_id=?")
+    query("UPDATE veriq_execution_plans SET next_at=UTC_TIMESTAMP()-INTERVAL 5 DAY WHERE workspace_id=?")
         .bind(w)
         .execute(&pool)
         .await?;
     let (a, b) = tokio::join!(tick(&pool), tick(&pool));
     assert_ne!(a?, b?);
-    let receipts: i64 = query_scalar("SELECT COUNT(*) FROM plan_runs WHERE workspace_id=?")
+    let receipts: i64 = query_scalar("SELECT COUNT(*) FROM veriq_plan_runs WHERE workspace_id=?")
         .bind(w)
         .fetch_one(&pool)
         .await?;
     assert_eq!(receipts, 2);
-    let audits:i64=query_scalar("SELECT COUNT(*) FROM audit_events a JOIN outbox o ON o.event_id=a.id WHERE a.workspace_id=? AND a.operation='plan.trigger'")
+    let audits:i64=query_scalar("SELECT COUNT(*) FROM veriq_audit_events a JOIN veriq_outbox o ON o.event_id=a.id WHERE a.workspace_id=? AND a.operation='plan.trigger'")
        .bind(w).fetch_one(&pool).await?;
     assert_eq!(audits, 2);
     let mut tx = pool.begin().await?;
@@ -161,28 +161,30 @@ async fn ownership_races_revision_and_dependencies() -> anyhow::Result<()> {
     skipped["missed"] = json!("SKIP");
     let other = dispatch(&mut tx, w, uid, "create", skipped).await?;
     let key = other["planId"].as_str().unwrap();
-    query("UPDATE execution_plans SET next_at=UTC_TIMESTAMP()-INTERVAL 1 DAY WHERE public_id=?")
-        .bind(key)
-        .execute(&mut *tx)
-        .await?;
+    query(
+        "UPDATE veriq_execution_plans SET next_at=UTC_TIMESTAMP()-INTERVAL 1 DAY WHERE public_id=?",
+    )
+    .bind(key)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     assert!(tick(&pool).await?);
-    let count: i64 = query_scalar("SELECT COUNT(*) FROM plan_runs WHERE workspace_id=?")
+    let count: i64 = query_scalar("SELECT COUNT(*) FROM veriq_plan_runs WHERE workspace_id=?")
         .bind(w)
         .fetch_one(&pool)
         .await?;
     assert_eq!(count, 2);
-    query("UPDATE memberships SET role='VIEWER' WHERE workspace_id=? AND account_id=?")
+    query("UPDATE veriq_memberships SET role='VIEWER' WHERE workspace_id=? AND account_id=?")
         .bind(w)
         .bind(uid)
         .execute(&pool)
         .await?;
-    query("UPDATE execution_plans SET next_at=UTC_TIMESTAMP() WHERE public_id=?")
+    query("UPDATE veriq_execution_plans SET next_at=UTC_TIMESTAMP() WHERE public_id=?")
         .bind(key)
         .execute(&pool)
         .await?;
     assert!(tick(&pool).await?);
-    let enabled: bool = query_scalar("SELECT enabled FROM execution_plans WHERE public_id=?")
+    let enabled: bool = query_scalar("SELECT enabled FROM veriq_execution_plans WHERE public_id=?")
         .bind(key)
         .fetch_one(&pool)
         .await?;

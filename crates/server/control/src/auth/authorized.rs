@@ -30,10 +30,10 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         checked(!grant.archived || r.method == "GET", FORBIDDEN)?;
         match rest {
             ["runs", rid, ..] => {
-                checked(query("SELECT id FROM runs WHERE workspace_id=? AND public_id=? AND created_by=? FOR SHARE").bind(grant.w).bind(rid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
+                checked(query("SELECT id FROM veriq_runs WHERE workspace_id=? AND public_id=? AND created_by=? FOR SHARE").bind(grant.w).bind(rid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
             }
             ["attempts", aid, "cancel"] => {
-                checked(query("SELECT j.id FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE j.workspace_id=? AND a.public_id=? AND j.created_by=? FOR UPDATE").bind(grant.w).bind(aid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
+                checked(query("SELECT j.id FROM veriq_jobs j JOIN veriq_attempts a ON a.job_id=j.id WHERE j.workspace_id=? AND a.public_id=? AND j.created_by=? FOR UPDATE").bind(grant.w).bind(aid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
             }
             _ => {}
         }
@@ -88,7 +88,7 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                         .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
                 INVALID,
             )?;
-            query("INSERT INTO desktop_grants(account_id,challenge,code_hash,expires_at,session_id) SELECT account_id,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,id FROM sessions WHERE token_hash=? AND account_id=?").bind(c.challenge).bind(digest(&code)).bind(digest(token)).bind(uid).execute(&mut *tx).await?;
+            query("INSERT INTO veriq_desktop_grants(account_id,challenge,code_hash,expires_at,session_id) SELECT account_id,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,id FROM veriq_sessions WHERE token_hash=? AND account_id=?").bind(c.challenge).bind(digest(&code)).bind(digest(token)).bind(uid).execute(&mut *tx).await?;
             response(json!({"code":code}))
         }
         ("GET" | "PATCH", ["account", "preferences"]) => {
@@ -108,7 +108,7 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                     && !name.chars().any(char::is_control),
                 INVALID,
             )?;
-            query("INSERT INTO account_profiles(account_id,display_name,created_by,updated_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE display_name=?,updated_by=?")
+            query("INSERT INTO veriq_account_profiles(account_id,display_name,created_by,updated_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE display_name=?,updated_by=?")
                 .bind(uid).bind(name).bind(uid).bind(uid).bind(name).bind(uid).execute(&mut *tx).await?;
             response(me(&mut tx, uid, token, r.scope()).await?)
         }
@@ -128,7 +128,7 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         }
         ("POST", ["logout"]) => {
             let _: Empty = parse(r.body)?;
-            query("UPDATE sessions SET deleted=1 WHERE token_hash=?")
+            query("UPDATE veriq_sessions SET deleted=1 WHERE token_hash=?")
                 .bind(digest(token))
                 .execute(&mut *tx)
                 .await?;
@@ -167,7 +167,7 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                         ["identity", "invite" | "update-member" | "remove-member"]
                     )
             ) {
-                query("SELECT id FROM workspaces WHERE public_id=? AND deleted=0 FOR UPDATE")
+                query("SELECT id FROM veriq_workspaces WHERE public_id=? AND deleted=0 FOR UPDATE")
                     .bind(wid)
                     .fetch_optional(&mut *tx)
                     .await?
@@ -179,6 +179,36 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                 Fault(409, "WORKSPACE_ARCHIVED"),
             )?;
             match (r.method, rest) {
+                ("POST", ["step-files"]) => {
+                    tx.commit().await?;
+                    return step_files::create(r, wid, &a, step_files::Target::Step).await;
+                }
+                ("POST", ["attachment-library", tail @ ..]) => {
+                    let target = match tail {
+                        [] => step_files::Target::Library,
+                        [id, "versions"] => step_files::Target::Version(library::uuid(id)?),
+                        _ => return Err(MISSING),
+                    };
+                    tx.commit().await?;
+                    return step_files::create(r, wid, &a, target).await;
+                }
+                (_, ["attachment-library", tail @ ..]) => {
+                    library::handle(&mut tx, r, &a, tail).await?
+                }
+                ("GET", ["step-files", version]) if r.query.is_empty() => {
+                    checked(a.edit || a.execute, FORBIDDEN)?;
+                    response(
+                        veriq_assets::execution::files::metadata(
+                            &mut tx,
+                            a.w,
+                            Uuid::parse_str(version).map_err(|_| INVALID)?,
+                        )
+                        .await?,
+                    )
+                }
+                ("GET", ["runs", rid, "step-files"]) if r.query.is_empty() => {
+                    step_files::history(&mut tx, a.w, rid).await?
+                }
                 ("GET" | "POST", ["runs", run, action @ ("document" | "archive")]) => {
                     reports::document::handle(&mut tx, r, &a, run, action).await?
                 }
@@ -207,6 +237,9 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                     checked(a.edit, FORBIDDEN)?;
                     tx.commit().await?;
                     return resources::http_preview::run(r, &a, wid, rid).await;
+                }
+                ("GET", ["resources", "http-connections"]) => {
+                    resources::http_preview::connections(&mut tx, r, &a, wid).await?
                 }
                 ("GET", ["resources", "dataset-copies"]) => {
                     resources::copies::catalog(&mut tx, r, &a).await?
@@ -514,7 +547,7 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
     if r.method == "GET" && matches!(p, ["me"] | ["account", "sessions"]) {
         // Best-effort session activity, never extend the grant lifetime.
         let _ = query(
-            "UPDATE sessions SET updated_at=UTC_TIMESTAMP(6) WHERE token_hash=? AND deleted=0
+            "UPDATE veriq_sessions SET updated_at=UTC_TIMESTAMP(6) WHERE token_hash=? AND deleted=0
             AND updated_at<UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE",
         )
         .bind(digest(token))

@@ -2,8 +2,8 @@ import { parseAbsolute, parseDateTime, toCalendarDateTime, toZoned } from "@inte
 import { DialogActions } from "@veriq/ui";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Field, Input, Select, SelectItem } from "../../components";
-import { FilterMultiSelect } from "../../components/CollectionFilterFields";
+import { Button, Field, Select, SelectItem } from "../../components";
+import { FilterDateRange, FilterMultiSelect } from "../../components/CollectionFilterFields";
 import { FormDialog } from "../../components/FormDialog";
 import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { tx } from "../../i18n/locale";
@@ -111,28 +111,32 @@ export function ReportFilterDialog({
                     onApply({ ...draft, from, to });
                 }}
             >
-                {includeArchive && (
-                    <Field label={t("archiveStatus")} htmlFor={`${id}-archive`}>
-                        <Select
-                            id={`${id}-archive`}
-                            value={String(draft.archived ?? "all")}
-                            onValueChange={(value) => set("archived", value === "all" ? undefined : value === "true")}
-                        >
-                            <SelectItem value="all">{t("allRuns")}</SelectItem>
-                            <SelectItem value="true">{t("archivedRuns")}</SelectItem>
-                            <SelectItem value="false">{t("unarchivedRuns")}</SelectItem>
-                        </Select>
+                <div className={includeArchive ? "vq-collection-filter-row" : undefined}>
+                    {includeArchive && (
+                        <Field label={t("archiveStatus")} htmlFor={`${id}-archive`}>
+                            <Select
+                                id={`${id}-archive`}
+                                value={String(draft.archived ?? "all")}
+                                onValueChange={(value) =>
+                                    set("archived", value === "all" ? undefined : value === "true")
+                                }
+                            >
+                                <SelectItem value="all">{t("allRuns")}</SelectItem>
+                                <SelectItem value="true">{t("archivedRuns")}</SelectItem>
+                                <SelectItem value="false">{t("unarchivedRuns")}</SelectItem>
+                            </Select>
+                        </Field>
+                    )}
+                    <Field label={t("runSource")} htmlFor={`${id}-sources`}>
+                        <FilterMultiSelect
+                            id={`${id}-sources`}
+                            label={t("runSource")}
+                            value={draft.sources}
+                            choices={sources.map((source) => [source, tx(`Run source: ${source}`)])}
+                            onChange={(values) => set("sources", values)}
+                        />
                     </Field>
-                )}
-                <Field label={t("runSource")} htmlFor={`${id}-sources`}>
-                    <FilterMultiSelect
-                        id={`${id}-sources`}
-                        label={t("runSource")}
-                        value={draft.sources}
-                        choices={sources.map((source) => [source, tx(`Run source: ${source}`)])}
-                        onChange={(values) => set("sources", values)}
-                    />
-                </Field>
+                </div>
                 <div className="vq-collection-filter-row">
                     <Field label={tx("Status")} htmlFor={`${id}-states`}>
                         <FilterMultiSelect
@@ -156,31 +160,18 @@ export function ReportFilterDialog({
                         />
                     </Field>
                 </div>
-                <fieldset className="vq-audit-dates">
-                    <legend>{`${tx("Created")} (${timeZone})`}</legend>
-                    <div className="vq-collection-filter-row">
-                        {(["from", "to"] as const).map((field) => (
-                            <Field
-                                key={field}
-                                label={t(field === "from" ? "startTime" : "endTime")}
-                                htmlFor={`${id}-${field}`}
-                                invalid={invalid[field]}
-                            >
-                                <Input
-                                    id={`${id}-${field}`}
-                                    type="datetime-local"
-                                    value={draft[field]}
-                                    onFocus={() => setInvalid({ from: false, to: false })}
-                                    onInvalid={() => setInvalid((current) => ({ ...current, [field]: true }))}
-                                    onChange={(event) => {
-                                        set(field, event.currentTarget.value);
-                                        setInvalid({ from: false, to: false });
-                                    }}
-                                />
-                            </Field>
-                        ))}
-                    </div>
-                </fieldset>
+                <FilterDateRange
+                    label={tx("Created")}
+                    granularity="minute"
+                    startLabel={t("startTime")}
+                    endLabel={t("endTime")}
+                    startDate={draft.from}
+                    endDate={draft.to}
+                    onStartChange={(date) => set("from", date)}
+                    onEndChange={(date) => set("to", date)}
+                    onFocus={() => setInvalid({ from: false, to: false })}
+                    invalid={{ start: invalid.from, end: invalid.to }}
+                />
                 <DialogActions>
                     <Button tone="secondary" onClick={onClose}>
                         {tx("Cancel")}

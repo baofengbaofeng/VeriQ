@@ -18,7 +18,7 @@
                 <dt>Fixture service endpoints</dt>
                 <dd>
                     Prepare uses POST and Query uses GET. Choose POST or DELETE for Cleanup. Enter paths beginning with
-                    <code>/</code> and set the test fixture’s lifetime in TTL seconds.
+                    <code>/</code> and set the lifetime to a whole number from 1 to 604800 seconds (7 days).
                 </dd>
                 <dt>Input schema and Output schema</dt>
                 <dd>
@@ -27,15 +27,32 @@
                 <dt>Content and versions</dt>
                 <dd>
                     Edit fields in Content (Form), or apply edits from Content (JSON). Versions shows published
-                    revisions. Under Settings &amp; references, open Resource settings or use Reference impact to
-                    filter consumers by kind and status.
+                    revisions. Under Settings &amp; references, open Resource settings or use Reference impact to filter
+                    consumers by kind and status.
                 </dd>
             </dl>
             <p>
-                For an object, enter a property name and type in the last row, mark it required if needed and choose
-                the plus button. For an array, select the item type. For either kind of child, choose <code>json</code>
-                to enter a nested schema such as <code>{"type":"array","items":{"type":"string"}&#125;</code>.
-                Use <strong>Complete schema fields</strong> to edit the full definition and apply it to the form.
+                For an object, enter a property name and type in the last row, mark it required if needed and choose the
+                plus button. For an array, select the item type. For either kind of child, choose <code>JSON</code> to
+                enter a nested schema such as <code>{"type":"array","items":{"type":"string"}&#125;</code>. Use
+                <strong>Edit schema</strong> to edit the full definition and apply it to the form.
+            </p>
+            <h2>Change a schema</h2>
+            <p>
+                Use the braces icon beside the input or output heading to edit that schema. A scalar needs only a root
+                type. Object exposes the additional fields option and a property table. Array exposes
+                the item type. Select JSON for a property or item to reveal its schema input.
+            </p>
+            <h2>From source edits to a published version</h2>
+            <p>
+                In the JSON tab, choose Apply JSON to use your changes or Discard JSON changes to return to the form
+                data. Save the draft before publishing. Under Settings &amp; references, check
+                Reference impact before renaming or archiving a resource in Resource settings.
+            </p>
+            <p>
+                Under Versions, use Immutable versions and diff to compare content. To inspect generated code, choose
+                Actual generated JavaScript (read only), select the base version and open a file with
+                View source. Close the drawer to return to the file list.
             </p>
             <h2>Example and steps</h2>
             <p>
@@ -55,8 +72,9 @@
                     output. Check the schemas against the fixture service you will run.
                 </li>
                 <li>
-                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
-                    passes, choose <strong>Publish version</strong> and confirm it in <strong>Versions</strong>.
+                    Choose <strong>Save draft</strong>, then <strong>Publish version</strong>. VeriQ compiles and
+                    validates the saved draft before publishing. If validation fails, correct the errors, save and try
+                    again. Confirm the published version in <strong>Versions</strong>.
                 </li>
             </ol>
             <h2>Result and impact</h2>
@@ -73,8 +91,8 @@
             <dl>
                 <dt>夹具服务端点</dt>
                 <dd>
-                    准备使用 POST，查询使用 GET，清理可以选择 POST 或 DELETE。路径以 <code>/</code> 开头，用 TTL
-                    秒设置夹具有效期。
+                    准备使用 POST，查询使用 GET，清理可以选择 POST 或 DELETE。路径以 <code>/</code> 开头，夹具有效期为 1
+                    至 604800 秒（7 天）。
                 </dd>
                 <dt>输入 Schema 与输出 Schema</dt>
                 <dd>声明准备数据时传入的载荷，以及准备完成后可供用例使用的字段。</dd>
@@ -85,11 +103,17 @@
                 </dd>
             </dl>
             <p>
-                根类型选 <code>object</code> 时，在表格末行填写字段名、选择类型，按需勾选必需，再点加号。
-                选 <code>array</code> 时，直接选择数组元素类型。字段或元素还要嵌套时，选 <code>json</code>
-                并填写子项的 Schema，例如 <code>{"type":"array","items":{"type":"string"}&#125;</code>。
-                也可打开<strong>完整 Schema 高级字段</strong>，编辑完整定义后应用到表单。
+                根类型选 <code>Object</code> 时，在表格末行填写字段名、选择类型，按需勾选必需，再点加号。 选
+                <code>Array</code> 时，直接选择数组元素类型。字段或元素还要嵌套时，选 <code>JSON</code> 并填写子项的
+                Schema，例如 <code>{"type":"array","items":{"type":"string"}&#125;</code>。 也可打开<strong
+                    >编辑 Schema</strong
+                >，编辑完整定义后应用到表单。
             </p>
+            <h2>切换 Schema 类型</h2>
+            <p>点击输入或输出标题右侧的花括号图标，可单独编辑对应的 Schema。简单类型只需选根类型。Object 显示「允许附加字段」和属性表，Array 显示数组元素类型。属性或元素类型选 JSON 时，在旁边填写嵌套定义。</p>
+            <h2>从源码修改到版本核对</h2>
+            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
             <h2>填写示例与操作步骤</h2>
             <p>
                 VeriQ 示例夹具服务使用 <code>POST /prepare</code>、<code>GET /query</code> 和
@@ -102,13 +126,13 @@
                     <code>/query</code>，清理方法选 <code>POST</code>，清理路径填 <code>/cleanup</code>。
                 </li>
                 <li>
-                    将<strong>TTL 秒</strong>设为 <code>1800</code>。在输入对象 Schema 中声明必填字符串属性
+                    将<strong>有效期（秒）</strong>设为 <code>1800</code>。在输入对象 Schema 中声明必填字符串属性
                     <code>name</code>，在输出对象 Schema 中声明必填字符串属性
                     <code>code</code>，并与实际会使用的夹具服务核对。
                 </li>
                 <li>
-                    点击<strong>保存草稿</strong>及<strong>编译校验</strong>。通过后点击<strong>发布版本</strong
-                    >，在<strong>版本</strong>中确认发布记录。
+                    先点击<strong>保存草稿</strong>，再点击<strong>发布版本</strong>。系统会先编译校验已保存的草稿，
+                    通过后自动发布。若校验失败，请修正错误并保存后重试。发布成功后，在<strong>版本</strong>中确认发布记录。
                 </li>
             </ol>
             <h2>结果与影响</h2>

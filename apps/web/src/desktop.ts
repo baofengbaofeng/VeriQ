@@ -15,7 +15,11 @@ export {
     DesktopOriginField,
     DesktopDiagnostics,
 } from "./components/DesktopControls";
-export { Button } from "./components/Button";
+export { Button, IconButton } from "./components/Button";
+export { TableFilters } from "./components/TableFilters";
+export { StatusTag } from "./components/StatusTag";
+export { PagedSearchCombobox } from "./components/PagedSearchCombobox";
+export { ThemeToggle } from "./app/theme-toggle";
 export { Sheet } from "./components/Sheet";
 export { Spinner } from "./components/Spinner";
 export { installBrowserDiagnostics } from "./transport/browser-logging";
@@ -48,7 +52,7 @@ import "./styles/style.css";
 import "./styles/admin.css";
 import "./styles/web-theme.css";
 import "./features/accounts/auth.css";
-export { Icon as NavigationIcon } from "./app/layout";
+export { SidebarLogo, Icon as NavigationIcon } from "./app/layout";
 export { AuthFrame } from "./app/auth-layout";
 export { useApplicationTitle } from "./app/application-title";
 export { AuthCard } from "./features/accounts/AuthCard";

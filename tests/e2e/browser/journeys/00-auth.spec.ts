@@ -258,7 +258,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(row).toBeVisible();
     await expect(page.getByRole("row", { name: /Browser Administrator/ })).toHaveCount(0);
     await selectUserFilter(page, "Account status", "Disabled");
-    await expect(page.getByText("No matching users", { exact: true })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
     await pageSize("Users per page", "25");
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect(row).toBeVisible();
@@ -287,13 +287,14 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await row.getByRole("button", { name: "Revoke sessions", exact: true }).click();
     await acknowledge("Operation succeeded", "Sessions revoked");
     await row.getByRole("button", { name: "Reset link", exact: true }).click();
-    await acknowledge("Operation succeeded", "Reset link generated");
     let link: string;
     try {
-        const field = page.getByRole("textbox", { name: "Reset link", exact: true });
+        const dialog = page.getByRole("dialog", { name: "One-time reset link", exact: true });
+        const field = dialog.getByRole("textbox", { name: "Reset link", exact: true });
+        await expect(dialog.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
         link = await field.inputValue();
         await page.screenshot({ path: testInfo.outputPath("admin-users.png"), fullPage: true, mask: [field] });
-        await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+        await dialog.getByRole("button", { name: "Close", exact: true }).click();
     } catch {
         // The automatic failure snapshot should not contain the copy area; screenshots and close exceptions
         // are uniformly reported in this step, avoiding exposing the input field's value.

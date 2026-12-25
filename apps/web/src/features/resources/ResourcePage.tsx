@@ -69,6 +69,9 @@ function CloudWorkspace({
             if (
                 (previous?.search ?? "") === position.search &&
                 (previous?.status ?? "") === position.status &&
+                (previous?.datasetFormats?.join(",") ?? "") === (position.datasetFormats?.join(",") ?? "") &&
+                (previous?.assertionTypes?.join(",") ?? "") === (position.assertionTypes?.join(",") ?? "") &&
+                (previous?.severities?.join(",") ?? "") === (position.severities?.join(",") ?? "") &&
                 (previous?.page ?? 1) === position.page &&
                 (previous?.pageSize ?? 10) === position.pageSize
             )

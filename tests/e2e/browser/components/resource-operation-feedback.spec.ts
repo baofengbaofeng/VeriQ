@@ -373,6 +373,8 @@ test("filtered dataset row edits retain their original draft positions", async (
     const rowKeys = editor.getByRole("textbox", { name: "Row key", exact: true });
     await expect(rowKeys.nth(0)).toHaveValue("row_11");
     await expect(rowKeys.nth(1)).toHaveValue("row_12");
+    const numberHeader = editor.locator(".vq-dataset-record-table th.vq-table-row-number");
+    await expect(numberHeader).toHaveCSS("width", "50px");
     await expect(search).toBeVisible();
     const queryPath = new URL(loaded.url()).pathname;
     const filterRows = async (key: string) => {
@@ -390,6 +392,7 @@ test("filtered dataset row edits retain their original draft positions", async (
         expect((await filtered).status()).toBe(200);
         await expect(rowKeys).toHaveCount(1);
         await expect(rowKeys).toHaveValue(key);
+        await expect(numberHeader).toHaveCSS("width", "50px");
     };
     await filterRows("row_27");
     const label = editor.getByRole("textbox", { name: "label", exact: true });
@@ -400,7 +403,8 @@ test("filtered dataset row edits retain their original draft positions", async (
     await expect(label).toHaveValue("Original 26");
     await editor.getByRole("button", { name: "Remove row", exact: true }).click();
     const removal = page.getByRole("dialog", { name: "Remove row", exact: true });
-    await expect(removal.getByText("row_26", { exact: true })).toBeVisible();
+    await expect(removal.getByText("Remove this row from the draft?", { exact: true })).toBeVisible();
+    await expect(removal).not.toContainText("row_26");
     await removal.getByRole("button", { name: "Remove row", exact: true }).click();
     const rowsTable = editor.getByRole("table", { name: "Dataset rows", exact: true });
     await expect(rowsTable.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
@@ -499,6 +503,7 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
         child.getByRole("textbox", { name: "description", exact: true }).boundingBox(),
     ]);
     if (!fieldBox || !rowBox || !keyBox || !descriptionBox) throw new Error("Expected rendered table rows");
+    await expect(records.locator("th.vq-table-row-number")).toHaveCSS("width", "50px");
     expect(fieldBox.height).toBeLessThan(90);
     expect(rowBox.height).toBeLessThanOrEqual(60);
     for (const control of [keyBox, descriptionBox]) {
@@ -625,33 +630,31 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     await expect(jsonPanel.getByText(/Use Ctrl\+M/u)).not.toBeVisible();
     await expect(jsonPanel.getByRole("button", { name: "Toggle Tab key navigation" })).toHaveCount(0);
     const source = jsonPanel.getByRole("group", { name: "JSON source", exact: true });
-    const sourceActions = ["Discard JSON changes", "Apply JSON", "Compile and validate"];
-    await expect(source.getByRole("button")).toHaveCount(3);
-    await expect(jsonPanel.getByRole("button")).toHaveCount(5);
-    const [discard, apply, compile] = sourceActions.map((name) => source.getByRole("button", { name, exact: true }));
+    const sourceActions = ["Discard JSON changes", "Apply JSON"];
+    await expect(source.getByRole("button")).toHaveCount(2);
+    await expect(jsonPanel.getByRole("button")).toHaveCount(4);
+    const [discard, apply] = sourceActions.map((name) => source.getByRole("button", { name, exact: true }));
     const save = jsonPanel.getByRole("button", { name: "Save draft", exact: true });
     const publish = jsonPanel.getByRole("button", { name: "Publish version", exact: true });
-    await expect(source.getByRole("button")).toHaveText(["", "", ""]);
+    await expect(source.getByRole("button")).toHaveText(["", ""]);
     await expect(discard.locator("svg[aria-hidden=true] use")).toHaveAttribute("href", /#undo$/u);
     await expect(apply.locator("svg[aria-hidden=true] use")).toHaveAttribute("href", /#log-in$/u);
-    await expect(compile.locator("svg[aria-hidden=true] use")).toHaveAttribute("href", /#code-check$/u);
     const frame = source.locator(".vq-monaco-frame");
     await expect(frame).toHaveCSS("border-bottom-style", "solid");
     const frameBox = await frame.boundingBox();
-    const boxes = await Promise.all([discard, apply, compile, save, publish].map((action) => action.boundingBox()));
-    const [undoBox, applyBox, compileBox, saveBox, publishBox] = boxes;
-    if (!frameBox || !undoBox || !applyBox || !compileBox || !saveBox || !publishBox) {
+    const boxes = await Promise.all([discard, apply, save, publish].map((action) => action.boundingBox()));
+    const [undoBox, applyBox, saveBox, publishBox] = boxes;
+    if (!frameBox || !undoBox || !applyBox || !saveBox || !publishBox) {
         throw new Error("Expected the editor and draft actions to be visible");
     }
     expect(undoBox.x).toBeLessThan(applyBox.x);
-    expect(applyBox.x).toBeLessThan(compileBox.x);
-    expect(compileBox.y).toBeCloseTo(undoBox.y, 0);
+    expect(applyBox.y).toBeCloseTo(undoBox.y, 0);
     expect(undoBox.y).toBeGreaterThanOrEqual(jsonEditorBox.y + jsonEditorBox.height);
-    const rightInset = frameBox.x + frameBox.width - compileBox.x - compileBox.width;
+    const rightInset = frameBox.x + frameBox.width - applyBox.x - applyBox.width;
     expect(rightInset).toBeGreaterThan(0);
     expect(rightInset).toBeLessThan(16);
     const frameBottom = frameBox.y + frameBox.height;
-    for (const box of [undoBox, applyBox, compileBox]) expect(box.y + box.height).toBeLessThan(frameBottom);
+    for (const box of [undoBox, applyBox]) expect(box.y + box.height).toBeLessThan(frameBottom);
     expect(saveBox.y).toBeGreaterThanOrEqual(frameBottom);
     expect(publishBox.y).toBeGreaterThanOrEqual(frameBottom);
     expect(publishBox.x).toBeGreaterThan(saveBox.x);
@@ -667,8 +670,6 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     await expect(page.getByRole("tooltip")).toHaveText("Discard JSON changes");
     await page.keyboard.press("Tab");
     await expect(apply).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(compile).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(save).toBeFocused();
     await editor.locator(".vq-monaco .view-lines").click();
@@ -694,12 +695,12 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     await expect(importText).toHaveValue("key,label\nbefore,Staged import");
     await expect(applyImport).toBeDisabled();
 
-    // Compilation must still reject pending source; discarding restores only the graphical draft, and only
+    // Publication must still reject pending source; discarding restores only the graphical draft, and only
     // subsequently applied new JSON replaces the graphical data.
     await json.click();
-    await compile.click();
+    await publish.click();
     await acknowledgeOperation(page, /Unapplied JSON changes/u, "failed");
-    await expect(compile).toBeFocused();
+    await expect(publish).toBeFocused();
     await discard.click();
     await acknowledgeOperation(page, "JSON changes discarded");
     await expect(source.locator(".view-lines")).toContainText("New draft value");
@@ -780,7 +781,7 @@ test("provider save and Agent model settings show completed write results", asyn
     const settings = page.getByRole("tabpanel", { name: "Agent settings", exact: true });
     const { id } = await provider.json();
     await settings.getByRole("combobox", { name: "Workspace default provider", exact: true }).click();
-    await page.getByRole("option", { name: "Feedback provider · test-model", exact: true }).click();
+    await page.getByRole("option", { name: "Feedback provider test-model", exact: true }).click();
     const settingsSaved = page.waitForResponse(
         (response) => response.url().endsWith("/agent/settings") && response.request().method() === "PUT",
     );

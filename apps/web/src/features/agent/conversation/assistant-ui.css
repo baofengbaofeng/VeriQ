@@ -3,6 +3,7 @@
     display: flex;
     flex: 1;
     min-block-size: 0;
+    min-inline-size: 0;
 }
 
 .vq-agent-jump {

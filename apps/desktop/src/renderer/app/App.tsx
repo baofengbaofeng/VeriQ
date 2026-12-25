@@ -18,11 +18,14 @@ import {
     AuthFrame,
     DesktopConsole,
     Button,
+    IconButton,
     useOperationFeedback,
     Spinner,
     ResourceWorkspaceView,
-    useCollectionPage,
-    CollectionControls,
+    SidebarLogo,
+    StatusTag,
+    PagedSearchCombobox,
+    ThemeToggle,
     ReportWorkspaceView,
     reportDatabaseAccess,
     EvidenceConnections,
@@ -46,6 +49,14 @@ import { DesktopHelp } from "../features/help/DesktopHelp";
 
 const tabs = ["overview", "resources", "recording", "reports", "ai", "conversation"] as const;
 type Tab = (typeof tabs)[number];
+const tabIcons: Record<Tab, string> = {
+    overview: "nav-dashboard",
+    resources: "nav-catalog",
+    recording: "design",
+    reports: "nav-report",
+    ai: "agent-assistant",
+    conversation: "robot",
+};
 const guides: Record<Tab, string> = {
     overview: "overview",
     resources: "cloud-resources",
@@ -58,6 +69,27 @@ const bridge = window.veriq;
 
 const labels = {
     zh: {
+        tools: "本机工具",
+        localRuns: "本机运行",
+        navLabel: "主导航",
+        maintenance: "后台维护中",
+        unavailable: "后台不可用",
+        unknown: "状态未确认",
+        preparing: "准备中",
+        worker: "在线领取",
+        idle: "就绪",
+        dismiss: "关闭",
+        platform: "工作区连接",
+        platformWorkspace: "平台工作区",
+        chooseWorkspace: "选择工作区",
+        device: "设备与独立后台",
+        history: "本机持久历史",
+        startWorker: "启动在线领取",
+        stopWorker: "停止在线领取",
+        unbind: "解绑设备",
+        platformHint: "登录后可查看和编辑工作区资源。",
+        trayHint: "关闭窗口或退出界面后，后台仍会运行。可从托盘重新打开窗口。",
+        noTrayHint: "退出界面后，后台仍会运行。托盘可用性尚未确认，关闭窗口会将其最小化。再次启动可恢复窗口。",
         overview: "工作台",
         resources: "云端资源",
         recording: "浏览器测试设计",
@@ -68,7 +100,6 @@ const labels = {
         signIn: "登录",
         signOut: "退出登录",
         refresh: "刷新",
-        workspace: "工作区",
         cancel: "取消执行",
         cancelStartup: "取消启动",
         empty: "尚无本机执行记录",
@@ -81,6 +112,28 @@ const labels = {
         tray: "收起窗口",
     },
     en: {
+        tools: "Desktop tools",
+        localRuns: "Local runs",
+        navLabel: "Navigation",
+        maintenance: "Agent maintenance",
+        unavailable: "Agent unavailable",
+        unknown: "Status unconfirmed",
+        preparing: "Preparing",
+        worker: "Online worker",
+        idle: "Idle",
+        dismiss: "Dismiss",
+        platform: "Workspace connection",
+        platformWorkspace: "Platform workspace",
+        chooseWorkspace: "Choose workspace",
+        device: "Device & Agent",
+        history: "Durable history",
+        startWorker: "Start online worker",
+        stopWorker: "Stop online worker",
+        unbind: "Unbind",
+        platformHint: "Sign in to view and edit workspace resources.",
+        trayHint: "The Agent keeps running when you close or quit the interface. Reopen the window from the tray.",
+        noTrayHint:
+            "The Agent keeps running when you quit the interface. Tray support is unconfirmed. Closing minimizes the window. Reopen VeriQ to restore it.",
         overview: "Overview",
         resources: "Cloud resources",
         recording: "Browser test design",
@@ -91,7 +144,6 @@ const labels = {
         signIn: "Sign in",
         signOut: "Sign out",
         refresh: "Refresh",
-        workspace: "Workspace",
         cancel: "Cancel run",
         cancelStartup: "Cancel startup",
         empty: "No local runs yet",
@@ -164,11 +216,7 @@ export function App() {
     const agent = state?.agent;
     const installedRuntimeRequired = state?.sourceWorkbench === true;
 
-    const workspacePage = useCollectionPage({
-        queryKey: ["desktop-workspaces", conversationOwner],
-        enabled: !!userId && toolsOwner === conversationOwner,
-        queryFn: ({ pageParam }) => bridge.workspaces(pageParam),
-    });
+    const [collapsed, setCollapsed] = useState(false);
     const refresh = useCallback(async () => {
         const value = await bridge.state();
         if (!value.user) setToolsOwner("");
@@ -357,7 +405,6 @@ export function App() {
             workspace={workspaceSettings}
         />
     );
-    const languagePicker = <LanguageSelect language={language} />;
     const login = (trigger: HTMLElement) => void action(() => signIn(trigger, feedback, language, t.connected), false);
     const loginLabel = language === "zh" ? "使用浏览器登录" : "Sign in with browser";
     if (!state?.user && !offlineTools) {
@@ -367,7 +414,7 @@ export function App() {
                 <AuthFrame
                     tools={
                         <>
-                            {languagePicker}
+                            <LanguageSelect language={language} iconOnly />
                             {settingsButton}
                             <DesktopHelp article="overview" iconOnly />
                         </>
@@ -442,37 +489,53 @@ export function App() {
             </AccountPreferences>
         );
     }
+    const activity = agent
+        ? agent.preparing
+            ? t.preparing
+            : agent.active
+              ? desktopStateLabel(agent.active.state, language)
+              : agent.online
+                ? t.worker
+                : t.idle
+        : state?.agentIssue === "LOCAL_CACHE_MAINTENANCE_BUSY"
+          ? t.maintenance
+          : t.unavailable;
+    const agentLabel = agent ? `Agent · Node ${agent.node}` : t.unknown;
+    const statusLabel = collapsed ? `${activity} · ${agentLabel}` : undefined;
+    const CancelButton = collapsed ? IconButton : Button;
     const shell = (
-        <div className="desktop-shell">
+        <div className="desktop-shell vq-shell">
             {settings}
-            <aside className="desktop-sidebar">
-                <div className="desktop-brand">
-                    <span className="brand-mark">V</span>
-                    <div>
-                        <strong>VeriQ</strong>
-                        <small>Deterministic testing</small>
+            <aside className="desktop-sidebar vq-sidebar" id="vq-sidebar" data-collapsed={collapsed}>
+                <div className="vq-sidebar-header">
+                    <div className="vq-sidebar-brand">
+                        <SidebarLogo collapsed={collapsed} />
                     </div>
                 </div>
-                <button
-                    type="button"
-                    onClick={() =>
-                        void leaveRecording(() => (state?.user ? setToolsOwner("") : setOfflineTools(false)))
-                    }
-                >
-                    {state?.user
-                        ? language === "zh"
-                            ? "返回工作区"
-                            : "Back to workspace"
-                        : language === "zh"
-                          ? "返回登录"
-                          : "Back to sign in"}
-                </button>
-                <nav aria-label="主导航 / Navigation">
+                <nav className="vq-nav" aria-label={t.navLabel}>
+                    <ToolLink
+                        collapsed={collapsed}
+                        icon="undo"
+                        label={
+                            state?.user
+                                ? language === "zh"
+                                    ? "返回工作区"
+                                    : "Back to workspace"
+                                : language === "zh"
+                                  ? "返回登录"
+                                  : "Back to sign in"
+                        }
+                        onClick={() =>
+                            void leaveRecording(() => (state?.user ? setToolsOwner("") : setOfflineTools(false)))
+                        }
+                    />
                     {tabs.map((key) => (
-                        <button
-                            type="button"
+                        <ToolLink
                             key={key}
-                            aria-current={tab === key ? "page" : undefined}
+                            collapsed={collapsed}
+                            icon={tabIcons[key]}
+                            label={t[key]}
+                            current={tab === key}
                             onClick={() => {
                                 if (tab !== key)
                                     void leaveRecording(() => {
@@ -480,65 +543,84 @@ export function App() {
                                         setTab(key);
                                     });
                             }}
-                        >
-                            {t[key]}
-                        </button>
+                        />
                     ))}
                 </nav>
-                {!installedRuntimeRequired && (
-                    <div className="sidebar-status">
-                        <span className={agent ? "status-dot ready" : "status-dot"} />
-                        {agent
-                            ? `Agent · Node ${agent.node}`
-                            : state?.agentIssue === "LOCAL_CACHE_MAINTENANCE_BUSY"
-                              ? "后台维护中 / Agent maintenance"
-                              : "后台不可用 / Agent unavailable"}
-                        <small>
-                            {!agent
-                                ? "状态未确认 / Status unconfirmed"
-                                : agent.preparing
-                                  ? "准备中 / Preparing"
-                                  : agent.active
-                                    ? desktopStateLabel(agent.active.state)
-                                    : agent.online
-                                      ? "在线领取 / Online worker"
-                                      : "就绪 / Idle"}
-                        </small>
-                        {agent?.preparing && (
-                            <button
-                                type="button"
-                                disabled={agent.preparing.cancelling || agent.preparing.id === cancellingStartupId}
-                                onClick={() => {
-                                    const startupId = agent.preparing?.id;
-                                    if (startupId) void cancelStartup(startupId);
-                                }}
-                            >
-                                {t.cancelStartup}
-                            </button>
-                        )}
-                    </div>
-                )}
-                <button type="button" onClick={() => void action(() => bridge.lifecycle("hide"), false)}>
-                    {t.tray}
-                </button>
-                <button type="button" onClick={() => void action(() => bridge.lifecycle("quit"), false)}>
-                    {t.quit}
-                </button>
+                <div className="desktop-tools-footer">
+                    {!installedRuntimeRequired && (
+                        <div className="sidebar-status">
+                            <Tooltip content={statusLabel ?? null} side="right">
+                                <StatusTag
+                                    aria-label={statusLabel}
+                                    tone={agent ? "success" : "neutral"}
+                                    tabIndex={collapsed ? 0 : undefined}
+                                >
+                                    {collapsed ? <NavigationIcon name="nav-device" /> : activity}
+                                </StatusTag>
+                            </Tooltip>
+                            {!collapsed && <span>{agentLabel}</span>}
+                            {agent?.preparing && (
+                                <CancelButton
+                                    aria-label={t.cancelStartup}
+                                    {...(collapsed ? { tooltip: t.cancelStartup } : {})}
+                                    tone="secondary"
+                                    type="button"
+                                    disabled={agent.preparing.cancelling || agent.preparing.id === cancellingStartupId}
+                                    onClick={() => {
+                                        const startupId = agent.preparing?.id;
+                                        if (startupId) void cancelStartup(startupId);
+                                    }}
+                                >
+                                    {collapsed ? <NavigationIcon name="close" /> : t.cancelStartup}
+                                </CancelButton>
+                            )}
+                        </div>
+                    )}
+                    <ToolLink
+                        icon="archive"
+                        collapsed={collapsed}
+                        label={t.tray}
+                        onClick={() => void action(() => bridge.lifecycle("hide"), false)}
+                    />
+                    <ToolLink
+                        icon="logout"
+                        collapsed={collapsed}
+                        label={t.quit}
+                        onClick={() => void action(() => bridge.lifecycle("quit"), false)}
+                    />
+                </div>
             </aside>
             <div className="desktop-content">
-                <header className="desktop-header">
-                    <div>
-                        <span className="eyebrow">LOCAL WORKSPACE</span>
-                        <h1>{t[tab]}</h1>
-                    </div>
+                <header className="desktop-header vq-header">
+                    <button
+                        type="button"
+                        className="vq-hamburger"
+                        aria-label={tx("Toggle sidebar")}
+                        aria-controls="vq-sidebar"
+                        aria-expanded={!collapsed}
+                        onClick={() => setCollapsed(!collapsed)}
+                    >
+                        <NavigationIcon name="menu" />
+                    </button>
+                    <h1>
+                        <span>{t.tools}</span>
+                        <NavigationIcon name="chevron-right" />
+                        {t[tab]}
+                    </h1>
                     <div className="header-actions">
-                        <span className="connection">{state?.user ? t.connected : t.offline}</span>
-                        {languagePicker}
-                        <button type="button" onClick={() => void action(refresh, false)}>
+                        <StatusTag tone={state?.user ? "success" : "neutral"}>
+                            {state?.user ? t.connected : t.offline}
+                        </StatusTag>
+                        <LanguageSelect language={language} />
+                        <Button tone="secondary" disabled={busy} onClick={() => void action(refresh, false)}>
                             {t.refresh}
-                        </button>
+                        </Button>
+                        <ToolsTheme />
                         {settingsButton}
-                        <DesktopHelp article={tab === "reports" && reportLocal ? "reports-local" : guides[tab]} />
+                        <DesktopHelp
+                            article={tab === "reports" && reportLocal ? "reports-local" : guides[tab]}
+                            iconOnly
+                        />
                     </div>
                 </header>
                 <main tabIndex={-1} aria-busy={busy}>
@@ -546,9 +628,9 @@ export function App() {
                         <div role="alert" className="error">
                             <strong>{t.error}</strong>
                             <p>{desktopErrorMessage(error, language)}</p>
-                            <button type="button" onClick={() => setError("")}>
-                                关闭 / Dismiss
-                            </button>
+                            <Button tone="secondary" type="button" onClick={() => setError("")}>
+                                {t.dismiss}
+                            </Button>
                         </div>
                     )}
                     {!state && !error && <Spinner className="desktop-startup-spinner" label={t.loading} />}
@@ -569,80 +651,76 @@ export function App() {
                     )}
                     {tab === "overview" && (
                         <section className="panel desktop-task-panel">
-                            <h2>控制平台 / Control platform</h2>
-                            <p>
-                                普通账户用于编辑和查看资源；设备绑定单独授权后台下载与回传。 / User accounts edit and
-                                view resources; device enrollment separately authorizes Agent downloads and uploads.
-                            </p>
-                            <div className="form-grid">
-                                <button type="button" disabled={busy} onClick={(event) => login(event.currentTarget)}>
-                                    {loginLabel}
-                                </button>
-                                {state?.user && (
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            void action(async () => {
-                                                await bridge.logout();
-                                                setWorkspace(undefined);
-                                                setCloudRun(undefined);
-                                                queries.clear();
-                                            })
-                                        }
-                                    >
-                                        {t.signOut}
-                                    </button>
+                            <h2>
+                                <NavigationIcon name="nav-catalog" />
+                                {t.platform}
+                            </h2>
+                            <div className="desktop-platform-row">
+                                {state?.user ? (
+                                    <>
+                                        <div className="desktop-identity">
+                                            <strong>{state.user.user.email}</strong>
+                                            <span className="muted">{state.origin}</span>
+                                        </div>
+                                        <div className="desktop-workspaces">
+                                            <label htmlFor="desktop-workspace">{t.platformWorkspace}</label>
+                                            <PagedSearchCombobox
+                                                id="desktop-workspace"
+                                                queryKey={["desktop-workspaces", conversationOwner]}
+                                                read={(params) => bridge.workspaces(params)}
+                                                rowId={(row) => row.id}
+                                                rowLabel={(row) =>
+                                                    `${row.name} · ${desktopEnumLabel(row.role, language)}`
+                                                }
+                                                value={workspace?.id ?? ""}
+                                                fallbackLabel={
+                                                    workspace
+                                                        ? `${workspace.name} · ${desktopEnumLabel(workspace.role, language)}`
+                                                        : ""
+                                                }
+                                                placeholder={t.chooseWorkspace}
+                                                toggleLabel={t.platformWorkspace}
+                                                loadingLabel={t.loading}
+                                                emptyLabel={tx("No matching workspaces.")}
+                                                disabled={busy}
+                                                onChange={(id) => {
+                                                    if (id && id !== workspace?.id)
+                                                        void action(() => selectWorkspace(id), false);
+                                                }}
+                                            />
+                                        </div>
+                                        <Button
+                                            tone="secondary"
+                                            disabled={busy}
+                                            onClick={() =>
+                                                void action(async () => {
+                                                    await bridge.logout();
+                                                    setWorkspace(undefined);
+                                                    setCloudRun(undefined);
+                                                    queries.clear();
+                                                })
+                                            }
+                                        >
+                                            {t.signOut}
+                                        </Button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className="muted">{t.platformHint}</p>
+                                        <Button disabled={busy} onClick={(event) => login(event.currentTarget)}>
+                                            {loginLabel}
+                                        </Button>
+                                    </>
                                 )}
                             </div>
-                            <div className="toolbar">
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        void action(async () => workspacePage.refetch({ throwOnError: true }), false)
-                                    }
-                                >
-                                    读取工作区 / Load workspaces
-                                </button>
-                                <label>
-                                    {t.workspace}
-                                    <select
-                                        aria-label="平台工作区 / Platform workspace"
-                                        value={workspace?.id ?? ""}
-                                        onChange={(event) =>
-                                            void action(() => selectWorkspace(event.target.value), false)
-                                        }
-                                    >
-                                        <option value="">选择工作区 / Choose workspace</option>
-                                        {workspace &&
-                                            !workspacePage.data?.items.some((row) => row.id === workspace.id) && (
-                                                <option value={workspace.id}>
-                                                    {workspace.name} · {desktopEnumLabel(workspace.role, language)}
-                                                </option>
-                                            )}
-                                        {(workspacePage.data?.items ?? []).map((item) => (
-                                            <option key={item.id} value={item.id}>
-                                                {item.name} · {desktopEnumLabel(item.role, language)}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-                                <CollectionControls
-                                    view={workspacePage.view}
-                                    label={t.workspace}
-                                    busy={workspacePage.isFetching}
-                                />
-                                {workspacePage.error && <p role="alert">{workspacePage.error.message}</p>}
-                            </div>
-                            {workspace && (
-                                <p className="muted">
-                                    {workspace.name} · {desktopEnumLabel(workspace.role, language)} · {state?.origin}
-                                </p>
-                            )}
                         </section>
                     )}
                     {tab === "overview" && installedRuntimeRequired && (
                         <section className="panel desktop-task-panel">
-                            <h2>设备与独立后台 / Device &amp; Agent</h2>
+                            <h2>
+                                <NavigationIcon name="nav-device" />
+                                {t.device}
+                            </h2>
                             <p>
                                 {language === "zh"
                                     ? "设备注册和本机测试执行需要安装桌面 Runtime。"
@@ -653,15 +731,17 @@ export function App() {
                     )}
                     {tab === "overview" && !installedRuntimeRequired && (
                         <>
-                            <div className="summary-grid">
-                                <section className="panel desktop-task-panel">
-                                    <span className="eyebrow">LOCAL RUNS</span>
-                                    <strong className="metric">{agent?.historyCount ?? 0}</strong>
-                                    <p>本机持久历史 / Durable history</p>
-                                </section>
-                            </div>
+                            <section className="panel desktop-task-panel local-run-summary">
+                                <NavigationIcon name="nav-history" />
+                                <span>{t.localRuns}</span>
+                                <strong className="metric">{agent?.historyCount ?? 0}</strong>
+                                <p>{t.history}</p>
+                            </section>
                             <section className="panel desktop-task-panel">
-                                <h2>设备与独立后台 / Device & Agent</h2>
+                                <h2>
+                                    <NavigationIcon name="nav-device" />
+                                    {t.device}
+                                </h2>
                                 <DeviceManagement
                                     openReport={(id) => {
                                         setCloudRun({ owner: cloudScope, id });
@@ -677,42 +757,37 @@ export function App() {
                                     action={action}
                                 />
                                 <div className="toolbar">
-                                    <button
+                                    <Button
+                                        tone="secondary"
                                         type="button"
                                         disabled={busy || !!agent?.preparing}
                                         onClick={() => void startOnline()}
                                     >
-                                        启动在线领取 / Start online worker
-                                    </button>
-                                    <button
+                                        {t.startWorker}
+                                    </Button>
+                                    <Button
+                                        tone="secondary"
                                         type="button"
                                         onClick={() => void action(() => bridge.local({ operation: "onlineStop" }))}
                                     >
-                                        停止在线领取 / Stop online worker
-                                    </button>
-                                    <button
+                                        {t.stopWorker}
+                                    </Button>
+                                    <Button
+                                        tone="danger"
                                         type="button"
-                                        className="danger"
                                         onClick={() => void action(() => bridge.lifecycle("stop"))}
                                     >
                                         {t.stop}
-                                    </button>
-                                    <button
+                                    </Button>
+                                    <Button
+                                        tone="danger"
                                         type="button"
                                         onClick={() => void action(() => bridge.local({ operation: "unbind" }))}
                                     >
-                                        解绑设备 / Unbind
-                                    </button>
+                                        {t.unbind}
+                                    </Button>
                                 </div>
-                                <p className="muted">
-                                    关闭窗口与退出界面不会中止后台。 / Closing or quitting the UI keeps Agent running.
-                                    {state?.tray
-                                        ? "托盘可重新打开窗口。 / Reopen the window from the tray."
-                                        : "本桌面未确认托盘可用，关闭时最小化；再次启动可恢复窗口。 / Tray su" +
-                                          "pport is unconfirmed. Closing minim" +
-                                          "izes the window; reopening VeriQ restores it."}{" "}
-                                    / UI close does not stop Agent.
-                                </p>
+                                <p className="muted">{state?.tray ? t.trayHint : t.noTrayHint}</p>
                             </section>
                         </>
                     )}
@@ -726,7 +801,9 @@ export function App() {
                             />
                         ) : (
                             <p className="panel">
-                                登录并选择工作区后浏览或编辑资源。 / Sign in and choose a workspace.
+                                {language === "zh"
+                                    ? "登录并选择工作区后浏览或编辑资源。"
+                                    : "Sign in and choose a workspace."}
                             </p>
                         ))}
                     {tab === "reports" && (
@@ -740,23 +817,25 @@ export function App() {
                                                 : undefined
                                         }
                                     >
-                                        <button
+                                        <Button
+                                            tone="secondary"
                                             type="button"
                                             aria-pressed={reportLocal}
                                             disabled={installedRuntimeRequired}
                                             onClick={() => setReportLocal(true)}
                                         >
-                                            本机报告 / Local reports
-                                        </button>
+                                            {language === "zh" ? "本机报告" : "Local reports"}
+                                        </Button>
                                     </Tooltip>
-                                    <button
+                                    <Button
+                                        tone="secondary"
                                         type="button"
                                         aria-pressed={!reportLocal}
                                         disabled={!workspace}
                                         onClick={() => setReportLocal(false)}
                                     >
-                                        云端报告 / Cloud reports
-                                    </button>
+                                        {language === "zh" ? "云端报告" : "Cloud reports"}
+                                    </Button>
                                 </div>
                                 {reportLocal && (
                                     <LocalHistory
@@ -845,7 +924,9 @@ export function App() {
                             />
                         ) : (
                             <p className="panel" role="status">
-                                请连接平台、登录并选择工作区。 / Connect to VeriQ, sign in, and select a Workspace.
+                                {language === "zh"
+                                    ? "请连接平台、登录并选择工作区。"
+                                    : "Connect to VeriQ, sign in, and select a Workspace."}
                             </p>
                         ))}
                     {tab === "conversation" &&
@@ -905,7 +986,9 @@ export function App() {
                                 signal={scope.signal}
                             />
                         ) : (
-                            <p className="panel">AI 配置需要平台连接。 / AI requires a platform connection.</p>
+                            <p className="panel">
+                                {language === "zh" ? "AI 配置需要平台连接。" : "AI requires a platform connection."}
+                            </p>
                         ))}
                 </main>
             </div>
@@ -918,10 +1001,46 @@ export function App() {
     );
 }
 
-function LanguageSelect({ language }: { language: string }) {
+function ToolLink({
+    label,
+    icon,
+    collapsed,
+    current,
+    onClick,
+}: {
+    label: string;
+    icon: string;
+    collapsed: boolean;
+    current?: boolean;
+    onClick: () => void;
+}) {
+    return (
+        <Tooltip content={collapsed ? label : null} side="right">
+            <button
+                type="button"
+                className="vq-nav-item"
+                data-current={current || undefined}
+                aria-label={label}
+                aria-current={current ? "page" : undefined}
+                onClick={onClick}
+            >
+                <NavigationIcon name={icon} />
+                {!collapsed && <span>{label}</span>}
+            </button>
+        </Tooltip>
+    );
+}
+
+function ToolsTheme() {
+    const save = useSavePreference();
+    return <ThemeToggle onChange={(dark) => save({ theme: dark ? "dark" : "light" })} />;
+}
+
+function LanguageSelect({ language, iconOnly }: { language: "en" | "zh"; iconOnly?: boolean }) {
     const save = useSavePreference();
     return (
         <DesktopLanguageSelect
+            iconOnly={!!iconOnly}
             language={language}
             onChange={(next) => {
                 setAppLanguage(next);

@@ -27,9 +27,15 @@
                     schemas.
                 </dd>
             </dl>
+            <h2>Check the interface before reuse</h2>
+            <p>
+                Compare the lifetime and the input and output parameter counts. Check the latest version and reference
+                count before changing a shared fixture. Open its details to inspect the actual paths
+                and schemas.
+            </p>
             <h2>Example and steps</h2>
             <p>
-                Use Name <strong>Synthetic employee setup</strong> and Key <code>employee_setup</code> for a fixture
+                Use Name <strong>Synthetic employee setup</strong> and Key <code>EMPLOYEE_SETUP</code> for a fixture
                 that reserves a sample employee code.
             </p>
             <ol>
@@ -39,7 +45,7 @@
                     result.
                 </li>
                 <li>
-                    Find the new draft again by searching <code>employee_setup</code> and opening its details from the
+                    Find the new draft again by searching <code>EMPLOYEE_SETUP</code> and opening its details from the
                     row.
                 </li>
             </ol>
@@ -59,14 +65,16 @@
                 <dt>搜索与详情</dt>
                 <dd>可以按名称或标识搜索、按状态筛选，再从对应行打开详情，检查端点和 Schema。</dd>
             </dl>
+            <h2>复用前核对接口</h2>
+            <p>对照有效期、输入参数数和输出参数数，再查看最新版本及被引用数。需要核对具体路径或字段时，打开夹具详情。</p>
             <h2>填写示例与操作步骤</h2>
             <p>
-                为预留演示员工编号的夹具填写名称<strong>演示员工数据准备</strong>，Key 填 <code>employee_setup</code>。
+                为预留演示员工编号的夹具填写名称<strong>演示员工数据准备</strong>，Key 填 <code>EMPLOYEE_SETUP</code>。
             </p>
             <ol>
                 <li>选择目标工作区，点击<strong>新建夹具</strong>。</li>
                 <li>填写示例名称和 Key，点击<strong>创建资源</strong>并确认结果。</li>
-                <li>之后可搜索 <code>employee_setup</code>，从结果行重新打开草稿详情。</li>
+                <li>之后可搜索 <code>EMPLOYEE_SETUP</code>，从结果行重新打开草稿详情。</li>
             </ol>
             <h2>结果与影响</h2>
             <p>目录中新建一条夹具草稿。进入详情审核端点与 Schema 后，发布版本供用例使用。</p>

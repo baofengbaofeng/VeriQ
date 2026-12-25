@@ -30,7 +30,7 @@ async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<
             !recent || current.as_ref() == Some(&owner),
             Fault(409, "DEVICE_BUSY"),
         )?;
-        query("UPDATE runtimes SET owner_hash=?,last_seen=UTC_TIMESTAMP(6) WHERE id=?")
+        query("UPDATE veriq_runtimes SET owner_hash=?,last_seen=UTC_TIMESTAMP(6) WHERE id=?")
             .bind(owner)
             .bind(row.get::<i64, _>("id"))
             .execute(db)
@@ -72,17 +72,17 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
         )?;
         let revision = i64::from_str_radix(&key[..16], 16).map_err(|_| FORBIDDEN)?;
         let grant=query(
-            "SELECT d.id,d.public_id,d.workspace_id FROM runtimes d
-             JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0
-             JOIN device_permissions p ON p.workspace_id=d.workspace_id AND p.runtime_id=d.id AND p.deleted=0
-             JOIN accounts u ON u.id=p.owner_id AND u.deleted=0
-             JOIN effective_memberships m ON m.workspace_id=d.workspace_id AND m.account_id=u.id AND m.deleted=0
+            "SELECT d.id,d.public_id,d.workspace_id FROM veriq_runtimes d
+             JOIN veriq_workspaces w ON w.id=d.workspace_id AND w.deleted=0
+             JOIN veriq_device_permissions p ON p.workspace_id=d.workspace_id AND p.runtime_id=d.id AND p.deleted=0
+             JOIN veriq_accounts u ON u.id=p.owner_id AND u.deleted=0
+             JOIN veriq_effective_memberships m ON m.workspace_id=d.workspace_id AND m.account_id=u.id AND m.deleted=0
              WHERE d.token_hash=? AND d.enrolled=0 AND d.deleted=0 AND d.created_at>UTC_TIMESTAMP(6)-INTERVAL 15 MINUTE
                AND m.revision=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_environment'))
-               AND NOT EXISTS(SELECT 1 FROM account_security s WHERE s.account_id=u.id AND s.disabled=1 FOR SHARE)
+               AND NOT EXISTS(SELECT 1 FROM veriq_account_security s WHERE s.account_id=u.id AND s.disabled=1 FOR SHARE)
              FOR UPDATE")
             .bind(digest(key)).bind(revision).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
-        query("UPDATE runtimes SET token_hash=?,enrolled=1 WHERE id=?")
+        query("UPDATE veriq_runtimes SET token_hash=?,enrolled=1 WHERE id=?")
             .bind(digest(&token))
             .bind(grant.get::<i64, _>("id"))
             .execute(&mut *tx)
@@ -193,8 +193,9 @@ async fn select_capacity(
     ];
     // INSERT ... ON DUPLICATE locks each existing row exclusively, in VALUES
     // order. Never replace ceilings set by the administrator.
-    let mut init =
-        sqlx::QueryBuilder::<sqlx::MySql>::new("INSERT INTO capacity_pools(pool_key,ceiling) ");
+    let mut init = sqlx::QueryBuilder::<sqlx::MySql>::new(
+        "INSERT INTO veriq_capacity_pools(pool_key,ceiling) ",
+    );
     init.push_values(&common, |mut row, (key, default)| {
         row.push_bind(key).push_bind(*default);
     });
@@ -203,7 +204,7 @@ async fn select_capacity(
         .execute(&mut *db)
         .await?;
     let pools: Vec<i64> = query_scalar(
-        "SELECT id FROM capacity_pools
+        "SELECT id FROM veriq_capacity_pools
         WHERE pool_key IN (?,?,?,?) AND occupied<ceiling AND frozen=0 AND deleted=0
         ORDER BY pool_key FOR UPDATE",
     )
@@ -226,8 +227,9 @@ async fn select_capacity(
     }
     if !resources.is_empty() {
         let keys: Vec<_> = resources.keys().map(|name| format!("4:{name}")).collect();
-        let mut insert =
-            sqlx::QueryBuilder::<sqlx::MySql>::new("INSERT INTO capacity_pools(pool_key,ceiling) ");
+        let mut insert = sqlx::QueryBuilder::<sqlx::MySql>::new(
+            "INSERT INTO veriq_capacity_pools(pool_key,ceiling) ",
+        );
         insert.push_values(&keys, |mut row, key| {
             row.push_bind(key).push("1");
         });
@@ -243,7 +245,7 @@ async fn select_capacity(
               position_id FOR ORDINALITY,
               name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$'
              )) AS candidates
-             LEFT JOIN capacity_pools p ON p.pool_key=candidates.name AND p.occupied<p.ceiling
+             LEFT JOIN veriq_capacity_pools p ON p.pool_key=candidates.name AND p.occupied<p.ceiling
                AND p.frozen=0 AND p.deleted=0
              ORDER BY candidates.position_id FOR UPDATE OF p",
         )
@@ -269,7 +271,7 @@ async fn select_capacity(
 async fn hold_capacity(db: &mut Db, w: i64, attempt: i64, pools: &[i64]) -> Result<()> {
     checked(matches!(pools.len(), 4 | 5), CONFLICT)?;
     let mut update = sqlx::QueryBuilder::<sqlx::MySql>::new(
-        "UPDATE capacity_pools SET occupied=occupied+1 WHERE occupied<ceiling AND frozen=0 AND deleted=0 AND id IN (",
+        "UPDATE veriq_capacity_pools SET occupied=occupied+1 WHERE occupied<ceiling AND frozen=0 AND deleted=0 AND id IN (",
     );
     let mut list = update.separated(",");
     for id in pools {
@@ -278,7 +280,7 @@ async fn hold_capacity(db: &mut Db, w: i64, attempt: i64, pools: &[i64]) -> Resu
     let changed = update.push(")").build().execute(&mut *db).await?;
     checked(changed.rows_affected() == pools.len() as u64, CONFLICT)?;
     let mut insert = sqlx::QueryBuilder::<sqlx::MySql>::new(
-        "INSERT INTO capacity_reservations(workspace_id,attempt_id,pool_id,state) ",
+        "INSERT INTO veriq_capacity_reservations(workspace_id,attempt_id,pool_id,state) ",
     );
     insert.push_values(pools, |mut row, pk| {
         row.push_bind(w)
@@ -299,7 +301,7 @@ async fn next_job(
     editor: bool,
 ) -> Result<Option<(MySqlRow, Vec<i64>)>> {
     let previous: (i64, i64) = sqlx::query_as(
-        "SELECT after_job,through_job FROM claim_progress
+        "SELECT after_job,through_job FROM veriq_claim_progress
          WHERE workspace_id=? AND runtime_id=? AND isolation_level=? AND editor_enabled=?",
     )
     .bind(d.w)
@@ -315,7 +317,7 @@ async fn next_job(
     let (after, mut through) = previous;
     if through == 0 {
         let Some(last) = query_scalar(
-            "SELECT id FROM jobs WHERE workspace_id=? AND state='QUEUED' ORDER BY id DESC LIMIT 1",
+            "SELECT id FROM veriq_jobs WHERE workspace_id=? AND state='QUEUED' ORDER BY id DESC LIMIT 1",
         )
         .bind(d.w)
         .fetch_optional(&mut *db)
@@ -329,7 +331,7 @@ async fn next_job(
     // Bound discovery before the permission joins. Only these primary keys
     // can be locked, even if every candidate is ineligible or already locked.
     let page: Vec<i64> = query_scalar(
-        "SELECT id FROM jobs WHERE workspace_id=? AND state='QUEUED' AND id>? AND id<=?
+        "SELECT id FROM veriq_jobs WHERE workspace_id=? AND state='QUEUED' AND id>? AND id<=?
          ORDER BY id LIMIT 100",
     )
     .bind(d.w)
@@ -340,26 +342,26 @@ async fn next_job(
     let mut jobs = query(
         "SELECT j.id,j.fence,COALESCE(p.resource_key,tr.resource_key) AS resource_key
          FROM JSON_TABLE(?, '$[*]' COLUMNS(job_id BIGINT PATH '$')) AS page_ids
-         STRAIGHT_JOIN jobs j FORCE INDEX (PRIMARY) ON j.id=page_ids.job_id
-         LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
-         LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id
+         STRAIGHT_JOIN veriq_jobs j FORCE INDEX (PRIMARY) ON j.id=page_ids.job_id
+         LEFT JOIN veriq_publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
+         LEFT JOIN veriq_draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id
              AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0
          WHERE j.workspace_id=? AND j.minimum_isolation<=? AND j.state='QUEUED'
              AND COALESCE(p.engine,tr.engine)=? AND (p.deleted=0 OR (tr.runtime_id=? AND tr.cancelled=0))
              AND NOT EXISTS(
-                 SELECT 1 FROM console_triggers route WHERE route.workspace_id=j.workspace_id AND route.run_id=j.run_id
+                 SELECT 1 FROM veriq_console_triggers route WHERE route.workspace_id=j.workspace_id AND route.run_id=j.run_id
                      AND (route.cancelled=1 OR route.deleted=1 OR NOT JSON_CONTAINS(route.devices,JSON_QUOTE(?))
                          OR EXISTS(
-                             SELECT 1 FROM console_triggers earlier JOIN jobs prev
+                             SELECT 1 FROM veriq_console_triggers earlier JOIN veriq_jobs prev
                                  ON prev.run_id=earlier.run_id AND prev.workspace_id=earlier.workspace_id
                              WHERE earlier.workspace_id=route.workspace_id AND earlier.plan_id=route.plan_id
                                  AND earlier.id<route.id AND prev.state NOT IN ('CLOSED','SKIPPED'))))
              AND EXISTS (
-                 SELECT 1 FROM device_permissions dp
-                 LEFT JOIN execution_delegations gd ON gd.workspace_id=dp.workspace_id AND gd.run_id=j.run_id
-                 LEFT JOIN execution_tokens gt ON gt.workspace_id=gd.workspace_id AND gt.id=gd.token_id
-                 LEFT JOIN service_accounts gs ON gs.workspace_id=gd.workspace_id AND gs.id=gt.service_id
-                 JOIN effective_memberships m ON m.workspace_id=dp.workspace_id
+                 SELECT 1 FROM veriq_device_permissions dp
+                 LEFT JOIN veriq_execution_delegations gd ON gd.workspace_id=dp.workspace_id AND gd.run_id=j.run_id
+                 LEFT JOIN veriq_execution_tokens gt ON gt.workspace_id=gd.workspace_id AND gt.id=gd.token_id
+                 LEFT JOIN veriq_service_accounts gs ON gs.workspace_id=gd.workspace_id AND gs.id=gt.service_id
+                 JOIN veriq_effective_memberships m ON m.workspace_id=dp.workspace_id
                      AND m.account_id=COALESCE(gt.created_by,j.created_by) AND m.deleted=0
                      AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute'))
                      AND (j.debug=0 OR JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')))
@@ -368,35 +370,35 @@ async fn next_job(
                          AND gt.expires_at>UTC_TIMESTAMP(6) AND gt.issuer_revision=m.revision
                          AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace'))
                          AND EXISTS(
-                             SELECT 1 FROM accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0
+                             SELECT 1 FROM veriq_accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0
                                  AND NOT EXISTS(
-                                     SELECT 1 FROM account_security iss
+                                     SELECT 1 FROM veriq_account_security iss
                                      WHERE iss.account_id=issuer.id AND iss.disabled=1))))
-                 JOIN accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(
-                     SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
+                 JOIN veriq_accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(
+                     SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=u.id AND sec.disabled=1)
                  WHERE dp.runtime_id=? AND dp.workspace_id=j.workspace_id AND dp.deleted=0 AND (?<3 OR dp.managed=1)
                      AND NOT EXISTS(
-                         SELECT 1 FROM fixture_bindings f JOIN asset_versions sa
+                         SELECT 1 FROM veriq_fixture_bindings f JOIN veriq_asset_versions sa
                              ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
-                         JOIN asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
+                         JOIN veriq_asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
                          WHERE f.workspace_id=j.workspace_id AND f.job_id=j.id
                              AND (f.deleted=1 OR sa.deleted=1 OR sc.deleted=1))
                      AND ((p.id IS NOT NULL AND COALESCE(JSON_CONTAINS(p.inventory,'true', '$.editor'),0)=0)
                          OR (?=1 AND dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
-                             SELECT 1 FROM execution_bindings b JOIN asset_versions s
+                             SELECT 1 FROM veriq_execution_bindings b JOIN veriq_asset_versions s
                                  ON s.workspace_id=b.workspace_id AND s.id=b.credential_version AND s.deleted=0
-                             JOIN asset_versions adapter ON adapter.workspace_id=b.workspace_id
+                             JOIN veriq_asset_versions adapter ON adapter.workspace_id=b.workspace_id
                                  AND adapter.id=b.adapter_version AND adapter.deleted=0
                              WHERE b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0)))
                      AND NOT EXISTS(
-                         SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id
+                         SELECT 1 FROM veriq_account_security owner_sec WHERE owner_sec.account_id=dp.owner_id
                              AND owner_sec.disabled=1)
                      AND (dp.owner_id=u.id OR dp.workspace_access=1
                          OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id))))
              AND NOT EXISTS (
-                 SELECT 1 FROM plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0
+                 SELECT 1 FROM veriq_plan_runs pr WHERE pr.run_id=j.run_id AND pr.sequential=1 AND j.matrix_index>0
                      AND NOT EXISTS(
-                         SELECT 1 FROM jobs prev JOIN attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
+                         SELECT 1 FROM veriq_jobs prev JOIN veriq_attempts ok ON ok.job_id=prev.id AND ok.fence=prev.fence
                          WHERE prev.run_id=j.run_id AND prev.matrix_index=j.matrix_index-1 AND prev.state='CLOSED'
                              AND ok.outcome='PASSED' AND ok.capacity='RELEASED'))
          ORDER BY j.id FOR UPDATE OF j SKIP LOCKED",
@@ -433,7 +435,7 @@ async fn next_job(
     };
     if next != previous {
         query(
-            "INSERT INTO claim_progress(workspace_id,runtime_id,isolation_level,editor_enabled,after_job,through_job)
+            "INSERT INTO veriq_claim_progress(workspace_id,runtime_id,isolation_level,editor_enabled,after_job,through_job)
              VALUES(?,?,?,?,?,?) AS progress
              ON DUPLICATE KEY UPDATE after_job=progress.after_job,through_job=progress.through_job",
         )
@@ -463,10 +465,10 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     )?;
     let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
     let token = secret();
-    if let Some(receipt)=query("SELECT attempt_id,digest FROM claim_receipts WHERE runtime_id=? AND request_key=? FOR UPDATE").bind(d.pk).bind(&request).fetch_optional(&mut *db).await?{
+    if let Some(receipt)=query("SELECT attempt_id,digest FROM veriq_claim_receipts WHERE runtime_id=? AND request_key=? FOR UPDATE").bind(d.pk).bind(&request).fetch_optional(&mut *db).await?{
  checked(receipt.get::<Vec<u8>,_>("digest")==hash,CONFLICT)?;
  let Some(pk)=receipt.get::<Option<i64>,_>("attempt_id") else{return Ok(StatusCode::NO_CONTENT.into_response())};
- let update=query("UPDATE attempts SET lease_hash=? WHERE id=? AND phase='CLAIMED' AND capacity='HELD' AND cancel=0 AND epoch=? AND expires_at>UTC_TIMESTAMP(6)+INTERVAL 5 SECOND").bind(digest(&token)).bind(pk).bind(d.epoch).execute(&mut *db).await?;
+ let update=query("UPDATE veriq_attempts SET lease_hash=? WHERE id=? AND phase='CLAIMED' AND capacity='HELD' AND cancel=0 AND epoch=? AND expires_at>UTC_TIMESTAMP(6)+INTERVAL 5 SECOND").bind(digest(&token)).bind(pk).bind(d.epoch).execute(&mut *db).await?;
  checked(update.rows_affected()==1,Fault(409,"RECONCILE_REQUIRED"))?;
  return assignment(db,pk,token).await
  }
@@ -486,7 +488,7 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             && (cap.headless || level <= 2),
         Fault(422, "INCOMPATIBLE_ENGINE"),
     )?;
-    let setting:Option<(Option<i8>,i8,String)>=sqlx::query_as("SELECT headless,headed_available,health FROM runtime_browsers WHERE runtime_id=? FOR SHARE").bind(d.pk).fetch_optional(&mut *db).await?;
+    let setting:Option<(Option<i8>,i8,String)>=sqlx::query_as("SELECT headless,headed_available,health FROM veriq_runtime_browsers WHERE runtime_id=? FOR SHARE").bind(d.pk).fetch_optional(&mut *db).await?;
     let eligible = setting.map_or(cap.headless, |(mode, headed, state)| {
         state == "READY"
             && mode.is_none_or(|v| (v == 1) == cap.headless)
@@ -498,54 +500,54 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     {
         let job: i64 = j.get("id");
         let fence = j.get::<i64, _>("fence") + 1;
-        query("UPDATE jobs SET state='CLAIMED',fence=? WHERE id=?")
+        query("UPDATE veriq_jobs SET state='CLAIMED',fence=? WHERE id=?")
             .bind(fence)
             .bind(job)
             .execute(&mut *db)
             .await?;
         let aid = id();
-        let pk=query("INSERT INTO attempts(workspace_id,public_id,job_id,runtime_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence,isolation_level) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'CLAIMED','HELD','PENDING',?)").bind(d.w).bind(&aid).bind(job).bind(d.pk).bind(d.epoch).bind(fence).bind(digest(&token)).bind(id()).bind(level).execute(&mut *db).await?.last_insert_id() as i64;
-        query("INSERT INTO attempt_browsers(attempt_id,headless) VALUES(?,?)")
+        let pk=query("INSERT INTO veriq_attempts(workspace_id,public_id,job_id,runtime_id,epoch,fence,lease_hash,nonce,expires_at,phase,capacity,evidence,isolation_level) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'CLAIMED','HELD','PENDING',?)").bind(d.w).bind(&aid).bind(job).bind(d.pk).bind(d.epoch).bind(fence).bind(digest(&token)).bind(id()).bind(level).execute(&mut *db).await?.last_insert_id() as i64;
+        query("INSERT INTO veriq_attempt_browsers(attempt_id,headless) VALUES(?,?)")
             .bind(pk)
             .bind(cap.headless)
             .execute(&mut *db)
             .await?;
         let sensitive = evidence::policy::sensitive(db, d.w).await?;
-        query("INSERT INTO attempt_evidence_policies(workspace_id,attempt_id,is_sensitive) VALUES(?,?,?)")
+        query("INSERT INTO veriq_attempt_evidence_policies(workspace_id,attempt_id,is_sensitive) VALUES(?,?,?)")
             .bind(d.w).bind(pk).bind(sensitive).execute(&mut *db).await?;
         hold_capacity(db, d.w, pk, &pools).await?;
         audit(db, d.w, &d.did, "attempt.claim", &aid, &request).await?;
         granted = Some(pk);
     }
-    query("INSERT INTO claim_receipts(workspace_id,runtime_id,request_key,digest,attempt_id) VALUES(?,?,?,?,?)").bind(d.w).bind(d.pk).bind(request).bind(hash).bind(granted).execute(&mut *db).await?;
+    query("INSERT INTO veriq_claim_receipts(workspace_id,runtime_id,request_key,digest,attempt_id) VALUES(?,?,?,?,?)").bind(d.w).bind(d.pk).bind(request).bind(hash).bind(granted).execute(&mut *db).await?;
     match granted {
         Some(pk) => assignment(db, pk, token).await,
         None => Ok(StatusCode::NO_CONTENT.into_response()),
     }
 }
 async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
-    let allowed=query("SELECT dp.id FROM attempts a JOIN jobs j ON a.job_id=j.id
-        LEFT JOIN execution_delegations gd ON gd.workspace_id=j.workspace_id AND gd.run_id=j.run_id
- LEFT JOIN execution_tokens gt ON gt.workspace_id=gd.workspace_id AND gt.id=gd.token_id
- LEFT JOIN service_accounts gs ON gs.workspace_id=gd.workspace_id AND gs.id=gt.service_id
- JOIN effective_memberships m ON m.workspace_id=j.workspace_id AND m.account_id=COALESCE(gt.created_by,j.created_by) AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) AND (j.debug=0 OR JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')))
+    let allowed=query("SELECT dp.id FROM veriq_attempts a JOIN veriq_jobs j ON a.job_id=j.id
+        LEFT JOIN veriq_execution_delegations gd ON gd.workspace_id=j.workspace_id AND gd.run_id=j.run_id
+ LEFT JOIN veriq_execution_tokens gt ON gt.workspace_id=gd.workspace_id AND gt.id=gd.token_id
+ LEFT JOIN veriq_service_accounts gs ON gs.workspace_id=gd.workspace_id AND gs.id=gt.service_id
+ JOIN veriq_effective_memberships m ON m.workspace_id=j.workspace_id AND m.account_id=COALESCE(gt.created_by,j.created_by) AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) AND (j.debug=0 OR JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')))
  AND (gd.id IS NULL OR (gd.deleted=0 AND gt.deleted=0 AND gs.account_id=j.created_by AND gs.disabled=0 AND gs.deleted=0
     AND gt.expires_at>UTC_TIMESTAMP(6) AND gt.issuer_revision=m.revision AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_workspace'))
-    AND EXISTS(SELECT 1 FROM accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0 AND NOT EXISTS(
-        SELECT 1 FROM account_security iss WHERE iss.account_id=issuer.id AND iss.disabled=1 FOR SHARE) FOR SHARE)))
-        JOIN accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE)
-        JOIN device_permissions dp ON dp.runtime_id=a.runtime_id AND dp.workspace_id=j.workspace_id AND dp.deleted=0
+    AND EXISTS(SELECT 1 FROM veriq_accounts issuer WHERE issuer.id=gt.created_by AND issuer.deleted=0 AND NOT EXISTS(
+        SELECT 1 FROM veriq_account_security iss WHERE iss.account_id=issuer.id AND iss.disabled=1 FOR SHARE) FOR SHARE)))
+        JOIN veriq_accounts u ON u.id=j.created_by AND u.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=u.id AND sec.disabled=1 FOR SHARE)
+        JOIN veriq_device_permissions dp ON dp.runtime_id=a.runtime_id AND dp.workspace_id=j.workspace_id AND dp.deleted=0
         WHERE a.id=? AND a.isolation_level>=j.minimum_isolation
         AND (a.isolation_level<3 OR dp.managed=1) AND (j.publication_id IS NOT NULL OR (j.debug=1 AND dp.managed=1 AND dp.credential_delivery=1 AND EXISTS(
-            SELECT 1 FROM draft_trials tr WHERE tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND tr.runtime_id=a.runtime_id AND tr.deleted=0 AND tr.cancelled=0 FOR SHARE)))
-        AND NOT EXISTS(SELECT 1 FROM account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1 FOR SHARE) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id)))
+            SELECT 1 FROM veriq_draft_trials tr WHERE tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND tr.runtime_id=a.runtime_id AND tr.deleted=0 AND tr.cancelled=0 FOR SHARE)))
+        AND NOT EXISTS(SELECT 1 FROM veriq_account_security owner_sec WHERE owner_sec.account_id=dp.owner_id AND owner_sec.disabled=1 FOR SHARE) AND (dp.owner_id=u.id OR dp.workspace_access=1 OR JSON_CONTAINS(dp.member_ids,JSON_QUOTE(u.public_id)))
         AND (?=0 OR (dp.managed=1 AND dp.credential_delivery=1))
-        AND NOT EXISTS(SELECT 1 FROM fixture_bindings f JOIN asset_versions sa ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
-          JOIN asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
+        AND NOT EXISTS(SELECT 1 FROM veriq_fixture_bindings f JOIN veriq_asset_versions sa ON sa.id=f.adapter_version AND sa.workspace_id=f.workspace_id
+          JOIN veriq_asset_versions sc ON sc.id=f.credential_version AND sc.workspace_id=f.workspace_id
           WHERE f.workspace_id=j.workspace_id AND f.job_id=j.id AND (f.deleted=1 OR sa.deleted=1 OR sc.deleted=1) FOR SHARE)
-        AND NOT EXISTS(SELECT 1 FROM execution_bindings b
-          JOIN asset_versions s ON s.workspace_id=b.workspace_id AND s.id=b.credential_version
-          JOIN asset_versions adapter ON adapter.workspace_id=b.workspace_id AND adapter.id=b.adapter_version
+        AND NOT EXISTS(SELECT 1 FROM veriq_execution_bindings b
+          JOIN veriq_asset_versions s ON s.workspace_id=b.workspace_id AND s.id=b.credential_version
+          JOIN veriq_asset_versions adapter ON adapter.workspace_id=b.workspace_id AND adapter.id=b.adapter_version
           WHERE b.workspace_id=j.workspace_id AND b.job_id=j.id AND (b.deleted=1 OR s.deleted=1 OR adapter.deleted=1 OR dp.managed=0 OR dp.credential_delivery=0) FOR SHARE) FOR SHARE")
         .bind(pk).bind(credential).fetch_optional(db).await?;
     checked(allowed.is_some(), FORBIDDEN)
@@ -553,12 +555,12 @@ async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
 async fn assignment(db: &mut Db, pk: i64, token: String) -> Result<Response> {
     permitted(db, pk, false).await?;
     let v=query("SELECT a.*,UTC_TIMESTAMP(6) AS server_time,j.public_id AS job_uuid,j.payload,COALESCE(p.script,tr.script) AS script,COALESCE(p.digest,tr.digest) AS digest,COALESCE(p.title,tr.title) AS title,COALESCE(p.timeout_ms,tr.timeout_ms) AS timeout_ms,
-        EXISTS(SELECT 1 FROM execution_bindings b WHERE b.job_id=j.id AND b.workspace_id=j.workspace_id) AS editor FROM attempts a JOIN jobs j ON j.id=a.job_id LEFT JOIN publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0 WHERE a.id=?").bind(pk).fetch_one(&mut *db).await?;
+        EXISTS(SELECT 1 FROM veriq_execution_bindings b WHERE b.job_id=j.id AND b.workspace_id=j.workspace_id) AS editor FROM veriq_attempts a JOIN veriq_jobs j ON j.id=a.job_id LEFT JOIN veriq_publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id LEFT JOIN veriq_draft_trials tr ON tr.workspace_id=j.workspace_id AND tr.run_id=j.run_id AND j.debug=1 AND j.publication_id IS NULL AND tr.deleted=0 WHERE a.id=?").bind(pk).fetch_one(&mut *db).await?;
     // Preserve the frozen job and its credential hash. The fixture namespace
     // and idempotency key must follow this attempt across claim replays.
     let mut data: Value = v.try_get("payload")?;
     let policy: Option<i8> = query_scalar(
-        "SELECT is_sensitive FROM attempt_evidence_policies WHERE workspace_id=? AND attempt_id=?",
+        "SELECT is_sensitive FROM veriq_attempt_evidence_policies WHERE workspace_id=? AND attempt_id=?",
     )
     .bind(v.get::<i64, _>("workspace_id"))
     .bind(pk)
@@ -673,7 +675,7 @@ pub(super) async fn attempt(
     fence: &str,
     token: Option<&str>,
 ) -> Result<MySqlRow> {
-    let row=query("SELECT a.*,j.fence AS current_fence,UTC_TIMESTAMP(6) AS server_time FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE a.runtime_id=? AND a.public_id=? AND a.workspace_id=? FOR UPDATE").bind(d.pk).bind(aid).bind(d.w).fetch_one(db).await?;
+    let row=query("SELECT a.*,j.fence AS current_fence,UTC_TIMESTAMP(6) AS server_time FROM veriq_jobs j JOIN veriq_attempts a ON a.job_id=j.id WHERE a.runtime_id=? AND a.public_id=? AND a.workspace_id=? FOR UPDATE").bind(d.pk).bind(aid).bind(d.w).fetch_one(db).await?;
     checked(
         row.get::<i64, _>("epoch") == d.epoch
             && row.get::<i64, _>("fence").to_string() == fence
@@ -694,17 +696,17 @@ pub(super) fn active(a: &MySqlRow) -> bool {
         && a.get::<String, _>("capacity") == "HELD"
 }
 async fn release(db: &mut Db, pk: i64) -> Result<()> {
-    let pools:Vec<i64>=query_scalar("SELECT c.pool_id FROM capacity_reservations c JOIN capacity_pools p ON p.id=c.pool_id WHERE c.attempt_id=? AND c.state IN ('HELD','QUARANTINED') ORDER BY p.pool_key").bind(pk).fetch_all(&mut *db).await?;
+    let pools:Vec<i64>=query_scalar("SELECT c.pool_id FROM veriq_capacity_reservations c JOIN veriq_capacity_pools p ON p.id=c.pool_id WHERE c.attempt_id=? AND c.state IN ('HELD','QUARANTINED') ORDER BY p.pool_key").bind(pk).fetch_all(&mut *db).await?;
     checked(pools.len() >= 4, CONFLICT)?;
     for pool in pools {
         let change =
-            query("UPDATE capacity_pools SET occupied=occupied-1 WHERE id=? AND occupied>0")
+            query("UPDATE veriq_capacity_pools SET occupied=occupied-1 WHERE id=? AND occupied>0")
                 .bind(pool)
                 .execute(&mut *db)
                 .await?;
         checked(change.rows_affected() == 1, CONFLICT)?;
     }
-    query("UPDATE capacity_reservations SET state='RELEASED' WHERE attempt_id=?")
+    query("UPDATE veriq_capacity_reservations SET state='RELEASED' WHERE attempt_id=?")
         .bind(pk)
         .execute(db)
         .await?;
@@ -740,8 +742,8 @@ async fn lifecycle(
     let executing = active(&a) && matches!(phase.as_str(), "ACTIVATED" | "RUNNING");
     let cancelled = a.get::<i8, _>("cancel") != 0;
     let mut changed = false;
-    if matches!(op, "activate" | "credentials" | "heartbeat") && !cancelled {
-        permitted(db, pk, op == "credentials").await?;
+    if matches!(op, "activate" | "credentials" | "step-files" | "heartbeat") && !cancelled {
+        permitted(db, pk, matches!(op, "credentials" | "step-files")).await?;
     }
     match op {
         "activate" => {
@@ -749,7 +751,7 @@ async fn lifecycle(
             checked(body.is_empty(), INVALID)?;
             checked(phase == "CLAIMED" && active(&a) && !cancelled, CONFLICT)?;
             query(
-                "UPDATE attempts SET phase='ACTIVATED' WHERE id=? AND expires_at>UTC_TIMESTAMP(6)",
+                "UPDATE veriq_attempts SET phase='ACTIVATED' WHERE id=? AND expires_at>UTC_TIMESTAMP(6)",
             )
             .bind(pk)
             .execute(&mut *db)
@@ -758,6 +760,10 @@ async fn lifecycle(
             .eq(&1)
             .then_some(())
             .ok_or(CONFLICT)?;
+        }
+        "step-files" => {
+            checked(executing && !cancelled, FORBIDDEN)?;
+            return step_files::read(db, d.w, job, Value::Object(body)).await;
         }
         "credentials" => {
             checked(executing && !cancelled, FORBIDDEN)?;
@@ -784,7 +790,7 @@ async fn lifecycle(
             checked(body.is_empty(), INVALID)?;
             checked(executing, CONFLICT)?;
             if !cancelled {
-                let n=query("UPDATE attempts SET phase='RUNNING',expires_at=UTC_TIMESTAMP(6)+INTERVAL 60 SECOND WHERE id=? AND expires_at>UTC_TIMESTAMP(6)").bind(pk).execute(&mut *db).await?;
+                let n=query("UPDATE veriq_attempts SET phase='RUNNING',expires_at=UTC_TIMESTAMP(6)+INTERVAL 60 SECOND WHERE id=? AND expires_at>UTC_TIMESTAMP(6)").bind(pk).execute(&mut *db).await?;
                 checked(n.rows_affected() == 1, CONFLICT)?;
             }
         }
@@ -834,12 +840,14 @@ async fn lifecycle(
                     )?;
                 }
                 checked(
-                    query("SELECT id FROM execution_bindings WHERE workspace_id=? AND job_id=?")
-                        .bind(d.w)
-                        .bind(a.get::<i64, _>("job_id"))
-                        .fetch_optional(&mut *db)
-                        .await?
-                        .is_some(),
+                    query(
+                        "SELECT id FROM veriq_execution_bindings WHERE workspace_id=? AND job_id=?",
+                    )
+                    .bind(d.w)
+                    .bind(a.get::<i64, _>("job_id"))
+                    .fetch_optional(&mut *db)
+                    .await?
+                    .is_some(),
                     INVALID,
                 )?;
             }
@@ -860,7 +868,7 @@ async fn lifecycle(
             let cursor: i64 = a.get("sequence_no");
             if seq <= cursor {
                 let old: Vec<u8> = query_scalar(
-                    "SELECT digest FROM execution_events WHERE attempt_id=? AND sequence_no=?",
+                    "SELECT digest FROM veriq_execution_events WHERE attempt_id=? AND sequence_no=?",
                 )
                 .bind(pk)
                 .bind(seq)
@@ -872,8 +880,8 @@ async fn lifecycle(
                 if event["type"] == "ARTIFACT" {
                     uploads::check_capture(db, pk).await?;
                 }
-                query("INSERT INTO execution_events(workspace_id,attempt_id,sequence_no,payload,digest) VALUES(?,?,?,?,?)").bind(d.w).bind(pk).bind(seq).bind(event).bind(hash).execute(&mut *db).await?;
-                query("UPDATE attempts SET sequence_no=? WHERE id=?")
+                query("INSERT INTO veriq_execution_events(workspace_id,attempt_id,sequence_no,payload,digest) VALUES(?,?,?,?,?)").bind(d.w).bind(pk).bind(seq).bind(event).bind(hash).execute(&mut *db).await?;
+                query("UPDATE veriq_attempts SET sequence_no=? WHERE id=?")
                     .bind(seq)
                     .bind(pk)
                     .execute(&mut *db)
@@ -905,7 +913,7 @@ async fn lifecycle(
             )?;
             let hash = digest(veriq_crypto::canonical_json(proof.clone()));
             let old: Option<Vec<u8>> =
-                query_scalar("SELECT digest FROM stop_receipts WHERE attempt_id=?")
+                query_scalar("SELECT digest FROM veriq_stop_receipts WHERE attempt_id=?")
                     .bind(pk)
                     .fetch_optional(&mut *db)
                     .await?;
@@ -920,8 +928,8 @@ async fn lifecycle(
                         <= a.get::<PlainDateTime, _>("server_time")
                 {
                     changed = true;
-                    query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
-                    query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+                    query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
+                    query("UPDATE veriq_jobs SET state='CLOSED' WHERE id=?")
                         .bind(job)
                         .execute(&mut *db)
                         .await?;
@@ -929,20 +937,20 @@ async fn lifecycle(
             } else {
                 checked(executing || op == "reconcile", CONFLICT)?;
                 changed = true;
-                query("INSERT INTO stop_receipts(public_id,workspace_id,attempt_id,proof,digest) VALUES(?,?,?,?,?)").bind(id()).bind(d.w).bind(pk).bind(proof).bind(hash).execute(&mut *db).await?;
+                query("INSERT INTO veriq_stop_receipts(public_id,workspace_id,attempt_id,proof,digest) VALUES(?,?,?,?,?)").bind(id()).bind(d.w).bind(pk).bind(proof).bind(hash).execute(&mut *db).await?;
                 release(db, pk).await?;
                 if op == "reconcile" {
-                    query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=COALESCE(outcome,'INCOMPLETE'),capacity='RELEASED',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
-                    query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+                    query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=COALESCE(outcome,'INCOMPLETE'),capacity='RELEASED',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *db).await?;
+                    query("UPDATE veriq_jobs SET state='CLOSED' WHERE id=?")
                         .bind(job)
                         .execute(&mut *db)
                         .await?;
                 } else {
-                    query("UPDATE attempts SET phase='SETTLING',capacity='RELEASED',expires_at=UTC_TIMESTAMP(6)+INTERVAL 24 HOUR WHERE id=?")
+                    query("UPDATE veriq_attempts SET phase='SETTLING',capacity='RELEASED',expires_at=UTC_TIMESTAMP(6)+INTERVAL 24 HOUR WHERE id=?")
                         .bind(pk)
                         .execute(&mut *db)
                         .await?;
-                    query("UPDATE jobs SET state='SETTLING' WHERE id=?")
+                    query("UPDATE veriq_jobs SET state='SETTLING' WHERE id=?")
                         .bind(job)
                         .execute(&mut *db)
                         .await?;
@@ -960,7 +968,7 @@ async fn lifecycle(
             )?;
             if phase == "CLOSED" {
                 let old: Vec<u8> =
-                    query_scalar("SELECT digest FROM completion_receipts WHERE attempt_id=?")
+                    query_scalar("SELECT digest FROM veriq_completion_receipts WHERE attempt_id=?")
                         .bind(pk)
                         .fetch_optional(&mut *db)
                         .await?
@@ -999,7 +1007,7 @@ async fn lifecycle(
                         INVALID,
                     )?;
                     let found: Option<i64> = query_scalar(
-                        "SELECT id FROM artifacts WHERE attempt_id=? AND digest=? AND deleted=0",
+                        "SELECT id FROM veriq_artifacts WHERE attempt_id=? AND digest=? AND deleted=0",
                     )
                     .bind(pk)
                     .bind(expected)
@@ -1012,30 +1020,32 @@ async fn lifecycle(
                 // A failed capture or an announced file rejected by the local size limit
                 // is an evidence gap even if every *uploaded* digest is correct.
                 let missing: Option<i64> = query_scalar(
-                    "SELECT id FROM execution_events WHERE attempt_id=? AND payload->>'$.type'='ARTIFACT_MISSING' LIMIT 1",
+                    "SELECT id FROM veriq_execution_events WHERE attempt_id=? AND payload->>'$.type'='ARTIFACT_MISSING' LIMIT 1",
                 ).bind(pk).fetch_optional(&mut *db).await?;
                 let announced: i64 = query_scalar(
-                    "SELECT COUNT(*) FROM execution_events WHERE attempt_id=? AND payload->>'$.type'='ARTIFACT'",
+                    "SELECT COUNT(*) FROM veriq_execution_events WHERE attempt_id=? AND payload->>'$.type'='ARTIFACT'",
                 ).bind(pk).fetch_one(&mut *db).await?;
                 verified &= missing.is_none() && announced <= files.len() as i64;
                 let terminal: Option<Value> = query_scalar(
-                    "SELECT payload FROM execution_events WHERE attempt_id=? AND sequence_no=?",
+                    "SELECT payload FROM veriq_execution_events WHERE attempt_id=? AND sequence_no=?",
                 )
                 .bind(pk)
                 .bind(count)
                 .fetch_optional(&mut *db)
                 .await?;
-                let failed=query("SELECT id FROM execution_events WHERE attempt_id=? AND payload->>'$.type' IN ('STEP_FINISHED','COMPLETED') AND payload->>'$.outcome'='FAILED' LIMIT 1").bind(pk).fetch_optional(&mut *db).await?.is_some();
+                let failed=query("SELECT id FROM veriq_execution_events WHERE attempt_id=? AND payload->>'$.type' IN ('STEP_FINISHED','COMPLETED') AND payload->>'$.outcome'='FAILED' LIMIT 1").bind(pk).fetch_optional(&mut *db).await?.is_some();
                 let mut failed = failed;
                 let mut safe_retry = false;
-                if query("SELECT id FROM execution_bindings WHERE workspace_id=? AND job_id=?")
-                    .bind(d.w)
-                    .bind(a.get::<i64, _>("job_id"))
-                    .fetch_optional(&mut *db)
-                    .await?
-                    .is_some()
+                if query(
+                    "SELECT id FROM veriq_execution_bindings WHERE workspace_id=? AND job_id=?",
+                )
+                .bind(d.w)
+                .bind(a.get::<i64, _>("job_id"))
+                .fetch_optional(&mut *db)
+                .await?
+                .is_some()
                 {
-                    let results:Vec<Value>=query_scalar("SELECT payload->'$.result' FROM execution_events WHERE attempt_id=? AND payload->>'$.type'='CASE_RESULT' ORDER BY sequence_no LIMIT 2").bind(pk).fetch_all(&mut *db).await?;
+                    let results:Vec<Value>=query_scalar("SELECT payload->'$.result' FROM veriq_execution_events WHERE attempt_id=? AND payload->>'$.type'='CASE_RESULT' ORDER BY sequence_no LIMIT 2").bind(pk).fetch_all(&mut *db).await?;
                     if let [value] = results.as_slice() {
                         let summary: veriq_worker_contract::CaseResult =
                             serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
@@ -1056,8 +1066,8 @@ async fn lifecycle(
                 } else {
                     outcome
                 };
-                query("INSERT INTO completion_receipts(public_id,workspace_id,attempt_id,manifest,digest) VALUES(?,?,?,?,?)").bind(id()).bind(d.w).bind(pk).bind(manifest).bind(hash).execute(&mut *db).await?;
-                query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=?,evidence=? WHERE id=?")
+                query("INSERT INTO veriq_completion_receipts(public_id,workspace_id,attempt_id,manifest,digest) VALUES(?,?,?,?,?)").bind(id()).bind(d.w).bind(pk).bind(manifest).bind(hash).execute(&mut *db).await?;
+                query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome=?,evidence=? WHERE id=?")
                     .bind(outcome)
                     .bind(if verified {
                         "ACKNOWLEDGED"
@@ -1068,9 +1078,9 @@ async fn lifecycle(
                     .execute(&mut *db)
                     .await?;
                 let retry=verified&&safe_retry&&!cancelled&&matches!(outcome,"FAILED"|"ERROR")&&a.get::<i64,_>("fence")==1
-                    &&query("SELECT t.id FROM console_triggers t JOIN jobs j ON j.workspace_id=t.workspace_id AND j.run_id=t.run_id
+                    &&query("SELECT t.id FROM veriq_console_triggers t JOIN veriq_jobs j ON j.workspace_id=t.workspace_id AND j.run_id=t.run_id
                         WHERE j.id=? AND t.cancelled=0 AND t.retries=1 AND t.deleted=0 FOR SHARE").bind(job).fetch_optional(&mut *db).await?.is_some();
-                query("UPDATE jobs SET state=? WHERE id=?")
+                query("UPDATE veriq_jobs SET state=? WHERE id=?")
                     .bind(if retry { "QUEUED" } else { "CLOSED" })
                     .bind(job)
                     .execute(&mut *db)
@@ -1082,7 +1092,7 @@ async fn lifecycle(
     if changed {
         audit(db, d.w, &d.did, op, aid, r.rid).await?
     }
-    let row=query("SELECT a.phase,a.capacity,a.cancel,a.expires_at,UTC_TIMESTAMP(6) AS now_utc,c.public_id AS receipt FROM attempts a LEFT JOIN completion_receipts c ON c.attempt_id=a.id WHERE a.id=?").bind(pk).fetch_one(db).await?;
+    let row=query("SELECT a.phase,a.capacity,a.cancel,a.expires_at,UTC_TIMESTAMP(6) AS now_utc,c.public_id AS receipt FROM veriq_attempts a LEFT JOIN veriq_completion_receipts c ON c.attempt_id=a.id WHERE a.id=?").bind(pk).fetch_one(db).await?;
     Ok(response(
         json!({"locationVersion":1,"phase":row.get::<String,_>("phase"),"capacity":row.get::<String,_>("capacity"),"cancel":row.get::<i8,_>("cancel")!=0,"expiresAt":timestamp(row.get("expires_at")),"serverTime":timestamp(row.get("now_utc")),"receipt":row.get::<Option<String>,_>("receipt")}),
     ))
@@ -1113,7 +1123,7 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         INVALID,
     )?;
     let package = query(
-        "SELECT id,payload_hash,script_hash,report_id,envelope FROM offline_packages
+        "SELECT id,payload_hash,script_hash,report_id,envelope FROM veriq_offline_packages
         WHERE workspace_id=? AND public_id=? AND runtime_id=? AND deleted=0
         AND JSON_EXTRACT(envelope->>'$.payload', '$.v')=1 FOR UPDATE",
     )
@@ -1127,7 +1137,7 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     let linked: Option<i64> = package.try_get("report_id")?;
     let hash = digest(veriq_crypto::canonical_json(parse::<Value>(r.body)?));
     if let Some(old) = query(
-        "SELECT id,public_id,digest FROM offline_reports WHERE runtime_id=? AND attempt_key=?",
+        "SELECT id,public_id,digest FROM veriq_offline_reports WHERE runtime_id=? AND attempt_key=?",
     )
     .bind(d.pk)
     .bind(&aid)
@@ -1145,8 +1155,8 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     }
     let receipt = id();
     checked(linked.is_none(), CONFLICT)?;
-    let pk=query("INSERT INTO offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,outcome,proof,digest) VALUES(?,?,?,?,?,?,?,?,?)").bind(d.w).bind(&receipt).bind(d.pk).bind(data.package_id.to_string()).bind(&aid).bind(&data.manifest).bind(data.outcome).bind(data.proof).bind(hash).execute(&mut *db).await?.last_insert_id();
-    query("UPDATE offline_packages SET report_id=? WHERE id=? AND report_id IS NULL")
+    let pk=query("INSERT INTO veriq_offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,outcome,proof,digest) VALUES(?,?,?,?,?,?,?,?,?)").bind(d.w).bind(&receipt).bind(d.pk).bind(data.package_id.to_string()).bind(&aid).bind(&data.manifest).bind(data.outcome).bind(data.proof).bind(hash).execute(&mut *db).await?.last_insert_id();
+    query("UPDATE veriq_offline_packages SET report_id=? WHERE id=? AND report_id IS NULL")
         .bind(pk)
         .bind(package.get::<i64, _>("id"))
         .execute(&mut *db)
@@ -1186,13 +1196,14 @@ pub(super) async fn verify_shutdown(
         INVALID,
     )?;
     let w = access.w;
-    let runtime: i64 =
-        query_scalar("SELECT id FROM runtimes WHERE workspace_id=? AND public_id=? FOR UPDATE")
-            .bind(w)
-            .bind(input.runtime_id.to_string())
-            .fetch_one(&mut *db)
-            .await?;
-    let row=query("SELECT a.id,a.job_id,a.fence FROM attempts a JOIN jobs j ON j.id=a.job_id WHERE a.workspace_id=? AND a.public_id=? AND a.runtime_id=? AND a.capacity='QUARANTINED' AND a.expires_at<=UTC_TIMESTAMP(6) AND a.fence=j.fence FOR UPDATE").bind(w).bind(aid).bind(runtime).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+    let runtime: i64 = query_scalar(
+        "SELECT id FROM veriq_runtimes WHERE workspace_id=? AND public_id=? FOR UPDATE",
+    )
+    .bind(w)
+    .bind(input.runtime_id.to_string())
+    .fetch_one(&mut *db)
+    .await?;
+    let row=query("SELECT a.id,a.job_id,a.fence FROM veriq_attempts a JOIN veriq_jobs j ON j.id=a.job_id WHERE a.workspace_id=? AND a.public_id=? AND a.runtime_id=? AND a.capacity='QUARANTINED' AND a.expires_at<=UTC_TIMESTAMP(6) AND a.fence=j.fence FOR UPDATE").bind(w).bind(aid).bind(runtime).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
     checked(
         input.fencing_token == row.get::<i64, _>("fence").to_string(),
         CONFLICT,
@@ -1200,10 +1211,10 @@ pub(super) async fn verify_shutdown(
     let pk: i64 = row.get("id");
     let receipt = id();
     let proof = json!({"scope":"external_verification","runtimeId":input.runtime_id,"attemptId":aid,"fencingToken":input.fencing_token,"evidenceId":input.evidence_id,"evidenceSha256":input.evidence_sha256,"reason":input.reason,"requestId":r.rid});
-    query("INSERT INTO stop_receipts(public_id,workspace_id,attempt_id,digest,proof,created_by) VALUES(?,?,?,?,?,?)").bind(&receipt).bind(w).bind(pk).bind(digest(veriq_crypto::canonical_json(proof.clone()))).bind(proof).bind(access.uid).execute(&mut *db).await?;
+    query("INSERT INTO veriq_stop_receipts(public_id,workspace_id,attempt_id,digest,proof,created_by) VALUES(?,?,?,?,?,?)").bind(&receipt).bind(w).bind(pk).bind(digest(veriq_crypto::canonical_json(proof.clone()))).bind(proof).bind(access.uid).execute(&mut *db).await?;
     release(db, pk).await?;
-    query("UPDATE attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),capacity='RELEASED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE',updated_by=? WHERE id=?").bind(access.uid).bind(pk).execute(&mut *db).await?;
-    query("UPDATE jobs SET state='CLOSED' WHERE id=?")
+    query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),capacity='RELEASED',outcome=COALESCE(outcome,'INCOMPLETE'),evidence='INCOMPLETE',updated_by=? WHERE id=?").bind(access.uid).bind(pk).execute(&mut *db).await?;
+    query("UPDATE veriq_jobs SET state='CLOSED' WHERE id=?")
         .bind(row.get::<i64, _>("job_id"))
         .execute(&mut *db)
         .await?;
@@ -1235,7 +1246,7 @@ pub(super) async fn identity(r: &Request<'_>) -> Result<Response> {
     let pk: i64 = row.get("id");
     let w: i64 = row.get("workspace_id");
     let device: String = row.get("public_id");
-    let info=query("SELECT w.public_id,p.managed FROM workspaces w JOIN device_permissions p ON p.workspace_id=w.id WHERE p.runtime_id=? AND w.id=? AND p.deleted=0 FOR SHARE")
+    let info=query("SELECT w.public_id,p.managed FROM veriq_workspaces w JOIN veriq_device_permissions p ON p.workspace_id=w.id WHERE p.runtime_id=? AND w.id=? AND p.deleted=0 FOR SHARE")
         .bind(pk).bind(w).fetch_one(&mut *tx).await?;
     let online = row
         .get::<Option<PlainDateTime>, _>("last_seen")
@@ -1243,8 +1254,8 @@ pub(super) async fn identity(r: &Request<'_>) -> Result<Response> {
             row.get::<PlainDateTime, _>("clock") - seen < time::Duration::seconds(60)
         });
     if r.method == "POST" {
-        checked(query("SELECT id FROM attempts WHERE runtime_id=? AND workspace_id=? AND (capacity<>'RELEASED' OR phase<>'CLOSED' OR evidence NOT IN ('ACKNOWLEDGED','RETIRED')) LIMIT 1 FOR UPDATE").bind(pk).bind(w).fetch_optional(&mut *tx).await?.is_none(),CONFLICT)?;
-        query("UPDATE runtimes SET deleted=1,epoch=epoch+1 WHERE id=?")
+        checked(query("SELECT id FROM veriq_attempts WHERE runtime_id=? AND workspace_id=? AND (capacity<>'RELEASED' OR phase<>'CLOSED' OR evidence NOT IN ('ACKNOWLEDGED','RETIRED')) LIMIT 1 FOR UPDATE").bind(pk).bind(w).fetch_optional(&mut *tx).await?.is_none(),CONFLICT)?;
+        query("UPDATE veriq_runtimes SET deleted=1,epoch=epoch+1 WHERE id=?")
             .bind(pk)
             .execute(&mut *tx)
             .await?;

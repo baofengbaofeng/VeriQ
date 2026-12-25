@@ -71,6 +71,25 @@ assert.deepEqual(
 await call(a, route, token, { ...fixture, title: "Changed" }, 409);
 const path = route + "/" + original.id;
 assert.deepEqual(await call(b, path, token), original);
+async function checkDateBounds(endpoint, record) {
+    const at = encodeURIComponent(record.createdAt);
+    const matches = async (query) =>
+        (await call(b, endpoint + "?q=" + record.id + "&" + query, token)).items.some((item) => item.id === record.id);
+    assert.equal(await matches("fromAt=" + at), true);
+    assert.equal(await matches("toAt=" + at), false);
+    for (const query of [
+        "fromAt=2026-06-30T00:00:00",
+        "toAt=invalid",
+        "fromAt=2026-06-30T00:00:00Z&toAt=2026-06-29T00:00:00Z",
+        "fromAt=" + at + "&toAt=" + at,
+        "fromAt=" + at + "&to=2026-06-30",
+        "from=2026-06-30&toAt=" + at,
+    ]) {
+        await call(a, endpoint + "?" + query, token, undefined, 422);
+    }
+    assert.deepEqual(await call(a, endpoint + "/" + record.id, token), record);
+}
+await checkDateBounds(route, original);
 const date = original.createdAt.slice(0, 10);
 assert.equal(
     (
@@ -176,6 +195,7 @@ if (process.env.VERIQ_TEST_LARGE_ATTACHMENTS === "1") {
 }
 
 const existing = root + "test-defects/" + defect.id;
+await checkDateBounds(root + "test-defects", await call(b, existing, token));
 const revise = (body, status = 200, who = token) => call(b, existing, who, body, status, "PATCH");
 for (const revision of [2, 3]) {
     const issueKey = "APP-" + revision;

@@ -1,0 +1,145 @@
+/* Size each field from its heading and loaded values, leaving one fixed check column. */
+.vq-select-content:has([data-option-columns]) {
+    inline-size: min(var(--vq-menu-trigger-width), var(--vq-menu-available-width));
+}
+
+[data-option-columns] {
+    display: grid;
+    grid-template-columns: repeat(var(--vq-option-fields), minmax(0, auto)) 50px;
+    column-gap: 12px;
+}
+
+[data-option-columns],
+[data-radix-select-viewport]:has([data-option-columns]) {
+    --vq-option-header-height: 32px;
+    scroll-padding-block-start: var(--vq-option-header-height);
+}
+
+.vq-option-header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    height: var(--vq-option-header-height);
+    padding-inline-start: var(--vq-option-inline-padding);
+    border-radius: 6px;
+    background: var(--vq-field);
+    font-weight: 600;
+    text-align: start;
+}
+
+.vq-option-header > span {
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.vq-option-summary {
+    display: flex;
+    align-items: baseline;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-align: start;
+    white-space: nowrap;
+    font-weight: 400;
+}
+
+.vq-option-name,
+.vq-option-code > span,
+.vq-option-detail {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vq-option-summary > span + span {
+    color: var(--vq-muted);
+}
+
+.vq-option-separator {
+    flex: none;
+    margin-inline: 6px;
+    white-space: normal;
+}
+
+.vq-combobox-tags [data-vq-selection-tag] > span {
+    min-inline-size: 0;
+}
+
+.vq-option-code {
+    display: flex;
+    max-inline-size: 40%;
+    min-inline-size: 0;
+    white-space: pre;
+    /* Trim the built-in side bearings of full-width parentheses before the 6px separator gap. */
+    font-feature-settings: "halt";
+}
+
+.vq-option-code > span {
+    font-feature-settings: normal;
+    white-space: nowrap;
+}
+
+.vq-option-version {
+    flex: none;
+}
+
+.vq-option-summary:has(> .vq-option-badge) {
+    align-items: center;
+}
+
+.vq-option-badge {
+    flex: none;
+    margin-inline-start: 8px;
+}
+
+.vq-select-trigger > span:has(> .vq-option-summary) {
+    flex: 1;
+    min-inline-size: 0;
+}
+
+[data-option-columns] > :is(.vq-option-header, .vq-workspace-combobox-option, .vq-select-item),
+:root [data-option-columns] > .vq-select-item > span:first-child:not(.vq-dropdown-check),
+[data-option-columns] .vq-select-item [data-option-fields] {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
+    align-items: center;
+    min-inline-size: 0;
+}
+
+:root [data-option-columns] > .vq-select-item > span:first-child:not(.vq-dropdown-check),
+[data-option-columns] .vq-combobox-option-label {
+    grid-column: 1 / -2;
+}
+
+[data-option-columns] :is(.vq-workspace-combobox-option > svg, .vq-dropdown-check) {
+    grid-column: -2;
+    justify-self: end;
+}
+
+:root [data-option-fields] > span:not(.vq-dropdown-check) {
+    display: block;
+    min-inline-size: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Retain the native input for focus, search, copying and keyboard interaction. */
+.vq-workspace-combobox .vq-workspace-picker:has(> .vq-option-summary) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.vq-workspace-combobox .vq-workspace-picker:has(> .vq-option-summary) > input {
+    grid-area: 1 / 1;
+    width: 100%;
+    opacity: 0;
+}
+
+.vq-workspace-picker > .vq-option-summary {
+    grid-area: 1 / 1;
+    pointer-events: none;
+}

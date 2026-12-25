@@ -4011,6 +4011,7 @@ dependencies = [
  "uuid",
  "veriq-clock",
  "veriq-crypto",
+ "veriq-settings",
  "zeroize",
  "zip",
 ]
@@ -4044,6 +4045,7 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "image",
+ "jsonschema",
  "libc",
  "object_store",
  "rand 0.8.8",
@@ -4071,6 +4073,7 @@ dependencies = [
  "veriq-identity",
  "veriq-intelligence",
  "veriq-plans",
+ "veriq-settings",
  "veriq-telemetry",
  "veriq-worker-contract",
  "zip",
@@ -4104,6 +4107,7 @@ dependencies = [
  "tracing",
  "uuid",
  "veriq-clock",
+ "veriq-settings",
  "webpki-roots 1.0.12",
  "zeroize",
 ]
@@ -4140,6 +4144,7 @@ dependencies = [
  "tokio",
  "uuid",
  "veriq-audit",
+ "veriq-settings",
 ]
 
 [[package]]
@@ -4158,6 +4163,7 @@ dependencies = [
  "uuid",
  "veriq-assets",
  "veriq-crypto",
+ "veriq-settings",
 ]
 
 [[package]]
@@ -4247,6 +4253,15 @@ dependencies = [
  "tokio",
  "veriq-control",
  "veriq-telemetry",
+]
+
+[[package]]
+name = "veriq-settings"
+version = "0.1.0"
+dependencies = [
+ "sqlx",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]

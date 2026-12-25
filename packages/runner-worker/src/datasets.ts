@@ -9,12 +9,17 @@ export class DatasetChannel {
     private pending?: { id: string; resolve: (result: unknown) => void };
     private queued = 0;
     private count = 0;
+    private parts = 0;
     constructor(emit: (event: Event) => void) {
         this.emit = emit;
     }
-    readonly read = async (version: string, parameters: object, signal: AbortSignal) => {
+    readonly read = async (version: string, parameters: object, signal: AbortSignal, filePart?: number) => {
         signal.throwIfAborted();
-        if (this.queued >= 32 || ++this.count > 256 || Buffer.byteLength(JSON.stringify(parameters)) > 60000)
+        if (
+            this.queued >= 32 ||
+            (filePart === undefined ? ++this.count > 256 : ++this.parts > 270) ||
+            Buffer.byteLength(JSON.stringify(parameters)) > 60000
+        )
             throw Error("DATASET_TRANSFER_LIMIT");
         this.queued++;
         const next = this.tail.then(async () => {
@@ -23,7 +28,13 @@ export class DatasetChannel {
             const { promise, resolve } = Promise.withResolvers<unknown>();
             this.pending = { id, resolve };
             try {
-                this.emit({ type: "DATASET_REQUEST", id, version, parameters });
+                this.emit({
+                    type: "DATASET_REQUEST",
+                    id,
+                    version,
+                    parameters,
+                    ...(filePart === undefined ? {} : { filePart }),
+                });
                 const result = await promise;
                 signal.throwIfAborted();
                 if (!result || typeof result !== "object") throw Error("DATASET_UNAVAILABLE");

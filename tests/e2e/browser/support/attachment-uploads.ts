@@ -6,10 +6,14 @@ import { workspace } from "./mock-console";
  * Capture completed uploads in selection order. Browser journeys can then verify that each business write
  * references the exact file already received and contains no inline body, including on a manual retry.
  */
-export async function captureUploads(page: Page, purpose: "REQUIREMENT" | "ASSISTANT") {
+export async function captureUploads(
+    page: Page,
+    purpose: "REQUIREMENT" | "ASSISTANT" | "DEFECT" | "STEP_FILE",
+    workspaceId: string = workspace.id,
+) {
     const uploads: { uploadId: string; sha256: string }[] = [];
     const pending = new Map<string, Buffer>();
-    await page.route(`**/api/v1/workspaces/${workspace.id}/attachment-uploads/*`, async (route) => {
+    await page.route(`**/api/v1/workspaces/${workspaceId}/attachment-uploads/*`, async (route) => {
         const request = route.request();
         const uploadId = new URL(request.url()).pathname.split("/").pop() ?? "";
         expect(uploadId).toMatch(/^[a-f0-9-]{36}$/);

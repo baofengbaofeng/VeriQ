@@ -115,7 +115,7 @@ impl Page {
 }
 
 pub(crate) async fn read(db: &mut Db, r: &Request<'_>, a: &Access, id: &str) -> Result<Response> {
-    if r.method=="DELETE" && r.query.is_empty() && query("DELETE FROM http_preview_samples WHERE workspace_id=? AND created_by=? AND public_id=?")
+    if r.method=="DELETE" && r.query.is_empty() && query("DELETE FROM veriq_http_preview_samples WHERE workspace_id=? AND created_by=? AND public_id=?")
         .bind(a.w).bind(a.uid).bind(id).execute(&mut *db).await?.rows_affected()==1{
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
@@ -123,7 +123,7 @@ pub(crate) async fn read(db: &mut Db, r: &Request<'_>, a: &Access, id: &str) -> 
     let pk: i64 = context.try_get("id")?;
     if r.method == "DELETE" {
         checked(r.query.is_empty(), INVALID)?;
-        query("DELETE FROM editor_queries WHERE id=?")
+        query("DELETE FROM veriq_editor_queries WHERE id=?")
             .bind(pk)
             .execute(&mut *db)
             .await?;
@@ -153,7 +153,7 @@ pub(crate) async fn read(db: &mut Db, r: &Request<'_>, a: &Access, id: &str) -> 
     };
     // Sort and page ordinals, then retrieve just the selected JSON values.
     let sql=format!("WITH expanded AS (
-        SELECT b.id AS part,b.first_position+x.idx AS pos,x.*,? AS target FROM editor_query_parts b
+        SELECT b.id AS part,b.first_position+x.idx AS pos,x.*,? AS target FROM veriq_editor_query_parts b
         JOIN JSON_TABLE(b.entries,'$[*]' COLUMNS(idx FOR ORDINALITY,val JSON PATH '$[1]',
              term MEDIUMTEXT PATH '$[2]',row_type VARCHAR(256) PATH '$[1].type'{extra})) x
         WHERE b.workspace_id=? AND b.query_id=? AND b.deleted=0),
@@ -162,7 +162,7 @@ pub(crate) async fn read(db: &mut Db, r: &Request<'_>, a: &Access, id: &str) -> 
         selected AS (SELECT part,idx,ROW_NUMBER() OVER(ORDER BY {sort}) AS rn FROM eligible ORDER BY rn LIMIT ? OFFSET ?)
         SELECT counts.n,JSON_EXTRACT(b.entries,CONCAT('$[',s.idx-1,']')) AS payload
             FROM (SELECT COUNT(*) n FROM eligible) counts LEFT JOIN selected s ON TRUE
-            LEFT JOIN editor_query_parts b ON b.id=s.part ORDER BY s.rn");
+            LEFT JOIN veriq_editor_query_parts b ON b.id=s.part ORDER BY s.rn");
     let mut stmt = query(&sql).bind(step).bind(a.w).bind(pk);
     if editor {
         stmt = stmt.bind(&f.exact_choice).bind(&f.exact_choice);
@@ -189,10 +189,12 @@ pub(crate) async fn read(db: &mut Db, r: &Request<'_>, a: &Access, id: &str) -> 
             items.push(json!({"id":item[0],"value":value}));
         }
     }
-    query("UPDATE editor_queries SET expires_at=UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE WHERE id=?")
-        .bind(pk)
-        .execute(db)
-        .await?;
+    query(
+        "UPDATE veriq_editor_queries SET expires_at=UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE WHERE id=?",
+    )
+    .bind(pk)
+    .execute(db)
+    .await?;
     let mut payload = envelope(items, page, size, total);
     payload["revision"] = json!(f.revision);
     Ok(response(payload))

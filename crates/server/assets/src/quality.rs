@@ -139,16 +139,16 @@ impl Context<'_> {
             None => None,
         };
         let assignee: i64 = sqlx::query_scalar(
-            "SELECT a.id FROM accounts a
-            JOIN effective_memberships m ON m.account_id=a.id WHERE m.workspace_id=? AND a.public_id=?
-            AND a.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) FOR SHARE",
+            "SELECT a.id FROM veriq_accounts a
+            JOIN veriq_effective_memberships m ON m.account_id=a.id WHERE m.workspace_id=? AND a.public_id=?
+            AND a.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) FOR SHARE",
         )
         .bind(self.workspace)
         .bind(request.assignee_id.to_string())
         .fetch_one(&mut *self.tx)
         .await?;
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO manual_tests (workspace_id,public_id,publication_id,assignee_id,title,
+        sqlx::query("INSERT INTO veriq_manual_tests (workspace_id,public_id,publication_id,assignee_id,title,
             revision,steps,observations,created_by,updated_by) VALUES (?,?,?,?,?,1,?,JSON_OBJECT(),?,?)")
             .bind(self.workspace).bind(id.to_string()).bind(publication).bind(assignee)
             .bind(request.title).bind(json!(request.steps)).bind(self.actor).bind(self.actor)
@@ -159,7 +159,7 @@ impl Context<'_> {
     async fn assignment(&mut self, id: Uuid, expected: i64) -> Result<(i64, usize, Value)> {
         let row = sqlx::query(
             "SELECT id,assignee_id,revision,steps,observations,outcome
-            FROM manual_tests WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE",
+            FROM veriq_manual_tests WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE",
         )
         .bind(self.workspace)
         .bind(id.to_string())
@@ -199,7 +199,7 @@ impl Context<'_> {
         observations[request.index.to_string()] =
             json!({"outcome":request.outcome,"observation":request.observation});
         sqlx::query(
-            "UPDATE manual_tests SET observations=?,revision=revision+1,updated_by=? WHERE id=?",
+            "UPDATE veriq_manual_tests SET observations=?,revision=revision+1,updated_by=? WHERE id=?",
         )
         .bind(observations)
         .bind(self.actor)
@@ -215,7 +215,7 @@ impl Context<'_> {
             .await?;
         let outcome = terminal(count, &observations)?;
         sqlx::query(
-            "UPDATE manual_tests SET outcome=?,revision=revision+1,updated_by=? WHERE id=?",
+            "UPDATE veriq_manual_tests SET outcome=?,revision=revision+1,updated_by=? WHERE id=?",
         )
         .bind(outcome)
         .bind(self.actor)
@@ -228,25 +228,25 @@ impl Context<'_> {
     pub(super) async fn manual(&mut self, request: Id) -> Result<Value> {
         Ok(sqlx::query_scalar("SELECT JSON_OBJECT('id',m.public_id,'title',m.title,'revision',m.revision,
             'steps',m.steps,'observations',m.observations,'assigneeId',a.public_id,'outcome',m.outcome,
-            'publicationId',p.public_id) FROM manual_tests m JOIN accounts a ON a.id=m.assignee_id
-            LEFT JOIN publications p ON p.id=m.publication_id WHERE m.workspace_id=? AND m.public_id=? AND m.deleted=0")
+            'publicationId',p.public_id) FROM veriq_manual_tests m JOIN veriq_accounts a ON a.id=m.assignee_id
+            LEFT JOIN veriq_publications p ON p.id=m.publication_id WHERE m.workspace_id=? AND m.public_id=? AND m.deleted=0")
             .bind(self.workspace).bind(request.id.to_string()).fetch_one(&mut *self.tx).await?)
     }
 
     pub(super) async fn cases(&mut self, page: Page, manual: bool) -> Result<Value> {
         let query = if manual {
             "SELECT JSON_OBJECT('id',public_id,'title',title,'revision',revision,'outcome',outcome)
-            FROM manual_tests WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0
+            FROM veriq_manual_tests WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0
             ORDER BY id DESC LIMIT ? OFFSET ?"
         } else {
             "SELECT JSON_OBJECT('id',public_id,'title',title,'revision',revision,'state',state)
-            FROM defects WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0
+            FROM veriq_defects WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0
             ORDER BY id DESC LIMIT ? OFFSET ?"
         };
         let count = if manual {
-            "SELECT COUNT(*) FROM manual_tests WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0"
+            "SELECT COUNT(*) FROM veriq_manual_tests WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0"
         } else {
-            "SELECT COUNT(*) FROM defects WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0"
+            "SELECT COUNT(*) FROM veriq_defects WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0"
         };
         let total: i64 = sqlx::query_scalar(count)
             .bind(self.workspace)
@@ -269,9 +269,9 @@ impl Context<'_> {
         attempt: Option<Uuid>,
     ) -> Result<Execution> {
         let (query,id)=match (manual,attempt){
-            (Some(id),None)=>("SELECT id,publication_id,outcome FROM manual_tests WHERE workspace_id=?
+            (Some(id),None)=>("SELECT id,publication_id,outcome FROM veriq_manual_tests WHERE workspace_id=?
                 AND public_id=? AND deleted=0 AND outcome IS NOT NULL",id),
-            (None,Some(id))=>("SELECT a.id,j.publication_id,a.outcome FROM attempts a JOIN jobs j
+            (None,Some(id))=>("SELECT a.id,j.publication_id,a.outcome FROM veriq_attempts a JOIN veriq_jobs j
                 ON a.job_id=j.id AND a.workspace_id=j.workspace_id
                 WHERE a.workspace_id=? AND a.public_id=? AND j.debug=0 AND a.deleted=0 AND j.deleted=0
                 AND a.evidence NOT IN ('RETIRING','RETIRED') AND a.outcome IN ('PASSED','ERROR','FAILED') FOR SHARE",id),
@@ -313,7 +313,7 @@ impl Context<'_> {
         }
         let id = Uuid::new_v4();
         let internal = sqlx::query(
-            "INSERT INTO defects
+            "INSERT INTO veriq_defects
             (workspace_id,public_id,manual_id,attempt_id,title,revision,state,created_by,updated_by)
             VALUES (?,?,?,?,?,1,'OPEN',?,?)",
         )
@@ -328,7 +328,7 @@ impl Context<'_> {
         .await?
         .last_insert_id();
         for (name, content) in files.0 {
-            sqlx::query("INSERT INTO defect_attachments
+            sqlx::query("INSERT INTO veriq_defect_attachments
                 (workspace_id,public_id,defect_id,filename,content,created_by,updated_by) VALUES (?,?,?,?,?,?,?)")
                 .bind(self.workspace).bind(Uuid::new_v4().to_string()).bind(internal).bind(name)
                 .bind(content).bind(self.actor).bind(self.actor).execute(&mut *self.tx).await?;
@@ -339,7 +339,7 @@ impl Context<'_> {
     pub(super) async fn retest(&mut self, request: Retest) -> Result<Value> {
         let (internal, _, passed) = self.verify_retest(&request, false).await?;
         let state = if passed { "CLOSED" } else { "OPEN" };
-        sqlx::query("UPDATE defects SET state=?,revision=revision+1,updated_by=? WHERE id=?")
+        sqlx::query("UPDATE veriq_defects SET state=?,revision=revision+1,updated_by=? WHERE id=?")
             .bind(state)
             .bind(self.actor)
             .bind(internal)
@@ -351,9 +351,9 @@ impl Context<'_> {
     async fn verify_retest(&mut self, request: &Retest, console: bool) -> Result<(i64, i64, bool)> {
         let row = sqlx::query(
             "SELECT d.id,d.revision,d.state,d.manual_id,d.attempt_id,
-            COALESCE(m.publication_id,j.publication_id) AS publication FROM defects d
-            LEFT JOIN manual_tests m ON m.id=d.manual_id LEFT JOIN attempts a ON a.id=d.attempt_id
-            LEFT JOIN jobs j ON j.id=a.job_id
+            COALESCE(m.publication_id,j.publication_id) AS publication FROM veriq_defects d
+            LEFT JOIN veriq_manual_tests m ON m.id=d.manual_id LEFT JOIN veriq_attempts a ON a.id=d.attempt_id
+            LEFT JOIN veriq_jobs j ON j.id=a.job_id
             WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0 FOR UPDATE",
         )
         .bind(self.workspace)
@@ -366,7 +366,7 @@ impl Context<'_> {
         if !console
             && (row.try_get::<String, _>("state")? != "OPEN"
                 || sqlx::query(
-                    "SELECT id FROM defect_details WHERE workspace_id=? AND defect_id=? FOR SHARE",
+                    "SELECT id FROM veriq_defect_details WHERE workspace_id=? AND defect_id=? FOR SHARE",
                 )
                 .bind(self.workspace)
                 .bind(row.try_get::<i64, _>("id")?)
@@ -394,8 +394,8 @@ impl Context<'_> {
         if let Some(retest) = execution.manual {
             // An unlinked or unrelated passing assignment must not close a defect.
             let original: i64 = row.try_get("manual_id")?;
-            let valid:i64=sqlx::query_scalar("SELECT IF(EXISTS(SELECT 1 FROM manual_sources WHERE workspace_id=? AND manual_id=?),
-                EXISTS(SELECT 1 FROM manual_sources WHERE workspace_id=? AND manual_id=? AND parent_id=?),1)")
+            let valid:i64=sqlx::query_scalar("SELECT IF(EXISTS(SELECT 1 FROM veriq_manual_sources WHERE workspace_id=? AND manual_id=?),
+                EXISTS(SELECT 1 FROM veriq_manual_sources WHERE workspace_id=? AND manual_id=? AND parent_id=?),1)")
                 .bind(self.workspace).bind(original).bind(self.workspace).bind(retest).bind(original)
                 .fetch_one(&mut *self.tx).await?;
             if valid != 1 {
@@ -404,12 +404,12 @@ impl Context<'_> {
         }
         let internal: i64 = row.try_get("id")?;
         let state = execution.outcome == "PASSED";
-        if console && let Some(existing)=sqlx::query_scalar("SELECT id FROM retests WHERE workspace_id=? AND defect_id=? AND deleted=0 AND (manual_id=? OR attempt_id=?) FOR SHARE")
+        if console && let Some(existing)=sqlx::query_scalar("SELECT id FROM veriq_retests WHERE workspace_id=? AND defect_id=? AND deleted=0 AND (manual_id=? OR attempt_id=?) FOR SHARE")
             .bind(self.workspace).bind(internal).bind(execution.manual).bind(execution.attempt).fetch_optional(&mut *self.tx).await?{
             return Ok((internal,existing,state))
         }
         let result = sqlx::query(
-            "INSERT INTO retests
+            "INSERT INTO veriq_retests
             (workspace_id,public_id,defect_id,manual_id,attempt_id,outcome,created_by,updated_by)
             VALUES (?,?,?,?,?,?,?,?)",
         )
@@ -428,14 +428,14 @@ impl Context<'_> {
     pub(super) async fn defect(&mut self, request: Id) -> Result<Value> {
         let (internal,mut result):(i64,Value)=sqlx::query_as("SELECT d.id,JSON_OBJECT('id',d.public_id,
             'title',d.title,'state',d.state,'revision',d.revision,'manualId',m.public_id,'attemptId',a.public_id)
-            FROM defects d LEFT JOIN manual_tests m ON m.id=d.manual_id LEFT JOIN attempts a ON a.id=d.attempt_id
+            FROM veriq_defects d LEFT JOIN veriq_manual_tests m ON m.id=d.manual_id LEFT JOIN veriq_attempts a ON a.id=d.attempt_id
             WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0")
             .bind(self.workspace).bind(request.id.to_string()).fetch_one(&mut *self.tx).await?;
         result["retests"] = Value::Array(
             sqlx::query_scalar(
                 "SELECT JSON_OBJECT('id',r.public_id,
-            'manualId',m.public_id,'attemptId',a.public_id,'outcome',r.outcome) FROM retests r
-            LEFT JOIN manual_tests m ON m.id=r.manual_id LEFT JOIN attempts a ON a.id=r.attempt_id
+            'manualId',m.public_id,'attemptId',a.public_id,'outcome',r.outcome) FROM veriq_retests r
+            LEFT JOIN veriq_manual_tests m ON m.id=r.manual_id LEFT JOIN veriq_attempts a ON a.id=r.attempt_id
             WHERE r.workspace_id=? AND r.defect_id=? ORDER BY r.id",
             )
             .bind(self.workspace)
@@ -446,7 +446,7 @@ impl Context<'_> {
         result["attachments"] = Value::Array(
             sqlx::query_scalar(
                 "SELECT JSON_OBJECT('id',public_id,
-            'name',filename,'size',OCTET_LENGTH(content)) FROM defect_attachments
+            'name',filename,'size',OCTET_LENGTH(content)) FROM veriq_defect_attachments
             WHERE workspace_id=? AND defect_id=? AND deleted=0 ORDER BY id",
             )
             .bind(self.workspace)
@@ -478,12 +478,12 @@ impl Context<'_> {
             .collect();
         let mut totals = empty;
         let queries=[
-            ("manual","SELECT 0,DATE(created_at),COALESCE(outcome,'PENDING'),COUNT(*) FROM manual_tests
+            ("manual","SELECT 0,DATE(created_at),COALESCE(outcome,'PENDING'),COUNT(*) FROM veriq_manual_tests
                 WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2,3"),
-            ("defects","SELECT 0,DATE(created_at),state,COUNT(*) FROM defects
+            ("defects","SELECT 0,DATE(created_at),state,COUNT(*) FROM veriq_defects
                 WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2,3"),
-            ("automated","SELECT CAST(j.debug AS SIGNED),DATE(a.created_at),COALESCE(a.outcome,'PENDING'),COUNT(*) FROM attempts a
-                JOIN jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
+            ("automated","SELECT CAST(j.debug AS SIGNED),DATE(a.created_at),COALESCE(a.outcome,'PENDING'),COUNT(*) FROM veriq_attempts a
+                JOIN veriq_jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
                 WHERE a.workspace_id=? AND a.created_at BETWEEN ? AND ? AND j.deleted=0 AND a.deleted=0 GROUP BY 1,2,3")
         ];
         for (channel, sql) in queries {
@@ -502,9 +502,9 @@ impl Context<'_> {
             }
         }
         let (total,covered):(i64,i64)=sqlx::query_as("SELECT COUNT(*),COUNT(DISTINCT CASE WHEN EXISTS(
-            SELECT 1 FROM case_links l WHERE l.workspace_id=v.workspace_id AND l.version_id=v.id AND l.deleted=0)
-            THEN v.id END) FROM asset_versions v WHERE v.workspace_id=? AND v.kind='REQUIREMENT' AND v.deleted=0
-            AND NOT EXISTS(SELECT 1 FROM asset_versions n WHERE n.workspace_id=v.workspace_id
+            SELECT 1 FROM veriq_case_links l WHERE l.workspace_id=v.workspace_id AND l.version_id=v.id AND l.deleted=0)
+            THEN v.id END) FROM veriq_asset_versions v WHERE v.workspace_id=? AND v.kind='REQUIREMENT' AND v.deleted=0
+            AND NOT EXISTS(SELECT 1 FROM veriq_asset_versions n WHERE n.workspace_id=v.workspace_id
             AND n.asset_key=v.asset_key AND n.revision>v.revision AND n.deleted=0)")
             .bind(self.workspace).fetch_one(&mut *self.tx).await?;
         Ok(

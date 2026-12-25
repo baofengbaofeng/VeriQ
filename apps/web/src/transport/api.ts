@@ -17,6 +17,17 @@ function currentCsrf() {
     );
 }
 let sessionOwner = 0;
+// A hard navigation does not unmount React. Release only receipts held by this document and session.
+// A page in the back-forward cache is still live and will reuse its registered queries.
+const tableQueries = new Map<string, number>();
+function releaseTableQueries(event: PageTransitionEvent) {
+    if (event.persisted) return;
+    for (const [path, owner] of tableQueries) {
+        if (owner === sessionOwner) void request(path, "DELETE").catch(() => {});
+    }
+    tableQueries.clear();
+}
+
 let authRequest: AbortController | undefined;
 let pendingSessionEnd: { owner: number; observedExpiry: boolean } | undefined;
 
@@ -92,7 +103,7 @@ export function installHostTransport(transport: HostTransport): void {
 }
 /**
  * Binary reads keep the server's current permission checks and redirect prohibition; the desktop host
- * may open only generated source-code reads. The native save entries for raw evidence and signed
+ * may read generated source and verified attachment bytes for a named download operation. The native save entries for raw evidence and signed
  * packages can keep bytes out of the renderer process.
  */
 export async function binaryRequest(path: string, signal?: AbortSignal): Promise<Response> {
@@ -181,10 +192,16 @@ export async function request<T>(
     // Retain the committed creation receipt for compensating close by the same account; an independent
     // timeout bounds how long an unmounted view and the source body wait for the receipt.
     const sample = data && typeof data === "object" && "samplePage" in data ? data.samplePage : undefined;
+    const createTable = method === "POST" && /^\/workspaces\/[^/]+\/table-queries$/.test(path);
+    const closeTable = method === "DELETE" && /^\/workspaces\/[^/]+\/table-queries\/[^/]+$/.test(path);
+    if (closeTable) tableQueries.delete(path);
     const retainCreate =
-        method === "POST" &&
-        (/^\/workspaces\/[^/]+\/table-queries$/.test(path) ||
-            (path.endsWith("/http-preview") && !!sample && typeof sample === "object" && !("id" in sample)));
+        createTable ||
+        (method === "POST" &&
+            path.endsWith("/http-preview") &&
+            !!sample &&
+            typeof sample === "object" &&
+            !("id" in sample));
     if (retainCreate) active?.throwIfAborted();
     const owner = sessionOwner;
     const sessionEnd = endsOwnSessions
@@ -198,6 +215,7 @@ export async function request<T>(
         const csrf = currentCsrf();
         const response = await tracedFetch("web.api.json", route, {
             method: verb,
+            ...(closeTable && { keepalive: true }),
             credentials: "same-origin",
             signal: retainCreate ? AbortSignal.timeout(60_000) : active,
             headers: {
@@ -209,8 +227,7 @@ export async function request<T>(
                 ? {}
                 : { body: input instanceof SerializedJsonBody ? input.text : JSON.stringify(input) }),
         });
-        const empty =
-            response.status === 204 && method === "DELETE" && /^\/workspaces\/[^/]+\/table-queries\/[^/]+$/.test(path);
+        const empty = response.status === 204 && closeTable;
         const body = empty
             ? {}
             : await response.json().catch((error: unknown) => {
@@ -229,6 +246,15 @@ export async function request<T>(
         if (!response.ok) throw new ApiError(body.code, body.message, response.status, body.requestId);
         if (ownsSession(owner, active) && typeof body.data?.csrfToken === "string") csrfToken = body.data.csrfToken;
         if (changesCookie && path !== "/auth/login" && ownsSession(owner, active)) sessionOwner += 1;
+        if (
+            createTable &&
+            typeof window !== "undefined" &&
+            typeof body?.id === "string" &&
+            /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.id)
+        ) {
+            if (!tableQueries.size) window.addEventListener("pagehide", releaseTableQueries);
+            tableQueries.set(path + "/" + body.id, owner);
+        }
         return controlView(path, method, body) as T;
     } finally {
         if (sessionEnd && pendingSessionEnd === sessionEnd) {

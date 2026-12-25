@@ -181,8 +181,128 @@ for (const [kind, model] of Object.entries(documentSamples)) {
     assert.equal(resource.kind, kind);
     const stored = await call(b, root + "/" + resource.id + "/draft", token);
     assert.deepEqual(stored.content, content);
+    if (kind === "ASSERTION") {
+        const initial = resource.assertionSummary;
+        assert.deepEqual(initial.assertionTypes, ["ui"]);
+        assert.deepEqual(initial.severities, ["BLOCK"]);
+        assert.equal(initial.parameterCount, 0);
+        assert.equal(initial.assertionCount, 1);
+        assert.equal(initial.referenceCount, 0);
+        assert.equal(initial.latestVersionNo, undefined);
+        assert.equal(initial.hasUnpublishedChanges, false);
+        assert.ok(initial.lastModifiedBy.displayName);
+        const changed = structuredClone(content);
+        const [check] = model.assertions;
+        changed.document.parameters = { amount: "number", code: "string" };
+        changed.document.assertions = [
+            { ...check, id: "notice", severity: "WARN" },
+            check,
+            {
+                id: "path",
+                type: "url",
+                source: "page",
+                operator: "contains",
+                expected: "/orders",
+                severity: "CONTINUE_FAIL",
+                expectedSource: "Review",
+            },
+            { ...check, id: "second" },
+        ];
+        await update(a, root + "/" + resource.id + "/draft", "PUT", { content: changed, revision: 1 }, 200);
+        const query = "?kind=ASSERTION&size=1&page=1&sort=updatedAt:desc&q=" + data.key;
+        const page = await call(b, root + query, token);
+        assert.equal(page.total, 1);
+        const summary = page.items[0].assertionSummary;
+        assert.deepEqual(summary, {
+            ...initial,
+            assertionCount: 4,
+            parameterCount: 2,
+            assertionTypes: ["ui", "url"],
+            severities: ["BLOCK", "CONTINUE_FAIL", "WARN"],
+            hasUnpublishedChanges: true,
+            lastSavedAt: summary.lastSavedAt,
+        });
+        assert.ok(Number.isFinite(Date.parse(summary.lastSavedAt)));
+        assert.equal((await call(a, root.replace(ws, other) + query, token)).total, 0);
+        assert.equal(JSON.stringify(summary).includes("/orders"), false);
+        const filtered = await call(
+            b,
+            root + query + "&assertionTypes=request,url&severities=WARN,BLOCK&status=DRAFT",
+            token,
+        );
+        assert.deepEqual(filtered.items, page.items);
+        assert.equal(filtered.total, 1);
+        // The two categories describe the whole template, including different assertions in that template.
+        assert.equal((await call(b, root + query + "&assertionTypes=url&severities=WARN", token)).total, 1);
+        for (const filter of ["assertionTypes=duration,template", "assertionTypes=ui&status=PUBLISHED"]) {
+            assert.equal((await call(a, root + query + "&" + filter, token)).total, 0);
+        }
+        for (const invalid of [
+            "kind=ASSERTION&assertionTypes=",
+            "kind=ASSERTION&assertionTypes=unknown",
+            "kind=ASSERTION&assertionTypes=ui,ui",
+            "kind=ASSERTION&severities=WARN,",
+            "kind=ASSERTION&severities=INVALID",
+            "kind=ASSERTION&severities=BLOCK&severities=WARN",
+            "kind=FIXTURE&assertionTypes=url",
+            "severities=BLOCK",
+        ])
+            await call(b, root + "?" + invalid, token, undefined, 422);
+        assert.deepEqual((await call(b, root + query, token)).items, page.items);
+    }
+    if (kind === "FIXTURE") {
+        const initial = resource.fixtureSummary;
+        assert.equal(initial.ttlSeconds, 3600);
+        assert.equal(initial.inputParameterCount, 0);
+        assert.equal(initial.outputParameterCount, 0);
+        assert.equal(initial.referenceCount, 0);
+        assert.equal(initial.hasUnpublishedChanges, false);
+        assert.equal(initial.latestVersionNo, undefined);
+        assert.ok(initial.lastModifiedBy.displayName);
+        const changed = structuredClone(content);
+        changed.document.inputSchema.properties = {
+            id: { type: "string" },
+            metadata: { type: "object", properties: { nested: { type: "number" } } },
+        };
+        changed.document.outputSchema.properties = { ok: { type: "boolean" } };
+        changed.document.ttlSeconds = 90;
+        await update(a, root + "/" + resource.id + "/draft", "PUT", { content: changed, revision: 1 }, 200);
+        const page = await call(b, root + "?kind=FIXTURE&size=1&page=1&sort=updatedAt:desc", token);
+        assert.equal(page.total, 1);
+        const summary = page.items[0].fixtureSummary;
+        assert.deepEqual(summary, {
+            ...initial,
+            ttlSeconds: 90,
+            inputParameterCount: 2,
+            outputParameterCount: 1,
+            hasUnpublishedChanges: true,
+            lastSavedAt: summary.lastSavedAt,
+        });
+        assert.ok(Number.isFinite(Date.parse(summary.lastSavedAt)));
+    }
     if (kind === "DATASET") {
         assert.equal(resource.datasetSummary.entryCount, 1);
+        assert.equal(resource.datasetSummary.fieldCount, 1);
+        assert.equal(resource.datasetSummary.referenceCount, 0);
+        assert.equal(resource.datasetSummary.latestVersionNo, undefined);
+        assert.ok(resource.datasetSummary.lastModifiedBy.displayName);
+        const query = "?kind=DATASET&status=DRAFT&size=1&q=" + data.key;
+        const formats = "&datasetFormats=STATIC_TABLE,HTTP_TABLE";
+        assert.deepEqual((await call(b, root + query + formats, token)).items, [resource]);
+        assert.equal((await call(b, root.replace(ws, other) + query + formats, token)).total, 0);
+        assert.equal((await call(b, root + query + "&datasetFormats=STATIC_TREE,HTTP_TREE", token)).total, 0);
+        for (const invalid of [
+            "kind=DATASET&datasetFormats=",
+            "kind=DATASET&datasetFormats=STATIC_TABLE,STATIC_TABLE",
+            "kind=DATASET&datasetFormats=UNKNOWN",
+            "kind=DATASET&datasetFormats=HTTP_TABLE&datasetFormats=STATIC_TREE",
+            "kind=FIXTURE&datasetFormats=HTTP_TREE",
+            "datasetFormats=HTTP_TABLE",
+            "kind=DATASET&severities=WARN",
+        ]) {
+            await call(a, root + "?" + invalid, token, undefined, 422);
+        }
+        assert.deepEqual(await call(b, root + "/" + resource.id + "/draft", token), stored);
         const target = root + "/" + resource.id + "/draft";
         const fieldDraft = (field) => ({
             kind,
@@ -510,8 +630,28 @@ const publishDocument = async (kind, document) => {
     const path = root + "/" + record.id;
     return publish(path, await validate(path));
 };
+const template = await publishDocument("ASSERTION", documentSamples.ASSERTION);
+await publishDocument("ASSERTION", {
+    assertions: [
+        { id: "verify", type: "template", versionId: template.id, severity: "WARN", expectedSource: "Review" },
+    ],
+});
+const publishedAssertion = (await call(b, root + "/" + template.resourceId, token)).assertionSummary;
+assert.equal(publishedAssertion.latestVersionNo, template.versionNo);
+assert.equal(publishedAssertion.referenceCount, 1);
+assert.equal(publishedAssertion.hasUnpublishedChanges, false);
+const typePage = await call(b, root + "?kind=ASSERTION&assertionTypes=ui&size=1&page=2", token);
+assert.equal(typePage.total, 2);
+assert.equal(typePage.items.length, 1);
+const warningPage = await call(a, root + "?kind=ASSERTION&severities=WARN&status=PUBLISHED", token);
+assert.equal(warningPage.total, 1);
+assert.deepEqual(warningPage.items[0].assertionSummary.assertionTypes, ["template"]);
 const setup = await publishDocument("FIXTURE", documentSamples.FIXTURE);
 const withSetup = await publishDocument("CASE", { ...proposed.document, fixtureVersionId: setup.id });
+const publishedFixture = (await call(b, root + "/" + setup.resourceId, token)).fixtureSummary;
+assert.equal(publishedFixture.latestVersionNo, setup.versionNo);
+assert.equal(publishedFixture.referenceCount, 1);
+assert.equal(publishedFixture.hasUnpublishedChanges, false);
 const table = await publishDocument("DATASET", {
     ...documentSamples.DATASET,
     source: {
@@ -528,6 +668,18 @@ const suite = await publishDocument("SUITE", {
         { versionId: withSetup.id },
     ],
 });
+const publishedDataset = (await call(b, root + "/" + table.resourceId, token)).datasetSummary;
+assert.equal(publishedDataset.referenceCount, 1);
+assert.equal(publishedDataset.latestVersionNo, table.versionNo);
+assert.equal(publishedDataset.entryCount, 2);
+assert.equal(publishedDataset.hasUnpublishedChanges, false);
+const filteredDatasets = await call(
+    a,
+    root + "?kind=DATASET&datasetFormats=STATIC_TABLE,HTTP_TREE&size=1&page=2",
+    token,
+);
+assert.equal(filteredDatasets.total, 2);
+assert.equal(filteredDatasets.items.length, 1);
 const trialKey = "TRIAL_" + randomUUID().toUpperCase();
 const trialContent = { kind, document: { ...proposed.document, caseKey: trialKey, datasetVersionId: table.id } };
 const trialCase = await call(

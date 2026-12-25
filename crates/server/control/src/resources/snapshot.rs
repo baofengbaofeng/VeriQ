@@ -85,14 +85,14 @@ pub(super) async fn dependencies(
     }
     let ids = json!(refs.keys().collect::<Vec<_>>());
     let rows=query("WITH direct AS (
-        SELECT v.id FROM resource_versions v JOIN JSON_TABLE(?, '$[*]' COLUMNS(k VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) i
+        SELECT v.id FROM veriq_resource_versions v JOIN JSON_TABLE(?, '$[*]' COLUMNS(k VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs PATH '$')) i
         ON v.public_id=i.k WHERE v.workspace_id=? AND v.deleted=0),
-        closure AS (SELECT id FROM direct UNION SELECT e.dependency_id FROM resource_dependencies e JOIN direct ON e.version_id=direct.id WHERE e.workspace_id=? AND e.deleted=0)
+        closure AS (SELECT id FROM direct UNION SELECT e.dependency_id FROM veriq_resource_dependencies e JOIN direct ON e.version_id=direct.id WHERE e.workspace_id=? AND e.deleted=0)
         SELECT v.id,v.public_id,r.id AS resource_id,r.kind,r.public_id AS rid,r.archived,d.id AS draft_id,CAST(JSON_STORAGE_SIZE(d.content) AS UNSIGNED) AS bytes
-        FROM closure JOIN resource_versions v ON closure.id=v.id
-        JOIN authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
-        JOIN draft_validations q ON q.id=v.validation_id AND q.workspace_id=v.workspace_id
-        JOIN authoring_drafts d ON d.id=q.draft_id AND d.workspace_id=q.workspace_id
+        FROM closure JOIN veriq_resource_versions v ON closure.id=v.id
+        JOIN veriq_authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
+        JOIN veriq_draft_validations q ON q.id=v.validation_id AND q.workspace_id=v.workspace_id
+        JOIN veriq_authoring_drafts d ON d.id=q.draft_id AND d.workspace_id=q.workspace_id
         WHERE v.workspace_id=? AND v.deleted=0 AND r.deleted=0 AND d.deleted=0 AND q.deleted=0
         ORDER BY v.public_id LIMIT 129 FOR SHARE").bind(ids).bind(w).bind(w).bind(w).fetch_all(db).await?;
     checked(rows.len() <= 128, INVALID)?;
@@ -138,7 +138,7 @@ pub(super) async fn load(db: &mut Db, a: &Access, wid: &str, rid: &str) -> Resul
     let header = locked(db, a, rid).await?;
     checked(!header.try_get::<bool, _>("archived")?, CONFLICT)?;
     let pk = header.try_get("id")?;
-    let row=query("SELECT id,revision,content,document_hash FROM authoring_drafts WHERE workspace_id=? AND resource_id=? AND deleted=0 ORDER BY revision DESC LIMIT 1 FOR SHARE").bind(a.w).bind(pk).fetch_one(&mut *db).await?;
+    let row=query("SELECT id,revision,content,document_hash FROM veriq_authoring_drafts WHERE workspace_id=? AND resource_id=? AND deleted=0 ORDER BY revision DESC LIMIT 1 FOR SHARE").bind(a.w).bind(pk).fetch_one(&mut *db).await?;
     let draft = row.try_get("id")?;
     let rev = row.try_get("revision")?;
     let hash = row.try_get::<Vec<u8>, _>("document_hash")?;
@@ -165,7 +165,7 @@ pub(super) async fn load(db: &mut Db, a: &Access, wid: &str, rid: &str) -> Resul
     let mut edges = vec![];
     if !dependencies.is_empty() {
         let ids: Vec<i64> = dependencies.iter().map(|d| d.get("draft_id")).collect();
-        let mut bodies=query("SELECT id,content,document_hash FROM authoring_drafts WHERE workspace_id=? AND id IN (SELECT pk FROM JSON_TABLE(?,'$[*]' COLUMNS(pk BIGINT PATH '$')) AS selected)").bind(a.w).bind(json!(ids)).fetch_all(&mut *db).await?
+        let mut bodies=query("SELECT id,content,document_hash FROM veriq_authoring_drafts WHERE workspace_id=? AND id IN (SELECT pk FROM JSON_TABLE(?,'$[*]' COLUMNS(pk BIGINT PATH '$')) AS selected)").bind(a.w).bind(json!(ids)).fetch_all(&mut *db).await?
             .into_iter().map(|r|(r.get::<i64,_>("id"),r)).collect::<BTreeMap<_,_>>();
         for v in dependencies {
             let body = bodies

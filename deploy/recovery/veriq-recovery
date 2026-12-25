@@ -57,8 +57,9 @@ inventory() {
     names=$(sql "SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()
         AND table_type='BASE TABLE' AND engine='InnoDB' ORDER BY table_name")
     [[ -n $names ]] || fail "empty data dictionary"
-    sql "SELECT version, HEX(digest) FROM schema_versions ORDER BY version"
-    sql "SELECT table_name, auto_increment FROM information_schema.tables
+    sql "SELECT version, HEX(digest) FROM veriq_schema_versions ORDER BY version"
+    # A rename invalidates cached dictionary statistics. Compare live sequence values.
+    sql "SET SESSION information_schema_stats_expiry=0; SELECT table_name, auto_increment FROM information_schema.tables
         WHERE table_schema=DATABASE() ORDER BY table_name"
     sql "SELECT table_name,column_name,ordinal_position,column_type,is_nullable,column_default,extra
         FROM information_schema.columns WHERE table_schema=DATABASE() ORDER BY table_name,ordinal_position"
@@ -66,7 +67,7 @@ inventory() {
         FROM information_schema.key_column_usage WHERE table_schema=DATABASE()
         ORDER BY table_name,constraint_name,ordinal_position"
     while IFS= read -r name; do
-        [[ $name =~ ^[a-zA-Z0-9_]+$ ]] || fail "unexpected table identifier"
+        [[ $name =~ ^veriq_[a-z0-9_]+$ ]] || fail "unexpected table identifier"
         printf 'CHECKSUM TABLE `%s` EXTENDED;\n' "$name"
     done <<< "$names" | mysql "${mysql_args[@]}" "$db" | cut -d. -f2-
 }
@@ -79,13 +80,13 @@ check_links() {
 }
 
 artifacts() {
-    sql "SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM artifacts
+    sql "SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM veriq_artifacts
         WHERE deleted=0 UNION ALL
-        SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM offline_uploads
+        SELECT object_key,size_bytes,LOWER(HEX(digest)) FROM veriq_offline_uploads
         WHERE deleted=0 AND sealed=1 UNION ALL
         SELECT CONCAT('veriq/skills/',public_id,'/package'),
                CAST(JSON_UNQUOTE(JSON_EXTRACT(manifest,'$.packageBytes')) AS UNSIGNED),
-               LOWER(HEX(content_hash)) FROM skill_versions
+               LOWER(HEX(content_hash)) FROM veriq_skill_versions
         WHERE storage_kind='S3' ORDER BY object_key"
 }
 
@@ -184,7 +185,7 @@ backup() {
     database_count=$(sql "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name
         NOT IN ('mysql','sys','information_schema','performance_schema',DATABASE())")
     [[ $database_count = 0 ]] || fail "binary log capture requires a dedicated VeriQ instance"
-    [[ $(sql "SELECT COUNT(*) FROM schema_versions WHERE version=1") = 1 ]] || fail "missing schema head"
+    [[ $(sql "SELECT COUNT(*) FROM veriq_schema_versions WHERE version=1") = 1 ]] || fail "missing schema head"
     stage=$(mktemp -d -- "$destination.partial.XXXXXXXX")
     root=$stage/archive
     mkdir -- "$root"
@@ -305,10 +306,10 @@ restore() {
         done < "$root/artifacts.tsv"
     fi
     mysql "${mysql_args[@]}" "$db" < "$script_dir/isolate.sql"
-    [[ $(sql "SELECT COUNT(*) FROM capacity_pools p WHERE p.occupied<>(
-        SELECT COUNT(*) FROM capacity_reservations r WHERE r.pool_id=p.id AND r.state='QUARANTINED')") = 0 ]] ||
+    [[ $(sql "SELECT COUNT(*) FROM veriq_capacity_pools p WHERE p.occupied<>(
+        SELECT COUNT(*) FROM veriq_capacity_reservations r WHERE r.pool_id=p.id AND r.state='QUARANTINED')") = 0 ]] ||
         fail "capacity mismatch; keep instance offline"
-    sql "SELECT public_id,phase,capacity FROM attempts WHERE phase<>'CLOSED' OR capacity='QUARANTINED'"
+    sql "SELECT public_id,phase,capacity FROM veriq_attempts WHERE phase<>'CLOSED' OR capacity='QUARANTINED'"
     printf 'Isolated restore verified in %ss. Keep scheduling disabled pending execution review.\n' \
         "$((SECONDS-started))"
 }

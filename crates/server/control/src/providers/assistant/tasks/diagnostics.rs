@@ -22,21 +22,21 @@ pub(super) async fn authorize(db: &mut Db, a: &Access, rid: &str) -> Result<Scop
     }
     let profile = skills::current(db, a.w).await?;
     scope.revision = profile["revision"].as_i64().unwrap_or_default();
-    let run:i64=query_scalar("SELECT id FROM runs WHERE workspace_id=? AND public_id=? AND deleted=0 AND NOT EXISTS(SELECT 1 FROM run_archives z WHERE z.run_id=runs.id) FOR SHARE")
+    let run:i64=query_scalar("SELECT id FROM veriq_runs WHERE workspace_id=? AND public_id=? AND deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_run_archives z WHERE z.run_id=veriq_runs.id) FOR SHARE")
     .bind(a.w).bind(rid).fetch_one(&mut *db).await?;
     if profile["repositories"] == true {
         scope.repos=sqlx::query_as("SELECT a.public_id,x.storage_key,s.evidence->>'$.commit',s.evidence->>'$.target'
-          FROM jobs j JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
-          JOIN attempt_evidence_policies p ON p.workspace_id=j.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=0
-          JOIN attempt_sources s ON s.workspace_id=j.workspace_id AND s.attempt_id=a.id AND s.state='READY'
-          JOIN repository_snapshots x ON x.source_id=s.id AND x.cleaned_at IS NULL
-          JOIN evidence_connections c ON c.workspace_id=j.workspace_id AND c.id=s.connection_id AND c.enabled=1 AND c.deleted=0 AND c.revision=s.connection_revision AND c.kind='GIT'
+          FROM veriq_jobs j JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
+          JOIN veriq_attempt_evidence_policies p ON p.workspace_id=j.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=0
+          JOIN veriq_attempt_sources s ON s.workspace_id=j.workspace_id AND s.attempt_id=a.id AND s.state='READY'
+          JOIN veriq_repository_snapshots x ON x.source_id=s.id AND x.cleaned_at IS NULL
+          JOIN veriq_evidence_connections c ON c.workspace_id=j.workspace_id AND c.id=s.connection_id AND c.enabled=1 AND c.deleted=0 AND c.revision=s.connection_revision AND c.kind='GIT'
           WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 ORDER BY a.id DESC,s.id LIMIT 4 FOR SHARE")
           .bind(a.w).bind(run).fetch_all(&mut *db).await?;
     }
     if a.environment && profile["logs"] == true {
         for file in reports::timeline::query::trace_ids(db, a.w, run).await? {
-            if let Some(trace)=sqlx::query_as("SELECT a.public_id,f.object_key,f.digest FROM artifacts f JOIN attempts a ON a.id=f.attempt_id AND a.workspace_id=f.workspace_id AND a.deleted=0 JOIN attempt_evidence_policies p ON p.attempt_id=a.id AND p.workspace_id=a.workspace_id AND p.is_sensitive=0 WHERE f.workspace_id=? AND f.public_id=? AND f.size_bytes BETWEEN 1 AND 16777216 AND f.deleted=0 FOR SHARE")
+            if let Some(trace)=sqlx::query_as("SELECT a.public_id,f.object_key,f.digest FROM veriq_artifacts f JOIN veriq_attempts a ON a.id=f.attempt_id AND a.workspace_id=f.workspace_id AND a.deleted=0 JOIN veriq_attempt_evidence_policies p ON p.attempt_id=a.id AND p.workspace_id=a.workspace_id AND p.is_sensitive=0 WHERE f.workspace_id=? AND f.public_id=? AND f.size_bytes BETWEEN 1 AND 16777216 AND f.deleted=0 FOR SHARE")
             .bind(a.w).bind(file).fetch_optional(&mut *db).await? {scope.traces.push(trace)}
         }
     }
@@ -135,7 +135,7 @@ async fn excerpts(key: &str, sha: &str, terms: &[String]) -> Result<Vec<String>>
 }
 pub(super) async fn prefetch(app: &App) -> Result<Option<Evidence>> {
     let mut tx = app.pool.begin().await?;
-    let Some((task,user,wid,rid))=sqlx::query_as::<_,(i64,i64,String,String)>("SELECT t.id,t.created_by,w.public_id,r.public_id FROM assistant_tasks t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id AND r.deleted=0 JOIN workspaces w ON w.id=t.workspace_id AND w.deleted=0 WHERE t.state IN ('QUEUED','FOLLOWING') AND t.analysis_requested=1 AND t.next_at<=UTC_TIMESTAMP(6) AND t.deleted=0 ORDER BY t.next_at,t.id LIMIT 1").fetch_optional(&mut *tx).await? else{return Ok(None)};
+    let Some((task,user,wid,rid))=sqlx::query_as::<_,(i64,i64,String,String)>("SELECT t.id,t.created_by,w.public_id,r.public_id FROM veriq_assistant_tasks t JOIN veriq_runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id AND r.deleted=0 JOIN veriq_workspaces w ON w.id=t.workspace_id AND w.deleted=0 WHERE t.state IN ('QUEUED','FOLLOWING') AND t.analysis_requested=1 AND t.next_at<=UTC_TIMESTAMP(6) AND t.deleted=0 ORDER BY t.next_at,t.id LIMIT 1").fetch_optional(&mut *tx).await? else{return Ok(None)};
     let a = auth::access(&mut tx, user, &wid).await?;
     let scope = authorize(&mut tx, &a, &rid).await?;
     if scope.traces.is_empty() && scope.repos.is_empty() {

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Runtime configuration · VeriQ Help</title>
+<script src="../guide.js"></script>
+<link rel="stylesheet" href="../guide.css" />
+</head>
+<body class="guide-article">
+<article lang="en">
+<h1>Runtime configuration</h1>
+<p>Open Administration → Runtime configuration as a system administrator. A deployment can limit who may view, edit, approve, publish, revoke and roll back. Changes apply to the installation. Each destination still requires the appropriate workspace grant.</p>
+<h2>Change a setting</h2>
+<ol>
+<li>In Settings, search by configuration key. In Create draft, check Setting and Current value before entering a change. Settings, Proposals and History show Setting name and Setting key in separate columns. Review the current value, source and revision. A deployment value stays active until the first publication.</li>
+<li>Choose Employee OAuth for sign-in or Mail service (SMTP) for both invitations and password resets. Changing SMTP affects both types of mail.</li>
+<li>Choose Edit configuration. Enter a version name and complete the fields. Validate configuration checks the settings without saving. Validate again after editing. Keep secrets out of names and reasons.</li>
+<li>Existing credentials are masked. Enter a replacement when changing the destination. Operator-managed files stay on the server. Test active connection (TCP) checks the saved destination only and sends no credentials.</li>
+<li>Before first publication, Migrate deployment settings copies the configured deployment value into an encrypted draft. Alternatively, Select existing profile reuses a registered version. Operators can still register versions with <code>veriq-admin config-import</code>. Use Review profile changes before approval. Identical masks do not guarantee identical secrets.</li>
+<li>Enter a reason and save. In Proposals, submit your draft within 24 hours. Another authorized administrator must approve it. Reject or withdraw an incorrect proposal and create a new one.</li>
+<li>Publish the approved proposal. In Instances compare the published and applied generations and check the heartbeat. Offline and failed instances require investigation. Refresh after correcting the configuration.</li>
+</ol>
+<h2>Find instances</h2>
+<p>In Instances, open Filter and select one or more roles and statuses. For example, select Background worker under Role and both Offline and Sync failed under Status to find workers that need attention. Select All to clear the search and both filters.</p>
+<h2>Recover from a mistake</h2>
+<p>If the revision changed, refresh and review the current value before submitting again. For urgent access removal select Emergency disable. New calls are blocked. Already sent requests cannot be recalled. In History, select Compare revisions. The revision you opened stays on the left. On the right, search by revision number or reason for another revision of the same setting. The badge compares only the values or protected profile references. A shaded row indicates a difference in the value, publisher, publication time or reason. You can create a rollback draft from a prior database revision. A rollback creates a new revision and cannot recover deleted data. If no prior revision exists, register a known good profile.</p>
+</article>
+<article lang="zh-CN">
+<h1>运行配置</h1>
+<p>系统管理员从系统管理进入运行配置。部署方可分别授权查看、编辑、审批、发布、紧急停用和回滚。配置影响当前安装环境，外联目标仍需满足工作区权限。</p>
+<h2>变更配置</h2>
+<ol>
+<li>配置、变更审批和历史版本页分别展示「配置名称」和「配置键」。在配置页按配置键搜索，核对当前值、来源和版本。打开「创建草稿」后，先核对「配置项」和「当前值」。首次发布前继续使用部署配置。</li>
+<li>员工 OAuth 用于登录。邮件服务（SMTP）同时用于邀请邮件和密码重置邮件，变更发件地址或停用 SMTP 会影响两类邮件。</li>
+<li>选择「编辑配置」，填写版本名称和配置内容。点击「校验配置」检查输入，校验不会保存数据。修改后需重新校验。不要在名称和原因中填写密码或令牌。</li>
+<li>已有凭据以掩码显示，变更目标地址时需重新填写。受信文件由运维在服务器上配置。「测试当前连接（TCP）」仅检查已生效目标的端口是否可达，不发送凭据。</li>
+<li>首次发布前可选「迁移部署配置」，将当前部署值复制为加密草稿。也可通过「选择已有版本」复用已登记的版本。运维仍可使用 <code>veriq-admin config-import</code> 登记。审批前点击「查看配置差异」，掩码相同也可能发生了凭据变更。</li>
+<li>填写变更原因并保存。进入变更审批，在 24 小时内提交，由另一名有权限的管理员审批。内容有误时驳回或撤回，再创建新草稿。</li>
+<li>发布已获批准的草稿。在实例状态中比对最新发布序号和应用序号，查看最近心跳。离线或同步失败的实例需排查，处理后刷新核对。</li>
+</ol>
+<h2>查找实例</h2>
+<p>在「实例状态」中打开「筛选」，角色和状态都可多选。例如，在「角色」中选择「后台任务处理」，再在「状态」中勾选「离线」和「同步失败」，即可查看处于这两种状态之一的后台任务实例。点击「查看全部」可同时清空搜索和筛选条件。</p>
+<h2>恢复与停用</h2>
+<p>遇到版本冲突，刷新并重新核对当前值。紧急停用会阻止受控组的新调用，已发出的请求无法撤回。在历史版本中点击“比较版本”，左侧固定显示所选版本，右侧可按版本号或原因搜索同一配置项的其他版本。顶部标签只说明配置值或受控引用是否相同。配置值、发布人、发布时间或发布原因有差异时，对应行会用背景色标出。选择旧版可创建回滚草稿，审批发布后产生新版本。回滚无法恢复已删除数据。若还没有可用历史版本，请导入已验证的配置。</p>
+</article>
+</body></html>

@@ -2,6 +2,11 @@
 
 ## Font Sizes, Viewports, and Layout
 
+- Compare visible borders of single-line controls in the same row and repeated columns within 1 CSS px.
+  Keep label and hint starts aligned with the field and center action icons on the control, even with wrapped help.
+  Check column allocation in both narrow and wide containers. Verify add and existing rows and nested dialogs
+  with open menus following the [UI polish procedure](../../veriq-ui-polish/SKILL.md).
+
 - Interface text uses the font stack and 12px size from `@veriq/ui/typography.css`. Source code content retains the editor's original monospace typography. Use font weight and color
   to establish hierarchy. Standalone error, coming-soon and maintenance views share the same text size.
   Keep artwork dimensions independent of heading size. Pages and components inherit typography and set their interaction dimensions independently.
@@ -17,6 +22,12 @@
   theme. Nested tables, cards, dialogs, and form controls keep their own component styles.
 - Shared views must also be verified at Tauri's existing standalone window sizes, preserving host window size
   rules. [Tauri window]
+
+## Popover (VQ-C084)
+
+- Use the shared 12px text size (`--vq-text-size`) for both the title and body of `TopPopover` in light and dark
+  themes. Use weight 600 for the title and 400 for body text, including Markdown previews.
+- Verify computed sizes in Chinese and English. The title stays visible while long content scrolls in the body.
 
 ## Data Tables
 
@@ -37,8 +48,10 @@
   always-visible standalone search box, filter, see all, sort, and download, in that order. The download icon and text are
   vertically centered within the button. Collect business filters in the filter entry, preserving query semantics and
   permissions. Search-only toolbars keep See all and omit the filter button. In narrow drawers, group the
-  page size and search on one row above reset, sort, download and domain actions. Apply the same
-  download authorization and explicit column selection to linked cases and system logs. Existing create and row actions follow their
+  page size and search on one row above reset, sort, download and domain actions. Apply download authorization
+  and explicit column selection to system logs. In the requirement drawer, keep linked case search, page size
+  and the link action on one line. Use an inline clear button in place of All, omit Sort and Download, and
+  keep the count and pagination controls together on one line. Existing create and row actions follow their
   own responsibilities and authorization. Place the add-member plus button to the right of the Invitations block
   title.
   [TailAdmin React example][Basic Table 5]
@@ -218,7 +231,7 @@
 - Web drawers meet the top, right, and bottom viewport edges in both themes. Align the drawer header divider with
   the actual console top bar in floating and push modes. Choose colors through theme tokens and keep
   dimensions and coverage consistent.
-- Use square corners and the shared width presets. The narrow preset and minimum drag width are 375px. A resizable
+- Use square corners. Every Sheet opens at its minimum width of 425px. A resizable
   drawer drags from the left edge and preserves form input. The header has no width switch.
   Below 1920 CSS pixels the drawer floats. At 1920 and above the drawer reserves space beside the main content
   while the sidebar keeps its width. [Drawer entry][Sheet]

@@ -25,6 +25,7 @@ import { ApiError, inheritAgentFormSignal } from "../../transport/api";
 import { Button, Tooltip } from "../../components";
 import adminIcons from "../../styles/admin-icons.svg?no-inline";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { useTabAlignedWidth } from "./useTabAlignedWidth";
 import { useOperationFeedback, type PendingOperation } from "../../components/operation-feedback";
 import {
     CloudResourceAdapter,
@@ -73,6 +74,17 @@ function checkDatasetWrites(content: ResourceDocumentV1) {
         const invalid = Object.keys(content.document.fields).find((key) => !writableDatasetField(key));
         if (invalid !== undefined) throw new Error(tx("Dataset field name format") + " · " + invalid);
     }
+}
+
+// Keep validation authoritative, but report the invalid signed input instead of all failed oneOf alternatives.
+function invalidSignatureInput(content: ResourceDocumentV1 | undefined) {
+    if (content?.kind !== "DATASET" || content.document?.schemaVersion !== "2.0") return false;
+    const source = content.document.source;
+    return (
+        source?.kind === "HTTP" &&
+        source.auth?.kind === "SIGNED" &&
+        validateSchema("DatasetSignatureInput", source.auth.input).length > 0
+    );
 }
 
 const schemas: Record<ResourceKind, string> = {
@@ -182,9 +194,12 @@ function ScopedResourceEditor({
     const dataset = resource.kind === "DATASET";
     const standaloneDatasetSource = dataset && standalone;
     const standaloneCatalog = standalone && resource.kind === "ELEMENT_CATALOG";
+    const standaloneFixture = standalone && webConsole && resource.kind === "FIXTURE";
+    const tableDetail = standaloneCatalog || standaloneDatasetSource || standaloneFixture;
     const standaloneSuite = webConsole && standalone && resource.kind === "SUITE";
     const stepEditor = webConsole && standalone && (resource.kind === "CASE" || resource.kind === "FLOW");
-    const orderedEditor = webConsole && standalone && (resource.kind === "CASE" || resource.kind === "SUITE");
+    const compileOnPublish =
+        tableDetail || (webConsole && standalone && (resource.kind === "CASE" || resource.kind === "SUITE"));
     const standaloneSourceEditor = standalone;
     const inlineDraftValidation =
         webConsole && standalone && additionalResourceKinds.some((kind) => kind === resource.kind);
@@ -217,7 +232,6 @@ function ScopedResourceEditor({
         [receiptRetry, setReceiptRetry] = useState(0),
         [rename, setRename] = useState(resource.name),
         [archivePrompt, setArchivePrompt] = useState(false);
-    const settingsRow = useRef<HTMLDivElement>(null);
     const archiveButton = useRef<HTMLButtonElement>(null);
     const archiveConfirmed = useRef(false);
     const validationGeneration = useRef(0),
@@ -275,10 +289,9 @@ function ScopedResourceEditor({
         receipt && validation && candidateIsCurrent && receiptMatchesCandidate(receipt, validation) ? receipt : null;
     // The content snapshot changes only on actual editing, so validation need not parse another full JSON copy, and
     // UI state changes do not repeatedly process a large draft.
-    const issues = useMemo(
-        () => validateSchema(schemas[resource.kind], content.document, inlineDraftValidation),
-        [resource.kind, content, inlineDraftValidation],
-    );
+    const issues = useMemo(() => {
+        return validateSchema(schemas[resource.kind], content.document, inlineDraftValidation);
+    }, [resource.kind, content, inlineDraftValidation]);
     // Field hints read only the dataset versions referenced by the current draft, preserving each selected
     // reference's authorization boundary without loading the whole workspace's resources or version bodies.
     const referenceIds =
@@ -523,33 +536,10 @@ function ScopedResourceEditor({
     // When the remote draft's source changes, return to a valid data tab; the source button is determined only by
     // the current tab, avoiding the mode left behind when leaving the source view.
     const selectedDatasetTab = datasetTab === "import" && !importDataset ? "form" : datasetTab;
-    const hasImportTab = !!importDataset;
     const alignSettingsRow = webConsole && selectedDatasetTab === "settings" && settingsTab === "resource";
-    // biome-ignore lint/correctness/useExhaustiveDependencies: Import tab changes the focus target.
-    useLayoutEffect(() => {
-        if (!alignSettingsRow) return;
-        const row = settingsRow.current;
-        const tab = document.getElementById(`${tabsId}-settings-tab`);
-        const list = tab?.parentElement;
-        if (!row || !tab || !list) return;
-
-        // Use the unscrolled tab edge. On small screens the row still fits inside its form.
-        const align = () => {
-            const width = tab.getBoundingClientRect().right + list.scrollLeft - row.getBoundingClientRect().left;
-            row.style.maxInlineSize = `min(100%, ${Math.max(0, width)}px)`;
-        };
-        align();
-        const observer = new ResizeObserver(align);
-        observer.observe(list);
-        for (const item of list.children) observer.observe(item);
-        return () => {
-            observer.disconnect();
-            row.style.removeProperty("max-inline-size");
-        };
-    }, [alignSettingsRow, tabsId, hasImportTab]);
+    const settingsRow = useTabAlignedWidth(alignSettingsRow ? `${tabsId}-settings-tab` : undefined, !!importDataset);
     const showJsonDraftActions = standaloneSourceEditor && selectedDatasetTab === "json";
-    const autoValidatePublication = orderedEditor || showJsonDraftActions;
-    const showDatasetRowActions = standaloneDatasetSource && v2Dataset && selectedDatasetTab === "form";
+    const autoValidatePublication = compileOnPublish || showJsonDraftActions;
     const readOnlyAuthoringForm = inlineDraftValidation && selectedDatasetTab === "form" && !writable;
     const showFieldValidation = inlineDraftValidation && selectedDatasetTab === "form";
     function checkInlineJson() {
@@ -632,6 +622,9 @@ function ScopedResourceEditor({
         try {
             const next: unknown = JSON.parse(buffer);
             const problems = validateSchema("ResourceDocumentV1", next);
+            if (problems.length && invalidSignatureInput(next as ResourceDocumentV1)) {
+                throw new Error(tx("Signature invalid"));
+            }
             if (problems.length) throw new Error(problems.map((p) => `${p.path}: ${p.message}`).join("\n"));
             if ((next as ResourceDocumentV1).kind !== resource.kind) throw new Error("RESOURCE_KIND_IMMUTABLE");
             checkDatasetWrites(next as ResourceDocumentV1);
@@ -675,7 +668,7 @@ function ScopedResourceEditor({
                             <div className="vq-dataset-json-tools">
                                 {sourceAction(t("discard"), "undo", discardJson)}
                                 {sourceAction(t("apply"), "log-in", applyJson)}
-                                {!orderedEditor && sourceAction(t("validate"), "code-check", compileDraft)}
+                                {!compileOnPublish && sourceAction(t("validate"), "code-check", compileDraft)}
                             </div>
                         )
                     }
@@ -703,15 +696,19 @@ function ScopedResourceEditor({
                     ),
             )}
             {jsonDirty && <p role="alert">{t("pendingJson")}</p>}
-            {!showFieldValidation && issues.length > 0 && (
-                <ul role="alert">
-                    {diagnosticRows(issues).map(({ issue, key }) => (
-                        <li key={key}>
-                            {issue.path || "/"} · {issue.code}: {issue.message}
-                        </li>
-                    ))}
-                </ul>
-            )}
+            {!showFieldValidation &&
+                issues.length > 0 &&
+                (invalidSignatureInput(content) ? (
+                    <p role="alert">{tx("Signature invalid")}</p>
+                ) : (
+                    <ul role="alert">
+                        {diagnosticRows(issues).map(({ issue, key }) => (
+                            <li key={key}>
+                                {issue.path || "/"} · {issue.code}: {issue.message}
+                            </li>
+                        ))}
+                    </ul>
+                ))}
             {conflict && (
                 <Section title={t("conflict")}>
                     <SourceDiff original={pretty(conflict.content)} modified={serialized} />
@@ -837,7 +834,7 @@ function ScopedResourceEditor({
         if (!canPublish || busy || publicationRequest.current || !checkInlineJson()) return;
         const controller = new AbortController();
         publicationRequest.current = controller;
-        const needsValidation = orderedEditor || (autoValidatePublication && !currentReceipt);
+        const needsValidation = compileOnPublish || (showJsonDraftActions && !currentReceipt);
         const feedback = standaloneSourceEditor
             ? showPending(t(needsValidation ? "preparingValidation" : "publishing"), {
                   trigger: event.currentTarget,
@@ -909,7 +906,7 @@ function ScopedResourceEditor({
     const draftButtons = (
         <>
             <Button
-                tone={showJsonDraftActions || orderedEditor ? "secondary" : undefined}
+                tone="secondary"
                 ref={selectedDatasetTab === "import" ? importSaveButton : undefined}
                 disabled={!writable || busy || bindingPending}
                 onClick={(event) => {
@@ -936,7 +933,7 @@ function ScopedResourceEditor({
                 {t("save")}
             </Button>
             {!autoValidatePublication && (
-                <Button disabled={!writable || busy || bindingPending} onClick={compileDraft}>
+                <Button tone="secondary" disabled={!writable || busy || bindingPending} onClick={compileDraft}>
                     {t("validate")}
                 </Button>
             )}
@@ -976,24 +973,21 @@ function ScopedResourceEditor({
     );
     const draftActions = (
         <>
-            {selectedDatasetTab !== "import" &&
-                !readOnlyAuthoringForm &&
-                !(standaloneCatalog && selectedDatasetTab === "form") &&
-                !showDatasetRowActions && (
-                    <div
-                        className={
-                            showJsonDraftActions
-                                ? "vq-actions vq-dataset-json-actions"
-                                : standaloneDatasetSource
-                                  ? "vq-actions vq-dataset-draft-actions"
-                                  : inlineDraftValidation
-                                    ? "vq-actions vq-ordered-draft-actions"
-                                    : "vq-actions"
-                        }
-                    >
-                        {draftButtons}
-                    </div>
-                )}
+            {selectedDatasetTab !== "import" && !readOnlyAuthoringForm && (
+                <div
+                    className={
+                        showJsonDraftActions
+                            ? "vq-actions vq-dataset-json-actions"
+                            : tableDetail
+                              ? "vq-actions vq-dataset-draft-actions"
+                              : inlineDraftValidation
+                                ? "vq-actions vq-ordered-draft-actions"
+                                : "vq-actions"
+                    }
+                >
+                    {draftButtons}
+                </div>
+            )}
             {!standaloneSourceEditor && (
                 <>
                     {candidateIsCurrent && !finishedJob && jobPending && <Spinner label={t("queued")} />}
@@ -1026,7 +1020,8 @@ function ScopedResourceEditor({
                 workspaceId={workspace.id}
                 adapter={adapter}
                 signal={signal}
-                searchable={stepEditor || (inlineDraftValidation && resource.kind === "ASSERTION")}
+                searchable={v2Dataset || stepEditor || (inlineDraftValidation && resource.kind === "ASSERTION")}
+                filters={v2Dataset ? { excludeArchived: true } : undefined}
             >
                 <BoundedFields.Provider value={inlineDraftValidation}>
                     <ResourceForms
@@ -1038,8 +1033,7 @@ function ScopedResourceEditor({
                         }
                         lockDatasetEdits={busy || !writable}
                         lockCatalogEdits={busy || !writable}
-                        catalogActions={standaloneCatalog && selectedDatasetTab === "form" ? draftButtons : undefined}
-                        datasetActions={showDatasetRowActions ? draftButtons : undefined}
+                        standalone={standalone}
                         datasetDraftSource={
                             webConsole && staticDataset && !dirty && !jsonDirty
                                 ? { resourceId: resource.id, revision: saved.revision }
@@ -1224,7 +1218,7 @@ function ScopedResourceEditor({
             data-console={webConsole || undefined}
             data-standalone={standalone || undefined}
         >
-            {!inlineDraftValidation && (
+            {!inlineDraftValidation && !tableDetail && (
                 <div className="vq-actions vq-resource-editor-heading">
                     {!standalone && (
                         <h2>
@@ -1282,7 +1276,7 @@ function ScopedResourceEditor({
                         )}
                         variant="scroll"
                     />
-                    <div className="vq-dataset-panels">
+                    <div className="vq-dataset-panels" data-table-detail={tableDetail || undefined}>
                         <SettingsPanel tab="form" prefix={tabsId} selected={selectedDatasetTab}>
                             {renderDraft(visualFields, selectedDatasetTab === "form")}
                         </SettingsPanel>

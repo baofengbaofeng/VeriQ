@@ -4,6 +4,10 @@
     "revoked",
     "kind"
   ],
+  "attachmentLibrary": [
+    "createdAt",
+    "sizeBytes"
+  ],
   "artifacts": [
     "createdAt",
     "sizeBytes",
@@ -273,6 +277,9 @@
   ],
   "sources": [
     "sizeBytes"
+  ],
+  "runtimeConfig": [
+    "createdAt"
   ],
   "users": [
     "createdAt",

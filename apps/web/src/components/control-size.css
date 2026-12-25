@@ -1,7 +1,9 @@
 /* biome-ignore-all lint/complexity/noImportantStyles: Keep shared control dimensions. */
 :root {
     --vq-control-height: 36px;
-    --vq-control-inline-padding: 5px;
+    --vq-menu-inline-inset: 6px;
+    --vq-option-inline-padding: 6px;
+    --vq-control-inline-padding: calc(var(--vq-menu-inline-inset) + var(--vq-option-inline-padding));
     --vq-button-inline-padding: 12px;
 }
 
@@ -14,6 +16,23 @@
     .vq-nav-sub
 ) {
     --vq-current-control-inline-padding: var(--vq-button-inline-padding);
+}
+
+/* Apply the combined inset once, at the visible input or compound control border. */
+:where(
+    .vq-select-trigger,
+    .vq-workspace-picker,
+    .vq-user-search,
+    .vq-audit-dates .react-aria-DateInput,
+    input:not([type="button"], [type="reset"], [type="submit"], [type="file"]),
+    select
+) {
+    --vq-current-control-inline-padding: var(--vq-control-inline-padding);
+}
+
+/* Align option text with the closed control while keeping hover fills inside the menu. */
+:is(.vq-workspace-combobox-option, .vq-select-item, .vq-dropdown-item) {
+    --vq-current-control-inline-padding: var(--vq-option-inline-padding);
 }
 
 /*
@@ -40,7 +59,8 @@
     select
 ):not(
     :where(
-        [aria-hidden="true"],
+        /* A modal temporarily hides its siblings from assistive technology. Keep their layout. */
+        [aria-hidden="true"]:not([data-aria-hidden]),
         textarea,
         .vq-combobox-multiple-content > input,
         .monaco-editor *,
@@ -51,6 +71,8 @@
         [data-vq-icon-only],
         .vq-hint-icon,
         .vq-dataset-dropzone,
+        /* Let react-dropzone keep its transparent picker focusable and zero-sized. */
+        .vq-skill-drop > input[type="file"],
         :is(.vq-workspace-picker, .vq-user-search) > :is(input, button)
     )
 ) {
@@ -58,7 +80,7 @@
     block-size: var(--vq-control-height) !important;
     min-block-size: var(--vq-control-height) !important;
     max-block-size: var(--vq-control-height) !important;
-    padding-inline: var(--vq-current-control-inline-padding, var(--vq-control-inline-padding)) !important;
+    padding-inline: var(--vq-current-control-inline-padding, 5px) !important;
     padding-block: 0 !important;
 }
 

@@ -24,11 +24,6 @@
     margin-inline-start: auto;
 }
 
-.veriq-reports .vq-state {
-    font-weight: 400;
-    text-shadow: none;
-}
-
 .report-summary-status .vq-state {
     box-sizing: border-box;
     min-block-size: var(--vq-control-height);
@@ -135,6 +130,12 @@
 
 .report-event-actions {
     margin-inline-start: auto;
+}
+
+.report-event-table .vq-table-start > .vq-sort-header {
+    --vq-current-control-inline-padding: 0px;
+    justify-content: flex-start;
+    text-align: start;
 }
 
 .report-event-table .report-event-value {
@@ -300,14 +301,6 @@
     border: 0;
 }
 
-.report-evidence-drawer .vq-data-table-toolbar {
-    flex-wrap: nowrap;
-}
-
-.report-evidence-drawer .vq-data-table-size {
-    flex: none;
-}
-
 [data-radix-popper-content-wrapper]:has(.report-evidence-action-tooltip),
 .vq-tooltip:has(.report-evidence-action-tooltip),
 .report-evidence-action-tooltip {
@@ -340,6 +333,15 @@
     flex: none;
     min-block-size: 28px;
     flex-wrap: nowrap;
+}
+
+.report-evidence-preview > .vq-dialog-intro {
+    text-align: start;
+}
+
+.report-preview-unsupported {
+    margin: auto;
+    text-align: center;
 }
 
 .report-preview-body {
@@ -433,26 +435,37 @@
     text-align: center;
 }
 
-.report-database-evidence .vq-data-table-controls {
-    flex: 1 1 100%;
+.report-evidence-drawer [data-compact-controls] table[data-vq-table] {
+    --vq-table-column-min-width: 0px;
 }
 
-.report-database-evidence .vq-data-table-controls > .vq-select-trigger {
-    inline-size: auto;
-    min-inline-size: min(8rem, 100%);
-    max-inline-size: min(24rem, 100%);
+.report-evidence-drawer .report-database-result {
+    --vq-table-column-min-width: 125px;
 }
 
-.report-database-evidence .vq-data-table-controls .vq-select-trigger > span:first-child {
+.report-database-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-end: 8px;
+}
+
+.report-database-verification {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+}
+
+.report-database-verification .vq-select-trigger {
+    inline-size: 100%;
+    min-inline-size: 0;
+}
+
+.report-database-verification .vq-select-trigger > span:first-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.report-database-snapshot {
-    display: grid;
-    min-inline-size: 0;
-    gap: 12px;
 }
 
 .report-database-snapshot-id {

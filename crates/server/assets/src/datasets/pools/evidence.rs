@@ -115,29 +115,6 @@ impl Policy {
         json!({"workspaceId":wid,"engine":self.engine,"host":self.host,"port":self.port,
             "database":self.database,"username":self.username,"schema":self.schema,"authDatabase":self.auth_database,"replicaSet":self.replica_set})
     }
-    pub fn approved(&self, wid: &str) -> Result<()> {
-        let entries: Vec<Value> = serde_json::from_str(
-            &std::env::var("VERIQ_EVIDENCE_DATABASE_TARGETS").map_err(|_| FORBIDDEN)?,
-        )
-        .map_err(|_| FORBIDDEN)?;
-        let target = self.destination(wid);
-        if self.host.eq_ignore_ascii_case("localhost")
-            || !entries.into_iter().any(|mut v| {
-                if !v.is_object() {
-                    return false;
-                }
-                for key in ["schema", "authDatabase", "replicaSet"] {
-                    if v.get(key).is_none() {
-                        v[key] = Value::Null
-                    }
-                }
-                v == target
-            })
-        {
-            return Err(FORBIDDEN);
-        }
-        Ok(())
-    }
     pub fn accepts(&self, name: &str, rule: Option<&str>) -> Result<&Object> {
         let obj = self
             .objects
@@ -184,12 +161,13 @@ impl Policy {
     pub async fn read(
         &self,
         workspace: i64,
-        wid: &str,
         id: &str,
         sealed: &[u8],
         selection: Option<(&str, Option<&str>, &str)>,
     ) -> Result<Value> {
-        self.approved(wid)?;
+        if !veriq_settings::current().await {
+            return Err(FORBIDDEN);
+        }
         let password = crate::versions::connection_secret(workspace, id, sealed)?;
         let source = self.source(workspace, &password)?;
         let _global = SLOTS.try_acquire().map_err(|_| BUSY)?;
@@ -362,6 +340,32 @@ impl Lookup<'_> {
         Ok(rows)
     }
 }
+// Driver messages may include connection strings. Only expose recognized
+// error categories, and keep evidence queries on their existing error path.
+fn health_error(error: sqlx::Error) -> AssetError {
+    let code = match error {
+        sqlx::Error::PoolTimedOut => "EVIDENCE_CHECK_TIMEOUT",
+        sqlx::Error::Tls(_) => "EVIDENCE_DATABASE_TLS",
+        sqlx::Error::Io(error) => match error.kind() {
+            std::io::ErrorKind::TimedOut => "EVIDENCE_CHECK_TIMEOUT",
+            std::io::ErrorKind::ConnectionRefused => "EVIDENCE_DATABASE_REFUSED",
+            _ => return UNAVAILABLE,
+        },
+        sqlx::Error::Database(error) => {
+            let number = error
+                .try_downcast_ref::<sqlx_mysql::MySqlDatabaseError>()
+                .map(|e| e.number());
+            match (number, error.code().as_deref()) {
+                (Some(1049), _) | (_, Some("3D000")) => "EVIDENCE_DATABASE_NOT_FOUND",
+                (Some(1044 | 1142), _) | (_, Some("42501")) => "EVIDENCE_DATABASE_ACCESS_DENIED",
+                (Some(1045), _) | (_, Some("28P01" | "28000")) => "EVIDENCE_DATABASE_AUTH_FAILED",
+                _ => return UNAVAILABLE,
+            }
+        }
+        _ => return UNAVAILABLE,
+    };
+    AssetError { status: 502, code }
+}
 impl Driver {
     async fn health(&self) -> Result<()> {
         match self {
@@ -369,13 +373,13 @@ impl Driver {
                 sqlx::query("SELECT 1")
                     .execute(pool)
                     .await
-                    .map_err(|_| UNAVAILABLE)?;
+                    .map_err(health_error)?;
             }
             Driver::Postgres(pool) => {
                 sqlx::query("SELECT 1")
                     .execute(pool)
                     .await
-                    .map_err(|_| UNAVAILABLE)?;
+                    .map_err(health_error)?;
             }
             #[cfg(feature = "mongodb")]
             Driver::Mongo(c) => {
@@ -467,6 +471,22 @@ async fn oracle(pool: oracle::pool::Pool, input: Option<&Lookup<'_>>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn connection_check_maps_health_errors_without_driver_text() {
+        let refused = sqlx::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "private-host",
+        ));
+        assert_eq!(health_error(refused).code, "EVIDENCE_DATABASE_REFUSED");
+        assert_eq!(
+            health_error(sqlx::Error::PoolTimedOut).code,
+            "EVIDENCE_CHECK_TIMEOUT"
+        );
+        assert_eq!(
+            health_error(sqlx::Error::Protocol("private-value".into())).code,
+            UNAVAILABLE.code
+        );
+    }
     #[test]
     fn masked_columns_are_never_selected_or_compared() {
         let mut settings = json!({"engine":"MYSQL","host":"127.0.0.1","port":3306,"database":"orders","username":"reader",

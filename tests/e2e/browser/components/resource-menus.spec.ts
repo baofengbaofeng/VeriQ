@@ -393,7 +393,10 @@ test("dataset table combines the standard toolbar with its range and pagination"
     const frame = page.getByRole("main").locator(".vq-library-table");
     const pager = page.getByRole("navigation", { name: "Resource list pages", exact: true });
     const count = frame.getByText("Showing 1 to 10 of 11 entries", { exact: true });
-    const names = table.locator("tbody td:nth-child(2)");
+    const nameColumn = await table
+        .getByRole("columnheader", { name: "Name", exact: true })
+        .evaluate((cell: HTMLTableCellElement) => cell.cellIndex + 1);
+    const names = table.locator(`tbody td:nth-child(${nameColumn})`);
     const size = frame.getByRole("combobox", { name: "Rows per page", exact: true });
     const search = frame.getByRole("searchbox", { name: "Search name or key", exact: true });
     const filter = frame.getByRole("button", { name: "Filter", exact: true });

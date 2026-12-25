@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+    Button,
     DataTable,
     Table,
     TableBody,
@@ -38,7 +39,7 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
     const page = useCollectionPage({
         sorting: {
             table: "localAudit",
-            fields: { createdAt: tx("Time (UTC)"), outcome: tx("Outcome"), delivered: tx("Delivery") },
+            fields: { createdAt: tx("Audit time"), outcome: tx("Outcome"), delivered: tx("Delivery") },
         },
         queryKey: ["desktop-operation-audit", identity],
         queryFn: ({ pageParam, signal: requestSignal }) =>
@@ -53,7 +54,7 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
     const data = page.isFetchedAfterMount && !page.error ? page.data : undefined;
     const rows = data?.items ?? [];
     const label = tx("Local operation audit");
-    const timestamp = useTableTimestamp("UTC");
+    const timestamp = useTableTimestamp();
     return (
         <DataTable
             label={label}
@@ -61,9 +62,9 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
             view={{ ...page.view, rows, filteredCount: data?.total ?? 0 }}
             busy={page.isFetching}
             actions={
-                <button type="button" disabled={page.isFetching} onClick={() => void page.refetch()}>
+                <Button tone="secondary" type="button" disabled={page.isFetching} onClick={() => void page.refetch()}>
                     {tx("Refresh")}
-                </button>
+                </Button>
             }
         >
             {page.error && <p role="alert">{desktopErrorMessage(page.error, language)}</p>}
@@ -73,7 +74,7 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
                         <thead>
                             <tr>
                                 <th scope="col" className="vq-table-compact">
-                                    {tx("Time (UTC)")}
+                                    {tx("Audit time")}
                                 </th>
                                 <th scope="col">{tx("Operation")}</th>
                                 <th scope="col" className="vq-table-compact">

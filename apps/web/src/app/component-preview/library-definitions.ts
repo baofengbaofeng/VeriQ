@@ -357,14 +357,14 @@ export const libraryNotes = {
         zh: [
             "在鼠标上方展示全文，消息中的 Markdown 渲染后显示。",
             "悬停时跟随鼠标，移入气泡后位置固定，长文可滚动。也可点击或按回车打开，按 Esc 关闭。",
-            "TailAdmin · 默认气泡面板，跟随明暗主题。",
+            "TailAdmin · 明暗主题下，标题和正文均为 12px。标题字重 600，正文字重 400。",
             "通知类型与正文左对齐。箭头指向鼠标，键盘打开时指向触发器。上方空间不足时在下方显示。",
             "默认可操作，禁用后无法更改。",
         ],
         en: [
             "Show full content above the pointer. Render Markdown in messages.",
             "Follow the pointer on hover. Hold the panel still while reading or scrolling inside it. Click or press Enter to open and Escape to close.",
-            "TailAdmin · Default popover in light and dark themes.",
+            "TailAdmin · In both themes, use 12px text for the title and body. Use weight 600 for the title and 400 for the body.",
             "Left-align the notification type and body. Point the arrow at the pointer or, for keyboard users, the trigger. Open below if space above is limited.",
             "Interactive by default. Disabled prevents changes.",
         ],

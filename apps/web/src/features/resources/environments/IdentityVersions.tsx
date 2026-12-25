@@ -67,7 +67,8 @@ export function IdentityVersions({ path, role }: { path: string; role: boolean }
                             (await adapter.adapters({ versionId, size: 1 }, request)).items[0]
                         }
                         rowId={(row) => row.versionId}
-                        rowLabel={(row) => row.configuration.kind + " · " + compactUuidText(row.versionId)}
+                        columnHeaders={[tx("类型 / Type"), tx("Version ID")]}
+                        rowColumns={(row) => [row.configuration.kind, row.versionId]}
                         rowTooltip={(row) =>
                             row.configuration.kind + " · " + row.configuration.identityPath + " · " + row.versionId
                         }

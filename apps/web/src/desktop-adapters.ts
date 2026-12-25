@@ -1,6 +1,6 @@
 /** Transport and domain adapters are usable before the desktop view or locales are loaded. */
 export { ApiError, installHostTransport, scopeAgentFormSignal, type HostTransport } from "./transport/api";
-export { canonicalBytes } from "@veriq/contracts";
+export { canonicalBytes, writableDatasetField } from "@veriq/contracts";
 export {
     CloudResourceAdapter,
     LocalResourceAdapter,

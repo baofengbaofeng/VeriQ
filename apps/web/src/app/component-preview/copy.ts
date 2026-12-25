@@ -15,6 +15,7 @@ const copy = {
     tableSearch: ["表格搜索", "Table search"],
     pagination: ["标准分页", "Pagination"],
     plainPagination: ["透明分页", "Transparent pagination"],
+    attachmentPreview: ["附件预览", "Attachment preview"],
     formField: ["必填字段与提示", "Required field and hint"],
     title: ["组件预览", "Component preview"],
     home: ["返回控制台", "Back to console"],

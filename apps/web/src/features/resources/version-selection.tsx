@@ -5,6 +5,7 @@
 import { createContext, useContext, useId, useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ResourceKind } from "@veriq/contracts";
+import { Button } from "../../components/Button";
 import { CollectionControls, useCollectionPage } from "../../components/collection-page";
 import { tx } from "../../i18n/locale";
 import { Field } from "../../components";
@@ -14,7 +15,7 @@ import { ResourceSelectField, ResourceSelectItem } from "./ResourceSelect";
 
 type Scope = {
     workspaceId: string;
-    adapter: Pick<ResourceAdapter, "versionOptions" | "versionOption">;
+    adapter: Pick<ResourceAdapter, "versionOptions" | "versionOption" | "httpConnections">;
     signal: AbortSignal;
     filters?: { excludeArchived?: boolean };
     searchable?: boolean;
@@ -91,6 +92,10 @@ function SearchVersion({
                 }}
                 rowId={(row) => row.id}
                 rowLabel={(row) => `${row.resourceName} · v${row.versionNo}`}
+                selectionSummary={([primary, version, ...details]) => ({ primary, version, details })}
+                columnHeaders={
+                    showVersionId ? [tx("Name"), tx("Version"), tx("Version ID")] : [tx("Name"), tx("Version")]
+                }
                 rowColumns={(row) =>
                     showVersionId
                         ? [row.resourceName, `v${row.versionNo}`, row.id]
@@ -158,9 +163,14 @@ function VersionList({ label, kind, value, onChange, required, hideLabel, hint, 
             </ResourceSelectField>
             <CollectionControls view={options.view} label={label} busy={options.isFetching} />
             {options.error && (
-                <button type="button" onClick={() => void options.refetch()}>
+                <Button
+                    tone="secondary"
+                    type="button"
+                    disabled={options.isFetching}
+                    onClick={() => void options.refetch()}
+                >
                     {tx("Retry")}
-                </button>
+                </Button>
             )}
         </>
     );

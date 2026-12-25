@@ -100,7 +100,7 @@ impl Trial {
                 },
                 &job,
             )?;
-            let pk=query("INSERT INTO jobs(workspace_id,public_id,run_id,matrix_index,payload,state,debug,created_by) VALUES(?,?,?,?,?,'QUEUED',1,?)")
+            let pk=query("INSERT INTO veriq_jobs(workspace_id,public_id,run_id,matrix_index,payload,state,debug,created_by) VALUES(?,?,?,?,?,'QUEUED',1,?)")
                 .bind(w).bind(job).bind(run_id).bind(index as i32).bind(&binding.context).bind(uid).execute(&mut *db).await?.last_insert_id() as i64;
             binding.persist(db, w, uid, pk).await?;
         }

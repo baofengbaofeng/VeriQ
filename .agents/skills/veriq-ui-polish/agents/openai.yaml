@@ -1,0 +1,4 @@
+interface:
+  display_name: "VeriQ 全系统走查与精修"
+  short_description: "核对全部源码和功能，逐项验证 Web、服务端、桌面组件及操作结果"
+  default_prompt: "用 $veriq-ui-polish 全量走查并精修 VeriQ，逐项触发 Web、服务端和桌面端的组件与交互，按证据复验并列出未覆盖项。"

@@ -6,6 +6,7 @@ pub(super) struct Page {
     size: Option<i64>,
     pub q: String,
     sort: String,
+    parsed_only: Option<bool>,
     parse_statuses: String,
     submitter_ids: String,
 }
@@ -17,7 +18,9 @@ impl Page {
         let mut order = Vec::new();
         if !documents {
             checked(
-                filter.parse_statuses.is_empty() && filter.submitter_ids.is_empty(),
+                filter.parsed_only.is_none()
+                    && filter.parse_statuses.is_empty()
+                    && filter.submitter_ids.is_empty(),
                 INVALID,
             )?;
         }
@@ -63,9 +66,9 @@ pub(super) fn page(items: Vec<Value>, total: i64, page: i64, size: i64) -> Respo
 const FIELDS:&str="v.id,v.public_id,v.asset_key,v.revision,v.title,v.created_at,
     u.public_id AS actor,COALESCE(p.display_name,u.email) AS label,
     JSON_EXTRACT(v.body,'$.sources') AS sources,
-    (SELECT COUNT(*) FROM case_links l WHERE l.workspace_id=v.workspace_id AND l.version_id=v.id AND l.deleted=0) AS cited";
-const SOURCE: &str = " FROM asset_versions v JOIN accounts u ON u.id=v.created_by
-    LEFT JOIN account_profiles p ON p.account_id=u.id AND p.deleted=0
+    (SELECT COUNT(*) FROM veriq_case_links l WHERE l.workspace_id=v.workspace_id AND l.version_id=v.id AND l.deleted=0) AS cited";
+const SOURCE: &str = " FROM veriq_asset_versions v JOIN veriq_accounts u ON u.id=v.created_by
+    LEFT JOIN veriq_account_profiles p ON p.account_id=u.id AND p.deleted=0
     WHERE v.workspace_id=? AND v.kind='REQUIREMENT' AND v.deleted=0";
 
 fn project(row: &MySqlRow, download: bool, full: bool) -> Result<Value> {
@@ -109,8 +112,8 @@ fn project(row: &MySqlRow, download: bool, full: bool) -> Result<Value> {
 }
 pub(super) async fn detail(db: &mut Db, a: &Access, did: &str) -> Result<Response> {
     let row=query(&format!("SELECT {FIELDS},v.digest,v.body,
-        (SELECT e.revision FROM requirement_edits e WHERE e.workspace_id=v.workspace_id AND e.version_id=v.id AND e.deleted=0 ORDER BY e.revision DESC LIMIT 1) AS edited,
-        (SELECT e.markdown FROM requirement_edits e WHERE e.workspace_id=v.workspace_id AND e.version_id=v.id AND e.deleted=0 ORDER BY e.revision DESC LIMIT 1) AS markdown
+        (SELECT e.revision FROM veriq_requirement_edits e WHERE e.workspace_id=v.workspace_id AND e.version_id=v.id AND e.deleted=0 ORDER BY e.revision DESC LIMIT 1) AS edited,
+        (SELECT e.markdown FROM veriq_requirement_edits e WHERE e.workspace_id=v.workspace_id AND e.version_id=v.id AND e.deleted=0 ORDER BY e.revision DESC LIMIT 1) AS markdown
         {SOURCE} AND v.public_id=?")).bind(a.w).bind(did).fetch_one(db).await?;
     let allow = a.download;
     let value = tokio::task::spawn_blocking(move || project(&row, allow, true))
@@ -121,6 +124,8 @@ pub(super) async fn detail(db: &mut Db, a: &Access, did: &str) -> Result<Respons
 
 pub(super) async fn list(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<Response> {
     let (f, n, size, order) = Page::read(r, true)?;
+    // Only parsed revisions are persisted, so every row already satisfies parsedOnly.
+    // An explicit parseStatuses filter can still exclude those rows.
     let mut show = f.parse_statuses.is_empty();
     if !show {
         let mut seen = std::collections::HashSet::new();
@@ -152,8 +157,8 @@ pub(super) async fn list(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<Res
         AND (?='' OR FIND_IN_SET(u.public_id,?)>0) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',v.asset_key,v.title)))>0),
         selected AS (SELECT id,ROW_NUMBER() OVER (ORDER BY {order}) AS pos FROM matches ORDER BY {order} LIMIT ? OFFSET ?)
         SELECT counts.n,{FIELDS},v.digest FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE
-        LEFT JOIN asset_versions v ON v.id=x.id LEFT JOIN accounts u ON u.id=v.created_by
-        LEFT JOIN account_profiles p ON p.account_id=u.id AND p.deleted=0 ORDER BY x.pos"))
+        LEFT JOIN veriq_asset_versions v ON v.id=x.id LEFT JOIN veriq_accounts u ON u.id=v.created_by
+        LEFT JOIN veriq_account_profiles p ON p.account_id=u.id AND p.deleted=0 ORDER BY x.pos"))
         .bind(a.w).bind(&f.submitter_ids).bind(&f.submitter_ids).bind(f.q.trim()).bind(size).bind((n-1)*size).fetch_all(db).await?;
     let total = rows.first().ok_or(BUSY)?.try_get("n")?;
     let mut items = Vec::new();
@@ -199,13 +204,13 @@ pub(crate) async fn options(
     )?;
     let column = if detail { "public_id" } else { "resource_id" };
     let rows=query(&format!("WITH available AS (
-        SELECT public_id,public_id AS resource_id,title,revision,digest,resource_key,created_at,'CASE' AS kind FROM publications p
-        WHERE workspace_id=? AND deleted=0 AND NOT EXISTS (SELECT 1 FROM resource_versions r WHERE r.workspace_id=p.workspace_id AND r.public_id=p.public_id)
+        SELECT public_id,public_id AS resource_id,title,revision,digest,resource_key,created_at,'CASE' AS kind FROM veriq_publications p
+        WHERE workspace_id=? AND deleted=0 AND NOT EXISTS (SELECT 1 FROM veriq_resource_versions r WHERE r.workspace_id=p.workspace_id AND r.public_id=p.public_id)
         UNION ALL
         SELECT v.public_id,r.public_id,r.name,v.version_no,d.document_hash,r.resource_key,v.created_at,r.kind
-        FROM resource_versions v JOIN authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
-        JOIN draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
-        JOIN authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=q.draft_id
+        FROM veriq_resource_versions v JOIN veriq_authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
+        JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
+        JOIN veriq_authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=q.draft_id
         WHERE v.workspace_id=? AND v.deleted=0 AND r.deleted=0 AND (?=0 OR r.archived=0)),
         matches AS (SELECT * FROM available WHERE (? IS NULL OR {column}=?) AND (? IS NULL OR kind=?)
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',title,resource_key,public_id)))>0),
@@ -225,9 +230,9 @@ pub(crate) async fn options(
         let mut option = items.pop().ok_or(MISSING)?;
         // Only the exact selection needs a document. Resolve the frozen draft
         // under the same workspace scope and leave legacy publications as metadata.
-        let content: Option<Value> = sqlx::query_scalar("SELECT d.content FROM resource_versions v
-            JOIN draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
-            JOIN authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=q.draft_id
+        let content: Option<Value> = sqlx::query_scalar("SELECT d.content FROM veriq_resource_versions v
+            JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
+            JOIN veriq_authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=q.draft_id
             WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND q.deleted=0 AND d.deleted=0")
             .bind(a.w).bind(option["id"].as_str().ok_or(MISSING)?).fetch_optional(&mut *db).await?;
         if let Some(document) = content {

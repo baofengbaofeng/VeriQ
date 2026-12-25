@@ -106,25 +106,21 @@ try {
     await page.goto(draftUrl);
     const ok = button(page, /^(?:确定|OK)$/);
     await expect(page.getByRole("heading", title)).toBeVisible({ timeout: 12000 });
+    await expect(button(page, /^(?:编译校验|Compile and validate)$/)).toHaveCount(0);
+    const editor = await post("login", user);
+    const publishPath = "workspaces/" + workspace + "/resources/" + catalog.id + "/publish";
     const receipt = page.waitForResponse((r) => r.url().endsWith("/validation-receipt"), { timeout: 60000 });
-    await button(page, /^(?:编译校验|Compile and validate)$/).click();
+    const publication = page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST", {
+        timeout: 60000,
+    });
+    await button(page, /^(?:发布版本|Publish version)$/).click();
     const proof = await (await receipt).json();
     assert.equal(proof.resourceId, catalog.id);
     assert.equal(proof.compilerTrust, "MANAGED");
-    const editor = await post("login", user);
-    await post(
-        "workspaces/" + workspace + "/resources/" + catalog.id + "/publish",
-        { revision: proof.revision, validationReceiptId: proof.id },
-        editor.token,
-        403,
-    );
-    await expect(page.getByRole("dialog").filter({ hasText: /编译校验通过|Compilation validated/ })).toBeVisible();
-    await ok.click();
-    const publication = page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST");
-    await button(page, /^(?:发布版本|Publish version)$/).click();
     const published = await publication;
     assert.equal(published.status(), 201);
     assert.equal(published.request().postDataJSON().validationReceiptId, proof.id);
+    await post(publishPath, published.request().postDataJSON(), editor.token, 403);
     const version = await published.json();
     assert.equal(version.versionNo, 1);
     await expect(page.getByRole("dialog").filter({ hasText: /发布成功|Version published/ })).toBeVisible();
@@ -141,6 +137,53 @@ try {
     console.log(
         "PASS original React editor submission, separate publisher validation, denied author publish and immutable reload",
     );
+
+    const datasetKey = "DATA_" + randomUUID().toUpperCase();
+    const field = { type: "string", required: true, nullable: false };
+    const rows = ["keep", "discard"].map((key) => ({ key, values: { name: key, note: "sample" } }));
+    const dataset = await post(
+        "workspaces/" + workspace + "/resources",
+        {
+            kind: "DATASET",
+            key: datasetKey,
+            name: datasetKey,
+            content: {
+                kind: "DATASET",
+                document: {
+                    schemaVersion: "2.0",
+                    shape: "TABLE",
+                    fields: { name: field, note: field },
+                    source: { kind: "STATIC", rows },
+                },
+            },
+        },
+        admin.token,
+        201,
+    );
+    await page.goto("/resources/datasets/" + dataset.id + "?workspaceId=" + workspace);
+    const removeRow = /^(删除行|Remove row)$/;
+    const removeField = /^(删除字段|Remove field)$/;
+    const dialog = page.getByRole("dialog");
+    for (const label of [removeRow, removeField]) {
+        const actions = button(page, label);
+        await expect(actions).toHaveCount(2);
+        await actions.last().click();
+        await button(dialog, /^(取消|Cancel)$/).click();
+        await expect(actions).toHaveCount(2);
+        await actions.last().click();
+        await button(dialog, label).click();
+        await expect(actions).toHaveCount(1);
+    }
+    await button(page, /^(保存草稿|Save draft)$/).click();
+    await ok.click();
+    const persisted = page.waitForResponse((r) => r.url().endsWith("/resources/" + dataset.id + "/draft"));
+    await page.reload();
+    const saved = (await (await persisted).json()).content.document;
+    assert.deepEqual(saved.fields, { name: field });
+    assert.deepEqual(saved.source.rows, [{ key: "keep", values: { name: "keep" } }]);
+    await expect(button(page, removeRow)).toHaveCount(1);
+    await expect(button(page, removeField)).toHaveCount(1);
+    console.log("PASS dataset row and field cancellation, removal, saved values and reload");
 } finally {
     await browser.close();
 }

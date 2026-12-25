@@ -172,14 +172,14 @@ async fn enqueue(db: &Journal, slot: u32, p: Package, hash: String) -> Result<(A
     let mut metadata = serde_json::to_value(&a)?;
     metadata["publicationId"] = json!(p.publication_id);
     let mut tx = db.0.begin().await?;
-    sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
+    sqlx::query("INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
         .bind(slot)
         .bind(id.to_string())
         .bind(metadata.to_string())
         .bind(veriq_clock::stamp(OffsetDateTime::now_utc()))
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO offline_queue(package,attempt,digest) VALUES(?,?,?)")
+    sqlx::query("INSERT INTO veriq_offline_queue(package,attempt,digest) VALUES(?,?,?)")
         .bind(p.package_id.to_string())
         .bind(id.to_string())
         .bind(hash)
@@ -201,8 +201,8 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
         Option<String>,
         Option<String>,
     ) = sqlx::query_as(
-        "SELECT o.digest,o.report,o.receipt,r.receipt FROM offline_queue o
-            LEFT JOIN offline_receipts r ON r.attempt=o.attempt AND r.deleted=0
+        "SELECT o.digest,o.report,o.receipt,r.receipt FROM veriq_offline_queue o
+            LEFT JOIN veriq_offline_receipts r ON r.attempt=o.attempt AND r.deleted=0
             WHERE o.attempt=? AND o.package=? AND o.deleted=0",
     )
     .bind(&id)
@@ -248,7 +248,7 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
     let mut tx = rt.db.0.begin().await?;
     // Existing queue rows may already have server acknowledgments. Only fill missing data.
     if previous.is_none() {
-        ensure!(sqlx::query("UPDATE offline_queue SET report=?,updated_at=CURRENT_TIMESTAMP
+        ensure!(sqlx::query("UPDATE veriq_offline_queue SET report=?,updated_at=CURRENT_TIMESTAMP
             WHERE attempt=? AND package=? AND digest=? AND report IS NULL AND receipt IS NULL AND deleted=0")
             .bind(report)
             .bind(id)
@@ -265,9 +265,9 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
 pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
     // Scan the partial pending index, independent of completed history size.
     let pending: Option<(i64, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT o.id,o.report,j.assignment,r.receipt FROM offline_queue o
-         JOIN attempt_journal j ON j.attempt=o.attempt AND j.deleted=0
-         LEFT JOIN offline_receipts r ON r.attempt=o.attempt
+        "SELECT o.id,o.report,j.assignment,r.receipt FROM veriq_offline_queue o
+         JOIN veriq_attempt_journal j ON j.attempt=o.attempt AND j.deleted=0
+         LEFT JOIN veriq_offline_receipts r ON r.attempt=o.attempt
          WHERE j.phase='CLOSED' AND o.deleted=0 AND o.report IS NOT NULL AND o.receipt IS NULL
          AND (?1 IS NULL OR o.package=?1)
          ORDER BY o.updated_at,o.id LIMIT 1",
@@ -285,7 +285,7 @@ pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
         );
         let plan = crate::uploads::plan(&value["manifest"])?;
         let dir = profile::dir(&rt.root, a.attempt_id);
-        sqlx::query("UPDATE offline_queue SET updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        sqlx::query("UPDATE veriq_offline_queue SET updated_at=CURRENT_TIMESTAMP WHERE id=?")
             .bind(id)
             .execute(&rt.db.0)
             .await?;
@@ -293,7 +293,7 @@ pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
         if let Some(original) = previous {
             ensure!(original == receipt.to_string(), "offline receipt changed");
         } else {
-            sqlx::query("INSERT INTO offline_receipts(attempt,receipt) VALUES(?,?)")
+            sqlx::query("INSERT INTO veriq_offline_receipts(attempt,receipt) VALUES(?,?)")
                 .bind(a.attempt_id.to_string())
                 .bind(receipt.to_string())
                 .execute(&rt.db.0)
@@ -302,11 +302,13 @@ pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
         for file in &plan {
             crate::uploads::transfer(&rt, &a, &dir, file, Some(receipt)).await?;
         }
-        sqlx::query("UPDATE offline_queue SET receipt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-            .bind(receipt.to_string())
-            .bind(id)
-            .execute(&rt.db.0)
-            .await?;
+        sqlx::query(
+            "UPDATE veriq_offline_queue SET receipt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        )
+        .bind(receipt.to_string())
+        .bind(id)
+        .execute(&rt.db.0)
+        .await?;
     }
     Ok(())
 }

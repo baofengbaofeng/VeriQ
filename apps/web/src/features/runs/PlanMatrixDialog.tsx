@@ -1,23 +1,18 @@
-import { UuidText } from "@veriq/ui";
 import type { PlatformComponents } from "@veriq/contracts";
-import { useQueries } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { useCollectionPage } from "../../components/collection-page";
 import { FormDialog } from "../../components/FormDialog";
-import { StatusTag } from "../../components/StatusTag";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Tooltip } from "../../components/Tooltip";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { pageQueryString } from "../../lib/page-query";
 import { ApiError, request } from "../../transport/api";
-import { CloudResourceAdapter } from "../resources/adapters";
-import { runtimeApi } from "../runtimes/adapters";
+import { PlanReference, usePlanNames } from "./PlanReference";
 
-type Plan = Pick<PlatformComponents["schemas"]["ExecutionPlanDTO"], "id" | "name" | "revision">;
+type Plan = Pick<PlatformComponents["schemas"]["ExecutionPlanDTO"], "id" | "revision">;
 type Matrix = PlatformComponents["schemas"]["ExecutionPlanMatrixPreview"];
 
 function useMatrixNames(workspaceId: string, items: Matrix["items"], signal: AbortSignal) {
-    const resources = new CloudResourceAdapter(workspaceId);
     const versionIds = [
         ...new Set(
             items.flatMap(({ caseVersionId, datasetVersionId }) =>
@@ -26,39 +21,10 @@ function useMatrixNames(workspaceId: string, items: Matrix["items"], signal: Abo
         ),
     ];
     const runtimeIds = [...new Set(items.flatMap((item) => item.compatibleRuntimeIds))];
-    const versions = useQueries({
-        queries: versionIds.map((id) => ({
-            queryKey: ["workspace", workspaceId, "pinned-version", id],
-            queryFn: ({ signal: querySignal }: { signal: AbortSignal }) =>
-                resources.versionOption(id, AbortSignal.any([signal, querySignal])),
-            retry: false,
-        })),
-    });
-    const runtimes = useQueries({
-        queries: runtimeIds.map((id) => ({
-            queryKey: ["workspace", workspaceId, "runtime", "selected", id],
-            queryFn: ({ signal: querySignal }: { signal: AbortSignal }) =>
-                runtimeApi.detail(workspaceId, id, AbortSignal.any([signal, querySignal])),
-            retry: false,
-        })),
-    });
-    return {
-        versions: new Map(
-            versions.flatMap(({ data }) => (data ? [[data.id, `${data.resourceName} · v${data.versionNo}`]] : [])),
-        ),
-        runtimes: new Map(runtimes.flatMap(({ data }) => (data ? [[data.id, data.name]] : []))),
-    };
+    return usePlanNames(workspaceId, versionIds, runtimeIds, signal);
 }
 
-function MatrixName({ id, name }: { id: string; name?: string }) {
-    return (
-        <Tooltip focusable content={<code>{id}</code>}>
-            <span>{name || <UuidText withTooltip={false}>{id}</UuidText>}</span>
-        </Tooltip>
-    );
-}
-
-function CompatibleDevices({ ids, names }: { ids: readonly string[]; names: ReadonlyMap<string, string> }) {
+function CompatibleDevices({ ids, names }: { ids: readonly string[]; names: ReadonlyMap<string, string | undefined> }) {
     if (!ids.length) return tx("No compatible Runtimes");
     const remaining = ids.slice(2);
     return (
@@ -66,7 +32,7 @@ function CompatibleDevices({ ids, names }: { ids: readonly string[]; names: Read
             {ids.slice(0, 2).map((id, index) => (
                 <Fragment key={id}>
                     {index > 0 && " · "}
-                    <MatrixName id={id} name={names.get(id)} />
+                    <PlanReference id={id} name={names.get(id)} />
                 </Fragment>
             ))}
             {remaining.length > 0 && (
@@ -125,7 +91,6 @@ export function PlanMatrixDialog({
 
 function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; plan: Plan; signal: AbortSignal }) {
     const preview = useCollectionPage({
-        sorting: { table: "matrix", fields: { entry: tx("Suite entry") } },
         queryKey: ["workspace", workspaceId, "plan-matrix-preview", plan.id, plan.revision],
         queryFn: ({ pageParam, signal: querySignal }) =>
             request<Matrix>(
@@ -149,22 +114,15 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
         "Browser",
         "Compatible Runtimes",
     ];
-    const conflict = preview.error instanceof ApiError && preview.error.code === "PLAN_REVISION_CONFLICT";
+    const errorCode = preview.error instanceof ApiError ? preview.error.code : undefined;
+    const errorMessage =
+        errorCode === "PLAN_REVISION_CONFLICT"
+            ? tx("The plan was revised. Open the preview from the latest plan.")
+            : errorCode === "INVALID_EXECUTION_SELECTION"
+              ? tx("Check the suite, environment, roles and fixture credentials before previewing the matrix.")
+              : tx("Could not load the execution matrix.");
     return (
         <div className="vq-plan-matrix">
-            <div className="vq-plan-matrix-summary">
-                <StatusTag tone="neutral">
-                    {tx("Plan matrix revision", { name: plan.name, revision: plan.revision })}
-                </StatusTag>
-                {preview.data && (
-                    <StatusTag tone="neutral">
-                        {tx("Plan matrix device requirements", {
-                            location: tx(`Run source: ${preview.data.executionLocation}`),
-                            engine: preview.data.engineVersion,
-                        })}
-                    </StatusTag>
-                )}
-            </div>
             <DataTable label={title} view={{ ...preview.view, rows: items }} busy={preview.isFetching}>
                 <TableViewport as="section" aria-label={title} tabIndex={0}>
                     <Table className="vq-plan-table" aria-label={title}>
@@ -188,13 +146,7 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                                 <tr>
                                     <TableStateCell colSpan={headers.length}>
                                         {preview.error ? (
-                                            <span role="alert">
-                                                {tx(
-                                                    conflict
-                                                        ? "The plan was revised. Open the preview from the latest plan."
-                                                        : "Could not load the execution matrix.",
-                                                )}
-                                            </span>
+                                            <span role="alert">{errorMessage}</span>
                                         ) : (
                                             tx("No execution matrix variants on this page.")
                                         )}
@@ -214,14 +166,14 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                                             {item.suiteEntryIndex + 1}
                                         </th>
                                         <td>
-                                            <MatrixName
+                                            <PlanReference
                                                 id={item.caseVersionId}
                                                 name={names.versions.get(item.caseVersionId)}
                                             />
                                         </td>
                                         <td>
                                             {item.datasetVersionId && (
-                                                <MatrixName
+                                                <PlanReference
                                                     id={item.datasetVersionId}
                                                     name={names.versions.get(item.datasetVersionId)}
                                                 />

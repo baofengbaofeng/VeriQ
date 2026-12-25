@@ -85,12 +85,14 @@ export function ReportEvidencePreview({
     attemptId,
     artifact,
     kindLabel,
+
     trigger,
     signal,
 }: {
-    adapter: ReportAdapter;
+    adapter: Pick<ReportAdapter, "download">;
+
     attemptId: string;
-    artifact: ReportArtifact;
+    artifact: Pick<ReportArtifact, "kind" | "id">;
     kindLabel: string;
     trigger: HTMLButtonElement;
     signal: AbortSignal;
@@ -217,7 +219,7 @@ export function ReportEvidencePreview({
             case "log":
                 return <pre className="report-preview-text">{content.text}</pre>;
             case "unsupported":
-                return <p>{t("previewUnsupported")}</p>;
+                return <p className="report-preview-unsupported">{t("previewUnsupported")}</p>;
         }
     }
 

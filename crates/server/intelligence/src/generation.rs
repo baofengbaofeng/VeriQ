@@ -51,8 +51,8 @@ pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Re
         INVALID,
     )?;
     let turn = query(
-        "SELECT t.id,t.purpose,t.state,t.answer FROM turns t
-        JOIN conversations c ON c.id=t.conversation_id AND c.workspace_id=t.workspace_id
+        "SELECT t.id,t.purpose,t.state,t.answer FROM veriq_turns t
+        JOIN veriq_conversations c ON c.id=t.conversation_id AND c.workspace_id=t.workspace_id
         WHERE t.workspace_id=? AND t.public_id=? AND t.created_by=? AND c.created_by=?
         AND c.archived=0 AND c.deleted=0 AND t.deleted=0 FOR UPDATE",
     )
@@ -72,7 +72,7 @@ pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Re
     let digest = hash(&answer);
     check(hex::encode(&digest) == s.expected_sha256, STALE)?;
     if let Some(row)=query("SELECT g.request_hash,v.public_id,v.asset_key,v.revision,v.digest
-        FROM generated_cases g JOIN asset_versions v ON v.id=g.version_id AND v.workspace_id=g.workspace_id
+        FROM veriq_generated_cases g JOIN veriq_asset_versions v ON v.id=g.version_id AND v.workspace_id=g.workspace_id
         WHERE g.workspace_id=? AND g.turn_id=? AND g.created_by=? AND g.deleted=0 AND v.deleted=0 FOR SHARE")
         .bind(a.w).bind(id).bind(a.user).fetch_optional(&mut *db).await?{
         check(row.get::<Vec<u8>,_>("request_hash")==fingerprint,STALE)?;
@@ -93,8 +93,8 @@ pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Re
     .await
     .map_err(|e| error(e.status, e.code))?;
     let target = draft["id"].as_str().ok_or(STORAGE)?;
-    let saved=query("INSERT INTO generated_cases(workspace_id,turn_id,version_id,request_key,request_hash,answer_hash,created_by,updated_by)
-        SELECT workspace_id,?,id,?,?,?,?,? FROM asset_versions WHERE workspace_id=? AND public_id=? AND kind='CASE' AND deleted=0")
+    let saved=query("INSERT INTO veriq_generated_cases(workspace_id,turn_id,version_id,request_key,request_hash,answer_hash,created_by,updated_by)
+        SELECT workspace_id,?,id,?,?,?,?,? FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND kind='CASE' AND deleted=0")
         .bind(id).bind(s.request_id.to_string()).bind(fingerprint).bind(digest).bind(a.user).bind(a.user).bind(a.w).bind(target)
         .execute(&mut *db).await?;
     check(saved.rows_affected() == 1, STALE)?;

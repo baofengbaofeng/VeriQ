@@ -6,8 +6,18 @@ import { Tooltip, UuidText, compactUuidText } from "@veriq/ui";
  * uniformly use the vq-select prefix.
  */
 
-import { Children, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+    Children,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type ReactElement,
+    type ReactNode,
+    type CSSProperties,
+} from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
+import { OptionSummary } from "./OptionSummary";
+import { OptionGridHeader } from "./OptionGridHeader";
 import icons from "../styles/admin-icons.svg?no-inline";
 
 /**
@@ -29,6 +39,9 @@ export function Select({
     appearance,
     size,
     contentClassName,
+    columnHeaders,
+    selectedColumns,
+    iconTrigger,
     disabled,
     required,
     escapeClosesSelectOnly,
@@ -45,6 +58,10 @@ export function Select({
     appearance?: "default-dropdown";
     size?: "compact";
     contentClassName?: string;
+    columnHeaders?: readonly string[];
+    selectedColumns?: readonly string[];
+    /** An icon button with its own accessible name and current selection hint. */
+    iconTrigger?: ReactElement;
     disabled?: boolean;
     required?: boolean;
     escapeClosesSelectOnly?: boolean;
@@ -52,6 +69,8 @@ export function Select({
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
     const content = useRef<HTMLDivElement>(null);
+    const columnCount = columnHeaders?.length;
+    const gridStyle = columnCount ? ({ "--vq-option-fields": columnCount } as CSSProperties) : undefined;
     useLayoutEffect(() => {
         const button = trigger.current;
         const view = button?.ownerDocument.defaultView;
@@ -70,12 +89,14 @@ export function Select({
         return () => view.removeEventListener("keydown", closeSelect, true);
     }, [escapeClosesSelectOnly, open]);
     const surfaceClasses = ["vq-select-content", appearance === "default-dropdown" && "vq-dropdown", contentClassName];
-    const selectedUuid = value.match(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i)?.[0];
+    const selectedHint =
+        selectedColumns?.filter(Boolean).join(" · ") ?? value.match(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i)?.[0];
     const triggerButton = (
         <SelectPrimitive.Trigger
             ref={trigger}
             data-testid={testId}
-            className="vq-select-trigger"
+            asChild={!!iconTrigger}
+            className={iconTrigger ? undefined : "vq-select-trigger"}
             data-appearance={appearance}
             data-size={size}
             id={id}
@@ -83,10 +104,16 @@ export function Select({
             aria-describedby={ariaDescribedBy}
             aria-invalid={ariaInvalid}
         >
-            <SelectPrimitive.Value placeholder={placeholder} />
-            <SelectPrimitive.Icon className="vq-select-icon" aria-hidden="true">
-                ▾
-            </SelectPrimitive.Icon>
+            {iconTrigger ?? (
+                <>
+                    <SelectPrimitive.Value placeholder={placeholder}>
+                        {selectedColumns ? <OptionSummary columns={selectedColumns} /> : undefined}
+                    </SelectPrimitive.Value>
+                    <SelectPrimitive.Icon className="vq-select-icon" aria-hidden="true">
+                        ▾
+                    </SelectPrimitive.Icon>
+                </>
+            )}
         </SelectPrimitive.Trigger>
     );
     return (
@@ -98,7 +125,13 @@ export function Select({
             open={escapeClosesSelectOnly ? open : undefined}
             onOpenChange={escapeClosesSelectOnly ? setOpen : undefined}
         >
-            {selectedUuid ? <Tooltip content={selectedUuid}>{triggerButton}</Tooltip> : triggerButton}
+            {selectedHint && !iconTrigger ? (
+                <Tooltip content={selectedHint} disableHoverableContent>
+                    {triggerButton}
+                </Tooltip>
+            ) : (
+                triggerButton
+            )}
             <SelectPrimitive.Portal>
                 <SelectPrimitive.Content
                     ref={content}
@@ -108,7 +141,16 @@ export function Select({
                     position="popper"
                     sideOffset={4}
                 >
-                    <SelectPrimitive.Viewport>{children}</SelectPrimitive.Viewport>
+                    <SelectPrimitive.Viewport>
+                        {columnHeaders ? (
+                            <div data-option-columns={columnCount} style={gridStyle}>
+                                <OptionGridHeader labels={columnHeaders} />
+                                {children}
+                            </div>
+                        ) : (
+                            children
+                        )}
+                    </SelectPrimitive.Viewport>
                 </SelectPrimitive.Content>
             </SelectPrimitive.Portal>
         </SelectPrimitive.Root>
@@ -119,7 +161,17 @@ export function Select({
  * A single option follows Radix's selection and disabled semantics; the check mark is independent of the option text,
  * so the trigger copies only the corresponding text when showing the selected value.
  */
-export function SelectItem({ value, children, disabled }: { value: string; children: ReactNode; disabled?: boolean }) {
+export function SelectItem({
+    value,
+    children,
+    disabled,
+    tooltip,
+}: {
+    value: string;
+    children: ReactNode;
+    disabled?: boolean;
+    tooltip?: string;
+}) {
     const parts = Children.toArray(children);
     const label = parts.every((part) => typeof part === "string" || typeof part === "number")
         ? parts.join("")
@@ -137,5 +189,11 @@ export function SelectItem({ value, children, disabled }: { value: string; child
             </SelectPrimitive.ItemIndicator>
         </SelectPrimitive.Item>
     );
+    if (tooltip)
+        return (
+            <Tooltip content={tooltip} className="vq-combobox-tooltip" disableHoverableContent>
+                {item}
+            </Tooltip>
+        );
     return compact ? <Tooltip content={label}>{item}</Tooltip> : item;
 }

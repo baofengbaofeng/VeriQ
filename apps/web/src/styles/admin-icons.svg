@@ -25,6 +25,10 @@
         <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
         <path d="M3.5 9.5h17m-17 5h17m-10-10v15" />
     </symbol>
+    <symbol id="braces" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 3Q6 3 6 6v3q0 3-3 3 3 0 3 3v3q0 3 3 3M15 3q3 0 3 3v3q0 3 3 3-3 0-3 3v3q0 3-3 3" />
+    </symbol>
     <symbol id="code" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
         <path d="m8.5 7-5 5 5 5m7-10 5 5-5 5m-2-12-3 14" />
@@ -154,6 +158,10 @@
     <symbol id="edit" viewBox="0 0 24 24">
         <path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4.8 15.2z" fill="none"
             stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </symbol>
+    <symbol id="trash" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25"
+        stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1.5 3.5h13M5.5 3.5v-2h5v2M3.5 3.5V13A1.5 1.5 0 0 0 5 14.5h6a1.5 1.5 0 0 0 1.5-1.5V3.5M6.5 6.5v5M9.5 6.5v5" />
     </symbol>
     <symbol id="horizontal-dots"
       viewBox="0 0 24 24"

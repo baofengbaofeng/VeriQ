@@ -36,7 +36,7 @@ pub(super) async fn command(
             let _: Empty = parse(input)?;
             let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
             let id = Uuid::new_v4().to_string();
-            query("INSERT INTO mcp_grants(workspace_id,public_id,token_hash,membership_revision,expires_at,created_by,updated_by)
+            query("INSERT INTO veriq_mcp_grants(workspace_id,public_id,token_hash,membership_revision,expires_at,created_by,updated_by)
                 VALUES(?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR,?,?)")
                 .bind(a.w).bind(&id).bind(hash(&token)).bind(a.revision).bind(a.user).bind(a.user).execute(&mut *db).await?;
             a.audit(db, "mcp.grant", &id).await?;
@@ -44,7 +44,7 @@ pub(super) async fn command(
         }
         "revoke-mcp" => {
             let id = parse::<Id>(input)?.id.to_string();
-            let count=query("UPDATE mcp_grants SET deleted=1 WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0")
+            let count=query("UPDATE veriq_mcp_grants SET deleted=1 WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0")
                 .bind(a.w).bind(a.user).bind(&id).execute(&mut *db).await?.rows_affected();
             check(count == 1, MISSING)?;
             a.audit(db, "mcp.revoke", &id).await?;
@@ -55,7 +55,7 @@ pub(super) async fn command(
             text(&p.title, 200)?;
             let mid = p.manual_id.to_string();
             let target: i64 = query_scalar(
-                "SELECT id FROM manual_tests WHERE workspace_id=? AND public_id=? AND revision=?
+                "SELECT id FROM veriq_manual_tests WHERE workspace_id=? AND public_id=? AND revision=?
                 AND outcome IN ('FAILED','BLOCKED') AND deleted=0 FOR SHARE",
             )
             .bind(a.w)
@@ -66,7 +66,7 @@ pub(super) async fn command(
             let change = change(&mid, p.expected_revision, &p.title);
             let digest = hash(veriq_crypto::canonical_json(change.clone()));
             let id = Uuid::new_v4().to_string();
-            query("INSERT INTO approvals(workspace_id,public_id,grant_id,manual_id,target_revision,membership_revision,title,
+            query("INSERT INTO veriq_approvals(workspace_id,public_id,grant_id,manual_id,target_revision,membership_revision,title,
                 digest,state,expires_at,created_by,updated_by)
                 VALUES(?,?,?,?,?,?,?,?,'PENDING',UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,?,?)")
                 .bind(a.w).bind(&id).bind(a.grant).bind(target).bind(p.expected_revision).bind(a.revision)
@@ -87,7 +87,7 @@ pub(super) async fn command(
     };
     let row = query(
         "SELECT p.id,p.title,p.digest,p.state,p.grant_id,p.target_revision,p.membership_revision,
-        t.public_id,t.revision FROM approvals p JOIN manual_tests t ON t.workspace_id=p.workspace_id
+        t.public_id,t.revision FROM veriq_approvals p JOIN veriq_manual_tests t ON t.workspace_id=p.workspace_id
         AND t.id=p.manual_id AND t.deleted=0 AND t.outcome IN ('FAILED','BLOCKED')
         WHERE p.workspace_id=? AND p.created_by=? AND p.public_id=?
         AND p.deleted=0 AND p.expires_at>UTC_TIMESTAMP(6) FOR UPDATE",
@@ -103,7 +103,7 @@ pub(super) async fn command(
     }
     if let Some(grant) = grant {
         query(
-            "SELECT id FROM mcp_grants WHERE workspace_id=? AND id=? AND created_by=? AND deleted=0
+            "SELECT id FROM veriq_mcp_grants WHERE workspace_id=? AND id=? AND created_by=? AND deleted=0
             AND expires_at>UTC_TIMESTAMP(6) FOR SHARE",
         )
         .bind(a.w)
@@ -134,7 +134,7 @@ pub(super) async fn command(
     if let Some(d) = decision {
         check(state == "PENDING" && d.digest == hex::encode(digest), STALE)?;
         let status = if d.approve { "APPROVED" } else { "REJECTED" };
-        query("UPDATE approvals SET state=? WHERE id=?")
+        query("UPDATE veriq_approvals SET state=? WHERE id=?")
             .bind(status)
             .bind(key)
             .execute(&mut *db)
@@ -154,7 +154,7 @@ pub(super) async fn command(
     check(action == "apply", INVALID)?;
     if state == "APPLIED" {
         return Ok(query_scalar(
-            "SELECT receipt FROM tool_receipts WHERE workspace_id=? AND approval_id=?",
+            "SELECT receipt FROM veriq_tool_receipts WHERE workspace_id=? AND approval_id=?",
         )
         .bind(a.w)
         .bind(key)
@@ -171,9 +171,9 @@ pub(super) async fn command(
     )
     .await
     .map_err(|e| error(e.status, e.code))?;
-    query("INSERT INTO tool_receipts(workspace_id,approval_id,receipt,created_by,updated_by) VALUES(?,?,?,?,?)")
+    query("INSERT INTO veriq_tool_receipts(workspace_id,approval_id,receipt,created_by,updated_by) VALUES(?,?,?,?,?)")
         .bind(a.w).bind(key).bind(&receipt).bind(a.user).bind(a.user).execute(&mut *db).await?;
-    query("UPDATE approvals SET state='APPLIED' WHERE id=?")
+    query("UPDATE veriq_approvals SET state='APPLIED' WHERE id=?")
         .bind(key)
         .execute(&mut *db)
         .await?;
@@ -197,8 +197,8 @@ pub async fn review_mcp(
     let row = query("SELECT w.public_id,w.name,COALESCE(k.workspace_key,w.public_id) AS directory_key,
         DATE_FORMAT(p.expires_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS expires,
         CAST(p.expires_at<=UTC_TIMESTAMP(6) AS SIGNED) AS expired
-        FROM approvals p JOIN workspaces w ON w.id=p.workspace_id AND w.deleted=0
-        LEFT JOIN workspace_keys k ON k.workspace_id=w.id AND k.deleted=0
+        FROM veriq_approvals p JOIN veriq_workspaces w ON w.id=p.workspace_id AND w.deleted=0
+        LEFT JOIN veriq_workspace_keys k ON k.workspace_id=w.id AND k.deleted=0
         WHERE p.workspace_id=? AND p.public_id=? AND p.created_by=? AND p.grant_id IS NOT NULL AND p.deleted=0
         FOR UPDATE OF p")
         .bind(workspace).bind(id.to_string()).bind(user).fetch_optional(&mut *db).await?.ok_or(MISSING)?;

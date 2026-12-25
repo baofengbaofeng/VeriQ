@@ -91,7 +91,7 @@ impl Journal {
             .execute(&mut *tx)
             .await?;
         }
-        ensure!((0..=7).contains(&version), "unsupported runtime schema");
+        ensure!((0..=8).contains(&version), "unsupported runtime schema");
         if version < 2 {
             sqlx::raw_sql(include_str!(
                 "../../../../database/sqlite/runtime/migrations/0002_uploads/state.sql"
@@ -134,6 +134,13 @@ impl Journal {
             .execute(&mut *tx)
             .await?;
         }
+        if version < 8 {
+            sqlx::raw_sql(include_str!(
+                "../../../../database/sqlite/runtime/migrations/0008_table_prefix/state.sql"
+            ))
+            .execute(&mut *tx)
+            .await?;
+        }
         let checks: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
             .fetch_all(&mut *tx)
             .await?;
@@ -155,7 +162,7 @@ impl Journal {
     }
     pub async fn policy(&self, binding: &str, limit: u32) -> Result<(Settings, bool)> {
         let row: Option<(String, String, bool)> = sqlx::query_as(
-            "SELECT binding,settings,paused FROM desired_state ORDER BY id DESC LIMIT 1",
+            "SELECT binding,settings,paused FROM veriq_desired_state ORDER BY id DESC LIMIT 1",
         )
         .fetch_optional(&self.0)
         .await?;
@@ -178,19 +185,19 @@ impl Journal {
     }
     pub async fn update(&self, binding: &str, s: &Settings, paused: bool) -> Result<()> {
         s.validate()?;
-        sqlx::query("INSERT INTO desired_state(binding,revision,settings,paused,created_by,updated_by) VALUES(?,?,?,?,json_extract(?,'$[3]'),json_extract(?,'$[3]'))")
+        sqlx::query("INSERT INTO veriq_desired_state(binding,revision,settings,paused,created_by,updated_by) VALUES(?,?,?,?,json_extract(?,'$[3]'),json_extract(?,'$[3]'))")
           .bind(binding).bind(s.revision).bind(serde_json::to_string(s)?).bind(paused).bind(binding).bind(binding).execute(&self.0).await?;
         Ok(())
     }
     pub async fn reserve(&self, slot: u32, request: &str) -> Result<()> {
-        let result=sqlx::query("INSERT INTO pending_claim(slot,request,sha256) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM attempt_journal WHERE slot=? AND phase!='CLOSED' AND released=0)")
+        let result=sqlx::query("INSERT INTO veriq_pending_claim(slot,request,sha256) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM veriq_attempt_journal WHERE slot=? AND phase!='CLOSED' AND released=0)")
           .bind(slot).bind(request).bind(digest(request)).bind(slot).execute(&self.0).await?;
         ensure!(result.rows_affected() == 1, "slot occupied");
         Ok(())
     }
     pub async fn pending(&self) -> Result<Option<(u32, String)>> {
         let row: Option<(u32, String, String)> =
-            sqlx::query_as("SELECT slot,request,sha256 FROM pending_claim")
+            sqlx::query_as("SELECT slot,request,sha256 FROM veriq_pending_claim")
                 .fetch_optional(&self.0)
                 .await?;
         if let Some((slot, request, hash)) = row {
@@ -202,13 +209,13 @@ impl Journal {
     pub async fn register(&self, request: &str, assignment: Option<&Assignment>) -> Result<()> {
         let mut tx = self.0.begin().await?;
         let slot: u32 =
-            sqlx::query_scalar("DELETE FROM pending_claim WHERE request=? RETURNING slot")
+            sqlx::query_scalar("DELETE FROM veriq_pending_claim WHERE request=? RETURNING slot")
                 .bind(request)
                 .fetch_one(&mut *tx)
                 .await
                 .context("claim identity mismatch")?;
         if let Some(a) = assignment {
-            sqlx::query("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
+            sqlx::query("INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
               .bind(slot).bind(a.attempt_id.to_string()).bind(serde_json::to_string(&a)?).bind(veriq_clock::stamp(OffsetDateTime::now_utc()))
               .execute(&mut *tx).await?;
         }
@@ -217,25 +224,25 @@ impl Journal {
     }
     pub async fn active(&self) -> Result<Vec<Record>> {
         Ok(sqlx::query_as(
-            "SELECT j.*,o.package FROM attempt_journal j
-             LEFT JOIN offline_queue o ON j.attempt=o.attempt
+            "SELECT j.*,o.package FROM veriq_attempt_journal j
+             LEFT JOIN veriq_offline_queue o ON j.attempt=o.attempt
              WHERE j.phase!='CLOSED' ORDER BY j.slot",
         )
         .fetch_all(&self.0)
         .await?)
     }
     pub async fn identity(&self, id: Uuid, value: &Value) -> Result<()> {
-        sqlx::query("UPDATE attempt_journal SET identity=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND identity IS NULL")
+        sqlx::query("UPDATE veriq_attempt_journal SET identity=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND identity IS NULL")
            .bind(value.to_string()).bind(id.to_string()).execute(&self.0).await?;
         Ok(())
     }
     pub async fn transition(&self, id: Uuid, from: &str, to: &str) -> Result<bool> {
-        Ok(sqlx::query("UPDATE attempt_journal SET phase=?, updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase=?")
+        Ok(sqlx::query("UPDATE veriq_attempt_journal SET phase=?, updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase=?")
             .bind(to).bind(id.to_string()).bind(from).execute(&self.0).await?.rows_affected()==1)
     }
     pub async fn heartbeat(&self, id: Uuid) -> Result<()> {
         sqlx::query(
-            "UPDATE attempt_journal SET heartbeat=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?",
+            "UPDATE veriq_attempt_journal SET heartbeat=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?",
         )
         .bind(veriq_clock::stamp(OffsetDateTime::now_utc()))
         .bind(id.to_string())
@@ -244,23 +251,23 @@ impl Journal {
         Ok(())
     }
     pub async fn quarantine(&self, id: Uuid) -> Result<()> {
-        sqlx::query("UPDATE attempt_journal SET phase='QUARANTINED',updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase NOT IN ('CLOSED','SETTLING','QUARANTINED')")
+        sqlx::query("UPDATE veriq_attempt_journal SET phase='QUARANTINED',updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase NOT IN ('CLOSED','SETTLING','QUARANTINED')")
           .bind(id.to_string()).execute(&self.0).await?;
         Ok(())
     }
     pub async fn stopped(&self, id: Uuid, body: &Value) -> Result<()> {
-        ensure!(sqlx::query("UPDATE attempt_journal SET phase='SETTLING',terminal=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND terminal IS NULL")
+        ensure!(sqlx::query("UPDATE veriq_attempt_journal SET phase='SETTLING',terminal=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND terminal IS NULL")
             .bind(body.to_string()).bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"duplicate terminal");
         Ok(())
     }
     pub async fn release_slot(&self, id: Uuid) -> Result<()> {
-        ensure!(sqlx::query("UPDATE attempt_journal SET released=1,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase='SETTLING' AND terminal IS NOT NULL")
+        ensure!(sqlx::query("UPDATE veriq_attempt_journal SET released=1,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase='SETTLING' AND terminal IS NOT NULL")
             .bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"release without stop");
         Ok(())
     }
     pub async fn event(&self, id: Uuid, sequence: i64) -> Result<()> {
         sqlx::query(
-            "UPDATE attempt_journal SET sequence=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?",
+            "UPDATE veriq_attempt_journal SET sequence=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?",
         )
         .bind(sequence)
         .bind(id.to_string())
@@ -279,7 +286,7 @@ impl Journal {
     ) -> Result<()> {
         ensure!(
             sqlx::query(
-                "UPDATE attempt_journal SET phase='CLOSED',receipt=?,updated_at=CURRENT_TIMESTAMP
+                "UPDATE veriq_attempt_journal SET phase='CLOSED',receipt=?,updated_at=CURRENT_TIMESTAMP
              WHERE attempt=? AND phase='SETTLING' AND terminal IS NOT NULL AND receipt IS NULL"
             )
             .bind(receipt)
@@ -326,7 +333,7 @@ mod tests {
         let _guard = profile::lock(&root)?;
         let db = Journal::open(&root).await?;
         sqlx::query(
-            "INSERT INTO attempt_journal(slot,attempt,assignment,phase,started,receipt)
+            "INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started,receipt)
             VALUES(1,'old','{}','CLOSED','now','accepted')",
         )
         .execute(&db.0)
@@ -351,7 +358,7 @@ mod tests {
         db.reserve(1, &request).await?;
         assert_eq!(db.pending().await?, Some((1, request)));
         let receipt: String =
-            sqlx::query_scalar("SELECT receipt FROM attempt_journal WHERE attempt='old'")
+            sqlx::query_scalar("SELECT receipt FROM veriq_attempt_journal WHERE attempt='old'")
                 .fetch_one(&db.1)
                 .await?;
         assert_eq!(receipt, "accepted");
@@ -363,21 +370,44 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("profile");
         let _guard = profile::lock(&root)?;
-        let db = Journal::open(&root).await?;
-        sqlx::raw_sql("DROP INDEX IF EXISTS idx_active_slots; PRAGMA user_version=6;
-           INSERT INTO attempt_journal(slot,attempt,assignment,phase,started,terminal,released) VALUES
+        use sqlx::Connection;
+        let mut db = sqlx::SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(root.join("database/runtime.db"))
+                .create_if_missing(true),
+        )
+        .await?;
+        for sql in [
+            include_str!("../../../../database/sqlite/runtime/migrations/0001_initial/state.sql"),
+            include_str!("../../../../database/sqlite/runtime/migrations/0002_uploads/state.sql"),
+            include_str!(
+                "../../../../database/sqlite/runtime/migrations/0003_slot_release/state.sql"
+            ),
+            include_str!(
+                "../../../../database/sqlite/runtime/migrations/0004_offline_receipts/state.sql"
+            ),
+            include_str!(
+                "../../../../database/sqlite/runtime/migrations/0005_local_cleanup/state.sql"
+            ),
+            include_str!(
+                "../../../../database/sqlite/runtime/migrations/0006_snapshot_epoch/state.sql"
+            ),
+        ] {
+            sqlx::raw_sql(sql).execute(&mut db).await?;
+        }
+        sqlx::raw_sql("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started,terminal,released) VALUES
              (2,'waiting','{}','SETTLING','now','{}',1),
              (1,'active','{}','RUNNING','now',NULL,0),
              (2,'next','{}','RUNNING','now',NULL,0),
              (1,'old','{}','CLOSED','now',NULL,0);")
-            .execute(&db.0).await?;
-        db.0.close().await;
+            .execute(&mut db).await?;
+        db.close().await?;
         for _ in 0..2 {
             let db = Journal::open(&root).await?;
             let version: i64 = sqlx::query_scalar("PRAGMA user_version")
                 .fetch_one(&db.0)
                 .await?;
-            assert_eq!(version, 7);
+            assert_eq!(version, 8);
             let active = db.active().await?;
             assert_eq!(active.iter().map(|r| r.slot).collect::<Vec<_>>(), [1, 2, 2]);
             assert!(
@@ -393,7 +423,7 @@ mod tests {
                 2
             );
             let duplicate = sqlx::query(
-                "INSERT INTO attempt_journal(slot,attempt,assignment,phase,started)
+                "INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started)
                 VALUES(2,'overlap','{}','RUNNING','now')",
             )
             .execute(&db.0)
@@ -411,19 +441,30 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("profile");
         let _guard = profile::lock(&root)?;
-        let db = Journal::open(&root).await?;
-        sqlx::raw_sql("DROP INDEX idx_active_slots; DROP TABLE snapshot_epoch; DROP INDEX local_cleanup_due;
-           ALTER TABLE attempt_journal DROP COLUMN cleanup_at;
-           ALTER TABLE attempt_journal DROP COLUMN cleanup_state;
-           DROP TABLE offline_receipts; DROP INDEX offline_pending; PRAGMA user_version=3;
-           INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,'a','{}','CLOSED','now'),(1,'b','{}','CLOSED','now');
+        use sqlx::Connection;
+        let mut db = sqlx::SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(root.join("database/runtime.db"))
+                .create_if_missing(true),
+        )
+        .await?;
+        for sql in [
+            include_str!("../../../../database/sqlite/runtime/migrations/0001_initial/state.sql"),
+            include_str!("../../../../database/sqlite/runtime/migrations/0002_uploads/state.sql"),
+            include_str!(
+                "../../../../database/sqlite/runtime/migrations/0003_slot_release/state.sql"
+            ),
+        ] {
+            sqlx::raw_sql(sql).execute(&mut db).await?;
+        }
+        sqlx::raw_sql("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,'a','{}','CLOSED','now'),(1,'b','{}','CLOSED','now');
            INSERT INTO offline_queue(package,attempt,digest,report,receipt) VALUES
            ('one','a','hash',json_object('manifest',json_object('artifacts',json_array(1))),'original'),
-           ('two','b','hash',json_object('manifest',json_object('artifacts',json_array())),'empty');").execute(&db.0).await?;
-        db.0.close().await;
+           ('two','b','hash',json_object('manifest',json_object('artifacts',json_array())),'empty');").execute(&mut db).await?;
+        db.close().await?;
         for _ in 0..2 {
             let reopened = Journal::open(&root).await?;
-            let rows:Vec<(String,Option<String>,String)>=sqlx::query_as("SELECT o.attempt,o.receipt,r.receipt FROM offline_queue o JOIN offline_receipts r ON r.attempt=o.attempt ORDER BY o.id").fetch_all(&reopened.1).await?;
+            let rows:Vec<(String,Option<String>,String)>=sqlx::query_as("SELECT o.attempt,o.receipt,r.receipt FROM veriq_offline_queue o JOIN veriq_offline_receipts r ON r.attempt=o.attempt ORDER BY o.id").fetch_all(&reopened.1).await?;
             assert_eq!(
                 rows,
                 vec![
@@ -448,7 +489,7 @@ mod tests {
         assert!(db.1.try_acquire().is_none());
         for connection in [&mut left, &mut right] {
             assert!(
-                sqlx::query("DELETE FROM desired_state")
+                sqlx::query("DELETE FROM veriq_desired_state")
                     .execute(&mut **connection)
                     .await
                     .is_err()
@@ -458,7 +499,7 @@ mod tests {
             .await?;
         drop(right);
         drop(left);
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM desired_state")
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM veriq_desired_state")
             .fetch_one(&db.1)
             .await?;
         assert_eq!(count, 1);
@@ -475,7 +516,7 @@ mod tests {
         let binding = r#"["server","workspace","device","actor"]"#;
         let (mut settings, _) = db.policy(binding, 2).await?;
         assert!(db.policy("other", 2).await.is_err());
-        let id: i64 = sqlx::query_scalar("SELECT id FROM desired_state")
+        let id: i64 = sqlx::query_scalar("SELECT id FROM veriq_desired_state")
             .fetch_one(&db.0)
             .await?;
         assert_eq!(id, 10000);

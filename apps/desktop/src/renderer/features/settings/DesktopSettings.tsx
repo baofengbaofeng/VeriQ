@@ -61,7 +61,7 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                 if (!open) close();
             }}
             busy={busy}
-            size={section === "workspace" ? "extra-wide" : "large"}
+            size={workspace ? "extra-wide" : "wide"}
             className="desktop-settings"
         >
             <DesktopSettingsSections sections={sections} section={section} busy={busy} onChange={setSection}>
@@ -132,11 +132,13 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
             </form>
             {section === "diagnostics" && (
                 <div className="desktop-settings-content">
-                    <strong>VeriQ {state.version}</strong>
+                    <div className="desktop-diagnostics-heading">
+                        <strong>VeriQ {state.version}</strong>
+                        <Button tone="secondary" onClick={() => void action(() => bridge.directory())}>
+                            {label("打开资源目录", "Open resource directory")}
+                        </Button>
+                    </div>
                     {state.diagnostics && <DesktopDiagnostics entries={state.diagnostics} />}
-                    <Button tone="secondary" onClick={() => void action(() => bridge.directory())}>
-                        {label("打开资源目录", "Open resource directory")}
-                    </Button>
                     {!sourceWorkbench && (
                         <>
                             <p>
@@ -177,9 +179,10 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                                 </Button>
                                 <p>
                                     {label(
-                                        "升级前先恢复隔离或未知进程。卸载默认保留配置、凭据与历史。",
-                                        "Recover quarantined or unknown processes before updating. Uninstall " +
-                                            "retains settings, credentials and history.",
+                                        "暂停接单并排空任务，处理未知或隔离的进程。选择桌面包（.tar.gz），并将对应的 .sha256 和 .sig 文件放在同一目录。卸载默认保留配置、凭据与历史。",
+                                        "Pause intake, drain tasks and resolve unknown or quarantined processes. " +
+                                            "Select the .tar.gz desktop archive with its .sha256 and .sig files beside it. " +
+                                            "Uninstall keeps settings, credentials and history by default.",
                                     )}
                                 </p>
                                 <Button tone="secondary" onClick={() => void action(() => bridge.installUpdate())}>
@@ -209,25 +212,49 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                             *
                         </span>
                         {label("公钥 JSON", "Public issuer JSON")}
-                        <textarea required value={issuer} onChange={(event) => setIssuer(event.target.value)} />
+                        <textarea
+                            required
+                            aria-describedby="issuer-help"
+                            value={issuer}
+                            onChange={(event) => setIssuer(event.target.value)}
+                        />
                     </label>
+                    <small id="issuer-help">
+                        {label(
+                            "粘贴管理员提供的完整公钥 JSON，不要填写私钥。",
+                            "Paste the complete public issuer JSON supplied by your administrator. Never enter a private key.",
+                        )}
+                    </small>
                     <label>
                         <span className="field-required" aria-hidden="true">
                             *
                         </span>
                         {label("已核对的 SHA256 指纹", "Verified fingerprint")}
-                        <input required value={fingerprint} onChange={(event) => setFingerprint(event.target.value)} />
+                        <input
+                            required
+                            aria-describedby="fingerprint-help"
+                            value={fingerprint}
+                            onChange={(event) => setFingerprint(event.target.value)}
+                        />
                     </label>
-                    <Button
-                        disabled={busy || !issuer.trim() || !fingerprint.trim()}
-                        onClick={() =>
-                            void action(() =>
-                                bridge.local({ operation: "trust", issuer: JSON.parse(issuer), fingerprint }),
-                            )
-                        }
-                    >
-                        {label("建立信任", "Trust issuer")}
-                    </Button>
+                    <small id="fingerprint-help">
+                        {label(
+                            "填写通过独立渠道核对过的 SHA256 指纹。",
+                            "Enter the SHA256 fingerprint verified through a separate channel.",
+                        )}
+                    </small>
+                    <div className="desktop-settings-actions">
+                        <Button
+                            disabled={busy || !issuer.trim() || !fingerprint.trim()}
+                            onClick={() =>
+                                void action(() =>
+                                    bridge.local({ operation: "trust", issuer: JSON.parse(issuer), fingerprint }),
+                                )
+                            }
+                        >
+                            {label("建立信任", "Trust issuer")}
+                        </Button>
+                    </div>
                 </div>
             )}
             {section === "workspace" && workspace}

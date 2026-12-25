@@ -56,14 +56,13 @@ function Messages({ part }: { part: AgentPart }) {
             <li>
                 {part !== "reply" && (
                     <AgentUserMessage ownerName={t("person")}>
-                        <Markdown exportAllowed={false}>{t("demoQuestion")}</Markdown>
+                        <Markdown>{t("demoQuestion")}</Markdown>
                     </AgentUserMessage>
                 )}
                 {part !== "user" && (
                     <AgentReply>
                         <AgentReplyBody
                             running={state === "busy" || state === "loading"}
-                            exportAllowed={false}
                             reply={state === "normal" ? t("demoReply") : undefined}
                             partial={state === "busy" ? t("demoPartial") : undefined}
                             error={state === "error" ? t("replyError") : undefined}
@@ -98,7 +97,6 @@ function Draft({ part }: { part: AgentPart }) {
     const picker = (
         <AgentAttachmentPicker
             disabled={disabled}
-            labeled={!!presentation}
             reattach={false}
             onAdd={(added) => {
                 try {
@@ -126,7 +124,7 @@ function Draft({ part }: { part: AgentPart }) {
         setFiles([]);
         setInvalid(false);
     };
-    const button = <AgentSend disabled={!canSend} labeled={!!presentation} />;
+    const button = <AgentSend disabled={!canSend} />;
     if (part === "mode") return followUp;
     if (part === "files")
         return files.length && state !== "empty" ? attachments : <p role="status">{t("noAttachments")}</p>;
@@ -153,7 +151,7 @@ function Draft({ part }: { part: AgentPart }) {
                         {part === "thread" && <Messages part="thread" />}
                         <AgentComposer
                             onSend={send}
-                            attachments={picker}
+                            tools={picker}
                             actions={
                                 <>
                                     {followUp}

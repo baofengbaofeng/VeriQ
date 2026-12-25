@@ -1,0 +1,24 @@
+.vq-library-table {
+    --vq-table-column-min-width: 0px;
+}
+.vq-library-filename {
+    display: block;
+    max-inline-size: clamp(150px, 18vw, 320px);
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+}
+.vq-library-wrap {
+    overflow-wrap: anywhere;
+}
+.vq-library-author {
+    inline-size: 150px;
+}
+.vq-library-details {
+    display: grid;
+    gap: 12px;
+    min-inline-size: 0;
+}
+.vq-library-details > * {
+    min-inline-size: 0;
+}

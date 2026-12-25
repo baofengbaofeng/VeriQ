@@ -2,8 +2,9 @@ import { AgentError } from "./feedback";
 import { useAgentWorkspaceReadAccess } from "./sessions/workspace-read-access";
 import { useId, useMemo, useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Checkbox } from "@veriq/ui";
-import { Button, Field } from "../../components";
+import { Checkbox, Radio } from "@veriq/ui";
+import { Puzzle } from "lucide-react";
+import { Button, Field, IconButton } from "../../components";
 import { FormDialog } from "../../components/FormDialog";
 import { Notice, useAction } from "../../components/ui";
 import { request } from "../../transport/api";
@@ -12,7 +13,7 @@ import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/w
 import { CloudAgentAdapter } from "./adapters";
 import { CloudAiAdapter } from "../ai/adapters";
 import { ModelSettingsForm, useAgentSettings } from "./ModelSettings";
-import { SkillLibrary, useWords } from "./SkillLibrary";
+import { SkillLibrary, maxSelectedSkills, useWords } from "./SkillLibrary";
 
 type Profile = {
     name: string;
@@ -137,7 +138,7 @@ function AuthorizedPreferences({
                             )}
                         >
                             <textarea
-                                rows={3}
+                                rows={5}
                                 disabled={!can}
                                 value={p.definition}
                                 maxLength={4000}
@@ -159,103 +160,72 @@ function AuthorizedPreferences({
                                 onChange={(e) => setDraft({ ...p, prompt: e.target.value })}
                             />
                         </Field>
-                        {(
-                            [
+                        <div className="vq-agent-permissions">
+                            {(
                                 [
-                                    "autoReport",
-                                    "自动生成报告",
-                                    "Generate reports automatically",
-                                    "执行结束且结果可用后，自动生成该次执行的报告。",
-                                    "Generate a run report when the run ends and its results are available.",
-                                ],
-                                [
-                                    "autoAnalyze",
-                                    "失败时自动分析（需要可用模型，可能产生费用）",
-                                    "Analyze failures automatically (model charges may apply)",
-                                    "需同时开启自动生成报告。执行失败、出错或结果不稳定时，尝试分析原因。",
-                                    "Requires automatic reports. Request an analysis for failed, errored or unstable runs.",
-                                ],
-                                [
-                                    "logs",
-                                    "允许向模型提供关联日志",
-                                    "Allow correlated logs in model context",
-                                    "仅在允许模型查看非敏感任务的相关日志片段时开启。",
-                                    "Enable only if the model may read log excerpts from non-sensitive runs.",
-                                ],
-                                [
-                                    "repositories",
-                                    "允许向模型提供源码与知识库片段",
-                                    "Allow repository excerpts in model context",
-                                    "分析需要参考仓库内容时开启。请先确认相关片段可发送给模型。",
-                                    "Enable if analysis requires repository context and the excerpts may be sent to the model.",
-                                ],
-                                [
-                                    "database",
-                                    "允许向模型提供非敏感任务的数据库验证结论",
-                                    "Allow database verdicts for non-sensitive runs",
-                                    "需要模型结合数据库校验的通过或失败结果分析问题时开启。",
-                                    "Enable to include pass or fail results from database checks in the analysis.",
-                                ],
-                            ] as const
-                        ).map(([k, zh, en, hintZh, hintEn]) => (
-                            <div className="vq-ai-enabled-field" key={k}>
-                                <label className="vq-skills-line">
-                                    <Checkbox
-                                        aria-describedby={permissionId + k}
-                                        checked={p[k]}
-                                        disabled={!can}
-                                        onChange={() => setDraft({ ...p, [k]: !p[k] })}
-                                    />
-                                    {t(zh, en)}
-                                </label>
-                                <span id={permissionId + k} className="vq-field-hint">
-                                    {t(hintZh, hintEn)}
-                                </span>
-                            </div>
-                        ))}
+                                    [
+                                        "autoReport",
+                                        "自动生成报告",
+                                        "Generate reports automatically",
+                                        "执行结束且结果可用后，自动生成该次执行的报告。",
+                                        "Generate a run report when the run ends and its results are available.",
+                                    ],
+                                    [
+                                        "autoAnalyze",
+                                        "失败时自动分析（需要可用模型，可能产生费用）",
+                                        "Analyze failures automatically (model charges may apply)",
+                                        "需同时开启自动生成报告。执行失败、出错或结果不稳定时，尝试分析原因。",
+                                        "Requires automatic reports. Request an analysis for failed, errored or unstable runs.",
+                                    ],
+                                    [
+                                        "logs",
+                                        "允许向模型提供关联日志",
+                                        "Allow correlated logs in model context",
+                                        "仅在允许模型查看非敏感任务的相关日志片段时开启。",
+                                        "Enable only if the model may read log excerpts from non-sensitive runs.",
+                                    ],
+                                    [
+                                        "repositories",
+                                        "允许向模型提供源码与知识库片段",
+                                        "Allow repository excerpts in model context",
+                                        "分析需要参考仓库内容时开启。请先确认相关片段可发送给模型。",
+                                        "Enable if analysis requires repository context and the excerpts may be sent to the model.",
+                                    ],
+                                    [
+                                        "database",
+                                        "允许向模型提供非敏感任务的数据库验证结论",
+                                        "Allow database verdicts for non-sensitive runs",
+                                        "需要模型结合数据库校验的通过或失败结果分析问题时开启。",
+                                        "Enable to include pass or fail results from database checks in the analysis.",
+                                    ],
+                                ] as const
+                            ).map(([k, zh, en, hintZh, hintEn]) => (
+                                <div className="vq-ai-enabled-field" key={k}>
+                                    <label className="vq-skills-line">
+                                        <Checkbox
+                                            aria-describedby={permissionId + k}
+                                            checked={p[k]}
+                                            disabled={!can}
+                                            onChange={() => setDraft({ ...p, [k]: !p[k] })}
+                                        />
+                                        {t(zh, en)}
+                                    </label>
+                                    <span id={permissionId + k} className="vq-field-hint">
+                                        {t(hintZh, hintEn)}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
                     </section>
                     {can && (
                         <section className="vq-ai-request-group">
                             <h3>{t("工作区技能", "Workspace skills")}</h3>
                             <p className="vq-ai-request-note">
                                 {t(
-                                    "为新对话选择默认版本，最多可选 8 个。",
-                                    "Select up to eight default versions for new conversations.",
+                                    "为新对话选择最多 8 个默认技能版本，点击“保存 Agent 设置”后生效。",
+                                    "Select up to eight default skill versions for new conversations, then save Agent settings.",
                                 )}
                             </p>
-                            {p.defaultSkills.length > 0 && (
-                                <div className="vq-skills">
-                                    {p.defaultSkills.map((id) => (
-                                        <div key={id} className="vq-skills-line">
-                                            <code>{id}</code>
-                                            <Button
-                                                type="button"
-                                                tone="secondary"
-                                                disabled={a.busy}
-                                                aria-label={t("移除默认版本 ", "Remove default ") + id}
-                                                onClick={() =>
-                                                    setDraft({
-                                                        ...p,
-                                                        defaultSkills: p.defaultSkills.filter((key) => key !== id),
-                                                    })
-                                                }
-                                            >
-                                                {t("移除", "Remove")}
-                                            </Button>
-                                        </div>
-                                    ))}
-                                    <div>
-                                        <Button
-                                            type="button"
-                                            tone="secondary"
-                                            disabled={a.busy}
-                                            onClick={() => setDraft({ ...p, defaultSkills: [] })}
-                                        >
-                                            {t("清空默认版本", "Clear default skills")}
-                                        </Button>
-                                    </div>
-                                </div>
-                            )}
                             <SkillLibrary
                                 workspace={w}
                                 exportAllowed={canExportWorkspaceTable(workspace)}
@@ -264,7 +234,7 @@ function AuthorizedPreferences({
                                 onSelect={(defaultSkills) => setDraft({ ...p, defaultSkills })}
                             />
                             <Notice error={a.error} />
-                            <div>
+                            <div className="vq-agent-toolbar">
                                 <Button
                                     disabled={a.busy || !draft || !p.name.trim()}
                                     onClick={() =>
@@ -301,23 +271,19 @@ export function SkillPicker({
 }) {
     const [open, set] = useState(false),
         t = useWords();
+    const modeName = useId();
     const slash = /^\/[A-Za-z0-9_]*$/.test(text);
+    const selection =
+        selected === undefined ? t("继承会话默认值", "Session defaults") : selected.length || t("不使用", "None");
+    const label = `${t("技能", "Skill")} · ${selection}`;
     return (
-        <div className="vq-skills-line">
-            <Button type="button" tone="secondary" onClick={() => set(true)}>
-                {t("技能", "Skill")} ·{" "}
-                {selected === undefined
-                    ? t("继承会话默认值", "Session defaults")
-                    : selected.length || t("不使用", "None")}
-            </Button>
-            {selected?.length ? (
-                <Button tone="secondary" type="button" onClick={() => change([])}>
-                    {t("清空", "Clear")}
-                </Button>
-            ) : null}
+        <>
+            <IconButton aria-label={label} tooltip={label} aria-haspopup="dialog" onClick={() => set(true)}>
+                <Puzzle size={16} aria-hidden="true" />
+            </IconButton>
             <FormDialog
                 description={t("选择要在对话中引用的版本", "Choose versions to use in the conversation")}
-                size="large"
+                size="extra-wide"
                 open={open || slash}
                 title={t("选择技能", "Select skills")}
                 onOpenChange={(v) => {
@@ -326,30 +292,25 @@ export function SkillPicker({
                 }}
             >
                 {(open || slash) && (
-                    <div className="vq-skills">
-                        <div className="vq-skills-line">
-                            <Button
-                                type="button"
-                                tone="secondary"
-                                aria-pressed={selected === undefined}
-                                onClick={() => change(undefined)}
-                            >
+                    <div className="vq-skills vq-skill-picker">
+                        <fieldset className="vq-skill-picker-modes" aria-label={t("技能使用方式", "Skill preferences")}>
+                            <label>
+                                <Radio
+                                    name={modeName}
+                                    checked={selected === undefined}
+                                    onChange={() => change(undefined)}
+                                />
                                 {t("继承会话默认值", "Use session defaults")}
-                            </Button>
-                            <Button
-                                type="button"
-                                tone="secondary"
-                                aria-pressed={selected?.length === 0}
-                                onClick={() => change([])}
-                            >
+                            </label>
+                            <label>
+                                <Radio name={modeName} checked={selected?.length === 0} onChange={() => change([])} />
                                 {t("不使用技能", "Use no skills")}
-                            </Button>
-                            {selected && selected.length > 0 && (
-                                <span>
-                                    {t("已选版本", "Selected versions")} · {selected.length}
-                                </span>
-                            )}
-                        </div>
+                            </label>
+                            <span role="status">
+                                {!!selected?.length &&
+                                    `${t("已选版本", "Selected versions")} · ${selected.length} / ${maxSelectedSkills}`}
+                            </span>
+                        </fieldset>
                         <SkillLibrary
                             workspace={workspace}
                             selected={selected ?? []}
@@ -369,6 +330,6 @@ export function SkillPicker({
                     </div>
                 )}
             </FormDialog>
-        </div>
+        </>
     );
 }

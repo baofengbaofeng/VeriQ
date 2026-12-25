@@ -14,7 +14,7 @@ type Command =
 export type Outcome = "FAILED" | "PASSED" | "ERROR";
 export type Event =
     | { type: "READY"; pid: number; engine: string }
-    | { type: "DATASET_REQUEST"; id: string; version: string; parameters: object }
+    | { type: "DATASET_REQUEST"; id: string; version: string; parameters: object; filePart?: number }
     | { type: "STEP_STARTED" | "CANCEL_ACK" }
     | {
           type: "CASE_RESULT";

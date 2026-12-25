@@ -3,9 +3,14 @@ import type { DatasetV1, DatasetV2 } from "@veriq/contracts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveBinding, validateDataset } from "@veriq/contracts";
-import { bindSelectColumn, optionDataset, tableDataset } from "../src/renderer/features/recording/annotation-data";
+import { useSourceAdapters } from "./source-adapters";
 import { newRecordingDraft } from "../src/renderer/features/recording/draft-model";
 import type { PublishedVersion } from "../src/renderer/features/recording/workspace-data";
+
+const hooks = useSourceAdapters();
+const { bindSelectColumn, optionDataset, tableDataset } = await import(
+    "../src/renderer/features/recording/annotation-data"
+).finally(() => hooks.deregister());
 
 const options = [
     { label: "请选择", value: "" },

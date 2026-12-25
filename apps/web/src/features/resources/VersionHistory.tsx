@@ -1,3 +1,4 @@
+import { versionSummary } from "../../components/OptionSummary";
 import { ErrorState } from "../../components/ErrorState";
 import { Spinner } from "../../components/Spinner";
 import { useQueries } from "@tanstack/react-query";
@@ -6,6 +7,7 @@ import { useId, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ResourceDocumentV1 } from "@veriq/contracts";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { useTabAlignedWidth } from "./useTabAlignedWidth";
 import { Field } from "../../components";
 import type { ResourceAdapter, Resource } from "./adapters";
 import { SourceDiff } from "../../components/SourceEditor";
@@ -72,7 +74,7 @@ export function VersionHistory({
     const versionOptions = versions.searching ? [] : versions.rows;
     const items = [...versionOptions];
     const versionNumber = (id: string) => items.find((item) => item.id === id)?.versionNo ?? "…";
-    const versionLabel = (id: string, number: number | string) => `v${number} · ${id}`;
+    const versionColumns = (id: string, number: number | string) => [`v${number}`, id];
     for (const { data } of details) {
         if (data && !items.some((v) => v.id === data.id))
             items.push({
@@ -88,6 +90,10 @@ export function VersionHistory({
     const noPublishedVersions =
         !items.length && !selectedIds.length && !versions.search && !versionBusy && !versionError;
     const noVersionsLabel = tx("尚无发布版本 / No published versions.");
+    const showPickers = items.length > 0 || !!versions.search;
+    const sourceRow = useTabAlignedWidth(
+        active && tab === "source" && showPickers ? `${tabsId}-source-tab` : undefined,
+    );
     const versionControls = (
         <>
             {versionBusy && !items.length && <Spinner label={t("loading")} />}
@@ -98,8 +104,8 @@ export function VersionHistory({
                     ),
             )}
             {versionError && <ErrorState error={versionError} retry={versions.retry} />}
-            {(items.length > 0 || !!versions.search) && (
-                <div className="vq-version-comparison">
+            {showPickers && (
+                <div className="vq-version-comparison" ref={tab === "source" ? sourceRow : undefined}>
                     {[
                         {
                             id: baseId,
@@ -124,17 +130,25 @@ export function VersionHistory({
                                 <SearchCombobox
                                     id={picker.id}
                                     value={picker.value}
+                                    portal
+                                    columnHeaders={[tx("Version"), tx("Version ID")]}
+                                    selectionSummary={versionSummary}
+                                    selectedColumns={
+                                        picker.value !== picker.emptyValue
+                                            ? versionColumns(picker.value, versionNumber(picker.value))
+                                            : undefined
+                                    }
                                     label={
                                         picker.value === picker.emptyValue
                                             ? picker.emptyLabel
-                                            : versionLabel(picker.value, versionNumber(picker.value))
+                                            : versionColumns(picker.value, versionNumber(picker.value)).join(" ")
                                     }
                                     options={[
                                         { id: picker.emptyValue, label: picker.emptyLabel },
-                                        ...versionOptions.map((item) => ({
-                                            id: item.id,
-                                            label: versionLabel(item.id, item.versionNo),
-                                        })),
+                                        ...versionOptions.map((item) => {
+                                            const columns = versionColumns(item.id, item.versionNo);
+                                            return { id: item.id, label: columns.join(" "), columns };
+                                        }),
                                     ]}
                                     search={versions.search}
                                     onSearch={versions.setSearch}

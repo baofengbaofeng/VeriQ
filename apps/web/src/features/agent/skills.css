@@ -4,7 +4,8 @@
     min-width: 0;
     grid-template-columns: minmax(0, 1fr);
 }
-.vq-skills textarea {
+.vq-skills textarea,
+.vq-skill-preview form textarea {
     width: 100%;
     padding: 5px;
     border: 1px solid var(--vq-border, #98a2b3);
@@ -18,6 +19,37 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+}
+.vq-skill-picker-modes,
+.vq-skill-picker-modes label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.vq-skill-picker-modes {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    gap: 24px;
+    flex-wrap: wrap;
+}
+.vq-skill-picker-modes label {
+    cursor: pointer;
+}
+.vq-skill-picker-modes [role="status"] {
+    margin-inline-start: auto;
+    color: var(--vq-muted);
+}
+.vq-skill-picker .vq-data-table-controls {
+    width: 100%;
+}
+.vq-skill-picker .vq-user-search {
+    flex: 1;
+}
+.vq-skill-picker .table-scroll {
+    max-block-size: min(50dvh, 480px);
+    overflow: auto;
 }
 .vq-skills pre {
     white-space: pre-wrap;
@@ -36,6 +68,26 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 12px;
+}
+.vq-agent-preferences .vq-agent-settings {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+.vq-agent-permissions {
+    --vq-permission-width: 32em;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--vq-permission-width)), 1fr));
+    align-items: start;
+    gap: 16px;
+}
+.vq-agent-permissions:lang(zh) {
+    --vq-permission-width: 25em;
+}
+.vq-agent-permissions .vq-skills-line {
+    flex-wrap: nowrap;
+    white-space: nowrap;
 }
 .vq-skills .vq-field :is(input, textarea) {
     width: 100%;
@@ -57,20 +109,20 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
     text-align: center;
     overflow-wrap: anywhere;
     border: 1px dashed #d0d5dd;
     border-radius: 12px;
-    padding: 40px;
+    padding: 16px 20px;
     background: var(--vq-canvas);
     color: #344054;
-    font-size: 14px;
+    font-size: var(--vq-text-size);
+    font-weight: 400;
     line-height: 20px;
     cursor: pointer;
 }
-.vq-skill-drop > strong + span {
-    max-width: min(100%, 290px);
+.vq-skill-drop > :not(input) + * {
+    margin-block-start: 6px;
 }
 [data-theme="dark"] .vq-skill-drop {
     color: #98a2b3;
@@ -88,17 +140,16 @@
 .vq-skill-upload-icon {
     display: grid;
     place-items: center;
-    width: 68px;
-    height: 68px;
+    width: 48px;
+    height: 48px;
     border-radius: 50%;
     background: var(--vq-border);
     color: var(--vq-profile-body);
-    margin-block-end: 8px;
 }
 .vq-skill-drop strong {
     color: #1d2939;
-    font-size: 20px;
-    line-height: 28px;
+    font-size: inherit;
+    font-weight: inherit;
     max-width: 100%;
 }
 .vq-skill-drop strong:not([data-selected]) {
@@ -108,6 +159,140 @@
     color: rgb(255 255 255 / 90%);
 }
 .vq-skill-drop u {
-    color: #465fff;
-    margin-block-start: 8px;
+    color: var(--vq-brand);
+}
+
+.vq-skill-preview-dialog {
+    --vq-dialog-heading-gap: 0px;
+}
+.vq-skill-preview {
+    display: flex;
+    overflow: hidden;
+    min-block-size: 0;
+    gap: 20px;
+}
+.vq-skill-preview > nav,
+.vq-skill-preview > section {
+    min-inline-size: 0;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.vq-skill-preview > nav {
+    flex: 0 0 26%;
+    padding-inline-end: 12px;
+    border-inline-end: 1px solid var(--vq-border);
+}
+.vq-skill-preview > section {
+    flex: 1;
+}
+.vq-skill-preview summary {
+    cursor: pointer;
+    color: var(--vq-muted);
+    padding: 8px 4px;
+}
+.vq-skill-preview summary svg {
+    display: inline-block;
+    vertical-align: middle;
+    margin-inline-end: 6px;
+}
+.vq-skill-preview nav .vq-btn {
+    display: flex;
+    justify-content: flex-start;
+    inline-size: 100%;
+    margin-inline: 0;
+    gap: 8px;
+}
+.vq-skill-preview nav details {
+    padding-inline-start: 12px;
+}
+.vq-skill-preview nav summary {
+    margin-inline-start: -12px;
+}
+.vq-skill-preview nav button span {
+    color: var(--vq-profile-body);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vq-skill-preview nav button svg {
+    flex: none;
+}
+.vq-skill-preview nav .vq-btn[aria-current] {
+    color: var(--vq-brand-dark);
+    background: var(--vq-brand-soft);
+}
+.vq-skill-path {
+    display: block;
+    padding-block-end: 8px;
+    border-block-end: 1px solid var(--vq-border);
+    margin-block-end: 12px;
+}
+.vq-skill-description {
+    color: var(--vq-muted);
+    margin-block-end: 12px;
+}
+.vq-skill-preview > section:has(> .vq-skill-csv) {
+    display: flex;
+    flex-direction: column;
+}
+.vq-skill-preview .vq-skill-csv {
+    min-block-size: 0;
+    overflow: auto;
+}
+.vq-skill-preview .vq-skill-csv.vq-preview-body {
+    flex: 1;
+}
+.vq-skill-preview .vq-skill-csv.table-scroll {
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+}
+.vq-skill-preview .vq-skill-csv > table {
+    border: 0;
+    border-radius: 0;
+}
+.vq-skill-preview .vq-skill-csv thead th {
+    border-block-start: 0;
+}
+.vq-skill-preview .vq-skill-csv thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+}
+.vq-skill-preview .vq-skill-csv :is(th, td) {
+    white-space: pre;
+}
+.vq-skill-preview section > img {
+    display: block;
+    max-inline-size: 100%;
+    max-block-size: calc(100% - 40px);
+    margin: auto;
+    object-fit: contain;
+}
+.vq-skill-preview .vq-monaco {
+    height: 310px;
+    margin: 0;
+}
+.vq-skill-preview form {
+    display: grid;
+    gap: 8px;
+    margin-block: 12px;
+    justify-items: end;
+}
+.vq-skill-preview section > pre {
+    white-space: pre-wrap;
+}
+.vq-skill-preview .vq-agent-md :is(h1, h2, h3, h4, h5, h6) {
+    margin-block: 12px 6px;
+    font-weight: 650;
+}
+.vq-skill-preview .vq-agent-md :is(ul, ol) {
+    padding-inline-start: 20px;
+    margin-block: 6px;
+    list-style: revert;
+}
+.vq-skill-preview .vq-agent-md pre {
+    overflow-x: auto;
+    padding: 12px;
+    background: var(--vq-hover);
+    border-radius: 6px;
 }

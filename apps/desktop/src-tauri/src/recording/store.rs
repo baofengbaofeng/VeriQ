@@ -245,7 +245,7 @@ async fn save(
 ) -> Result<Value> {
     let (id, title) = validate(&draft)?;
     let current: Option<i64> = sqlx::query_scalar(
-        "SELECT revision FROM recording_drafts WHERE owner_key=? AND business_id=? AND deleted=0",
+        "SELECT revision FROM veriq_recording_drafts WHERE owner_key=? AND business_id=? AND deleted=0",
     )
     .bind(owner)
     .bind(id)
@@ -260,12 +260,12 @@ async fn save(
     }
     let revision = current.unwrap_or(0) + 1;
     let result=if let Some(old)=current {
-        sqlx::query("UPDATE recording_drafts SET title=?,title_search=?,body=?,revision=?,updated_by=?,updated_at=CURRENT_TIMESTAMP
+        sqlx::query("UPDATE veriq_recording_drafts SET title=?,title_search=?,body=?,revision=?,updated_by=?,updated_at=CURRENT_TIMESTAMP
             WHERE owner_key=? AND business_id=? AND deleted=0 AND revision=?")
             .bind(title).bind(title.to_lowercase()).bind(draft.to_string()).bind(revision).bind(actor)
             .bind(owner).bind(id).bind(old).execute(db).await
     }else{
-        sqlx::query("INSERT INTO recording_drafts(owner_key,business_id,title,title_search,body,revision,created_by,updated_by)
+        sqlx::query("INSERT INTO veriq_recording_drafts(owner_key,business_id,title,title_search,body,revision,created_by,updated_by)
             VALUES(?,?,?,?,?,?,?,?)")
             .bind(owner).bind(id).bind(title).bind(title.to_lowercase()).bind(draft.to_string()).bind(revision)
             .bind(actor).bind(actor).execute(db).await
@@ -282,7 +282,7 @@ async fn directory(db: &mut SqliteConnection, owner: &str, query: Query) -> Resu
         return Err(DENIED);
     }
     let q = q.trim().to_lowercase();
-    let filter = " FROM recording_drafts WHERE owner_key=? AND deleted=0 AND (instr(title_search,?)>0 OR instr(business_id,?)>0)";
+    let filter = " FROM veriq_recording_drafts WHERE owner_key=? AND deleted=0 AND (instr(title_search,?)>0 OR instr(business_id,?)>0)";
     let total: i64 = sqlx::query_scalar(&format!("SELECT count(*){filter}"))
         .bind(owner)
         .bind(&q)
@@ -338,13 +338,23 @@ pub(super) async fn execute(
                 .await
                 .map_err(|_| IO)?;
         }
-        1 => {}
+        1 | 2 => {}
         _ => return Err(IO),
+    }
+    if version < 2 {
+        sqlx::Executor::execute(
+            &mut *db,
+            include_str!(
+                "../../../../../database/sqlite/recording/migrations/0002_table_prefix/up.sql"
+            ),
+        )
+        .await
+        .map_err(|_| IO)?;
     }
     let response = match action {
         Action::Get { id } if id_valid(&id) => {
             let (body, revision): (String, i64) = sqlx::query_as(
-                "SELECT body,revision FROM recording_drafts
+                "SELECT body,revision FROM veriq_recording_drafts
                 WHERE owner_key=? AND business_id=? AND deleted=0",
             )
             .bind(owner)
@@ -363,13 +373,13 @@ pub(super) async fn execute(
         Action::Page { query } => directory(db, owner, query).await?,
         Action::Import { draft } => save(db, owner, actor, draft, None).await?,
         Action::LegacyHandled { id } if id_valid(&id) => {
-            let handled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM recording_drafts WHERE owner_key=? AND business_id=?
-                UNION ALL SELECT 1 FROM recording_migration_issues WHERE owner_key=? AND business_id=?)")
+            let handled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM veriq_recording_drafts WHERE owner_key=? AND business_id=?
+                UNION ALL SELECT 1 FROM veriq_recording_migration_issues WHERE owner_key=? AND business_id=?)")
                 .bind(owner).bind(&id).bind(owner).bind(&id).fetch_one(&mut *db).await.map_err(|_|IO)?;
             json!(handled)
         }
         Action::LegacyIssue { id } if id_valid(&id) => {
-            sqlx::query("INSERT INTO recording_migration_issues(owner_key,business_id,created_by,updated_by)
+            sqlx::query("INSERT INTO veriq_recording_migration_issues(owner_key,business_id,created_by,updated_by)
                 VALUES(?,?,?,?) ON CONFLICT(owner_key,business_id) DO NOTHING")
                 .bind(owner).bind(id).bind(actor).bind(actor).execute(&mut *db).await.map_err(|_|IO)?;
             Value::Null
@@ -377,7 +387,7 @@ pub(super) async fn execute(
         Action::Migration {} | Action::Complete { version: 1 } => {
             if matches!(action, Action::Complete { .. }) {
                 sqlx::query(
-                    "INSERT INTO recording_migrations(owner_key,version,created_by,updated_by)
+                    "INSERT INTO veriq_recording_migrations(owner_key,version,created_by,updated_by)
                     VALUES(?,1,?,?) ON CONFLICT(owner_key) DO NOTHING",
                 )
                 .bind(owner)
@@ -388,8 +398,8 @@ pub(super) async fn execute(
                 .map_err(|_| IO)?;
             }
             let (version,unreadable):(i64,i64)=sqlx::query_as("SELECT
-                COALESCE((SELECT version FROM recording_migrations WHERE owner_key=? AND deleted=0),0),
-                (SELECT count(*) FROM recording_migration_issues WHERE owner_key=? AND deleted=0)")
+                COALESCE((SELECT version FROM veriq_recording_migrations WHERE owner_key=? AND deleted=0),0),
+                (SELECT count(*) FROM veriq_recording_migration_issues WHERE owner_key=? AND deleted=0)")
                 .bind(owner).bind(owner).fetch_one(&mut *db).await.map_err(|_|IO)?;
             json!({"version":version,"unreadable":unreadable})
         }
@@ -422,24 +432,43 @@ mod tests {
         execute(&Store::default(), d.path(), owner, "editor", request).await
     }
     #[tokio::test]
+    async fn prefix_preserves_v1_draft_and_revision() {
+        let d = root();
+        let doc = draft("Legacy");
+        let id = doc["id"].as_str().unwrap();
+        {
+            let store = Store::default();
+            let mut db = store.open(d.path()).await.unwrap();
+            sqlx::Executor::execute(&mut *db, SCHEMA).await.unwrap();
+            sqlx::query("INSERT INTO recording_drafts(owner_key,business_id,revision,title,title_search,body,created_by,updated_by)
+                VALUES(?,?,7,'Legacy','legacy',?,'editor','editor')")
+                .bind(A).bind(id).bind(doc.to_string()).execute(&mut *db).await.unwrap();
+        }
+        for _ in 0..2 {
+            let response = run(&d, A, json!({"action":"get","id":id})).await.unwrap();
+            assert_eq!(response["draft"], doc);
+            assert_eq!(response["revision"], 7);
+        }
+    }
+    #[tokio::test]
     async fn repeated_checkouts_reuse_a_private_session() {
         let d = root();
         let store = Store::default();
         let mut conn = store.open(d.path()).await.unwrap();
-        sqlx::query("CREATE TEMP TABLE reused(v INTEGER)")
+        sqlx::query("CREATE TEMP TABLE veriq_reused(v INTEGER)")
             .execute(&mut *conn)
             .await
             .unwrap();
         drop(conn);
         let mut next = store.open(d.path()).await.unwrap();
-        sqlx::query("SELECT * FROM reused")
+        sqlx::query("SELECT * FROM veriq_reused")
             .execute(&mut *next)
             .await
             .unwrap();
         let other = Store::default();
         let mut isolated = other.open(d.path()).await.unwrap();
         assert!(
-            sqlx::query("SELECT * FROM reused")
+            sqlx::query("SELECT * FROM veriq_reused")
                 .execute(&mut *isolated)
                 .await
                 .is_err()
@@ -486,7 +515,7 @@ mod tests {
         );
         let mut db = Store::default().open(d.path()).await.unwrap();
         let audit: (i64, String, String) = sqlx::query_as(
-            "SELECT id,created_by,updated_by FROM recording_drafts WHERE owner_key=?",
+            "SELECT id,created_by,updated_by FROM veriq_recording_drafts WHERE owner_key=?",
         )
         .bind(A)
         .fetch_one(&mut *db)

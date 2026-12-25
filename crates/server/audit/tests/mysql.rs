@@ -9,12 +9,12 @@ async fn paired_events_and_rollback() -> Result<(), sqlx::Error> {
     let url = std::env::var("VERIQ_TEST_DATABASE_URL").unwrap();
     assert!(url.ends_with("/veriq_audit_test") || url.ends_with("/veriq_plans_test"));
     let mut db = MySqlConnection::connect(&url).await?;
-    query("CREATE TEMPORARY TABLE audit_events (
+    query("CREATE TEMPORARY TABLE veriq_audit_events (
         id BIGINT PRIMARY KEY AUTO_INCREMENT, workspace_id BIGINT NOT NULL, public_id VARCHAR(45) UNIQUE,
         actor VARCHAR(100), operation VARCHAR(100), target VARCHAR(100), request_key VARCHAR(100)) ENGINE=InnoDB")
         .execute(&mut db)
         .await?;
-    query("CREATE TEMPORARY TABLE outbox (
+    query("CREATE TEMPORARY TABLE veriq_outbox (
         workspace_id BIGINT, event_id BIGINT, topic VARCHAR(100), state VARCHAR(16), next_at DATETIME(6),
         UNIQUE(event_id,topic), CHECK (workspace_id=1)) ENGINE=InnoDB")
         .execute(&mut db)
@@ -36,7 +36,7 @@ async fn paired_events_and_rollback() -> Result<(), sqlx::Error> {
     )
     .await?;
     tx.commit().await?;
-    let count:i64=query_scalar("SELECT COUNT(*) FROM audit_events a JOIN outbox o ON o.event_id=a.id AND o.workspace_id=a.workspace_id
+    let count:i64=query_scalar("SELECT COUNT(*) FROM veriq_audit_events a JOIN veriq_outbox o ON o.event_id=a.id AND o.workspace_id=a.workspace_id
         WHERE o.topic='workspace' AND o.state='PENDING' AND a.actor='7' AND
         ((operation='plan.create' AND target='plan' AND request_key='plan') OR
          (operation='create' AND target='workspace' AND request_key='request') OR
@@ -55,12 +55,12 @@ async fn paired_events_and_rollback() -> Result<(), sqlx::Error> {
         .await
         .is_err()
     );
-    let pending: i64 = query_scalar("SELECT COUNT(*) FROM audit_events")
+    let pending: i64 = query_scalar("SELECT COUNT(*) FROM veriq_audit_events")
         .fetch_one(&mut *tx)
         .await?;
     assert_eq!(pending, 4);
     tx.rollback().await?;
-    let committed: i64 = query_scalar("SELECT COUNT(*) FROM audit_events")
+    let committed: i64 = query_scalar("SELECT COUNT(*) FROM veriq_audit_events")
         .fetch_one(&mut db)
         .await?;
     assert_eq!(committed, 3);

@@ -83,11 +83,15 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     const table = page.getByRole("region", { name: "Resource list" }).getByRole("table");
     await expect(table.getByRole("columnheader")).toHaveText([
         "#",
-        "Name",
         "Key",
+        "Name",
         "Format",
-        "Size",
+        "Fields",
+        "Data size",
+        "References",
+        "Latest version",
         "Status",
+        "Last modified by",
         "Last saved",
         "",
     ]);
@@ -95,15 +99,19 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     const tree = table.getByRole("row", { name: /Tree dataset/ });
     const remote = table.getByRole("row", { name: /Remote dataset/ });
     await expect(flat.getByRole("cell", { name: "Static table", exact: true })).toBeVisible();
-    await expect(flat.getByRole("cell", { name: "1 field · 1 row", exact: true })).toBeVisible();
-    for (const id of ["datasetSize", "status"]) {
+    await expect(flat.getByRole("cell", { name: "1 row", exact: true })).toBeVisible();
+    for (const id of ["datasetFields", "datasetSize", "datasetReferences", "datasetVersion", "status"]) {
         await expect(table.locator(`th[data-column-id="${id}"]`)).toHaveCSS("text-align", "center");
         await expect(flat.locator(`td[data-column-id="${id}"]`)).toHaveCSS("text-align", "center");
     }
     await expect(tree.getByRole("cell", { name: "Static tree", exact: true })).toBeVisible();
-    await expect(tree.getByRole("cell", { name: "1 field · 1 node", exact: true })).toBeVisible();
+    await expect(tree.getByRole("cell", { name: "1 node", exact: true })).toBeVisible();
     await expect(remote.getByRole("cell", { name: "HTTP table", exact: true })).toBeVisible();
-    await expect(remote.getByRole("cell", { name: "1 field · Dynamic", exact: true })).toBeVisible();
+    await expect(remote.getByRole("cell", { name: "Dynamic", exact: true })).toBeVisible();
+    await expect(flat.locator('[data-column-id="datasetFields"]')).toHaveText("1");
+    await expect(flat.locator('[data-column-id="datasetReferences"]')).toHaveText("0");
+    await expect(flat.locator('[data-column-id="datasetVersion"]')).toBeEmpty();
+    await expect(flat.locator('[data-column-id="datasetModifiedBy"]')).not.toBeEmpty();
     await expect(flat.locator("time")).toHaveAttribute("datetime", /T.+Z$/);
     await expect(flat.getByText("Unpublished changes")).toHaveCount(0);
     const nameSize = await table
@@ -116,6 +124,18 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     await expect(flat.getByRole("cell", { name: "Static table", exact: true })).toHaveCSS("font-size", cellSize);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 
+    // A multi-format selection survives the detail round trip and scopes the exported workbook.
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Format", exact: true }).press("ArrowRight");
+    for (const name of ["Static table", "HTTP table"]) {
+        await page.getByRole("menuitemcheckbox", { name, exact: true }).click();
+    }
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(tree).toHaveCount(0);
+    await expect(remote).toBeVisible();
+    await expect(flat).toBeVisible();
+
     // New editor rows enter the summary only after a successful save, and the time element retains the
     // server-provided UTC time for callers to read and compare.
     await flat.getByRole("link", { name: "Manage Flat dataset (FLAT)" }).click();
@@ -126,9 +146,11 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     await expect(adding).toBeHidden();
     const saved = await saveDraft(page);
     await closeResourceEditor(page);
-    await expect(flat.getByRole("cell", { name: "1 field · 2 rows", exact: true })).toBeVisible();
+    await expect(flat.getByRole("cell", { name: "2 rows", exact: true })).toBeVisible();
     await expect(flat.getByRole("cell", { name: /Draft.*Unpublished changes/ })).toBeVisible();
     await expect(flat.locator("time")).toHaveAttribute("datetime", saved.updatedAt);
+    await expect(tree).toHaveCount(0);
+    await expect(remote).toBeVisible();
 
     // Export still uses the visible columns and order of all matching rows; the status hint is exported with
     // the status, and row actions or draft bodies are not mixed into the download.
@@ -137,18 +159,41 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     const download = await downloading;
     try {
         const sheet = await tableDownload(page, download);
-        expect(sheet[0]).toEqual(["Name", "Key", "Format", "Size", "Status", "Last saved"]);
-        expect(sheet.map((row) => row.slice(0, 5))).toContainEqual([
-            "Flat dataset",
+        expect(sheet[0]).toEqual([
+            "Key",
+            "Name",
+            "Format",
+            "Fields",
+            "Data size",
+            "References",
+            "Latest version",
+            "Status",
+            "Last modified by",
+            "Last saved",
+        ]);
+        expect(sheet.map((row) => row.slice(0, 8))).toContainEqual([
             "FLAT",
+            "Flat dataset",
             "Static table",
-            "1 field · 2 rows",
+            "1",
+            "2 rows",
+            "0",
+            "",
             "Draft · Unpublished changes",
         ]);
+        expect(
+            sheet
+                .slice(1)
+                .map((row) => row[0])
+                .sort(),
+        ).toEqual(["FLAT", "REMOTE"]);
         expect(sheet.flat().join("\n")).not.toContain("Actions");
     } finally {
         await download.delete();
     }
+
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(tree).toBeVisible();
 
     // Switch to Chinese in the same viewport, verifying that column names and count semantics switch together,
     // while time still uses the same value as draft reads and is shown in the Shanghai time zone.
@@ -156,16 +201,20 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     const chinese = page.getByRole("region", { name: "资源列表" }).getByRole("table");
     await expect(chinese.getByRole("columnheader")).toHaveText([
         "#",
-        "名称",
         "标识",
+        "名称",
         "格式",
-        "规模",
+        "字段数量",
+        "数据量",
+        "被引用数",
+        "最新版本",
         "状态",
-        "最近保存",
+        "最近修改人",
+        "最近保存时间",
         "",
     ]);
     const savedRow = chinese.getByRole("row", { name: /Flat dataset/ });
-    await expect(savedRow.getByRole("cell", { name: "1 个字段 · 2 行", exact: true })).toBeVisible();
+    await expect(savedRow.getByRole("cell", { name: "2 行", exact: true })).toBeVisible();
     await expect(savedRow.getByRole("cell", { name: /草稿.*有待发布变更/ })).toBeVisible();
     await expect(savedRow.locator("time")).toHaveText(
         new Date(saved.updatedAt).toLocaleString("sv-SE", { timeZone: "Asia/Shanghai" }),

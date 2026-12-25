@@ -7,7 +7,26 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     Headless: ["无头模式", "Headless"],
     Windowed: ["窗口模式", "Windowed"],
     "Browser mode": ["浏览器模式", "Browser mode"],
+    "Browser mode saved": ["浏览器模式已保存", "Browser mode saved"],
+    "Waiting for the device to switch to headless mode": [
+        "正在等待设备切换到无头模式",
+        "Waiting for the device to switch to headless mode",
+    ],
+    "Waiting for the device to switch to windowed mode": [
+        "正在等待设备切换到窗口模式",
+        "Waiting for the device to switch to windowed mode",
+    ],
+    "Applies to new claims. Windowed mode requires a display and full Chromium.": [
+        "仅对新领取的任务生效。窗口模式需要图形环境和完整的 Chromium。",
+        "Applies to new claims. Windowed mode requires a display and full Chromium.",
+    ],
+    "Check runtime connectivity, browser binaries and dependencies": [
+        "请检查运行时连接、浏览器组件和系统依赖",
+        "Check runtime connectivity, browser binaries and dependencies",
+    ],
     "Concurrency quota": ["并发配额", "Concurrency quota"],
+    Refresh: ["刷新", "Refresh"],
+    "Not reported": ["未上报", "Not reported"],
     "Lower quotas let active tasks finish.": [
         "调低配额不会终止正在执行的任务。",
         "Lower quotas let active tasks finish.",
@@ -156,5 +175,4 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
         "十分钟后过期。请通过标准输入传递，不要作为命令行参数。",
         "Expires in ten minutes. Pass through standard input, never a command argument.",
     ],
-    "Dismiss token": ["关闭令牌", "Dismiss token"],
 };

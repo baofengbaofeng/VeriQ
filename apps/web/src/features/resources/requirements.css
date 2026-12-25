@@ -3,83 +3,82 @@
     font-variant-numeric: tabular-nums;
 }
 
-.vq-requirement-source {
+.vq-workspace-dialog.vq-requirement-link-dialog,
+.vq-requirement-link-dialog > form,
+.vq-requirement-link-dialog .vq-requirement-source {
+    display: flex;
+    flex-direction: column;
+}
+
+.vq-requirement-link-dialog > form,
+.vq-requirement-source:has(details[open]) {
+    flex: 1;
+    min-block-size: 0;
+}
+
+.vq-requirement-link-dialog > form {
+    align-items: stretch;
+    margin: 0;
+    gap: 0;
+}
+
+.vq-requirement-link-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 16px;
+}
+
+.vq-requirement-link-fields:has(input[name="sheet"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.6fr);
+}
+
+.vq-requirement-source + .vq-requirement-link-fields {
+    margin-block-start: 16px;
+}
+
+.vq-requirement-link-dialog .vq-workspace-form-actions {
+    margin-block-start: auto;
+}
+
+.vq-requirement-source details[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    flex: 1;
+    min-block-size: 0;
     min-inline-size: 0;
 }
 
 .vq-requirement-source summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    list-style: none;
+    cursor: pointer;
     font-weight: 600;
 }
 
-.vq-requirement-source .vq-monaco.vq-monaco-compact {
-    max-block-size: min(25vh, 16rem);
-    margin-block-start: 8px;
-    border: 1px solid var(--vq-border);
+.vq-requirement-source summary::-webkit-details-marker {
+    display: none;
 }
 
-.vq-requirement-files {
-    min-inline-size: 0;
+.vq-requirement-source summary::after {
+    content: "";
+    border-block: 3px solid transparent;
+    border-inline-start: 6px solid currentColor;
+}
+
+.vq-requirement-source details[open] > summary::after {
+    transform: rotate(90deg);
+}
+
+.vq-requirement-source .vq-monaco-field,
+.vq-requirement-source .vq-monaco {
+    block-size: 100%;
+    min-block-size: 0;
     margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.vq-requirement-filename {
-    display: block;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.vq-requirement-selection {
-    box-sizing: border-box;
-    inline-size: 100%;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-}
-
-.vq-requirement-selection > li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 8px 4px 12px;
-}
-
-.vq-requirement-originals-popover li {
-    padding-block: 3px;
-    white-space: nowrap;
-}
-
-.vq-requirement-selection > li + li {
-    border-block-start: 1px solid var(--vq-border);
-}
-
-.vq-requirement-file-icon {
-    color: var(--vq-muted);
-}
-
-.vq-requirement-count-trigger {
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    padding: 4px 8px;
-    cursor: pointer;
-}
-
-.vq-requirement-originals-popover {
-    z-index: 110;
-    inline-size: max-content;
-    max-inline-size: calc(100vw - 24px);
-    max-block-size: min(60vh, 24rem);
-    overflow: auto;
-    padding: 8px 12px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    color: var(--vq-text);
-    background: var(--vq-surface);
-    box-shadow: var(--vq-overlay-shadow, 0 4px 12px rgb(16 24 40 / 12%));
 }
 
 .vq-requirement-detail {
@@ -140,17 +139,24 @@
 }
 
 .vq-requirement-excerpt {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
     margin: 0;
-    white-space: pre-line;
-    text-wrap: pretty;
-    overflow-wrap: anywhere;
     line-height: 1.6;
 }
 
+.vq-requirement-excerpt-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 15;
+    overflow: hidden;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
 .vq-requirement-excerpt .vq-icon-button {
-    margin-inline-start: 2px;
-    vertical-align: middle;
-    background: transparent;
+    justify-self: end;
 }
 
 .vq-requirement-markdown :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6) {
@@ -193,42 +199,31 @@
 }
 
 .vq-requirement-links {
+    --vq-table-column-min-width: 0px;
     min-inline-size: 0;
 }
 
-/*
- * Keep long case names scrollable in the narrow drawer while the action stays in reach.
- */
-.vq-requirement-links .table-scroll .vq-table-action-column {
+/* Pin the unlink action only when there are rows to act on. */
+.vq-requirement-links .table-scroll:has(tbody .vq-table-action-column) .vq-table-action-column {
     position: sticky;
     inset-inline-end: 0;
     z-index: var(--vq-pinned-cell-layer);
     background: var(--vq-pinned-cell-background);
 }
 
-/* Keep the page size and search together above the actions in the narrow drawer. */
-.vq-requirement-links .vq-data-table-toolbar {
+.vq-requirement-links .table-scroll {
+    container-type: inline-size;
+}
+
+.vq-requirement-links .table-scroll td.vq-table-empty {
+    padding-inline: 0;
+}
+
+.vq-requirement-links .vq-table-empty > :is(span, .vq-spinner) {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    gap: 8px;
-}
-.vq-requirement-links .vq-data-table-controls {
-    display: contents;
-}
-.vq-requirement-links .vq-data-table-size {
-    grid-column: 1 / 3;
-}
-.vq-requirement-links .vq-user-search {
-    grid-column: 3 / -1;
-}
-
-.vq-requirement-links .vq-data-table-size,
-.vq-requirement-links .vq-data-table-controls > .vq-icon-button {
-    flex: none;
-}
-
-.vq-requirement-links .vq-user-search input {
-    text-overflow: ellipsis;
+    position: sticky;
+    inset-inline-start: 0;
+    inline-size: 100cqi;
 }
 
 .vq-requirement-actions {

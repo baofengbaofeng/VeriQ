@@ -10,7 +10,7 @@ import {
     type FieldPath,
     type FieldValues,
 } from "react-hook-form";
-import { Button } from "../../../components/Button";
+import { AddIcon, Button, IconButton } from "../../../components/Button";
 import { FormDialog } from "../../../components/FormDialog";
 import { tx } from "../../../i18n/locale";
 import { OrderedResourceFlow, ResourceFlowCard } from "../OrderedResourceFlow";
@@ -123,6 +123,7 @@ export function StepFieldFlow<Item extends object>({
     const removeIndex = removeId ? ids.indexOf(removeId) : -1;
     const closeEditor = () => setEditor(undefined);
 
+    const openCreate = () => setEditor({ item: create() });
     function move(from: number, to: number) {
         if (!locked && from >= 0 && to >= 0 && to < items.length && from !== to) array.move(from, to);
     }
@@ -142,12 +143,23 @@ export function StepFieldFlow<Item extends object>({
                         {title}
                         {standalone && <span className="vq-suite-count"> · {items.length}</span>}
                     </h3>
-                    {!readOnly && (
-                        <Button disabled={locked} tone="secondary" onClick={() => setEditor({ item: create() })}>
-                            <span aria-hidden="true">＋</span>
-                            {tx("Case step item create")}
-                        </Button>
-                    )}
+                    {!readOnly &&
+                        (standalone ? (
+                            <IconButton
+                                disabled={locked}
+                                tone="ghost"
+                                aria-label={tx("Case step item create")}
+                                tooltip={tx("Case step item create named", { name: title })}
+                                onClick={openCreate}
+                            >
+                                <AddIcon />
+                            </IconButton>
+                        ) : (
+                            <Button disabled={locked} tone="secondary" onClick={openCreate}>
+                                <AddIcon />
+                                {tx("Case step item create")}
+                            </Button>
+                        ))}
                 </div>
                 {hint}
                 <span className="vq-visually-hidden" id={instructions}>

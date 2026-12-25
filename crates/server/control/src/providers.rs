@@ -9,7 +9,7 @@ mod context;
 pub(crate) use context::sanitize;
 mod history;
 mod review;
-mod transport;
+pub(crate) mod transport;
 
 const KEY: Fault = Fault(422, "AI_KEY_REQUIRED");
 const HELD: Fault = Fault(409, "AI_BUDGET_HELD");
@@ -85,8 +85,8 @@ impl Budget {
 }
 async fn budget(db: &mut Db, w: i64, p: i64) -> Result<Budget> {
     let row=query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m') month_key,CAST(COALESCE(SUM(cost_micros),0) AS SIGNED) used_amount,CAST(COALESCE(SUM(IF(cost_micros IS NULL,reserved_micros,0)),0) AS SIGNED) held_amount FROM (
- SELECT cost_micros,reserved_micros FROM workspace_generations WHERE workspace_id=? AND provider_id=? AND budget_month=DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m')
- UNION ALL SELECT cost_micros,reserved_micros FROM assistant_turns WHERE workspace_id=? AND provider_id=? AND budget_month=DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m')
+ SELECT cost_micros,reserved_micros FROM veriq_workspace_generations WHERE workspace_id=? AND provider_id=? AND budget_month=DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m')
+ UNION ALL SELECT cost_micros,reserved_micros FROM veriq_assistant_turns WHERE workspace_id=? AND provider_id=? AND budget_month=DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m')
  ) ledger").bind(w).bind(p)
  .bind(w).bind(p).fetch_one(db).await?;
     Ok(Budget {
@@ -116,7 +116,7 @@ async fn directory(db: &mut Db, w: i64, raw: &str, pid: Option<&str>) -> Result<
         &[("createdAt", "created_at"), ("enabled", "enabled")],
         "id DESC",
     )?;
-    let rows=query(&format!("SELECT id,public_id,settings,revision,enabled FROM workspace_providers WHERE workspace_id=? AND deleted=0 ORDER BY {sort} LIMIT 20"))
+    let rows=query(&format!("SELECT id,public_id,settings,revision,enabled FROM veriq_workspace_providers WHERE workspace_id=? AND deleted=0 ORDER BY {sort} LIMIT 20"))
  .bind(w).fetch_all(&mut *db).await?;
     let mut items = vec![];
     let mut total = 0;
@@ -168,13 +168,13 @@ async fn write(db: &mut Db, r: &Request<'_>, a: &Access, pid: Option<&str>) -> R
     let key = pid.map(str::to_owned).unwrap_or_else(id);
     let (w, u) = (a.w, a.uid);
     let row = if pid.is_some() {
-        Some(query("SELECT id,settings FROM workspace_providers WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE").bind(w).bind(&key).fetch_one(&mut *db).await?)
+        Some(query("SELECT id,settings FROM veriq_workspace_providers WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE").bind(w).bind(&key).fetch_one(&mut *db).await?)
     } else {
         None
     };
     if r.method == "DELETE" {
         checked(r.body.is_empty(), INVALID)?;
-        query("UPDATE workspace_providers SET deleted=1,enabled=0,sealed_key=NULL,revision=revision+1,updated_by=? WHERE workspace_id=? AND public_id=?").bind(u).bind(w).bind(&key).execute(&mut *db).await?;
+        query("UPDATE veriq_workspace_providers SET deleted=1,enabled=0,sealed_key=NULL,revision=revision+1,updated_by=? WHERE workspace_id=? AND public_id=?").bind(u).bind(w).bind(&key).execute(&mut *db).await?;
         audit(db, w, &u.to_string(), "ai.provider_deleted", &key, r.rid).await?;
         return Ok(response(json!({})));
     }
@@ -204,19 +204,19 @@ async fn write(db: &mut Db, r: &Request<'_>, a: &Access, pid: Option<&str>) -> R
         checked(budget(db, w, p).await?.available(&cfg)? >= 0, HELD)?;
         if changed {
             calls::expire(db, w, p).await?;
-            checked(query("SELECT id FROM assistant_turns WHERE workspace_id=? AND provider_id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6) LIMIT 1").bind(w).bind(p).fetch_optional(&mut *db).await?.is_none(),Fault(409,"AI_PROVIDER_BUSY"))?;
-            checked(query("SELECT id FROM workspace_generations WHERE workspace_id=? AND provider_id=? AND state='RUNNING' LIMIT 1").bind(w).bind(p).fetch_optional(&mut *db).await?.is_none(),Fault(409,"AI_PROVIDER_BUSY"))?;
+            checked(query("SELECT id FROM veriq_assistant_turns WHERE workspace_id=? AND provider_id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6) LIMIT 1").bind(w).bind(p).fetch_optional(&mut *db).await?.is_none(),Fault(409,"AI_PROVIDER_BUSY"))?;
+            checked(query("SELECT id FROM veriq_workspace_generations WHERE workspace_id=? AND provider_id=? AND state='RUNNING' LIMIT 1").bind(w).bind(p).fetch_optional(&mut *db).await?.is_none(),Fault(409,"AI_PROVIDER_BUSY"))?;
         }
-        query("UPDATE workspace_providers SET revision=revision+1,enabled=?,settings=?,sealed_key=COALESCE(?,sealed_key),updated_by=? WHERE workspace_id=? AND id=?").bind(req.enabled).bind(cfg).bind(sealed).bind(u).bind(w).bind(p).execute(&mut *db).await?;
+        query("UPDATE veriq_workspace_providers SET revision=revision+1,enabled=?,settings=?,sealed_key=COALESCE(?,sealed_key),updated_by=? WHERE workspace_id=? AND id=?").bind(req.enabled).bind(cfg).bind(sealed).bind(u).bind(w).bind(p).execute(&mut *db).await?;
     } else {
         let count: i64 = query_scalar(
-            "SELECT COUNT(*) FROM workspace_providers WHERE workspace_id=? AND deleted=0",
+            "SELECT COUNT(*) FROM veriq_workspace_providers WHERE workspace_id=? AND deleted=0",
         )
         .bind(w)
         .fetch_one(&mut *db)
         .await?;
         checked(count < 20, Fault(409, "AI_PROVIDER_LIMIT"))?;
-        query("INSERT INTO workspace_providers(workspace_id,public_id,revision,enabled,settings,sealed_key,created_by,updated_by) VALUES(?,?,1,?,?,?,?,?)").bind(w).bind(&key).bind(req.enabled).bind(cfg).bind(sealed.ok_or(KEY)?).bind(u).bind(u).execute(&mut *db).await?;
+        query("INSERT INTO veriq_workspace_providers(workspace_id,public_id,revision,enabled,settings,sealed_key,created_by,updated_by) VALUES(?,?,1,?,?,?,?,?)").bind(w).bind(&key).bind(req.enabled).bind(cfg).bind(sealed.ok_or(KEY)?).bind(u).bind(u).execute(&mut *db).await?;
     }
     audit(db, w, &u.to_string(), "ai.provider_configured", &key, r.rid).await?;
     let dto = directory(db, w, "", Some(&key)).await?;
@@ -263,7 +263,7 @@ pub(super) async fn handle(
         }
         ("POST", "providers", []) | ("PUT" | "DELETE", "providers", [_]) => {
             checked(a.workspace, FORBIDDEN)?;
-            query("SELECT id FROM workspaces WHERE id=? AND deleted=0 FOR UPDATE")
+            query("SELECT id FROM veriq_workspaces WHERE id=? AND deleted=0 FOR UPDATE")
                 .bind(a.w)
                 .fetch_one(&mut *tx)
                 .await?;

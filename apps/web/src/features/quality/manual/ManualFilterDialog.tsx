@@ -115,7 +115,7 @@ export function ManualFilterDialog({
                     />
                 </Field>
                 <FilterDateRange
-                    label={tx("Manual test date range (UTC)")}
+                    label={tx("Manual test date range")}
                     startDate={draft.from}
                     endDate={draft.to}
                     invalid={invalid}

@@ -1,5 +1,5 @@
 /**
- * Mount the message table in a real browser, verifying that the page number and search conditions are handed
+ * Mount the temporary query controls in a real browser, verifying that the page number and search conditions are handed
  * to the backend boundary and the frontend displays only the records from that response.
  */
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { build } from "vite";
 
-test("message tables send page and size and render the backend search result", async () => {
+test("temporary tables send page and size and render the backend search result", async () => {
     const root = fileURLToPath(new URL("../../..", import.meta.url));
     const entry = "virtual:temporary-table-request-test";
     const id = `\0${entry}`;
@@ -30,12 +30,16 @@ test("message tables send page and size and render the backend search result", a
                               "import { WorkspaceProvider, useWorkspace }",
                               'from "/src/features/workspaces/WorkspaceContext.tsx";',
                               'import "/src/app/register-locales.ts";',
-                              'import "/src/app/register-locales.ts";',
-                              'import { Markdown } from "/src/features/agent/conversation/Markdown.tsx";',
+                              'import { useTemporaryTable } from "/src/features/temporary-tables/temporary-table.tsx";',
+                              'import { DataTable } from "/src/components/table-view.tsx";',
+                              'const rows = [{rowId:"local", cells:[{id:"column-0",text:"Local source must not be displayed"}]}];',
                               'const target = document.querySelector("main");',
                               "function Content() { const {select} = useWorkspace();",
                               `useEffect(() => select(${JSON.stringify(workspace)}), [select]);`,
-                              "return createElement(Markdown, null, target.dataset.message); }",
+                              'const {view,busy}=useTemporaryTable(rows, {kind:"MESSAGE_TABLE",rowId:row=>row.rowId});',
+                              'return createElement(DataTable,{label:"Temporary results",searchLabel:"Search",view,busy},',
+                              'view.rows.map(row=>createElement("p",{key:row.rowId},row.cells[0].text))); }',
+
                               "createRoot(target).render(createElement(StrictMode, null,",
                               "createElement(WorkspaceProvider, null, createElement(Content))));",
                           ].join("\n")
@@ -58,6 +62,7 @@ test("message tables send page and size and render the backend search result", a
     try {
         const page = await browser.newPage();
         const requests: URL[] = [];
+        const released: string[] = [];
         await page.route("https://veriq.test/**", async (route) => {
             const request = route.request();
             const url = new URL(request.url());
@@ -72,7 +77,10 @@ test("message tables send page and size and render the backend search result", a
                     },
                 });
             }
-            if (request.method() === "DELETE") return route.fulfill({ status: 204 });
+            if (request.method() === "DELETE") {
+                released.push(url.pathname);
+                return route.fulfill({ status: 204 });
+            }
             requests.push(url);
             const search = url.searchParams.get("q");
             const number = Number(url.searchParams.get("page"));
@@ -108,9 +116,6 @@ test("message tables send page and size and render the backend search result", a
         });
         await page.goto("https://veriq.test/");
         await page.setContent("<main></main>");
-        await page.locator("main").evaluate((target) => {
-            target.dataset.message = "| Name |\n| --- |\n| Local source must not be displayed |";
-        });
         await page.addScriptTag({ content: bundle.code });
         await page.getByText("Server page 1", { exact: true }).waitFor({ timeout: 10000 });
         assert.equal(requests[0]?.searchParams.get("size"), "10");
@@ -124,6 +129,12 @@ test("message tables send page and size and render the backend search result", a
         assert.equal(requests.at(-1)?.searchParams.get("q"), "beyond first page");
         assert.equal(requests.at(-1)?.searchParams.get("page"), "1");
         assert.equal(await page.getByText("Local source must not be displayed", { exact: true }).count(), 0);
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+        assert.deepEqual(released, []);
+        const cleanup = page.waitForRequest((request) => request.method() === "DELETE", { timeout: 3000 });
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+        const closing = await cleanup;
+        assert.equal(new URL(closing.url()).pathname, requests[0]?.pathname);
     } finally {
         await browser.close();
     }

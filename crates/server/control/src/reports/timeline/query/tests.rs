@@ -21,7 +21,7 @@ async fn redacted_samples_match_history_across_page_boundaries() -> anyhow::Resu
     let f = crate::run_query::fixture::Fixture::open().await?;
     let mut tx = f.pool.begin().await?;
     let (run, _, aid) = f.failed(&mut tx).await?;
-    let pk: i64 = query_scalar("SELECT id FROM attempts WHERE public_id=?")
+    let pk: i64 = query_scalar("SELECT id FROM veriq_attempts WHERE public_id=?")
         .bind(&aid)
         .fetch_one(&mut *tx)
         .await?;
@@ -30,7 +30,7 @@ async fn redacted_samples_match_history_across_page_boundaries() -> anyhow::Resu
         while inserted < count {
             inserted += 1;
             query(
-                "INSERT INTO execution_events(workspace_id,attempt_id,sequence_no,payload,digest)
+                "INSERT INTO veriq_execution_events(workspace_id,attempt_id,sequence_no,payload,digest)
             VALUES(?,?,?,JSON_OBJECT('type','LOG','message','sensitive'),UNHEX(SHA2(UUID(),256)))",
             )
             .bind(f.w)
@@ -59,7 +59,7 @@ async fn trace_ids_match_only_the_first_two_authorized_report_candidates() -> an
     let f = crate::run_query::fixture::Fixture::open().await?;
     let mut tx = f.pool.begin().await?;
     let (run, _, aid) = f.failed(&mut tx).await?;
-    let pk: i64 = query_scalar("SELECT id FROM attempts WHERE public_id=?")
+    let pk: i64 = query_scalar("SELECT id FROM veriq_attempts WHERE public_id=?")
         .bind(&aid)
         .fetch_one(&mut *tx)
         .await?;
@@ -74,7 +74,7 @@ async fn trace_ids_match_only_the_first_two_authorized_report_candidates() -> an
         let public = id();
         let hash = hex::encode(digest(&public));
         query(
-            "INSERT INTO execution_events(workspace_id,attempt_id,sequence_no,payload,digest)
+            "INSERT INTO veriq_execution_events(workspace_id,attempt_id,sequence_no,payload,digest)
             VALUES(?,?,?,?,UNHEX(SHA2(UUID(),256)))",
         )
         .bind(f.w)
@@ -83,14 +83,14 @@ async fn trace_ids_match_only_the_first_two_authorized_report_candidates() -> an
         .bind(json!({"type":"ARTIFACT","name":name}))
         .execute(&mut *tx)
         .await?;
-        query("INSERT INTO artifacts(workspace_id,public_id,attempt_id,digest,size_bytes,object_key,deleted)
+        query("INSERT INTO veriq_artifacts(workspace_id,public_id,attempt_id,digest,size_bytes,object_key,deleted)
             VALUES(?,?,?,UNHEX(?),10,UUID(),?)")
             .bind(f.w).bind(&public).bind(pk).bind(&hash).bind(sequence==4).execute(&mut *tx).await?;
         names.push(public);
         hashes.push(hash);
     }
     query(
-        "INSERT INTO completion_receipts(workspace_id,public_id,attempt_id,manifest,digest)
+        "INSERT INTO veriq_completion_receipts(workspace_id,public_id,attempt_id,manifest,digest)
         VALUES(?,UUID(),?,?,UNHEX(SHA2(UUID(),256)))",
     )
     .bind(f.w)
@@ -107,6 +107,7 @@ async fn trace_ids_match_only_the_first_two_authorized_report_candidates() -> an
             .await
             .unwrap();
         assert_eq!(report["total"], 3);
+        assert!(report["items"][0].get("filename").is_none());
         let page_ids: Vec<_> = report["items"]
             .as_array()
             .unwrap()
@@ -119,6 +120,42 @@ async fn trace_ids_match_only_the_first_two_authorized_report_candidates() -> an
             assert_eq!(page_ids, names[..1]);
         }
     }
+    let labeled = super::super::artifacts(&mut tx, f.w, run, None, "includeLabels=true")
+        .await
+        .unwrap();
+    let rows = labeled["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for row in rows {
+        let expected = if row["id"] == names[4] {
+            "screenshot.png"
+        } else {
+            "trace.zip"
+        };
+        assert_eq!(row["filename"], expected);
+    }
+
+    let scoped = super::super::artifacts(&mut tx, f.w, run, Some(pk), "includeLabels=true")
+        .await
+        .unwrap();
+    let files = scoped["items"].as_array().unwrap();
+    assert_eq!(files.len(), rows.len());
+    for item in files {
+        let label = rows.iter().find(|row| row["id"] == item["id"]).unwrap();
+        assert_eq!(item["filename"], label["filename"]);
+        assert!(item.get("caseTitle").is_none());
+    }
+
+    // A missing event must not shift subsequent names onto unrelated files.
+    query("UPDATE veriq_execution_events SET deleted=1 WHERE attempt_id=? AND sequence_no=2")
+        .bind(pk)
+        .execute(&mut *tx)
+        .await?;
+    let unmatched = super::super::artifacts(&mut tx, f.w, run, None, "includeLabels=true")
+        .await
+        .unwrap();
+    let rows = unmatched["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert!(rows.iter().all(|row| row.get("filename").is_none()));
     tx.rollback().await?;
     Ok(())
 }

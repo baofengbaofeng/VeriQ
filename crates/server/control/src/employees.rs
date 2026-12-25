@@ -22,8 +22,8 @@ struct Filter {
 const FIELDS:&str="a.public_id,a.email,COALESCE(NULLIF(p.display_name,''),a.email) AS display_name,
  CAST(IFNULL(p.system_admin,0) AS SIGNED) AS is_admin,CAST(IFNULL(s.disabled,0) AS SIGNED) AS blocked,a.created_at";
 const PEOPLE: &str =
-    " FROM accounts a LEFT JOIN account_profiles p ON p.account_id=a.id AND p.deleted=0
- LEFT JOIN account_security s ON s.account_id=a.id";
+    " FROM veriq_accounts a LEFT JOIN veriq_account_profiles p ON p.account_id=a.id AND p.deleted=0
+ LEFT JOIN veriq_account_security s ON s.account_id=a.id";
 const BASE: &str = " WHERE a.deleted=0 AND a.password_hash<>'SERVICE_DISABLED'";
 
 fn person(row: &MySqlRow) -> Value {
@@ -70,8 +70,8 @@ impl Filter {
         } else {
             q.push(FIELDS).push(",m.role,m.revision,m.deleted");
         }
-        q.push(PEOPLE).push(" LEFT JOIN workspaces w ON w.public_id=").push_bind(self.workspace_id.map(|v|v.to_string()))
-        .push(" AND w.deleted=0 LEFT JOIN memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND (m.deleted=0 OR EXISTS(SELECT 1 FROM membership_suspensions ms WHERE ms.workspace_id=m.workspace_id AND ms.membership_id=m.id AND ms.revision=m.revision AND ms.deleted=0))").push(BASE);
+        q.push(PEOPLE).push(" LEFT JOIN veriq_workspaces w ON w.public_id=").push_bind(self.workspace_id.map(|v|v.to_string()))
+        .push(" AND w.deleted=0 LEFT JOIN veriq_memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND (m.deleted=0 OR EXISTS(SELECT 1 FROM veriq_membership_suspensions ms WHERE ms.workspace_id=m.workspace_id AND ms.membership_id=m.id AND ms.revision=m.revision AND ms.deleted=0))").push(BASE);
         if !self.q.is_empty() {
             q.push(" AND LOCATE(LOWER(")
                 .push_bind(self.q.trim().to_string())
@@ -202,11 +202,11 @@ pub(super) fn validate_name(name: &str) -> Result<()> {
     )
 }
 pub(super) async fn admin(db: &mut Db, uid: i64) -> Result<()> {
-    checked(query("SELECT id FROM account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
+    checked(query("SELECT id FROM veriq_account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
     .bind(uid).fetch_optional(db).await?.is_some(),FORBIDDEN)
 }
-async fn audit_change(db: &mut Db, uid: i64, target: i64, action: &str) -> Result<()> {
-    query("INSERT INTO administration_events(public_id,actor_id,target_id,operation,created_by,updated_by) VALUES(?,?,?,?,?,?)")
+pub(super) async fn audit_change(db: &mut Db, uid: i64, target: i64, action: &str) -> Result<()> {
+    query("INSERT INTO veriq_administration_events(public_id,actor_id,target_id,operation,created_by,updated_by) VALUES(?,?,?,?,?,?)")
     .bind(id()).bind(uid).bind(target).bind(action).bind(uid).bind(uid).execute(db).await?;
     Ok(())
 }
@@ -218,22 +218,22 @@ pub(super) async fn employee(db: &mut Db, target: i64) -> Result<Value> {
     Ok(person(&row))
 }
 async fn create(db: &mut Db, uid: i64, new: Create, hash: String) -> Result<Response> {
-    let pk=query("INSERT INTO accounts(public_id,email,password_hash,created_by,updated_by) VALUES(?,?,?,?,?)")
+    let pk=query("INSERT INTO veriq_accounts(public_id,email,password_hash,created_by,updated_by) VALUES(?,?,?,?,?)")
     .bind(id()).bind(new.email).bind(hash).bind(uid).bind(uid).execute(&mut *db).await?.last_insert_id() as i64;
-    query("INSERT INTO account_profiles(account_id,display_name,system_admin,created_by,updated_by) VALUES(?,?,?,?,?)")
+    query("INSERT INTO veriq_account_profiles(account_id,display_name,system_admin,created_by,updated_by) VALUES(?,?,?,?,?)")
     .bind(pk).bind(new.display_name.trim()).bind(new.system_admin).bind(uid).bind(uid).execute(&mut *db).await?;
     audit_change(db, uid, pk, "user.created").await?;
     Ok((StatusCode::CREATED, Json(employee(db, pk).await?)).into_response())
 }
 async fn ensure_replacement(db: &mut Db, target: i64) -> Result<()> {
-    let held:Vec<i64>=query_scalar("SELECT m.workspace_id FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
-    WHERE m.account_id=? AND m.role='OWNER' AND m.deleted=0 AND w.deleted=0 AND NOT EXISTS (SELECT 1 FROM workspace_archives ar WHERE ar.workspace_id=w.id) ORDER BY w.id FOR UPDATE")
+    let held:Vec<i64>=query_scalar("SELECT m.workspace_id FROM veriq_memberships m JOIN veriq_workspaces w ON w.id=m.workspace_id
+    WHERE m.account_id=? AND m.role='OWNER' AND m.deleted=0 AND w.deleted=0 AND NOT EXISTS (SELECT 1 FROM veriq_workspace_archives ar WHERE ar.workspace_id=w.id) ORDER BY w.id FOR UPDATE")
     .bind(target).fetch_all(&mut *db).await?;
     for workspace in held {
         checked(
             query(
-                "SELECT m.id FROM memberships m JOIN accounts a ON a.id=m.account_id
-        LEFT JOIN account_security s ON s.account_id=a.id
+                "SELECT m.id FROM veriq_memberships m JOIN veriq_accounts a ON a.id=m.account_id
+        LEFT JOIN veriq_account_security s ON s.account_id=a.id
         WHERE m.workspace_id=? AND m.account_id<>? AND m.role='OWNER' AND m.deleted=0
         AND a.deleted=0 AND IFNULL(s.disabled,0)=0 ORDER BY m.id LIMIT 1 FOR SHARE",
             )
@@ -254,37 +254,37 @@ async fn change(db: &mut Db, uid: i64, target: i64, patch: Change) -> Result<Res
     )?;
     if patch.disabled == Some(true) {
         ensure_replacement(db, target).await?;
-        query("UPDATE memberships SET revision=revision+1,updated_by=? WHERE account_id=? AND deleted=0")
+        query("UPDATE veriq_memberships SET revision=revision+1,updated_by=? WHERE account_id=? AND deleted=0")
         .bind(uid).bind(target).execute(&mut *db).await?;
     }
     if let Some(value) = patch.system_admin {
-        query("INSERT INTO account_profiles(account_id,system_admin,created_by,updated_by) VALUES(?,?,?,?)
+        query("INSERT INTO veriq_account_profiles(account_id,system_admin,created_by,updated_by) VALUES(?,?,?,?)
         ON DUPLICATE KEY UPDATE system_admin=?,updated_by=?")
         .bind(target).bind(value).bind(uid).bind(uid).bind(value).bind(uid).execute(&mut *db).await?;
     }
     if let Some(value) = patch.disabled {
-        query("INSERT INTO account_security(account_id,disabled,created_by,updated_by) VALUES(?,?,?,?)
+        query("INSERT INTO veriq_account_security(account_id,disabled,created_by,updated_by) VALUES(?,?,?,?)
         ON DUPLICATE KEY UPDATE disabled=?,updated_by=?")
         .bind(target).bind(value).bind(uid).bind(uid).bind(value).bind(uid).execute(&mut *db).await?;
     }
     // Self-modification is refused and this transaction holds the acting admin's
     // live account and system_admin grant, so at least that administrator remains.
     if patch.disabled == Some(true) || patch.system_admin == Some(false) {
-        query("UPDATE account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,updated_by=? WHERE reset_issuer=?")
+        query("UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,updated_by=? WHERE reset_issuer=?")
         .bind(uid).bind(target).execute(&mut *db).await?;
     }
-    query("UPDATE access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
-    AND email=(SELECT email FROM accounts WHERE id=?)").bind(uid).bind(target).execute(&mut *db).await?;
+    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
+    AND email=(SELECT email FROM veriq_accounts WHERE id=?)").bind(uid).bind(target).execute(&mut *db).await?;
     veriq_identity::invalidate(db, target, uid, true).await?;
     audit_change(db, uid, target, "user.updated").await?;
     Ok(response(employee(db, target).await?))
 }
 async fn issue(db: &mut Db, uid: i64, target: i64, origin: &str) -> Result<Response> {
     let token = secret();
-    query("INSERT INTO account_security(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=account_security.id")
+    query("INSERT INTO veriq_account_security(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=veriq_account_security.id")
     .bind(target).bind(uid).bind(uid).execute(&mut *db).await?;
     let issued = query(
-        "UPDATE account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
+        "UPDATE veriq_account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
     reset_issuer=?,updated_by=? WHERE account_id=? AND disabled=0",
     )
     .bind(digest(&token))
@@ -294,7 +294,7 @@ async fn issue(db: &mut Db, uid: i64, target: i64, origin: &str) -> Result<Respo
     .execute(&mut *db)
     .await?;
     checked(issued.rows_affected() == 1, Fault(409, "USER_DISABLED"))?;
-    let expiry = query_scalar("SELECT reset_expiry FROM account_security WHERE account_id=?")
+    let expiry = query_scalar("SELECT reset_expiry FROM veriq_account_security WHERE account_id=?")
         .bind(target)
         .fetch_one(&mut *db)
         .await?;
@@ -328,7 +328,7 @@ pub(super) async fn handle(r: &Request<'_>, rest: &[&str]) -> Result<Response> {
     }
     let mut tx = r.app.pool.begin().await?;
     // Serialize competing administrator changes on the installation bootstrap row.
-    query("SELECT id FROM accounts ORDER BY id LIMIT 1 FOR UPDATE")
+    query("SELECT id FROM veriq_accounts ORDER BY id LIMIT 1 FOR UPDATE")
         .fetch_one(&mut *tx)
         .await?;
     checked(auth::actor(&mut tx, r).await? == uid, UNAUTH)?;
@@ -337,7 +337,7 @@ pub(super) async fn handle(r: &Request<'_>, rest: &[&str]) -> Result<Response> {
         create(&mut tx, uid, input, hash).await?
     } else {
         let key = Uuid::parse_str(rest.first().ok_or(MISSING)?).map_err(|_| INVALID)?;
-        let target:i64=query_scalar("SELECT id FROM accounts WHERE public_id=? AND deleted=0 AND password_hash<>'SERVICE_DISABLED' FOR UPDATE")
+        let target:i64=query_scalar("SELECT id FROM veriq_accounts WHERE public_id=? AND deleted=0 AND password_hash<>'SERVICE_DISABLED' FOR UPDATE")
         .bind(key.to_string()).fetch_one(&mut *tx).await?;
         checked(uid != target, Fault(409, "SELF_USER_OPERATION_FORBIDDEN"))?;
         match (r.method, &rest[1..]) {
@@ -388,24 +388,24 @@ pub(super) async fn confirm(r: &Request<'_>) -> Result<Response> {
         INVALID,
     )?;
     let token = digest(&input.token);
-    let target:i64=query_scalar("SELECT account_id FROM account_security WHERE reset_hash=? AND disabled=0 AND reset_expiry>UTC_TIMESTAMP(6)")
+    let target:i64=query_scalar("SELECT account_id FROM veriq_account_security WHERE reset_hash=? AND disabled=0 AND reset_expiry>UTC_TIMESTAMP(6)")
     .bind(&token).fetch_optional(&r.app.pool).await?.ok_or(FORBIDDEN)?;
     let password = password_hash(r.app, input.new_password).await?;
     let mut tx = r.app.pool.begin().await?;
-    query("SELECT id FROM accounts WHERE id=? AND deleted=0 FOR UPDATE")
+    query("SELECT id FROM veriq_accounts WHERE id=? AND deleted=0 FOR UPDATE")
         .bind(target)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(FORBIDDEN)?;
-    query("UPDATE access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
-    AND email=(SELECT email FROM accounts WHERE id=?)").bind(target).bind(target).execute(&mut *tx).await?;
-    let row=query("SELECT s.reset_issuer FROM account_security s JOIN accounts a ON s.account_id=a.id
+    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
+    AND email=(SELECT email FROM veriq_accounts WHERE id=?)").bind(target).bind(target).execute(&mut *tx).await?;
+    let row=query("SELECT s.reset_issuer FROM veriq_account_security s JOIN veriq_accounts a ON s.account_id=a.id
     WHERE s.account_id=? AND a.deleted=0 AND s.reset_hash=? AND s.disabled=0 AND s.reset_expiry>UTC_TIMESTAMP(6) FOR UPDATE")
     .bind(target).bind(&token).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
     if let Some(issuer) = row.get::<Option<i64>, _>("reset_issuer") {
         admin(&mut tx, issuer).await?;
     }
-    query("UPDATE accounts SET password_hash=?,updated_by=? WHERE id=?")
+    query("UPDATE veriq_accounts SET password_hash=?,updated_by=? WHERE id=?")
         .bind(password)
         .bind(target)
         .bind(target)
@@ -433,8 +433,8 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
         let pool = r.app.pool.clone();
         r.app.spawn_receipt(async move {
             let _permit = permit;
-            let result=query("INSERT INTO account_security(account_id,mail_requested_at,created_by,updated_by)
-                SELECT a.id,UTC_TIMESTAMP(6),a.id,a.id FROM accounts a WHERE a.email=? AND a.deleted=0 AND a.password_hash<>'SERVICE_DISABLED'
+            let result=query("INSERT INTO veriq_account_security(account_id,mail_requested_at,created_by,updated_by)
+                SELECT a.id,UTC_TIMESTAMP(6),a.id,a.id FROM veriq_accounts a WHERE a.email=? AND a.deleted=0 AND a.password_hash<>'SERVICE_DISABLED'
                 ON DUPLICATE KEY UPDATE mail_requested_at=IF(disabled=0 AND (mail_requested_at IS NULL OR mail_requested_at<UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE)
                     AND (reset_hash IS NULL OR reset_expiry<=UTC_TIMESTAMP(6)),UTC_TIMESTAMP(6),mail_requested_at)")
                 .bind(email).execute(&pool).await;
@@ -447,11 +447,11 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
 }
 
 pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
-    let Some(relay) = veriq_delivery::IdentityRelay::recovery()? else {
+    let Some(relay) = veriq_delivery::IdentityRelay::configured()? else {
         return Ok(false);
     };
     let mut tx = app.pool.begin().await?;
-    let Some(row)=query("SELECT s.account_id,a.email FROM account_security s JOIN accounts a ON a.id=s.account_id
+    let Some(row)=query("SELECT s.account_id,a.email FROM veriq_account_security s JOIN veriq_accounts a ON a.id=s.account_id
         WHERE a.deleted=0 AND s.disabled=0 AND s.mail_requested_at>UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE
         AND (s.mail_processed_at IS NULL OR s.mail_requested_at>s.mail_processed_at)
         AND (s.reset_hash IS NULL OR s.reset_expiry<=UTC_TIMESTAMP(6))
@@ -461,7 +461,7 @@ pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
     let token = secret();
     let hash = digest(&token);
     query(
-        "UPDATE account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
+        "UPDATE veriq_account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
         reset_issuer=NULL,mail_processed_at=UTC_TIMESTAMP(6),updated_by=? WHERE account_id=?",
     )
     .bind(&hash)
@@ -477,7 +477,7 @@ pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
     // invalidate a newer link, or be retried with the same credential.
     let url = format!("{}/reset/confirm#token={token}", app.origin);
     if relay.send(row.get("email"), &url).await.is_err() {
-        query("UPDATE account_security SET reset_hash=NULL,reset_expiry=NULL WHERE account_id=? AND reset_hash=?")
+        query("UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL WHERE account_id=? AND reset_hash=?")
             .bind(target).bind(hash).execute(&app.pool).await?;
     }
     Ok(true)

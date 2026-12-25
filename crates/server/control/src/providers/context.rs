@@ -47,27 +47,25 @@ fn sensitive(field: &str) -> bool {
         || name == "token"
 }
 
+pub(super) const SENSITIVE_MARKERS: &[&str] = &[
+    "bearer ",
+    "basic ",
+    "secretref",
+    "{{secret",
+    "-----begin ",
+    "password=",
+    "token=",
+    "api_key=",
+    "apikey=",
+    "authorization:",
+    "signature=",
+];
+
 pub(crate) fn sanitize(value: &mut Value, secret: &str) {
     match value {
         Value::String(v) => {
             let lower = v.to_ascii_lowercase();
-            if v.contains(secret)
-                || [
-                    "bearer ",
-                    "basic ",
-                    "secretref",
-                    "{{secret",
-                    "-----begin ",
-                    "password=",
-                    "token=",
-                    "api_key=",
-                    "apikey=",
-                    "authorization:",
-                    "signature=",
-                ]
-                .iter()
-                .any(|s| lower.contains(s))
-            {
+            if v.contains(secret) || SENSITIVE_MARKERS.iter().any(|s| lower.contains(s)) {
                 *v = "[WITHHELD]".into();
             }
         }
@@ -96,13 +94,13 @@ fn bounded(v: &Value) -> Result<()> {
 pub(super) async fn report(db: &mut Db, a: &Access, run: &str) -> Result<Value> {
     let w = a.w;
     let pk: i64 = query_scalar(
-        "SELECT id FROM runs WHERE public_id=? AND workspace_id=? AND deleted=0 FOR SHARE",
+        "SELECT id FROM veriq_runs WHERE public_id=? AND workspace_id=? AND deleted=0 FOR SHARE",
     )
     .bind(run)
     .bind(w)
     .fetch_one(&mut *db)
     .await?;
-    let rows=query("SELECT a.id,a.public_id,a.phase,a.outcome,a.evidence,j.public_id job FROM jobs j JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND a.deleted=0 ORDER BY a.id DESC LIMIT 10 FOR SHARE").bind(w).bind(pk).fetch_all(&mut *db).await?;
+    let rows=query("SELECT a.id,a.public_id,a.phase,a.outcome,a.evidence,j.public_id job FROM veriq_jobs j JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND a.deleted=0 ORDER BY a.id DESC LIMIT 10 FOR SHARE").bind(w).bind(pk).fetch_all(&mut *db).await?;
     let mut attempts = vec![];
     for row in rows {
         let aid: String = row.get("public_id");
@@ -112,11 +110,11 @@ pub(super) async fn report(db: &mut Db, a: &Access, run: &str) -> Result<Value> 
     let profile = skills::current(db, w).await?;
     let mut out = json!({"runId":run,"attempts":attempts});
     if a.download && profile["logs"] == true && !evidence::policy::sensitive(db, w).await? {
-        let rows=query("SELECT a.public_id,c.kind,JSON_EXTRACT(s.evidence,'$.records[0 to 4]') records FROM jobs j
-        JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
-        JOIN attempt_evidence_policies p ON p.workspace_id=j.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=0
-        JOIN attempt_sources s ON s.workspace_id=j.workspace_id AND s.attempt_id=a.id AND s.state='READY'
-        JOIN evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id AND c.enabled=1 AND c.deleted=0 AND c.revision=s.connection_revision AND c.kind IN ('LOCAL','SSH','ELK')
+        let rows=query("SELECT a.public_id,c.kind,JSON_EXTRACT(s.evidence,'$.records[0 to 4]') records FROM veriq_jobs j
+        JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
+        JOIN veriq_attempt_evidence_policies p ON p.workspace_id=j.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=0
+        JOIN veriq_attempt_sources s ON s.workspace_id=j.workspace_id AND s.attempt_id=a.id AND s.state='READY'
+        JOIN veriq_evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id AND c.enabled=1 AND c.deleted=0 AND c.revision=s.connection_revision AND c.kind IN ('LOCAL','SSH','ELK')
         WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 ORDER BY a.id DESC,s.id LIMIT 8 FOR SHARE").bind(w).bind(pk).fetch_all(&mut *db).await?;
         let mut logs = vec![];
         for row in rows {
@@ -135,10 +133,10 @@ pub(super) async fn report(db: &mut Db, a: &Access, run: &str) -> Result<Value> 
     Ok(out)
 }
 async fn version(db: &mut Db, w: i64, id: &str) -> Result<(Value, Value)> {
-    let row=query("SELECT r.public_id,r.kind,d.content,d.document_hash FROM resource_versions v
- JOIN authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
- JOIN draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
- JOIN authoring_drafts d ON d.workspace_id=q.workspace_id AND d.id=q.draft_id
+    let row=query("SELECT r.public_id,r.kind,d.content,d.document_hash FROM veriq_resource_versions v
+ JOIN veriq_authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
+ JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
+ JOIN veriq_authoring_drafts d ON d.workspace_id=q.workspace_id AND d.id=q.draft_id
  WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND r.deleted=0 AND r.archived=0 AND d.deleted=0 AND q.deleted=0 FOR SHARE")
  .bind(w).bind(id).fetch_one(db).await?;
     let kind: &str = row.try_get("kind")?;
@@ -200,7 +198,7 @@ impl Input {
         let mut record = json!({});
         if let Some(rid) = self.resource_id {
             let rid = rid.to_string();
-            let row=query("SELECT d.revision,d.content FROM authoring_resources r JOIN authoring_drafts d ON d.resource_id=r.id AND d.workspace_id=r.workspace_id WHERE r.workspace_id=? AND r.public_id=? AND r.archived=0 AND r.kind='CASE' AND r.deleted=0 AND d.deleted=0 ORDER BY d.revision DESC LIMIT 1 FOR SHARE").bind(w).bind(&rid).fetch_one(&mut *db).await?;
+            let row=query("SELECT d.revision,d.content FROM veriq_authoring_resources r JOIN veriq_authoring_drafts d ON d.resource_id=r.id AND d.workspace_id=r.workspace_id WHERE r.workspace_id=? AND r.public_id=? AND r.archived=0 AND r.kind='CASE' AND r.deleted=0 AND d.deleted=0 ORDER BY d.revision DESC LIMIT 1 FOR SHARE").bind(w).bind(&rid).fetch_one(&mut *db).await?;
             let rev: i64 = row.get("revision");
             context["candidate"] = row.try_get("content")?;
             selected

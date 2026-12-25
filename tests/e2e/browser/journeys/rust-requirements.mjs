@@ -93,10 +93,14 @@ try {
     await open(multiKey);
     assert.deepEqual((await (await persisted).json()).source.lines, expected);
     await button(detail, /^(?:关联用例版本|Link case version)$/).click();
-    await page.locator(".vq-requirement-source summary").click();
+    await expect(page.locator(".vq-requirement-source details")).toHaveAttribute("open", "");
     const lines = page.locator(".vq-requirement-source .view-line");
     await expect(lines).toHaveText(
-        expected.map(({ line, text }) => `${line}  ${text}`),
+        expected.map(({ text }) => text),
+        { timeout: 20000 },
+    );
+    await expect(page.locator(".vq-requirement-source .line-numbers")).toHaveText(
+        expected.map(({ line }) => String(line)),
         { timeout: 20000 },
     );
     console.log("PASS React requirement preserves multi-file source positions through reload and link preview");

@@ -103,6 +103,18 @@ assert.equal(detail.ownerId, account.id);
 assert.equal(detail.ownerType, "SERVICE_ACCOUNT");
 assert.equal(detail.trustStatus, "USER_REGISTERED");
 assert.equal(detail.allowCredentialDelivery, false);
+// The device drawer reads both endpoints together while the browser poll may still be in flight.
+for (let i = 0; i < 5; i++) {
+    const [browser, quota, poll] = await Promise.all([
+        call(a, runtime + "/browser", admin),
+        call(b, runtime + "/quota", admin),
+        call(b, runtime + "/browser", admin),
+    ]);
+    assert.deepEqual(poll, browser);
+    assert.equal(quota.quota, state.quota);
+    assert.equal(quota.revision, detail.revision);
+}
+await call(b, runtime + "/quota", viewer, undefined, 403);
 await call(a, "workspaces/" + other + "/devices/" + device.runnerId, admin, undefined, 404);
 const again = await call(a, base + "?id=" + account.id, admin);
 assert.equal(again.items[0].registeredDeviceCount, 1);

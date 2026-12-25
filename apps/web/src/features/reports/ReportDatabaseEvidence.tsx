@@ -1,9 +1,10 @@
-import { useLocalSort } from "../../components/table-sort";
+import { useCollectionPage } from "../../components/collection-page";
+import { pageQueryString } from "../../lib/page-query";
 import type { PlatformComponents } from "@veriq/contracts";
-import { UuidText } from "@veriq/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { DialogActions, Tooltip, UuidText } from "@veriq/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
-import { Button, Select, SelectItem } from "../../components";
+import { Button, Field, Select, SelectItem } from "../../components";
 import { IconButton } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
 import { SourceEditor } from "../../components/SourceEditor";
@@ -11,7 +12,8 @@ import { StatusTag, type StatusTone } from "../../components/StatusTag";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import { ErrorState } from "../../components/ErrorState";
-import { DataTable, Table, TableStateCell, TableViewport } from "../../components/table-view";
+import { TableFilters } from "../../components/TableFilters";
+import { DataTable, Table, TableBody, TableStateCell, TableViewport } from "../../components/table-view";
 import { useAction } from "../../components/ui";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { tx } from "../../i18n/locale";
@@ -37,6 +39,10 @@ export function reportDatabaseAccess(workspace?: Workspace | null): ReportDataba
     };
 }
 
+function planLabel(plan: Plan) {
+    return [plan.connectionName, plan.attemptId, plan.object].filter(Boolean).join(" ");
+}
+
 function planId(plan: Plan) {
     return JSON.stringify([plan.attemptId, plan.connectionId, plan.connectionRevision, plan.object]);
 }
@@ -46,6 +52,13 @@ const outcomes = {
     INCONSISTENT: "Expected value differs",
     UNVERIFIABLE: "Insufficient database evidence",
     OBSERVATION: "Database observation",
+} as const;
+
+const compactOutcomes = {
+    SUPPORTED: "Evidence confirmed",
+    INCONSISTENT: "Evidence mismatch",
+    UNVERIFIABLE: "Evidence insufficient",
+    OBSERVATION: "Evidence observed",
 } as const;
 
 const outcomeTones = {
@@ -70,6 +83,9 @@ export function ReportDatabaseEvidence({
     const scope = useRequestLifetime(signal)?.signal;
     const client = useQueryClient();
     const action = useAction();
+    const [objects, setObjects] = useState<string[]>([]);
+    const [results, setResults] = useState<string[]>([]);
+    const [verificationOpen, setVerificationOpen] = useState(false);
     const [choice, setChoice] = useState("");
     const [rule, setRule] = useState("");
     const replay = useRef<{ selection: string; requestId: string }>();
@@ -79,25 +95,38 @@ export function ReportDatabaseEvidence({
     const path =
         `/workspaces/${encodeURIComponent(access.workspaceId)}` +
         `/runs/${encodeURIComponent(runId)}/database-evidence`;
-    const evidence = useQuery({
-        queryKey: ["workspace", path, attemptId ?? ""],
+    const evidence = useCollectionPage<Schemas["DatabaseEvidencePage"]>({
+        sorting: {
+            table: "databaseEvidence",
+            fields: { createdAt: tx("Evidence time"), outcome: tx("Verification result") },
+        },
+        queryKey: ["workspace", path, attemptId ?? "", objects, results],
+        // Keep the filter menu mounted between selections, without showing stale snapshots.
+        placeholderData: (previous, query) =>
+            previous && query?.queryKey[1] === path && query.queryKey[2] === (attemptId ?? "")
+                ? { ...previous, items: [] }
+                : undefined,
         gcTime: 0,
         enabled: !!scope,
-        queryFn: ({ signal: current }) =>
+        queryFn: ({ pageParam, signal: current }) =>
             request<Schemas["DatabaseEvidencePage"]>(
-                path + "?includeObservedAt=true" + (attemptId ? `&attemptId=${encodeURIComponent(attemptId)}` : ""),
+                path +
+                    pageQueryString({
+                        ...pageParam,
+                        includeObservedAt: true,
+                        includeLabels: true,
+                        attemptId,
+                        objects: objects.join(","),
+                        outcomes: results.join(","),
+                    }),
                 "GET",
                 undefined,
                 scope ? AbortSignal.any([scope, current]) : current,
             ),
     });
-    const local = useLocalSort("databaseEvidence", evidence.data?.items ?? [], {
-        createdAt: (item) => Date.parse(item.observedAt ?? item.createdAt),
-        outcome: (item) => item.outcome,
-    });
     if (evidence.error) return <ErrorState error={evidence.error} retry={() => void evidence.refetch()} />;
-    if (!scope || !evidence.isSuccess || !evidence.isFetchedAfterMount) return null;
-    const { plans, items } = evidence.data;
+    if (!scope || !evidence.isSuccess || (!evidence.isFetchedAfterMount && !evidence.isPlaceholderData)) return null;
+    const { plans, items, objectOptions = [] } = evidence.data;
     const snapshot = items.find((item) => item.snapshotId === snapshotId);
     const selected = plans.find((plan) => planId(plan) === choice);
     const valid =
@@ -105,7 +134,20 @@ export function ReportDatabaseEvidence({
         (rule === "observe"
             ? selected.allowExploration
             : selected.rules.includes(rule.slice(5)) && rule.startsWith("rule:"));
-    if (attemptId && !items.length && !(access.canVerify && plans.length)) return null;
+    if (
+        attemptId &&
+        !evidence.isPlaceholderData &&
+        !evidence.data.total &&
+        !objects.length &&
+        !results.length &&
+        !(access.canVerify && plans.length)
+    )
+        return null;
+    function closeVerification() {
+        setVerificationOpen(false);
+        setChoice("");
+        setRule("");
+    }
     function verify(trigger: HTMLElement) {
         if (!scope || scope.aborted || !access.canVerify || !selected || !valid || action.busy) return;
         const selection = JSON.stringify([path, choice, rule]);
@@ -138,83 +180,79 @@ export function ReportDatabaseEvidence({
                     throw error;
                 }
                 replay.current = undefined;
+                evidence.view.setPage(1);
                 await client.invalidateQueries({ queryKey: ["workspace", path] });
-                complete(tx(outcomes[saved.outcome]));
+                complete(tx(outcomes[saved.outcome]), closeVerification);
             },
             { signal: scope, waitingFrom: trigger, dismissible: false },
         );
     }
-    const controls = access.canVerify && plans.length > 0 && (
-        <>
-            <span className="vq-visually-hidden" id={`${hintId}-target`}>
-                {tx("Choose an attempt, connection and approved object.")}
-            </span>
-            <Select
-                aria-label={tx("Verification target")}
-                aria-describedby={`${hintId}-target`}
-                value={choice}
-                placeholder={tx("Verification target")}
-                appearance="default-dropdown"
-                escapeClosesSelectOnly
-                onValueChange={(value) => {
-                    setChoice(value);
-                    setRule("");
-                }}
-            >
-                {plans.map((plan) => (
-                    <SelectItem key={planId(plan)} value={planId(plan)}>
-                        {plan.object} · <UuidText>{plan.connectionId}</UuidText> · <UuidText>{plan.attemptId}</UuidText>
-                    </SelectItem>
-                ))}
-            </Select>
-            <span className="vq-visually-hidden" id={`${hintId}-rule`}>
-                {tx("Choose a named check or an approved observation.")}
-            </span>
-            <Select
-                aria-label={tx("Verification rule")}
-                aria-describedby={`${hintId}-rule`}
-                value={rule}
-                placeholder={tx("Verification rule")}
-                appearance="default-dropdown"
-                escapeClosesSelectOnly
-                disabled={!selected}
-                onValueChange={setRule}
-            >
-                {selected?.rules.map((name) => (
-                    <SelectItem value={`rule:${name}`} key={name}>
-                        {name}
-                    </SelectItem>
-                ))}
-                {selected?.allowExploration && <SelectItem value="observe">{tx("Database observation")}</SelectItem>}
-            </Select>
-            <Button disabled={!valid || action.busy} onClick={(event) => verify(event.currentTarget)}>
-                {tx("Verify database state")}
-            </Button>
-        </>
+    const filters = (
+        <TableFilters
+            filters={[
+                {
+                    label: tx("Evidence object"),
+                    multiple: true,
+                    choices: objectOptions.map((name) => [name, name] as const),
+                    value: objects,
+                    onChange: setObjects,
+                },
+                {
+                    label: tx("Verification result"),
+                    multiple: true,
+                    choices: Object.entries(outcomes).map(([code, label]) => [code, tx(label)] as const),
+                    value: results,
+                    onChange: setResults,
+                },
+            ]}
+            onReset={() => {
+                setObjects([]);
+                setResults([]);
+            }}
+        />
+    );
+    const canVerify = access.canVerify && plans.length > 0;
+    const verifyAction = canVerify && (
+        <Button onClick={() => setVerificationOpen(true)}>{tx("Verify database state")}</Button>
     );
     return (
         <section aria-label={title} className="report-database-evidence">
-            <DataTable label={title} actions={controls}>
+            {attemptId && canVerify && (
+                <div className="report-database-heading">
+                    <strong>{title}</strong>
+                    {verifyAction}
+                </div>
+            )}
+            <DataTable
+                label={title}
+                view={{ ...evidence.view, rows: items }}
+                compactControls={!!attemptId}
+                beforeDownload={filters}
+                busy={evidence.isFetching}
+                actions={!attemptId && verifyAction}
+            >
                 <TableViewport>
                     <Table aria-label={title} appearance="standard">
                         <thead>
                             <tr>
-                                {local.header("createdAt", tx("Evidence time"))}
+                                <th scope="col">{tx("Evidence time")}</th>
+                                <th scope="col" className="report-database-result">
+                                    {tx("Verification result")}
+                                </th>
                                 <th>{tx("Attempt ID")}</th>
-                                <th>{tx("Connection ID")}</th>
+                                <th>{tx("Connection name")}</th>
                                 <th>{tx("Evidence object")}</th>
                                 <th>{tx("Verification rule")}</th>
-                                {local.header("outcome", tx("Database result"))}
                                 <TableActionHeader />
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody columns={7} loading={evidence.isPlaceholderData}>
                             {!items.length && (
                                 <tr>
                                     <TableStateCell colSpan={7}>{tx("No database evidence recorded.")}</TableStateCell>
                                 </tr>
                             )}
-                            {local.ordered.map((item) => (
+                            {items.map((item) => (
                                 <tr key={item.snapshotId}>
                                     <td className="vq-table-timestamp">
                                         <time dateTime={item.observedAt ?? item.createdAt}>
@@ -223,38 +261,139 @@ export function ReportDatabaseEvidence({
                                         {!item.observedAt && <> · {tx("Request time")}</>}
                                     </td>
                                     <td>
+                                        <StatusTag tone={outcomeTones[item.outcome]}>
+                                            {tx((attemptId ? compactOutcomes : outcomes)[item.outcome])}
+                                        </StatusTag>
+                                    </td>
+                                    <td>
                                         <UuidText>{item.attemptId}</UuidText>
                                     </td>
                                     <td>
-                                        <UuidText>{item.connectionId}</UuidText> · v{item.connectionRevision}
+                                        <Tooltip
+                                            focusable
+                                            content={`${item.connectionId} · v${item.connectionRevision}`}
+                                            disableHoverableContent
+                                        >
+                                            <span>{item.connectionName}</span>
+                                        </Tooltip>
                                     </td>
                                     <td>{item.object}</td>
                                     <td>{item.rule ?? "—"}</td>
-                                    <td>
-                                        <StatusTag tone={outcomeTones[item.outcome]}>
-                                            {tx(outcomes[item.outcome])}
-                                        </StatusTag>
-                                    </td>
                                     <TableActionCell>
                                         <RowActions>
-                                            <IconButton
-                                                aria-label={tx("View")}
-                                                tooltip={tx("View")}
-                                                onClick={() => setSnapshotId(item.snapshotId)}
+                                            <Tooltip
+                                                content={
+                                                    <span className="report-evidence-action-tooltip">{tx("View")}</span>
+                                                }
+                                                disableHoverableContent
                                             >
-                                                <svg width="16" height="16" aria-hidden="true">
-                                                    <use href={`${icons}#view`} />
-                                                </svg>
-                                            </IconButton>
+                                                <IconButton
+                                                    aria-label={tx("View")}
+                                                    onClick={() => setSnapshotId(item.snapshotId)}
+                                                >
+                                                    <svg width="16" height="16" aria-hidden="true">
+                                                        <use href={`${icons}#view`} />
+                                                    </svg>
+                                                </IconButton>
+                                            </Tooltip>
                                         </RowActions>
                                     </TableActionCell>
                                 </tr>
                             ))}
-                        </tbody>
+                        </TableBody>
                     </Table>
                 </TableViewport>
             </DataTable>
             <FormDialog
+                open={canVerify && verificationOpen}
+                onOpenChange={(open) => !open && closeVerification()}
+                title={tx("Verify database state")}
+                description={tx("Select a target and a rule to record a new evidence snapshot.")}
+                size="large"
+                busy={action.busy}
+            >
+                <form
+                    className="report-database-verification"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        verify((event.nativeEvent as SubmitEvent).submitter ?? event.currentTarget);
+                    }}
+                >
+                    <Field
+                        required
+                        label={tx("Verification target")}
+                        htmlFor={`${hintId}-target`}
+                        hint={tx("Each target lists the connection name, attempt ID and table name.")}
+                    >
+                        <Select
+                            aria-label={tx("Verification target")}
+                            id={`${hintId}-target`}
+                            columnHeaders={[tx("Connection name"), tx("Attempt ID"), tx("Object")]}
+                            selectedColumns={
+                                selected && [selected.connectionName ?? "", selected.object, selected.attemptId]
+                            }
+                            required
+                            value={selected ? choice : ""}
+                            placeholder={tx("Verification target")}
+                            appearance="default-dropdown"
+                            escapeClosesSelectOnly
+                            onValueChange={(value) => {
+                                setChoice(value);
+                                setRule("");
+                            }}
+                        >
+                            {plans.map((plan) => (
+                                <SelectItem key={planId(plan)} value={planId(plan)} tooltip={planLabel(plan)}>
+                                    <span data-option-fields="">
+                                        <span>{plan.connectionName}</span>
+                                        <span>
+                                            <UuidText withTooltip={false}>{plan.attemptId}</UuidText>
+                                        </span>
+                                        <span>{plan.object}</span>
+                                    </span>
+                                </SelectItem>
+                            ))}
+                        </Select>
+                    </Field>
+                    <Field
+                        required
+                        label={tx("Verification rule")}
+                        htmlFor={`${hintId}-rule`}
+                        hint={tx("Choose a named check or an approved observation.")}
+                    >
+                        <Select
+                            aria-label={tx("Verification rule")}
+                            id={`${hintId}-rule`}
+                            required
+                            value={valid ? rule : ""}
+                            placeholder={tx("Verification rule")}
+                            appearance="default-dropdown"
+                            escapeClosesSelectOnly
+                            disabled={!selected}
+                            onValueChange={setRule}
+                        >
+                            {selected?.rules.map((name) => (
+                                <SelectItem value={`rule:${name}`} key={name}>
+                                    {name}
+                                </SelectItem>
+                            ))}
+                            {selected?.allowExploration && (
+                                <SelectItem value="observe">{tx("Database observation")}</SelectItem>
+                            )}
+                        </Select>
+                    </Field>
+                    <DialogActions>
+                        <Button tone="secondary" disabled={action.busy} onClick={closeVerification}>
+                            {tx("Cancel")}
+                        </Button>
+                        <Button type="submit" disabled={!valid || action.busy}>
+                            {tx("Execute")}
+                        </Button>
+                    </DialogActions>
+                </form>
+            </FormDialog>
+            <FormDialog
+                className="report-evidence-preview report-evidence-document-preview"
                 open={!!snapshot}
                 onOpenChange={(open) => {
                     if (!open) setSnapshotId(null);
@@ -271,18 +410,18 @@ export function ReportDatabaseEvidence({
                 size="wide"
             >
                 {snapshot && (
-                    <div className="report-database-snapshot">
+                    <div className="report-preview-body">
                         {snapshot.truncated && <p>{tx("The recorded result was truncated.")}</p>}
                         {snapshot.rows.length ? (
                             <SourceEditor
-                                label="Evidence rows"
+                                label={tx("Evidence rows")}
                                 language="json"
                                 value={JSON.stringify(snapshot.rows, null, 2)}
                                 readOnly
                                 automaticTabNavigation
                             />
                         ) : (
-                            <p>{tx("No matching evidence rows.")}</p>
+                            <p className="report-preview-unsupported">{tx("No matching evidence rows.")}</p>
                         )}
                     </div>
                 )}

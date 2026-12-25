@@ -85,7 +85,7 @@ pub async fn requirement_source(
     let id = source.map(|v| v.to_string());
     let row = sqlx::query(
         "SELECT s.public_id,s.filename,s.content,s.position_index,JSON_EXTRACT(v.body,'$.sources') AS manifest
-         FROM requirement_sources s JOIN asset_versions v ON v.id=s.version_id AND v.workspace_id=s.workspace_id
+         FROM veriq_requirement_sources s JOIN veriq_asset_versions v ON v.id=s.version_id AND v.workspace_id=s.workspace_id
          WHERE s.workspace_id=? AND v.public_id=? AND v.kind='REQUIREMENT' AND v.deleted=0 AND s.deleted=0
          AND (? IS NULL OR s.public_id=?) ORDER BY s.position_index LIMIT 1",
     )
@@ -115,7 +115,7 @@ impl Context<'_> {
             files,
         } = prepared.request;
         let old: Option<Value> = sqlx::query_scalar(
-            "SELECT body FROM asset_versions WHERE workspace_id=?
+            "SELECT body FROM veriq_asset_versions WHERE workspace_id=?
             AND asset_key=? AND kind='REQUIREMENT' AND revision=?",
         )
         .bind(self.workspace)
@@ -148,7 +148,7 @@ impl Context<'_> {
             })
             .await?;
         for (index, data) in bytes.into_iter().enumerate() {
-            sqlx::query("INSERT INTO requirement_sources
+            sqlx::query("INSERT INTO veriq_requirement_sources
                 (workspace_id,public_id,version_id,position_index,filename,content,created_by,updated_by)
                 VALUES (?,?,?,?,?,?,?,?)")
                 .bind(self.workspace).bind(sources[index]["id"].as_str().ok_or(INVALID)?).bind(version)
@@ -178,9 +178,9 @@ impl Context<'_> {
     }
     async fn defect_attachment(&mut self, request: Owned) -> Result<(String, Vec<u8>)> {
         let query =
-            "SELECT s.filename,s.content,r.content_hash FROM defect_attachments s JOIN defects d
+            "SELECT s.filename,s.content,r.content_hash FROM veriq_defect_attachments s JOIN veriq_defects d
              ON d.workspace_id=s.workspace_id AND s.defect_id=d.id
-             LEFT JOIN source_receipts r ON r.workspace_id=s.workspace_id AND r.attachment_id=s.id
+             LEFT JOIN veriq_source_receipts r ON r.workspace_id=s.workspace_id AND r.attachment_id=s.id
              WHERE s.workspace_id=? AND s.public_id=? AND d.public_id=? AND s.deleted=0 AND d.deleted=0";
         let (name, bytes, expected): (String, Vec<u8>, Option<Vec<u8>>) = sqlx::query_as(query)
             .bind(self.workspace)
@@ -192,7 +192,7 @@ impl Context<'_> {
             // Receipts bind captured external evidence to the attachment.
             // Ordinary uploaded attachments only require the download grant.
             if sqlx::query(
-                "SELECT id FROM effective_memberships WHERE workspace_id=? AND account_id=?
+                "SELECT id FROM veriq_effective_memberships WHERE workspace_id=? AND account_id=?
                  AND JSON_CONTAINS(permissions,JSON_QUOTE('view_database_evidence')) FOR SHARE",
             )
             .bind(self.workspace)
@@ -218,7 +218,7 @@ impl Context<'_> {
 
     async fn requirement_body(&mut self, id: Uuid) -> Result<(i64, String, i64, Value)> {
         Ok(sqlx::query_as(
-            "SELECT id,asset_key,revision,body FROM asset_versions
+            "SELECT id,asset_key,revision,body FROM veriq_asset_versions
             WHERE workspace_id=? AND public_id=? AND deleted=0 AND kind='REQUIREMENT'",
         )
         .bind(self.workspace)
@@ -236,7 +236,7 @@ impl Context<'_> {
         // Re-linking after removal allocates a new ID, fencing delayed unlink requests.
         let id = Uuid::new_v4().to_string();
         sqlx::query(
-            "INSERT INTO case_links
+            "INSERT INTO veriq_case_links
             (workspace_id,public_id,version_id,publication_id,anchor,created_by,updated_by)
             VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE public_id=IF(deleted=1,?,public_id),
             updated_by=IF(deleted=1,?,updated_by),deleted=0",
@@ -253,7 +253,7 @@ impl Context<'_> {
         .execute(&mut *self.tx)
         .await?;
         let current: String = sqlx::query_scalar(
-            "SELECT public_id FROM case_links WHERE workspace_id=?
+            "SELECT public_id FROM veriq_case_links WHERE workspace_id=?
             AND version_id=? AND publication_id=? AND anchor=? FOR SHARE",
         )
         .bind(self.workspace)
@@ -268,7 +268,7 @@ impl Context<'_> {
     pub(super) async fn unlink(&mut self, request: Owned) -> Result<Value> {
         let (version, ..) = self.requirement_body(request.parent_id).await?;
         let update = sqlx::query(
-            "UPDATE case_links SET deleted=1,updated_by=?
+            "UPDATE veriq_case_links SET deleted=1,updated_by=?
             WHERE workspace_id=? AND public_id=? AND version_id=? AND deleted=0",
         )
         .bind(self.actor)
@@ -300,8 +300,8 @@ impl Context<'_> {
         let links=sqlx::query("SELECT l.public_id,l.anchor,v.id AS cited,v.public_id AS source_id,
             JSON_EXTRACT(v.body,CONCAT('$.anchors.',JSON_QUOTE(l.anchor))) AS original,
             p.public_id AS publication,p.id AS pid
-            FROM case_links l JOIN asset_versions v ON v.workspace_id=l.workspace_id AND v.id=l.version_id
-            JOIN publications p ON p.workspace_id=l.workspace_id AND p.id=l.publication_id
+            FROM veriq_case_links l JOIN veriq_asset_versions v ON v.workspace_id=l.workspace_id AND v.id=l.version_id
+            JOIN veriq_publications p ON p.workspace_id=l.workspace_id AND p.id=l.publication_id
             WHERE l.workspace_id=? AND v.asset_key=? AND v.revision<=? AND l.deleted=0 AND p.deleted=0
             ORDER BY v.revision DESC,l.id LIMIT ? OFFSET ?")
             .bind(self.workspace).bind(key).bind(revision).bind(request.size+1).bind(offset)
@@ -340,16 +340,16 @@ impl Context<'_> {
     async fn history(&mut self, pid: i64, size: i64, history: i64) -> Result<(Value, Value)> {
         let executions:Vec<Value>=sqlx::query_scalar("SELECT JSON_OBJECT('attemptId',a.public_id,
                 'outcome',a.outcome,'evidence',a.evidence,'artifactId',f.public_id,'defectId',d.public_id)
-                FROM jobs j JOIN attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id
-                LEFT JOIN artifacts f ON f.attempt_id=a.id AND f.deleted=0
-                LEFT JOIN defects d ON d.attempt_id=a.id AND d.deleted=0
+                FROM veriq_jobs j JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id
+                LEFT JOIN veriq_artifacts f ON f.attempt_id=a.id AND f.deleted=0
+                LEFT JOIN veriq_defects d ON d.attempt_id=a.id AND d.deleted=0
                 WHERE j.workspace_id=? AND j.publication_id=? AND j.debug=0 ORDER BY a.id,f.id,d.id LIMIT ? OFFSET ?")
                 .bind(self.workspace).bind(pid).bind(size).bind(history)
                 .fetch_all(&mut *self.tx).await?;
         let manual: Vec<Value> = sqlx::query_scalar(
                 "SELECT JSON_OBJECT('manualId',m.public_id,
                 'outcome',m.outcome,'defectId',d.public_id)
-                FROM manual_tests m LEFT JOIN defects d ON d.manual_id=m.id AND d.deleted=0
+                FROM veriq_manual_tests m LEFT JOIN veriq_defects d ON d.manual_id=m.id AND d.deleted=0
                 WHERE m.workspace_id=? AND m.publication_id=? AND m.deleted=0 ORDER BY m.id,d.id LIMIT ? OFFSET ?",
             )
             .bind(self.workspace)

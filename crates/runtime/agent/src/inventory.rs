@@ -90,9 +90,10 @@ async fn node() -> Option<String> {
 
 pub async fn inspect(db: &Journal, supervisor: &Path) -> Result<Value> {
     // While this process owns the profile another offline executor cannot add a run.
-    let history: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM offline_queue WHERE deleted=0")
-        .fetch_one(&db.1)
-        .await?;
+    let history: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM veriq_offline_queue WHERE deleted=0")
+            .fetch_one(&db.1)
+            .await?;
     let (shell, headed) = binaries();
     let node = node().await;
     let display = !cfg!(target_os = "linux")

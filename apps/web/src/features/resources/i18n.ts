@@ -8,6 +8,11 @@ import i18next, { type i18n } from "i18next";
 import { initReactI18next } from "react-i18next";
 import { initialLanguage } from "../../i18n/locales/preference";
 const zh = {
+    stepAction: {
+        elementValue: "元素值",
+        singleOption: "单个选项",
+        multipleOptions: "多个选项",
+    },
     kinds: {
         CASE: "用例",
         ELEMENT_CATALOG: "元素目录",
@@ -49,6 +54,33 @@ const zh = {
     columnKind: "类型",
     columnStatus: "状态",
     catalogList: { elements: "元素数量", references: "引用数量", modifiedBy: "最近修改人", lastSaved: "最近保存时间" },
+    assertionList: {
+        count: "断言数量",
+        parameters: "参数数量",
+        types: "断言类型",
+        severity: "严重性",
+        type: {
+            ui: "页面元素",
+            url: "页面地址",
+            request: "网络请求",
+            httpStatus: "HTTP 状态码",
+            requestField: "请求字段",
+            responseField: "响应字段",
+            responseSchema: "响应结构",
+            eventually: "轮询检查",
+            duration: "请求耗时",
+            requestCount: "请求次数",
+            template: "模板引用",
+        },
+        level: { BLOCK: "阻断", CONTINUE_FAIL: "失败后继续", WARN: "警告" },
+    },
+    fixtureList: {
+        lifetime: "有效期",
+        inputs: "输入参数数",
+        outputs: "输出参数数",
+        references: "被引用数",
+        latestVersion: "最新版本",
+    },
     manageResource: "管理",
     manageResourceLabel: "管理 {{name}}（{{key}}）",
     orderedList: { unpublishedChanges: "是否有未发布修改", yes: "是", no: "否" },
@@ -60,8 +92,8 @@ const zh = {
     },
     datasetList: {
         format: "格式",
-        size: "规模",
-        lastSaved: "最近保存",
+        fields: "字段数量",
+        size: "数据量",
         pending: "有待发布变更",
         dynamic: "动态",
         formats: {
@@ -70,8 +102,6 @@ const zh = {
             HTTP_TABLE: "HTTP 表",
             HTTP_TREE: "HTTP 树",
         },
-        fields_one: "{{number}} 个字段",
-        fields_other: "{{number}} 个字段",
         rows_one: "{{number}} 行",
         rows_other: "{{number}} 行",
         nodes_one: "{{number}} 个节点",
@@ -158,6 +188,11 @@ const zh = {
     language: "语言",
 };
 const en: typeof zh = {
+    stepAction: {
+        elementValue: "Element value",
+        singleOption: "Single option",
+        multipleOptions: "Multiple options",
+    },
     kinds: {
         CASE: "Case",
         ELEMENT_CATALOG: "Element catalog",
@@ -199,6 +234,33 @@ const en: typeof zh = {
     renameHint: "Updates the display name and keeps the resource key.",
     columnKind: "Kind",
     columnStatus: "Status",
+    assertionList: {
+        count: "Assertions",
+        parameters: "Parameters",
+        types: "Assertion types",
+        severity: "Severity",
+        type: {
+            ui: "Page element",
+            url: "Page URL",
+            request: "Network request",
+            httpStatus: "HTTP status",
+            requestField: "Request field",
+            responseField: "Response field",
+            responseSchema: "Response schema",
+            eventually: "Polling",
+            duration: "Request duration",
+            requestCount: "Request count",
+            template: "Template reference",
+        },
+        level: { BLOCK: "Block", CONTINUE_FAIL: "Continue on failure", WARN: "Warning" },
+    },
+    fixtureList: {
+        lifetime: "Lifetime",
+        inputs: "Input parameters",
+        outputs: "Output parameters",
+        references: "References",
+        latestVersion: "Latest version",
+    },
     catalogList: {
         elements: "Elements",
         references: "References",
@@ -216,8 +278,8 @@ const en: typeof zh = {
     },
     datasetList: {
         format: "Format",
-        size: "Size",
-        lastSaved: "Last saved",
+        fields: "Fields",
+        size: "Data size",
         pending: "Unpublished changes",
         dynamic: "Dynamic",
         formats: {
@@ -226,8 +288,6 @@ const en: typeof zh = {
             HTTP_TABLE: "HTTP table",
             HTTP_TREE: "HTTP tree",
         },
-        fields_one: "{{number}} field",
-        fields_other: "{{number}} fields",
         rows_one: "{{number}} row",
         rows_other: "{{number}} rows",
         nodes_one: "{{number}} node",

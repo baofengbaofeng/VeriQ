@@ -81,7 +81,7 @@ impl Context<'_> {
     async fn version(&mut self, id: Uuid) -> Result<Version> {
         let row = sqlx::query(
             "SELECT id,asset_key,revision,title,kind,body,LOWER(HEX(digest)) AS sha
-            FROM asset_versions WHERE workspace_id=? AND public_id=? AND deleted=0",
+            FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND deleted=0",
         )
         .bind(self.workspace)
         .bind(id.to_string())
@@ -90,8 +90,8 @@ impl Context<'_> {
         let internal: i64 = row.try_get("id")?;
         let key: String = row.try_get("asset_key")?;
         let ids: Vec<String> = sqlx::query_scalar(
-            "SELECT v.public_id FROM asset_dependencies d
-            JOIN asset_versions v ON v.workspace_id=d.workspace_id AND v.id=d.dependency_id
+            "SELECT v.public_id FROM veriq_asset_dependencies d
+            JOIN veriq_asset_versions v ON v.workspace_id=d.workspace_id AND v.id=d.dependency_id
             WHERE d.workspace_id=? AND d.version_id=? ORDER BY d.position_index",
         )
         .bind(self.workspace)
@@ -171,7 +171,7 @@ impl Context<'_> {
         let ids: Vec<Uuid> = parse(json!(dependencies))?;
         let mut payload = Vec::new();
         for (index, version) in self.closure(&ids, None).await?.into_iter().enumerate() {
-            sqlx::query("INSERT INTO publication_assets
+            sqlx::query("INSERT INTO veriq_publication_assets
                 (workspace_id,publication_id,version_id,position_index,created_by,updated_by) VALUES (?,?,?,?,?,?)")
                 .bind(self.workspace).bind(publication).bind(version.internal).bind(index as i32)
                 .bind(self.actor).bind(self.actor).execute(&mut *self.tx).await?;
@@ -266,7 +266,7 @@ impl Context<'_> {
             return Err(INVALID);
         }
         let current: Option<(i64, String)> = sqlx::query_as(
-            "SELECT revision,kind FROM asset_versions
+            "SELECT revision,kind FROM veriq_asset_versions
             WHERE workspace_id=? AND asset_key=? ORDER BY revision DESC LIMIT 1 FOR UPDATE",
         )
         .bind(self.workspace)
@@ -285,7 +285,7 @@ impl Context<'_> {
             json!({"kind":kind,"body":body,"dependencies":dependencies}),
         ));
         let internal = sqlx::query(
-            "INSERT INTO asset_versions
+            "INSERT INTO veriq_asset_versions
             (workspace_id,public_id,asset_key,title,kind,revision,body,digest,created_by,updated_by)
             VALUES (?,?,?,?,?,?,?,?,?,?)",
         )
@@ -305,7 +305,7 @@ impl Context<'_> {
         for (index, dependency) in dependencies.iter().enumerate() {
             let public = dependency.to_string();
             let required = closure.iter().find(|v| v.public == public).ok_or(MISSING)?;
-            sqlx::query("INSERT INTO asset_dependencies
+            sqlx::query("INSERT INTO veriq_asset_dependencies
                 (workspace_id,version_id,dependency_id,position_index,created_by,updated_by) VALUES (?,?,?,?,?,?)")
                 .bind(self.workspace).bind(internal).bind(required.internal).bind(index as i32)
                 .bind(self.actor).bind(self.actor).execute(&mut *self.tx).await?;
@@ -322,7 +322,7 @@ impl Context<'_> {
 
     pub(super) async fn versions(&mut self, page: Page) -> Result<Value> {
         let rows = sqlx::query(
-            "SELECT public_id,asset_key,revision,title,kind FROM asset_versions
+            "SELECT public_id,asset_key,revision,title,kind FROM veriq_asset_versions
             WHERE workspace_id=? AND deleted=0 AND (LOCATE(LOWER(?),LOWER(title))>0 OR
             LOCATE(LOWER(?),LOWER(asset_key))>0) ORDER BY id DESC LIMIT ? OFFSET ?",
         )
@@ -340,7 +340,7 @@ impl Context<'_> {
                 "kind":row.try_get::<String,_>("kind")?}));
         }
         let total: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM asset_versions WHERE workspace_id=? AND deleted=0
+            "SELECT COUNT(*) FROM veriq_asset_versions WHERE workspace_id=? AND deleted=0
             AND (LOCATE(LOWER(?),LOWER(title))>0 OR LOCATE(LOWER(?),LOWER(asset_key))>0)",
         )
         .bind(self.workspace)
@@ -377,7 +377,7 @@ impl Context<'_> {
             )
             .map_err(|_| VAULT_ERROR)?;
         sqlx::query(
-            "INSERT INTO credential_secrets
+            "INSERT INTO veriq_credential_secrets
             (workspace_id,version_id,nonce,ciphertext,created_by,updated_by) VALUES (?,?,?,?,?,?)",
         )
         .bind(self.workspace)
@@ -437,14 +437,14 @@ pub async fn resolve(
 ) -> Result<Value> {
     readable(identity, 100)?;
     let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext,v.body,j.payload,b.context_hash,IF(v.id=b.credential_version,b.identity_hash,f.identity_hash) AS identity_hash,IF(v.id=f.credential_version,1,0) AS fixture
-        FROM attempts a JOIN jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND a.fence=j.fence
-        LEFT JOIN execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
-        LEFT JOIN fixture_bindings f ON f.workspace_id=j.workspace_id AND f.job_id=j.id
-        JOIN asset_versions v ON v.workspace_id=j.workspace_id AND v.kind='CREDENTIAL'
-        AND ((b.id IS NULL AND EXISTS (SELECT 1 FROM publication_assets pa WHERE pa.workspace_id=j.workspace_id AND pa.publication_id=j.publication_id AND pa.version_id=v.id AND pa.deleted=0))
-            OR (b.id IS NOT NULL AND b.deleted=0 AND f.deleted=0 AND f.credential_version=v.id AND EXISTS(SELECT 1 FROM asset_versions adapter WHERE adapter.id=f.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0))
-            OR (b.id IS NOT NULL AND b.deleted=0 AND b.credential_version=v.id AND EXISTS(SELECT 1 FROM asset_versions adapter WHERE adapter.id=b.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0)))
-        JOIN credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
+        FROM veriq_attempts a JOIN veriq_jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND a.fence=j.fence
+        LEFT JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
+        LEFT JOIN veriq_fixture_bindings f ON f.workspace_id=j.workspace_id AND f.job_id=j.id
+        JOIN veriq_asset_versions v ON v.workspace_id=j.workspace_id AND v.kind='CREDENTIAL'
+        AND ((b.id IS NULL AND EXISTS (SELECT 1 FROM veriq_publication_assets pa WHERE pa.workspace_id=j.workspace_id AND pa.publication_id=j.publication_id AND pa.version_id=v.id AND pa.deleted=0))
+            OR (b.id IS NOT NULL AND b.deleted=0 AND f.deleted=0 AND f.credential_version=v.id AND EXISTS(SELECT 1 FROM veriq_asset_versions adapter WHERE adapter.id=f.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0))
+            OR (b.id IS NOT NULL AND b.deleted=0 AND b.credential_version=v.id AND EXISTS(SELECT 1 FROM veriq_asset_versions adapter WHERE adapter.id=b.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0)))
+        JOIN veriq_credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
         WHERE a.workspace_id=? AND a.id=? AND v.public_id=? AND a.phase IN ('ACTIVATED','RUNNING')
         AND a.expires_at>UTC_TIMESTAMP(6) AND a.cancel=0 AND a.capacity='HELD'
         AND a.deleted=0 AND j.deleted=0 AND v.deleted=0 AND s.deleted=0 FOR SHARE")
@@ -473,10 +473,16 @@ pub async fn resolve(
     decrypt(workspace, &row)
 }
 pub(crate) fn sample_digest(hash: &[u8]) -> Result<Vec<u8>> {
+    keyed_digest(b"veriq-http-preview-v1", hash)
+}
+pub fn config_fingerprint(hash: &[u8]) -> Result<Vec<u8>> {
+    keyed_digest(b"veriq-system-profile-v1", hash)
+}
+fn keyed_digest(domain: &[u8], hash: &[u8]) -> Result<Vec<u8>> {
     use hmac::{Hmac, Mac};
     let key = Zeroizing::new(std::env::var("VERIQ_ASSET_KEY").map_err(|_| VAULT_ERROR)?);
     let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key.as_bytes()).map_err(|_| VAULT_ERROR)?;
-    mac.update(b"veriq-http-preview-v1");
+    mac.update(domain);
     mac.update(hash);
     Ok(mac.finalize().into_bytes().to_vec())
 }
@@ -485,7 +491,7 @@ pub(crate) async fn dataset_secret(
     workspace: i64,
     version: &str,
 ) -> Result<Value> {
-    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext FROM asset_versions v JOIN credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
+    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext FROM veriq_asset_versions v JOIN veriq_credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
         WHERE v.public_id=? AND v.workspace_id=? AND v.deleted=0 AND v.kind='CREDENTIAL' AND s.deleted=0 FOR SHARE")
         .bind(version).bind(workspace).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
     decrypt(workspace, &row)
@@ -524,6 +530,12 @@ fn seal_scoped(scope: &str, workspace: i64, id: &str, password: &str) -> Result<
         return Err(INVALID);
     }
     seal_bytes(scope, workspace, id, password.as_bytes())
+}
+pub fn seal_config(binding: &str, bytes: &[u8]) -> Result<Vec<u8>> {
+    seal_bytes("system-config-v1", 0, binding, bytes)
+}
+pub fn open_config(binding: &str, sealed: &[u8]) -> Result<Zeroizing<String>> {
+    open_scoped("system-config-v1", 0, binding, sealed)
 }
 pub fn seal_upload_chunk(workspace: i64, scope: &str, bytes: &[u8]) -> Result<Vec<u8>> {
     seal_bytes("upload", workspace, scope, bytes)

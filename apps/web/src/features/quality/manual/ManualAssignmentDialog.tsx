@@ -179,7 +179,6 @@ export function ManualAssignmentDialog({
             open={open}
             onOpenChange={(next) => !next && !action.busy && close()}
             title={tx(heading)}
-            size="narrow"
             resizable
             fallbackFocus={fallbackFocus}
             onAfterClose={afterClose}

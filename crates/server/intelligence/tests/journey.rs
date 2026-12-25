@@ -12,17 +12,18 @@ use veriq_intelligence::{dispatch, mcp};
 
 async fn employee(pool: &MySqlPool, w: i64) -> (i64, Vec<u8>) {
     let id = Uuid::new_v4();
-    let user = query("INSERT INTO accounts(public_id,email,password_hash) VALUES(?,?,'disabled')")
-        .bind(id.to_string())
-        .bind(format!("{id}@example.test"))
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id() as i64;
+    let user =
+        query("INSERT INTO veriq_accounts(public_id,email,password_hash) VALUES(?,?,'disabled')")
+            .bind(id.to_string())
+            .bind(format!("{id}@example.test"))
+            .execute(pool)
+            .await
+            .unwrap()
+            .last_insert_id() as i64;
     let token = Sha256::digest(id.as_bytes()).to_vec();
-    query("INSERT INTO sessions(account_id,token_hash,csrf_hash,expires_at) VALUES(?,?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)")
+    query("INSERT INTO veriq_sessions(account_id,token_hash,csrf_hash,expires_at) VALUES(?,?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)")
         .bind(user).bind(&token).bind(&token).execute(pool).await.unwrap();
-    query("INSERT INTO memberships(workspace_id,account_id,role) VALUES(?,?,'ADMIN')")
+    query("INSERT INTO veriq_memberships(workspace_id,account_id,role) VALUES(?,?,'ADMIN')")
         .bind(w)
         .bind(user)
         .execute(pool)
@@ -32,14 +33,14 @@ async fn employee(pool: &MySqlPool, w: i64) -> (i64, Vec<u8>) {
 }
 
 async fn manual(pool: &MySqlPool, w: i64, user: i64) -> Uuid {
-    let compilation=query("INSERT INTO compilations(workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
+    let compilation=query("INSERT INTO veriq_compilations(workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
         VALUES(?,?,'Example','',JSON_ARRAY(),1000,'READY','mock',?)")
         .bind(w).bind(Uuid::new_v4().to_string()).bind(user).execute(pool).await.unwrap().last_insert_id();
-    let publication=query("INSERT INTO publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,timeout_ms,engine)
+    let publication=query("INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,timeout_ms,engine)
         VALUES(?,?,?,1,'Example','',RANDOM_BYTES(32),JSON_ARRAY(),JSON_OBJECT(),1000,'mock')")
         .bind(w).bind(Uuid::new_v4().to_string()).bind(compilation).execute(pool).await.unwrap().last_insert_id();
     let id = Uuid::new_v4();
-    query("INSERT INTO manual_tests(workspace_id,public_id,publication_id,assignee_id,title,revision,steps,observations,outcome,created_by,updated_by)
+    query("INSERT INTO veriq_manual_tests(workspace_id,public_id,publication_id,assignee_id,title,revision,steps,observations,outcome,created_by,updated_by)
         VALUES(?,?,?,?,'Failed checkout',2,JSON_ARRAY(),JSON_OBJECT(),'FAILED',?,?)")
         .bind(w).bind(id.to_string()).bind(publication).bind(user).bind(user).bind(user).execute(pool).await.unwrap();
     id
@@ -86,7 +87,7 @@ async fn run() {
     let url = env::var("VERIQ_TEST_DATABASE_URL").unwrap();
     assert!(url.ends_with("_test"));
     let pool = MySqlPool::connect(&url).await.unwrap();
-    let w = query("INSERT INTO workspaces(public_id,name) VALUES(?,'AI test')")
+    let w = query("INSERT INTO veriq_workspaces(public_id,name) VALUES(?,'AI test')")
         .bind(Uuid::new_v4().to_string())
         .execute(&pool)
         .await
@@ -187,12 +188,12 @@ async fn run() {
     // composite foreign key. A polling request must not lock unrelated turns
     // in the opposite order while looking for expired reservations.
     let mut writer = pool.begin().await.unwrap();
-    let pk: i64 = query_scalar("SELECT id FROM turns WHERE public_id=?")
+    let pk: i64 = query_scalar("SELECT id FROM veriq_turns WHERE public_id=?")
         .bind(id.as_str().unwrap())
         .fetch_one(&mut *writer)
         .await
         .unwrap();
-    query("SELECT id FROM turns WHERE id=? FOR SHARE")
+    query("SELECT id FROM veriq_turns WHERE id=? FOR SHARE")
         .bind(pk)
         .fetch_one(&mut *writer)
         .await
@@ -216,7 +217,7 @@ async fn run() {
     assert!(preview.to_string().contains("Failed checkout"));
     ask["contextDigest"] = preview["contextDigest"].clone();
     assert_eq!(call("send", ask).await.unwrap_err().status, 429);
-    let count: i64 = query_scalar("SELECT COUNT(*) FROM model_attempts WHERE workspace_id=?")
+    let count: i64 = query_scalar("SELECT COUNT(*) FROM veriq_model_attempts WHERE workspace_id=?")
         .bind(w)
         .fetch_one(&pool)
         .await
@@ -251,7 +252,7 @@ async fn run() {
     assert_eq!(call("decide", wrong.clone()).await.unwrap_err().status, 409);
     wrong["digest"] = stale["digest"].clone();
     call("decide", wrong).await.unwrap();
-    query("UPDATE manual_tests SET revision=3 WHERE workspace_id=?")
+    query("UPDATE veriq_manual_tests SET revision=3 WHERE workspace_id=?")
         .bind(w)
         .execute(&pool)
         .await
@@ -272,7 +273,7 @@ async fn run() {
     )
     .await
     .unwrap();
-    query("UPDATE memberships SET revision=revision+1,role='VIEWER' WHERE workspace_id=? AND account_id=?")
+    query("UPDATE veriq_memberships SET revision=revision+1,role='VIEWER' WHERE workspace_id=? AND account_id=?")
         .bind(w).bind(user).execute(&pool).await.unwrap();
     assert_eq!(
         mcp(&pool, secret, "apply", json!({"id":next["id"]}))
@@ -281,10 +282,11 @@ async fn run() {
             .status,
         403
     );
-    let receipts: i64 = query_scalar("SELECT COUNT(*) FROM tool_receipts WHERE workspace_id=?")
-        .bind(w)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let receipts: i64 =
+        query_scalar("SELECT COUNT(*) FROM veriq_tool_receipts WHERE workspace_id=?")
+            .bind(w)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(receipts, 1);
 }

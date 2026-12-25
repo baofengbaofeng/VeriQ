@@ -39,6 +39,14 @@
     padding: 12px 16px;
     border-bottom: 1px solid var(--vq-border);
 }
+/* Five single-line fields fit between the heading and actions. Longer details scroll in the dialog body. */
+.vq-identity-details-dialog .vq-detail-table {
+    --vq-table-row-height: 32px;
+}
+.vq-identity-details-dialog .vq-detail-table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
 .panel .vq-identity-form {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     align-items: end;

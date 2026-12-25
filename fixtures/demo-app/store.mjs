@@ -41,9 +41,26 @@ export class Store {
         const stat = lstatSync(path, { throwIfNoEntry: false });
         check(!stat || (stat.isFile() && stat.nlink === 1 && !(stat.mode & 0o077)));
         this.db = new DatabaseSync(path);
-        this.db.exec(
-            "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS fixtures(fixture_id TEXT PRIMARY KEY,key TEXT UNIQUE NOT NULL,namespace TEXT UNIQUE NOT NULL,request_hash TEXT NOT NULL,cleanup_token TEXT NOT NULL,state TEXT NOT NULL,expires REAL NOT NULL,variables TEXT NOT NULL); CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY,namespace TEXT NOT NULL,name TEXT NOT NULL);",
-        );
+        try {
+            this.db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000");
+            this.transaction(() => {
+                const { user_version: version } = this.db.prepare("PRAGMA user_version").get();
+                check(version === 0 || version === 1, 500);
+                if (version === 0) {
+                    // Existing demo stores have no version. Rename both tables in one transaction.
+                    this.db.exec(`
+                        CREATE TABLE IF NOT EXISTS fixtures(fixture_id TEXT PRIMARY KEY,key TEXT UNIQUE NOT NULL,namespace TEXT UNIQUE NOT NULL,request_hash TEXT NOT NULL,cleanup_token TEXT NOT NULL,state TEXT NOT NULL,expires REAL NOT NULL,variables TEXT NOT NULL);
+                        CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY,namespace TEXT NOT NULL,name TEXT NOT NULL);
+                        ALTER TABLE fixtures RENAME TO veriq_fixtures;
+                        ALTER TABLE employees RENAME TO veriq_employees;
+                        PRAGMA user_version=1;
+                    `);
+                }
+            });
+        } catch (error) {
+            this.db.close();
+            throw error;
+        }
     }
     transaction(fn) {
         this.db.exec("BEGIN IMMEDIATE");
@@ -58,7 +75,7 @@ export class Store {
         }
     }
     find(key) {
-        return this.db.prepare("SELECT * FROM fixtures WHERE key=?").get(key);
+        return this.db.prepare("SELECT * FROM veriq_fixtures WHERE key=?").get(key);
     }
     prepare(data) {
         return this.transaction(() => {
@@ -77,7 +94,7 @@ export class Store {
                 cleanupToken = token(),
                 variables = { code: "employee-" + fixtureId };
             this.db
-                .prepare("INSERT INTO fixtures VALUES(?,?,?,?,?,'OPEN',?,?)")
+                .prepare("INSERT INTO veriq_fixtures VALUES(?,?,?,?,?,'OPEN',?,?)")
                 .run(
                     fixtureId,
                     data.idempotencyKey,
@@ -96,14 +113,14 @@ export class Store {
             if (!row) {
                 // A cleanup that races preparation permanently closes this namespace.
                 this.db
-                    .prepare("INSERT INTO fixtures VALUES(?,?,?,'closed','','CLOSED',?,'{}')")
+                    .prepare("INSERT INTO veriq_fixtures VALUES(?,?,?,'closed','','CLOSED',?,'{}')")
                     .run(randomUUID(), key, namespace, now());
                 return { status: "ALREADY_CLEANED" };
             }
             check(row.namespace === namespace, 409);
             if (proof !== undefined) check(equal(proof, row.cleanup_token), 403);
-            this.db.prepare("UPDATE fixtures SET state='CLOSED' WHERE key=?").run(key);
-            this.db.prepare("DELETE FROM employees WHERE namespace=?").run(namespace);
+            this.db.prepare("UPDATE veriq_fixtures SET state='CLOSED' WHERE key=?").run(key);
+            this.db.prepare("DELETE FROM veriq_employees WHERE namespace=?").run(namespace);
             return { fixtureId: row.fixture_id, status: row.state === "CLOSED" ? "ALREADY_CLEANED" : "CLEANED" };
         });
     }
@@ -115,30 +132,32 @@ export class Store {
         }
         check(text(data.code));
         const row = this.db
-            .prepare("SELECT namespace FROM fixtures WHERE json_extract(variables,'$.code')=?")
+            .prepare("SELECT namespace FROM veriq_fixtures WHERE json_extract(variables,'$.code')=?")
             .get(data.code);
         check(row, 404);
         return row.namespace;
     }
     create(namespace, name) {
         return this.transaction(() => {
-            const row = this.db.prepare("SELECT state,expires FROM fixtures WHERE namespace=?").get(namespace);
+            const row = this.db.prepare("SELECT state,expires FROM veriq_fixtures WHERE namespace=?").get(namespace);
             check(row?.state === "OPEN" && row.expires > now(), 409);
             const id = randomUUID();
-            this.db.prepare("INSERT INTO employees VALUES(?,?,?)").run(id, namespace, name);
+            this.db.prepare("INSERT INTO veriq_employees VALUES(?,?,?)").run(id, namespace, name);
             return { id, status: "CREATED" };
         });
     }
     employees(namespace) {
         return {
-            items: this.db.prepare("SELECT id,name FROM employees WHERE namespace=? ORDER BY rowid").all(namespace),
+            items: this.db
+                .prepare("SELECT id,name FROM veriq_employees WHERE namespace=? ORDER BY rowid")
+                .all(namespace),
         };
     }
     maintenance(limit) {
         check(Number.isInteger(limit) && limit >= 1 && limit <= 100);
         const rows = this.db
             .prepare(
-                "SELECT key,namespace FROM fixtures WHERE state='OPEN' AND expires<=? ORDER BY expires,rowid LIMIT ?",
+                "SELECT key,namespace FROM veriq_fixtures WHERE state='OPEN' AND expires<=? ORDER BY expires,rowid LIMIT ?",
             )
             .all(now(), limit + 1);
         for (const row of rows.slice(0, limit)) this.cleanup(row.key, row.namespace);

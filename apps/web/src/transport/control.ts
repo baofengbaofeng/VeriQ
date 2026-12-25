@@ -105,7 +105,7 @@ export function controlView(path: string, method: string, body: unknown) {
         /^\/workspaces\/[^/]+\/role-policy$/.test(route) ||
         /^\/workspaces\/[^/]+\/service-accounts(?:\/[^/]+\/(?:disable|tokens(?:\/[^/]+\/revoke)?))?$/.test(route) ||
         /^\/workspaces\/[^/]+\/attachment-uploads\/[^/]+$/.test(route) ||
-        /^\/workspaces\/[^/]+\/(?:requirement-documents|resource-version-options|resources|jobs|credentials|auth-adapters|execution-plans|runs|attempts|manual-tests|test-defects|quality|table-queries|ai|agent)(?:\/|$)/.test(
+        /^\/workspaces\/[^/]+\/(?:attachment-library|step-files|requirement-documents|resource-version-options|resources|jobs|credentials|auth-adapters|execution-plans|runs|attempts|manual-tests|test-defects|quality|table-queries|ai|agent)(?:\/|$)/.test(
             route,
         ) ||
         route === "/auth/invitations/accept" ||
@@ -116,6 +116,7 @@ export function controlView(path: string, method: string, body: unknown) {
         route === "/account/password" ||
         route === "/notifications" ||
         route.startsWith("/notifications/") ||
+        route === "/admin/config" ||
         route === "/admin/users" ||
         route.startsWith("/admin/users/") ||
         route === "/auth/password-reset" ||

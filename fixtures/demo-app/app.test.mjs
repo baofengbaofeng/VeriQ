@@ -10,7 +10,7 @@ import { request } from "node:https";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { start } from "./app.mjs";
-import { token } from "./store.mjs";
+import { Store, token } from "./store.mjs";
 async function ports() {
     const servers = await Promise.all(
         [0, 1].map(async () => {
@@ -231,5 +231,27 @@ test("Node client verifies the demo lifecycle and masks unsuccessful requests", 
                 e.stdout === "" &&
                 e.stderr.trim() === "HTTP example failed. Check configuration and business state before retrying.",
         );
+    }
+});
+
+test("table prefix preserves demo retries and employees", (t) => {
+    const { VERIQ_DEMO_DATABASE: file } = config(t);
+    writeFileSync(file, "", { mode: 0o600 });
+    const data = { namespace: "legacy", idempotencyKey: "original", ttlSeconds: 300 };
+    const initial = new Store(file);
+    const receipt = initial.prepare(data);
+    const { id } = initial.create(data.namespace, "example");
+    initial.db.exec(
+        "ALTER TABLE veriq_fixtures RENAME TO fixtures; ALTER TABLE veriq_employees RENAME TO employees; PRAGMA user_version=0",
+    );
+    initial.db.close();
+    for (let i = 0; i < 2; i++) {
+        const store = new Store(file);
+        try {
+            assert.deepEqual(store.prepare(data), receipt);
+            assert.equal(store.employees(data.namespace).items[0].id, id);
+        } finally {
+            store.db.close();
+        }
     }
 });

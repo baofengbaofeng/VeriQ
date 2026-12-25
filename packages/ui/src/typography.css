@@ -18,6 +18,27 @@ body {
     text-size-adjust: 100%;
 }
 
+/* Keep small badge glyphs crisp on colored surfaces, including inside bold headings. */
+:root
+    body
+    :is(
+        .vq-state,
+        .vq-preview-badge,
+        [data-vq-selection-tag],
+        .vq-combobox-tag-overflow,
+        .vq-dataset-field-constraints > span,
+        .report-attempt-capsule,
+        .report-duration-pill
+    ) {
+    font-weight: 400;
+    font-synthesis: none;
+    text-shadow: none;
+    -webkit-text-stroke-width: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    filter: none;
+}
+
 /* Inline emphasis follows its context, including Markdown in messages and reports. */
 :where(b, strong) {
     font-weight: inherit;
@@ -58,7 +79,6 @@ body {
         textarea,
         select,
         option,
-        .vq-state,
         .vq-field-hint,
         .vq-btn,
         .vq-filter-button,

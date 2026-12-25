@@ -7,55 +7,56 @@ use run_query::{FINAL_ATTEMPTS, FINISHED, OUTCOME};
 // Assign the entire eligible snapshot in a single statement. A per-request LIMIT here
 // would leave old messages to be delivered above the user's read watermark on refresh.
 fn due() -> String {
-    format!("INSERT INTO account_notifications(public_id,account_id,workspace_id,sequence_no,kind,
+    format!("INSERT INTO veriq_account_notifications(public_id,account_id,workspace_id,sequence_no,kind,
         link_id,turn_id,assistant_turn_id,run_id,occurred_at,created_by,updated_by)
 WITH due AS (
  SELECT l.workspace_id,'WORKSPACE_INVITED' AS kind,l.id AS link_id,NULL AS turn_id,NULL AS assistant_turn_id,NULL AS run_id,l.created_at AS happened
- FROM access_links l JOIN accounts a ON l.email=a.email
+ FROM veriq_access_links l JOIN veriq_accounts a ON l.email=a.email
  WHERE a.id=? AND l.purpose='INVITE' AND l.deleted=0 AND l.consumed_at IS NULL AND l.expires_at>UTC_TIMESTAMP(6)
- AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=a.id AND n.link_id=l.id)
+ AND NOT EXISTS(SELECT 1 FROM veriq_account_notifications n WHERE n.account_id=a.id AND n.link_id=l.id)
  UNION ALL
  SELECT t.workspace_id,'AGENT_REPLY',NULL,t.id,NULL,NULL,t.updated_at
- FROM turns t JOIN conversations c ON c.id=t.conversation_id JOIN effective_memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
+ FROM veriq_turns t JOIN veriq_conversations c ON c.id=t.conversation_id JOIN veriq_effective_memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
  WHERE c.created_by=? AND t.created_by=c.created_by AND t.state='COMPLETED' AND t.deleted=0 AND c.deleted=0 AND m.deleted=0
- AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=t.created_by AND n.turn_id=t.id)
+ AND NOT EXISTS(SELECT 1 FROM veriq_account_notifications n WHERE n.account_id=t.created_by AND n.turn_id=t.id)
  UNION ALL
  SELECT t.workspace_id,'AGENT_REPLY',NULL,NULL,t.id,NULL,t.updated_at
- FROM assistant_turns t JOIN conversations c ON c.id=t.conversation_id AND c.workspace_id=t.workspace_id
- JOIN effective_memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
+ FROM veriq_assistant_turns t JOIN veriq_conversations c ON c.id=t.conversation_id AND c.workspace_id=t.workspace_id
+ JOIN veriq_effective_memberships m ON m.workspace_id=t.workspace_id AND m.account_id=c.created_by
  WHERE c.created_by=? AND t.created_by=c.created_by AND t.state='COMPLETED' AND t.deleted=0
  AND c.deleted=0 AND c.archived=0 AND m.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit'))
  AND t.routing->'$.taskId' IS NULL
- AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=t.created_by AND n.assistant_turn_id=t.id)
+ AND NOT EXISTS(SELECT 1 FROM veriq_account_notifications n WHERE n.account_id=t.created_by AND n.assistant_turn_id=t.id)
  UNION ALL
  SELECT r.workspace_id,k.kind,NULL,NULL,NULL,r.id,
- IF(k.kind='RUN_STARTED',r.created_at,(SELECT MAX(j.updated_at) FROM jobs j WHERE j.run_id=r.id))
- FROM plan_runs pr JOIN runs r ON r.id=pr.run_id JOIN effective_memberships m ON m.workspace_id=r.workspace_id
+ IF(k.kind='RUN_STARTED',r.created_at,(SELECT MAX(j.updated_at) FROM veriq_jobs j WHERE j.run_id=r.id))
+ FROM veriq_plan_runs pr JOIN veriq_runs r ON r.id=pr.run_id JOIN veriq_effective_memberships m ON m.workspace_id=r.workspace_id
  CROSS JOIN (SELECT 'RUN_STARTED' AS kind UNION ALL SELECT 'RUN_FINISHED') k
  WHERE m.account_id=? AND m.deleted=0 AND pr.deleted=0 AND r.deleted=0 AND m.created_at<=r.created_at
- AND EXISTS(SELECT 1 FROM jobs j WHERE j.run_id=r.id AND j.deleted=0 AND j.debug=0)
+ AND EXISTS(SELECT 1 FROM veriq_jobs j WHERE j.run_id=r.id AND j.deleted=0 AND j.debug=0)
  AND (k.kind='RUN_STARTED' OR ({FINISHED}))
- AND NOT EXISTS(SELECT 1 FROM account_notifications n WHERE n.account_id=m.account_id AND n.kind=k.kind AND n.run_id=r.id)
+ AND NOT EXISTS(SELECT 1 FROM veriq_account_notifications n WHERE n.account_id=m.account_id AND n.kind=k.kind AND n.run_id=r.id)
 )
 SELECT UUID(),?,d.workspace_id,
     ? + ROW_NUMBER() OVER (ORDER BY happened,kind DESC,link_id,turn_id,assistant_turn_id,run_id),
     kind,link_id,turn_id,assistant_turn_id,run_id,happened,?,?
-FROM due d JOIN workspaces w ON w.id=d.workspace_id AND w.deleted=0")
+FROM due d JOIN veriq_workspaces w ON w.id=d.workspace_id AND w.deleted=0")
 }
 
 async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
     // This lock precedes the first consistent read. Reverse commit ordering
     // cannot insert an unseen item below an already issued read watermark.
-    query("INSERT INTO notification_cursors(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=notification_cursors.id")
+    query("INSERT INTO veriq_notification_cursors(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=veriq_notification_cursors.id")
         .bind(uid).bind(uid).bind(uid).execute(&mut *db).await?;
-    let cursor: i64 =
-        query_scalar("SELECT through_seq FROM notification_cursors WHERE account_id=? FOR UPDATE")
-            .bind(uid)
-            .fetch_one(&mut *db)
-            .await?;
+    let cursor: i64 = query_scalar(
+        "SELECT through_seq FROM veriq_notification_cursors WHERE account_id=? FOR UPDATE",
+    )
+    .bind(uid)
+    .fetch_one(&mut *db)
+    .await?;
     // A restored or lagging cursor must never exclude receipts already in the list.
     let last: Option<i64> =
-        query_scalar("SELECT MAX(sequence_no) FROM account_notifications WHERE account_id=?")
+        query_scalar("SELECT MAX(sequence_no) FROM veriq_account_notifications WHERE account_id=?")
             .bind(uid)
             .fetch_one(&mut *db)
             .await?;
@@ -74,7 +75,7 @@ async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
         .rows_affected();
     let position = start + inserted as i64;
     if position != cursor {
-        query("UPDATE notification_cursors SET through_seq=? WHERE account_id=?")
+        query("UPDATE veriq_notification_cursors SET through_seq=? WHERE account_id=?")
             .bind(position)
             .bind(uid)
             .execute(db)
@@ -84,20 +85,20 @@ async fn deliver(db: &mut Db, uid: i64) -> Result<i64> {
 }
 
 const JOINS: &str = "
- JOIN accounts a ON a.id=n.account_id AND a.deleted=0
- JOIN workspaces w ON w.id=n.workspace_id AND w.deleted=0
- LEFT JOIN effective_memberships m ON m.workspace_id=n.workspace_id AND m.account_id=a.id AND m.deleted=0
- LEFT JOIN access_links l ON l.id=n.link_id AND l.email=a.email AND l.purpose='INVITE'
- LEFT JOIN effective_memberships issuer ON issuer.account_id=l.created_by AND issuer.workspace_id=w.id
- LEFT JOIN account_profiles profile ON profile.account_id=l.created_by AND profile.deleted=0
- LEFT JOIN turns t ON t.id=n.turn_id AND t.created_by=a.id AND t.deleted=0 AND t.state='COMPLETED'
- LEFT JOIN assistant_turns ast ON ast.id=n.assistant_turn_id AND ast.workspace_id=w.id AND ast.created_by=a.id
+ JOIN veriq_accounts a ON a.id=n.account_id AND a.deleted=0
+ JOIN veriq_workspaces w ON w.id=n.workspace_id AND w.deleted=0
+ LEFT JOIN veriq_effective_memberships m ON m.workspace_id=n.workspace_id AND m.account_id=a.id AND m.deleted=0
+ LEFT JOIN veriq_access_links l ON l.id=n.link_id AND l.email=a.email AND l.purpose='INVITE'
+ LEFT JOIN veriq_effective_memberships issuer ON issuer.account_id=l.created_by AND issuer.workspace_id=w.id
+ LEFT JOIN veriq_account_profiles profile ON profile.account_id=l.created_by AND profile.deleted=0
+ LEFT JOIN veriq_turns t ON t.id=n.turn_id AND t.created_by=a.id AND t.deleted=0 AND t.state='COMPLETED'
+ LEFT JOIN veriq_assistant_turns ast ON ast.id=n.assistant_turn_id AND ast.workspace_id=w.id AND ast.created_by=a.id
  AND ast.deleted=0 AND ast.state='COMPLETED' AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit'))
- LEFT JOIN conversations c ON c.id=COALESCE(t.conversation_id,ast.conversation_id) AND c.created_by=a.id AND c.workspace_id=w.id
+ LEFT JOIN veriq_conversations c ON c.id=COALESCE(t.conversation_id,ast.conversation_id) AND c.created_by=a.id AND c.workspace_id=w.id
  AND c.deleted=0 AND (ast.id IS NULL OR c.archived=0)
- LEFT JOIN runs r ON r.id=n.run_id AND r.deleted=0
- LEFT JOIN plan_runs pr ON pr.run_id=r.id AND pr.deleted=0
- LEFT JOIN execution_plans p ON p.id=pr.plan_id AND p.deleted=0";
+ LEFT JOIN veriq_runs r ON r.id=n.run_id AND r.deleted=0
+ LEFT JOIN veriq_plan_runs pr ON pr.run_id=r.id AND pr.deleted=0
+ LEFT JOIN veriq_execution_plans p ON p.id=pr.plan_id AND p.deleted=0";
 fn scope() -> String {
     format!(" WHERE n.account_id=? AND n.deleted=0 AND (l.id IS NOT NULL OR (m.id IS NOT NULL AND (c.id IS NOT NULL OR p.id IS NOT NULL)))
     AND (n.kind<>'RUN_FINISHED' OR ({FINISHED}))")
@@ -123,7 +124,7 @@ fn projection(full: bool) -> String {
     l.public_id AS invitation,l.role,COALESCE(profile.display_name,'') AS issuer_name,{STATUS} AS invitation_status,
     c.public_id AS session_id,c.title,COALESCE(t.public_id,ast.public_id) AS turn,{answer} AS preview,
     p.name AS plan,r.public_id AS run,
-    {} AS outcome FROM account_notifications n {JOINS} {}",outcome(),scope())
+    {} AS outcome FROM veriq_account_notifications n {JOINS} {}",outcome(),scope())
 }
 fn item(row: &MySqlRow, delivery: bool) -> Value {
     let field = |name: &str| row.get::<Option<String>, _>(name);
@@ -152,7 +153,7 @@ fn item(row: &MySqlRow, delivery: bool) -> Value {
 
 async fn stats(db: &mut Db, uid: i64, position: i64) -> Result<(String, i64)> {
     let row=query(&format!("SELECT COUNT(*) AS total,COUNT(*)-COUNT(n.read_at) AS unread,
-    CAST(BIT_XOR(CRC32(CONCAT_WS('/',n.sequence_no,n.read_at IS NULL,w.name,{STATUS},c.title,p.name,{}))) AS CHAR) AS marker FROM account_notifications n {JOINS} {}",outcome(),scope()))
+    CAST(BIT_XOR(CRC32(CONCAT_WS('/',n.sequence_no,n.read_at IS NULL,w.name,{STATUS},c.title,p.name,{}))) AS CHAR) AS marker FROM veriq_account_notifications n {JOINS} {}",outcome(),scope()))
         .bind(uid).fetch_one(db).await?;
     let unread = row.get::<i64, _>("unread");
     Ok((
@@ -229,7 +230,7 @@ async fn list(db: &mut Db, uid: i64, args: &str, position: i64) -> Result<Respon
     let filter=" AND (?=0 OR n.read_at IS NULL) AND (?='' OR FIND_IN_SET(n.kind,?)>0)
     AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',w.name,n.kind,p.name,c.title,profile.display_name,LEFT(COALESCE(t.answer,ast.answer),160))))>0";
     let total: i64 = query_scalar(&format!(
-        "SELECT COUNT(*)  FROM account_notifications n {JOINS} {}{filter}",
+        "SELECT COUNT(*)  FROM veriq_account_notifications n {JOINS} {}{filter}",
         scope()
     ))
     .bind(uid)
@@ -253,7 +254,7 @@ async fn list(db: &mut Db, uid: i64, args: &str, position: i64) -> Result<Respon
     .fetch_all(&mut *db)
     .await?;
     let through: Option<String> = query_scalar(
-        "SELECT public_id FROM account_notifications WHERE account_id=? AND sequence_no<=? ORDER BY sequence_no DESC LIMIT 1",
+        "SELECT public_id FROM veriq_account_notifications WHERE account_id=? AND sequence_no<=? ORDER BY sequence_no DESC LIMIT 1",
     )
     .bind(uid)
     .bind(position)
@@ -308,7 +309,7 @@ pub(super) async fn handle(
             let through: i64 = if p.through.is_nil() {
                 0
             } else {
-                query_scalar("SELECT sequence_no FROM account_notifications WHERE account_id=? AND public_id=?")
+                query_scalar("SELECT sequence_no FROM veriq_account_notifications WHERE account_id=? AND public_id=?")
             .bind(uid).bind(p.through.to_string()).fetch_one(&mut *db).await?
             };
             let count = mark_through(db, uid, through).await?;
@@ -317,7 +318,7 @@ pub(super) async fn handle(
         ("POST", ["agent-seen"]) => {
             let input: Seen = parse(r.body)?;
             let key: String = query_scalar(&format!(
-                "SELECT n.public_id  FROM account_notifications n {JOINS} {} AND w.public_id=? AND c.public_id=? AND COALESCE(t.public_id,ast.public_id)=?",scope()
+                "SELECT n.public_id  FROM veriq_account_notifications n {JOINS} {} AND w.public_id=? AND c.public_id=? AND COALESCE(t.public_id,ast.public_id)=?",scope()
             ))
             .bind(uid)
             .bind(input.workspace_id.to_string())
@@ -346,7 +347,7 @@ pub(super) async fn handle(
     }
 }
 async fn mark_through(db: &mut Db, uid: i64, through: i64) -> Result<u64> {
-    let sql=format!("UPDATE account_notifications n {JOINS} SET n.read_at=UTC_TIMESTAMP(6),n.updated_by=n.account_id
+    let sql=format!("UPDATE veriq_account_notifications n {JOINS} SET n.read_at=UTC_TIMESTAMP(6),n.updated_by=n.account_id
         {} AND n.sequence_no<=? AND n.read_at IS NULL",scope());
     Ok(query(&sql)
         .bind(uid)
@@ -357,7 +358,7 @@ async fn mark_through(db: &mut Db, uid: i64, through: i64) -> Result<u64> {
 }
 async fn mark(db: &mut Db, uid: i64, key: &str) -> Result<()> {
     query(&format!(
-        "UPDATE account_notifications n {JOINS} SET n.read_at=UTC_TIMESTAMP(6),n.updated_by=?
+        "UPDATE veriq_account_notifications n {JOINS} SET n.read_at=UTC_TIMESTAMP(6),n.updated_by=?
         {} AND n.public_id=? AND n.read_at IS NULL",
         scope()
     ))

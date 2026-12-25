@@ -160,7 +160,8 @@ async function deviceJourney(page, profile, capture, state) {
     const modal = page.getByRole("dialog");
     await button("View device details").press("Enter");
     await modal.getByRole("status").filter({ hasText: "UNKNOWN" }).waitFor();
-    assert(await modal.getByRole("checkbox", { name: "Enable headless browser" }).isDisabled());
+    assert(await modal.getByRole("radio", { name: "Headless" }).isDisabled());
+    assert(await modal.getByRole("radio", { name: "Windowed" }).isDisabled());
     await modal.getByRole("spinbutton", { name: /Concurrency quota/, disabled: false }).waitFor();
     await capture(page, profile, "device-detail", "Open QA Linux details with Enter");
     await page.keyboard.press("Escape");

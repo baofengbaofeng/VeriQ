@@ -1,7 +1,7 @@
 import { Concurrency } from "./Concurrency";
 import { Checkbox } from "@veriq/ui";
 import { useState } from "react";
-import { FormDialog, type Workspace } from "@veriq/web/desktop";
+import { Button, FormDialog, type Workspace } from "@veriq/web/desktop";
 import type { PlatformComponents } from "@veriq/contracts";
 import type { AgentState } from "../../../shared/bridge";
 import { credentialGuidance } from "../../../shared/credential-status";
@@ -79,21 +79,34 @@ export function DeviceManagement({
     } = management;
     return (
         <>
-            <p>
-                {agent?.device
-                    ? `设备 / Device ${agent.device.id} · Workspace ${agent.device.workspaceId}`
-                    : agent?.credentialError
-                      ? "设备凭据暂不可读。 / Device credentials are not readable."
-                      : "尚未绑定设备。 / Device is not enrolled."}
-            </p>
-            {agent?.credentialError && (
-                <p role="alert" data-testid="credential-status">
-                    {agent.credentialError} · {credentialGuidance[agent.credentialError]}
+            <div className="desktop-device-binding">
+                <p>
+                    {agent?.device
+                        ? language === "zh"
+                            ? `设备 ${agent.device.id} · 工作区 ${agent.device.workspaceId}`
+                            : `Device ${agent.device.id} · Workspace ${agent.device.workspaceId}`
+                        : agent?.credentialError
+                          ? language === "zh"
+                              ? "设备凭据暂不可读。"
+                              : "Device credentials are not readable."
+                          : language === "zh"
+                            ? "尚未绑定设备。"
+                            : "Device is not enrolled."}
                 </p>
-            )}
-            <button type="button" disabled={busy || !!agent?.credentialError} onClick={() => setEnrollmentOpen(true)}>
-                绑定设备 / Enroll device
-            </button>
+                {agent?.credentialError && (
+                    <p role="alert" data-testid="credential-status">
+                        {agent.credentialError} · {credentialGuidance[agent.credentialError][language === "zh" ? 0 : 1]}
+                    </p>
+                )}
+                <Button
+                    tone="secondary"
+                    type="button"
+                    disabled={busy || !!agent?.credentialError}
+                    onClick={() => setEnrollmentOpen(true)}
+                >
+                    {language === "zh" ? "绑定设备" : "Enroll device"}
+                </Button>
+            </div>
             <FormDialog
                 open={enrollmentOpen}
                 onOpenChange={setEnrollmentOpen}
@@ -123,29 +136,33 @@ export function DeviceManagement({
                             <span className="field-required" aria-hidden="true">
                                 *
                             </span>
-                            设备名称 / Device name
+                            {language === "zh" ? "设备名称" : "Device name"}
                             <input
                                 required
                                 value={deviceName}
                                 onChange={(event) => setDeviceName(event.target.value)}
                             />
                         </label>
-                        <button
+                        <Button
+                            tone="primary"
                             type="submit"
-                            className="vq-btn vq-btn-primary"
                             disabled={busy || !deviceName.trim() || !!agent?.credentialError}
                         >
-                            发起绑定 / Enroll
-                        </button>
+                            {language === "zh" ? "发起绑定" : "Enroll"}
+                        </Button>
                     </fieldset>
                 </form>
                 {enrollment && (
                     <div className="notice">
                         <strong data-testid="enrollment-code">{enrollment.userCode}</strong>
-                        <p>请核对设备名与当前工作区后批准。 / Verify this device and workspace.</p>
-                        <button
+                        <p>
+                            {language === "zh"
+                                ? "请核对设备名与当前工作区后批准。"
+                                : "Verify this device and workspace."}
+                        </p>
+                        <Button
+                            tone="primary"
                             type="button"
-                            className="vq-btn vq-btn-primary"
                             disabled={busy || !workspace}
                             onClick={() =>
                                 void action(async () => {
@@ -167,19 +184,19 @@ export function DeviceManagement({
                                 })
                             }
                         >
-                            批准并完成绑定 / Approve binding
-                        </button>
+                            {language === "zh" ? "批准并完成绑定" : "Approve binding"}
+                        </Button>
                     </div>
                 )}
             </FormDialog>
             <div className="toolbar">
                 <label>
                     <Checkbox checked={shared} onChange={(event) => setShared(event.target.checked)} />
-                    共享给工作区 / Share with workspace
+                    {language === "zh" ? "共享给工作区" : "Share with workspace"}
                 </label>
-                <button
+                <Button
+                    tone="primary"
                     type="button"
-                    className="vq-btn vq-btn-primary"
                     disabled={busy || !workspace || !agent?.device || !userId}
                     onClick={() =>
                         void action(async () => {
@@ -206,9 +223,10 @@ export function DeviceManagement({
                         })
                     }
                 >
-                    更新共享授权 / Save sharing
-                </button>
-                <button
+                    {language === "zh" ? "更新共享授权" : "Save sharing"}
+                </Button>
+                <Button
+                    tone="secondary"
                     type="button"
                     onClick={() =>
                         void action(async () =>
@@ -220,11 +238,11 @@ export function DeviceManagement({
                         )
                     }
                 >
-                    检查设备权限 / Inspect device
-                </button>
-                <button type="button" aria-haspopup="dialog" onClick={() => setMonitor(true)}>
+                    {language === "zh" ? "检查设备权限" : "Inspect device"}
+                </Button>
+                <Button tone="secondary" type="button" aria-haspopup="dialog" onClick={() => setMonitor(true)}>
                     {title}
-                </button>
+                </Button>
             </div>
             <FormDialog
                 open={monitor}

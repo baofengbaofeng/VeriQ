@@ -31,6 +31,9 @@ export type DatasetListPosition = {
     workspaceId: string;
     search: string;
     status: string;
+    datasetFormats?: string[];
+    assertionTypes?: string[];
+    severities?: string[];
     page: number;
     pageSize: number;
 };
@@ -56,6 +59,9 @@ export function restoreDatasetListPosition(state: unknown, workspaceId: string):
             workspaceId,
             search: position.search,
             status: position.status,
+            ...(Array.isArray(position.datasetFormats) && { datasetFormats: position.datasetFormats }),
+            ...(Array.isArray(position.assertionTypes) && { assertionTypes: position.assertionTypes }),
+            ...(Array.isArray(position.severities) && { severities: position.severities }),
             page: position.page,
             pageSize: position.pageSize,
         };

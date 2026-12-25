@@ -82,6 +82,8 @@ pub enum Event {
         id: uuid::Uuid,
         version: uuid::Uuid,
         parameters: Value,
+        #[serde(default, rename = "filePart")]
+        file_part: Option<u32>,
     },
     Ready {
         pid: u32,

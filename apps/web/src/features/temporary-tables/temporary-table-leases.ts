@@ -25,34 +25,41 @@ type LogicalTable = {
 };
 const retained = new Set<LogicalTable>();
 let occupied = 0;
-let reading = 0;
-const waiting = new Set<() => void>();
+// The service admits four writers. Reserve read and write slots separately because a transient
+// read itself needs a creation receipt, and all four readers may be waiting for one at once.
+function slots() {
+    let running = 0;
+    const waiting = new Set<() => void>();
+    return async function run<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
+        signal.throwIfAborted();
+        if (running < 4) running++;
+        else
+            await new Promise<void>((resolve, reject) => {
+                const wake = () => {
+                    waiting.delete(wake);
+                    signal.removeEventListener("abort", cancel);
+                    resolve();
+                };
+                const cancel = () => {
+                    waiting.delete(wake);
+                    reject(signal.reason);
+                };
+                waiting.add(wake);
+                signal.addEventListener("abort", cancel, { once: true });
+            });
+        try {
+            signal.throwIfAborted();
+            return await task();
+        } finally {
+            const next = waiting.values().next().value;
+            if (next) next();
+            else running--;
+        }
+    };
+}
+const read = slots();
+const write = slots();
 
-function acquire(signal: AbortSignal) {
-    signal.throwIfAborted();
-    if (reading < 4) {
-        reading++;
-        return Promise.resolve();
-    }
-    return new Promise<void>((resolve, reject) => {
-        const wake = () => {
-            waiting.delete(wake);
-            signal.removeEventListener("abort", cancel);
-            resolve();
-        };
-        const cancel = () => {
-            waiting.delete(wake);
-            reject(signal.reason);
-        };
-        waiting.add(wake);
-        signal.addEventListener("abort", cancel, { once: true });
-    });
-}
-function release() {
-    const next = waiting.values().next().value;
-    if (next) next();
-    else reading--;
-}
 function errorCode(error: unknown) {
     if (error && typeof error === "object" && "code" in error) return error.code;
     return error instanceof Error ? error.message.split(": ").at(-1) : undefined;
@@ -100,7 +107,7 @@ export function boundedTables(
         const create = async () => {
             // A committed creation must be read to obtain the identity before it can be returned precisely; the
             // network read cannot be cancelled and lose the success receipt.
-            const receipt = await host.create(kind, rows, new AbortController().signal, draft);
+            const receipt = await write(signal, () => host.create(kind, rows, new AbortController().signal, draft));
             if (signal.aborted) {
                 await host.close(receipt.id);
                 signal.throwIfAborted();
@@ -124,6 +131,7 @@ export function boundedTables(
     }
     return {
         ...host,
+        preflight: (dataset, columns, signal) => write(signal, () => host.preflight(dataset, columns, signal)),
         async create(kind, rows, signal, draft) {
             signal.throwIfAborted();
             const table: LogicalTable = {
@@ -155,14 +163,15 @@ export function boundedTables(
         },
         async replace(id, revision, rows, signal) {
             const table = tables.get(id);
-            if (!table) return host.replace(id, revision, rows, signal);
+            if (!table) return write(signal, () => host.replace(id, revision, rows, signal));
             if (table.retiring) await table.retiring;
             signal.throwIfAborted();
             if (tables.get(id) !== table || revision !== table.revision) throw Error("STALE_TABLE_QUERY");
             table.active++;
             try {
-                const receipt = table.physical
-                    ? await host.replace(table.physical, revision, rows, signal)
+                const physical = table.physical;
+                const receipt = physical
+                    ? await write(signal, () => host.replace(physical, revision, rows, signal))
                     : { id, revision: revision + 1, expiresAt: "" };
                 table.epoch.abort(Error("STALE_TABLE_QUERY"));
                 table.epoch = new AbortController();
@@ -190,9 +199,7 @@ export function boundedTables(
                 }
             }
             const gate = AbortSignal.any([signal, table.epoch.signal]);
-            await acquire(gate);
-            try {
-                gate.throwIfAborted();
+            return read(gate, async () => {
                 const lease = await issue(table.kind, table.rows, gate, table.draft);
                 try {
                     gate.throwIfAborted();
@@ -201,9 +208,7 @@ export function boundedTables(
                 } finally {
                     await host.close(lease.id);
                 }
-            } finally {
-                release();
-            }
+            });
         },
         async close(id) {
             const table = tables.get(id);

@@ -9,6 +9,7 @@ import {
     type DataRowV2,
     type DataFieldV2,
 } from "@veriq/contracts";
+import { csvRecords } from "../../../lib/csv";
 
 /**
  * Upload, paste, and candidate drafts share one byte limit; input and canonical resources are checked separately to
@@ -89,77 +90,6 @@ type Format = "CSV" | "Excel";
 const nativeNumber = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
 const decodeField = (token: string) => token.replaceAll("~1", "/").replaceAll("~0", "~");
 const bytes = (value: string) => new TextEncoder().encode(value).length;
-
-/**
- * Character scanning preserves newlines, commas, and doubled quotes inside quotes; after a closing quote, only a
- * delimiter or end of line is accepted, so malformed input is not swallowed.
- * Each record remembers its starting line number, and a trailing newline at end of file does not create an extra
- * empty record.
- */
-function* csvRecords(text: string, issues: DatasetImportIssue[]): Generator<RecordLine<string>> {
-    let headers: string[] | undefined;
-    const malformed = () =>
-        issues.push({
-            row: start,
-            field: headers?.[cells.length]?.replace(/^values\./u, "") || "CSV",
-            code: "INVALID_CSV",
-        });
-    let cells: string[] = [],
-        cell = "",
-        quoted = false,
-        closed = false,
-        line = 1,
-        start = 1;
-    const finish = () => {
-        // Skip only an unquoted, standalone blank line; delimiters and quotes can explicitly represent real empty
-        // values, which should still participate in field inference.
-        let record: RecordLine<string> | undefined;
-        if (cells.length || closed || cell.trim()) {
-            cells.push(cell);
-            record = { line: start, cells };
-            headers ??= cells;
-        }
-        cells = [];
-        cell = "";
-        closed = false;
-        return record;
-    };
-    for (let i = 0; i < text.length; i++) {
-        const c = text[i];
-        if (quoted) {
-            if (c === '"') {
-                if (text[i + 1] === '"') {
-                    cell += '"';
-                    i++;
-                } else {
-                    quoted = false;
-                    closed = true;
-                }
-            } else {
-                if (c === "\n" || (c === "\r" && text[i + 1] !== "\n")) line++;
-                cell += c;
-            }
-        } else if (c === ",") {
-            cells.push(cell);
-            cell = "";
-            closed = false;
-        } else if (c === "\r" || c === "\n") {
-            if (c === "\r" && text[i + 1] === "\n") i++;
-            const record = finish();
-            if (record) yield record;
-            start = ++line;
-        } else if (c === '"' && !cell && !closed) quoted = true;
-        else if (closed || c === '"') {
-            malformed();
-            return;
-        } else cell += c;
-    }
-    if (quoted) malformed();
-    else {
-        const record = finish();
-        if (record) yield record;
-    }
-}
 
 /**
  * CSV strings keep their original text, while other types are read as JSON literals; errors and missing values are
@@ -743,7 +673,16 @@ export function parseDatasetImport(format: "CSV" | "JSON", text: string, dataset
     const content = text.replace(/^\uFEFF/u, "");
     return validatedImport(format, dataset, (issues, lines) =>
         format === "CSV"
-            ? mappedRows(() => csvRecords(content, issues), format, dataset, issues, lines)
+            ? mappedRows(
+                  () =>
+                      csvRecords(content, (row, header) => {
+                          issues.push({ row, field: header?.replace(/^values\./u, "") || "CSV", code: "INVALID_CSV" });
+                      }),
+                  format,
+                  dataset,
+                  issues,
+                  lines,
+              )
             : jsonRows(parseImportJson(content), dataset, issues),
     );
 }
