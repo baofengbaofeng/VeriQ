@@ -81,3 +81,46 @@ test("Linux server bundles the managed agent, compiler, CLI and browser worker",
     assert.match(enroll, /--server-node --share-with-workspace/);
     assert.doesNotMatch(enroll, /VERIQ_DATABASE_URL|VERIQ_ASSET_KEY/);
 });
+
+test("CentOS runtime images use the same frozen x86_64 base and signed package sources", () => {
+    const read = (name) => readFileSync("deploy/" + name, "utf8");
+    const base =
+        "docker.io/library/centos:8@sha256:a1801b843b1bfaf77c501e7a6d3f709401a1e0c83863037fa3aab063a7fdb9dc";
+    for (const dir of [
+        "cluster",
+        "centos/builder",
+        "centos/mysql",
+        "centos/mongo",
+        "centos/postgres",
+        "centos/oracle",
+    ]) {
+        const file = read(dir + "/Dockerfile");
+        const stages = [...file.matchAll(/^FROM (\S+)/gm)].map((match) => match[1]);
+        assert.equal(stages[0], base, dir);
+        assert.match(file, /vault\.repo/);
+        if (dir === "centos/oracle") {
+            assert.equal(stages.at(-1), "runtime");
+            assert.match(file, /^COPY --from=software \/opt\/oracle\/ \/opt\/oracle\/$/m);
+        } else {
+            assert.ok(
+                stages.slice(1).every((stage) => stage === "centos"),
+                dir,
+            );
+        }
+    }
+    const vault = read("centos/vault.repo");
+    for (const channel of ["AppStream", "BaseOS"]) {
+        assert.ok(vault.includes("baseurl=https://vault.centos.org/8.4.2105/" + channel + "/$basearch/os/"));
+    }
+    assert.equal(vault.match(/^gpgcheck=1$/gm)?.length, 2);
+    const isolation = read("linux/isolation/Dockerfile");
+    assert.match(isolation, /grep -Fx 'CentOS Linux release 8\.4\.2105' \/etc\/centos-release/);
+    assert.match(isolation, /USER 65532:65532/);
+    assert.match(read("linux/isolation/build-image"), /--network=none/);
+    for (const dir of ["standalone", "cluster"]) {
+        const compose = read(dir + "/compose.yaml");
+        assert.match(compose, /platform: linux\/amd64/);
+        assert.match(compose, /image: .*VERIQ_SERVER_IMAGE/);
+        assert.match(compose, /read_only: true/);
+    }
+});

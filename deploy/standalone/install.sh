@@ -11,5 +11,6 @@ case ${1:-} in
         [[ $# == 2 && $2 == /* ]] || { echo "usage: install.sh --uninstall /absolute/root" >&2; exit 2; }
         exec node "$manager" uninstall --product server --root "$2" ;;
 esac
-[[ $# == 3 && $3 == /* ]] || { echo "usage: install.sh [--upgrade] server.tar.gz public.pem /absolute/root" >&2; exit 2; }
+[[ $# == 3 && $3 == /* ]] || \
+    { echo "usage: install.sh [--upgrade] server.tar.gz public.pem /absolute/root" >&2; exit 2; }
 exec node "$manager" "$op" --archive "$1" --key "$2" --product server --root "$3"

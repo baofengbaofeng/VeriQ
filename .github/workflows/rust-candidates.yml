@@ -13,16 +13,6 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    services:
-      mysql:
-        image: mysql:8
-        env:
-          MYSQL_ROOT_PASSWORD: local-ci-only
-          MYSQL_DATABASE: veriq_install_ci_test
-        ports: ['3306:3306']
-        options: >-
-          --health-cmd="mysqladmin ping --silent"
-          --health-interval=5s --health-timeout=3s --health-retries=30
     env:
       CARGO_PROFILE_RELEASE_DEBUG: 0
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
@@ -57,11 +47,14 @@ jobs:
             node distribution/release.mjs verify --archive "$archive" --key "$RUNNER_TEMP/packages/test.pub"
           done
           sha256sum "$RUNNER_TEMP"/packages/*.tar.gz
+      - name: Start MySQL on CentOS 8.4 and verify an authenticated query
+        run: bash deploy/centos/mysql/ci.sh start veriq_install_ci_test
       - name: Exercise offline installation, startup and removal of the signed products
-        env:
-          VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_install_ci_test
         run: |
           xvfb-run -a dbus-run-session -- distribution/smoke-linux.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/packages/test.pub"
+      - name: Remove the disposable MySQL container, image and credentials
+        if: always()
+        run: bash deploy/centos/mysql/ci.sh stop
       - uses: actions/upload-artifact@v4
         if: inputs.retain
         with:

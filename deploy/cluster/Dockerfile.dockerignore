@@ -1,0 +1,16 @@
+# Only the public payload of the verified Server release can enter an image.
+# Keep deployment credentials, external volumes and CI databases out of the context.
+**
+!bin/**
+!engines/**
+!libexec/**
+!licenses/**
+!locks/**
+!migrations/**
+!web/**
+!deploy/centos/vault.repo
+!deploy/centos/images.mjs
+!manifest.json
+!sbom.cdx.json
+!LICENSE
+!THIRD_PARTY_NOTICES.md

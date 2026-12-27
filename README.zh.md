@@ -41,6 +41,23 @@ mkdir -p "$VERIQ_STORE"
 curl -fsS http://127.0.0.1:3000/ready
 ```
 
+### Linux 容器
+
+在 Linux x64 构建机上执行 `VERIQ_CENTOS_SERVER=1 distribution/build-linux.sh server "$OUT" "$SIGNING_KEY_FILE"`。Docker 内按 glibc 2.28 编译服务端程序，签名仍由宿主机完成。
+
+在已验签并解压的 Linux x64 Server 目录构建。凭据、运行数据和签名文件放在目录外。容器采用 [CentOS Linux 8.4.2105](https://vault.centos.org/8.4.2105/)，该版本[已结束维护](https://www.centos.org/centos-linux-eol/)，部署前需评估风险。
+
+```bash
+cd "$VERIQ_ROOT"
+docker build --platform linux/amd64 -f deploy/cluster/Dockerfile --target server -t veriq-server:local .
+```
+
+将 `VERIQ_SERVER_IMAGE` 设为审批过的仓库镜像摘要。单独准备 MySQL，由维护账号执行一次迁移。运行账号除业务读写外还需 `SHOW VIEW` 以核对授权视图。在选定的 Compose 文件旁私下配置 `server.env`。单机提供私有可写的 `VERIQ_DATA` 目录，集群使用开启版本控制的 S3。初始化完成后再启动四个角色。
+
+集群 Compose 还需导出 `VERIQ_REPOSITORY_MOUNT`，指向宿主机上私有 Git 共享卷的绝对路径。将 `VERIQ_REPOSITORY_VOLUME_ID` 设为该卷的小写标准非零 UUID。确认挂载后，由管理员将目录权限设为 `0700`，属主为 UID 65534，并把同一 UUID 写入目录的 `.veriq-volume` 文件。开放写入前确认所有 API 和 Worker 能看到相同内容并共享排他文件锁。挂载丢失时禁止在空目录补写标识。
+
+上述构建只生成隔离的候选镜像。上线前按[镜像审批流程](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/部署发布与运维恢复/平台发行/README.md)由维护方和发布方分别签署同一清单。将 `VERIQ_SERVER_IMAGE` 设为获批的仓库摘要，使用 `node deploy/centos/images.mjs compose cluster` 或 `deploy/standalone/start.sh --compose` 启动。缺少许可或许可过期会拒绝启动。托管执行器与技能运行器每次启动前分别验签。
+
 ### 从源码构建
 
 Linux x64 · Rust 1.93.1 · Node.js 24 · pnpm 11.25.0 · [CI](.github/workflows/rust-candidates.yml) · Ed25519 PEM

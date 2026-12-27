@@ -3,7 +3,10 @@
 set -euo pipefail
 umask 077
 if [[ ${1:-} == --compose ]]; then
-    exec docker compose -f "$(dirname "$0")/compose.yaml" up -d
+    root=$(cd "$(dirname "$0")/../.." && pwd -P)
+    node="$root/engines/node/bin/node"
+    if [[ ! -x $node ]]; then node=node; fi
+    exec "$node" "$root/deploy/centos/images.mjs" compose standalone
 fi
 [[ $# == 0 || ( $# == 1 && $1 == --init ) ]]
 dir=${VERIQ_CONTROL_DIR:-}

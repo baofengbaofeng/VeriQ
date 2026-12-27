@@ -1,28 +1,68 @@
 # Run independently in each fault domain. Supply the same single-writer MySQL and shared S3.
 x-common: &common
-  image: ${VERIQ_SERVER_IMAGE:?supply verified server image digest}
+  image: ${VERIQ_SERVER_IMAGE:?supply verified CentOS 8.4 server image digest}
+  platform: linux/amd64
   restart: unless-stopped
+  # Reserve 50 seconds for admitted work and 10 seconds for process teardown.
+  stop_grace_period: 60s
   env_file: [server.env]
   read_only: true
+  configs:
+    - source: maintainer_pub
+      target: /etc/veriq/centos/maintainer.pub
+    - source: release_pub
+      target: /etc/veriq/centos/release.pub
+    - source: server_json
+      target: /etc/veriq/centos/server.json
+    - source: server_maintainer_sig
+      target: /etc/veriq/centos/server.maintainer.sig
+    - source: server_release_sig
+      target: /etc/veriq/centos/server.release.sig
   init: true
   tmpfs: ["/tmp:size=512m,mode=1777"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
-  environment:
+  environment: &environment
+    VERIQ_SERVER_IMAGE: ${VERIQ_SERVER_IMAGE:?supply immutable server digest}
     VERIQ_MODE: cluster
     VERIQ_LISTEN: 0.0.0.0:3000
     VERIQ_WEB: /opt/veriq/current/web
+# Every API and Worker sees the same administrator-provisioned volume.
+# Never silently create a host directory when a network mount is absent.
+x-evidence: &evidence
+  <<: *common
+  environment:
+    <<: *environment
+    VERIQ_REPOSITORIES: /var/lib/veriq/repositories
+    VERIQ_REPOSITORY_VOLUME_ID: ${VERIQ_REPOSITORY_VOLUME_ID:?supply the shared Git volume UUID}
+  volumes:
+    - type: bind
+      source: ${VERIQ_REPOSITORY_MOUNT:?mount the shared Git evidence volume first}
+      target: /var/lib/veriq/repositories
+      bind:
+        create_host_path: false
 services:
   api:
-    <<: *common
+    <<: *evidence
     command: ["/opt/veriq/current/bin/veriq-server"]
     ports: ["${VERIQ_BIND:-127.0.0.1}:3000:3000"]
   scheduler:
     <<: *common
     command: ["/opt/veriq/current/bin/veriq-scheduler"]
   worker:
-    <<: *common
+    <<: *evidence
     command: ["/opt/veriq/current/bin/veriq-worker"]
   compiler:
     <<: *common
     command: ["/opt/veriq/current/bin/veriq-compiler"]
+configs:
+  maintainer_pub:
+    file: /etc/veriq/centos/maintainer.pub
+  release_pub:
+    file: /etc/veriq/centos/release.pub
+  server_json:
+    file: /etc/veriq/centos/server.json
+  server_maintainer_sig:
+    file: /etc/veriq/centos/server.maintainer.sig
+  server_release_sig:
+    file: /etc/veriq/centos/server.release.sig

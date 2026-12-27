@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Install one launch agent in the logged-in user's GUI domain.
 set -euo pipefail
 umask 077

@@ -33,9 +33,12 @@ function realFolder(path, create = false) {
           $acl = [IO.Directory]::GetAccessControl($env:VERIQ_CHECK_PATH)
           $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
           $trusted = @($me,'S-1-5-18','S-1-5-32-544')
-          if ($trusted -notcontains $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) { throw 'Untrusted owner' }
+          if ($trusted -notcontains $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) ` +
+                `{ throw 'Untrusted owner' }
           foreach ($ace in $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])) {
-            if ($ace.AccessControlType -eq 'Allow' -and ($ace.FileSystemRights.value__ -band 0xD0156) -and $trusted -notcontains $ace.IdentityReference.Value) { throw 'Shared installation directory' }
+            if ($ace.AccessControlType -eq 'Allow' -and ` +
+                `($ace.FileSystemRights.value__ -band 0xD0156) -and $trusted ` +
+                `-notcontains $ace.IdentityReference.Value) { throw 'Shared installation directory' }
           }`,
         );
         return;
@@ -55,7 +58,10 @@ function inactive(releases) {
           $prefix = $env:VERIQ_CHECK_PATH + [IO.Path]::DirectorySeparatorChar
           $link = (Join-Path (Split-Path $env:VERIQ_CHECK_PATH) 'current') + [IO.Path]::DirectorySeparatorChar
           foreach ($proc in Get-CimInstance Win32_Process) {
-            if ($proc.ExecutablePath -and ($proc.ExecutablePath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or $proc.ExecutablePath.StartsWith($link,[StringComparison]::OrdinalIgnoreCase))) { throw 'Active product process' }
+            if ($proc.ExecutablePath -and ` +
+                `($proc.ExecutablePath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or ` +
+                `$proc.ExecutablePath.StartsWith($link,[StringComparison]::OrdinalIgnoreCase))) ` +
+                `{ throw 'Active product process' }
           }`,
         );
         return;

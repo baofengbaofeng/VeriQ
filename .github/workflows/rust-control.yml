@@ -11,25 +11,15 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    services:
-      mysql:
-        image: mysql:8
-        env:
-          MYSQL_ROOT_PASSWORD: local-ci-only
-          MYSQL_DATABASE: veriq_ci_test
-        ports: ['3306:3306']
-        options: >-
-          --health-cmd="mysqladmin ping --silent"
-          --health-interval=5s --health-timeout=3s --health-retries=30
     env:
-      VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_ci_test
-      VERIQ_TEST_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_ci_test
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Start MySQL on CentOS 8.4 and verify an authenticated query
+        run: bash deploy/centos/mysql/ci.sh start veriq_ci_test
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -61,13 +51,18 @@ jobs:
           node tools/contract-generator/generate.mjs
           git diff --exit-code -- contracts packages/contracts/src/generated crates/server/control crates/contracts/worker/src/engine.rs packages/runner-worker/src/engine.generated.ts distribution/engines.generated.json
           node tools/architecture-check/check.mjs
-          node --test tests/integration/deployment/profiles.mjs
+          node --test tests/integration/deployment/{profiles,approvals}.mjs
           bash tests/integration/deployment/standalone.sh
           pnpm check:boundaries
+          pnpm test:e2e:inventory
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/veriq-browsers" pnpm --filter @veriq/desktop test:recorder
           pnpm --filter @veriq/desktop test:unit
-          pnpm --filter @veriq/web test:control
+          pnpm --filter @veriq/web test:unit
+          pnpm --filter @veriq/compiler test:coverage
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/veriq-browsers" pnpm --filter @veriq/runner-sdk test:coverage
+          node --test distribution/check-coverage.test.mjs
+          node distribution/check-coverage.mjs
           pnpm --filter @veriq/contracts check
           pnpm --filter @veriq/contracts test
           pnpm --filter @veriq/runner-worker check
@@ -87,41 +82,50 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
           VERIQ_TRUSTED_TESTS: "1"
         run: |
-          umask 077
-          printf '[client]\nuser=root\npassword=local-ci-only\n' > "$RUNNER_TEMP/veriq-retention.cnf"
           export VERIQ_WEB="$PWD/apps/web/dist" VERIQ_TEST_WORKSPACE_UI=1 VERIQ_TEST_LARGE_ATTACHMENTS=1
           for mode in race browser; do
             db="veriq_setup_${mode}_test"
-            mysql --defaults-extra-file="$RUNNER_TEMP/veriq-retention.cnf" --host=127.0.0.1 -e "CREATE DATABASE $db COLLATE utf8mb4_0900_as_cs"
+            mysql --defaults-extra-file="$VERIQ_CI_MYSQL_DEFAULTS" -e "CREATE DATABASE $db COLLATE utf8mb4_0900_as_cs"
             VERIQ_DATABASE_URL="${VERIQ_DATABASE_URL%/*}/$db" node tests/integration/server/setup.mjs
           done
-          VERIQ_TEST_RETENTION_DEFAULTS="$RUNNER_TEMP/veriq-retention.cnf" tests/integration/distributed/verify.sh
+          VERIQ_TEST_RETENTION_DEFAULTS="$RUNNER_TEMP/veriq-mysql/fixture.cnf" tests/integration/distributed/verify.sh
           node --test tests/fault-injection/worker/isolated.test.mjs
           node --test tests/integration/runtime/agent.test.mjs
           VERIQ_AGENT="$PWD/target/debug/veriq-agent" node --test tests/stability/*.test.mjs
-      - name: Exercise database-dependent tests in a separate migrated schema
+      - name: Exercise the isolated database and offline browser fixtures
         env:
-          VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_plans_test
-          VERIQ_TEST_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_plans_test
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
+          VERIQ_SUPERVISOR: ${{ github.workspace }}/target/debug/veriq-supervisor
+          VERIQ_TRUSTED_TESTS: "1"
         run: |
-          MYSQL_PWD=local-ci-only mysql --host=127.0.0.1 --user=root -e 'CREATE DATABASE veriq_plans_test COLLATE utf8mb4_0900_as_cs'
+          export VERIQ_DATABASE_URL="${VERIQ_DATABASE_URL%/*}/veriq_plans_test"
+          export VERIQ_TEST_DATABASE_URL="$VERIQ_DATABASE_URL"
+          mysql --defaults-extra-file="$VERIQ_CI_MYSQL_DEFAULTS" -e 'CREATE DATABASE veriq_plans_test COLLATE utf8mb4_0900_as_cs'
           target/debug/veriq-admin migrate
           # Supervisor has no SQL tests. Its ignored guest fixture requires a dedicated rootless Docker host.
           cargo test --locked --workspace --exclude veriq-supervisor --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle -- --ignored --test-threads=1
 
+      - name: Verify system log collection and recovery on released attempts
+        run: |
+          db=veriq_system_logs_test
+          export MYSQL_DEFAULTS="$VERIQ_CI_MYSQL_DEFAULTS"
+          export VERIQ_DATABASE_URL="${VERIQ_DATABASE_URL%/*}/$db"
+          export VERIQ_TEST_DATABASE_URL="$VERIQ_DATABASE_URL"
+          export VERIQ_STORE="$RUNNER_TEMP/veriq-system-logs" TEST_SYSTEM_LOGS_PORT=13565
+          export VERIQ_ORIGIN="http://127.0.0.1:$TEST_SYSTEM_LOGS_PORT"
+          mkdir -m 700 "$VERIQ_STORE"
+          mysql --defaults-extra-file="$MYSQL_DEFAULTS" -e "CREATE DATABASE $db COLLATE utf8mb4_0900_as_cs"
+          target/debug/veriq-admin migrate
+          target/debug/veriq-admin init --email admin@example.test >/dev/null
+          node tests/integration/assets/system-logs.mjs target/debug/veriq-server
       - name: Validate read-only document and relational snapshots on isolated databases
-        env:
-          MYSQL_PWD: local-ci-only
         run: |
           for connector in postgres mongo; do
             db="veriq_${connector}_ci_test"
-            mysql --host=127.0.0.1 --user=root -e "CREATE DATABASE $db COLLATE utf8mb4_0900_as_cs"
-            VERIQ_DATABASE_URL="mysql://root:local-ci-only@127.0.0.1:3306/$db" bash "tests/integration/assets/$connector.sh"
+            mysql --defaults-extra-file="$VERIQ_CI_MYSQL_DEFAULTS" -e "CREATE DATABASE $db COLLATE utf8mb4_0900_as_cs"
+            VERIQ_DATABASE_URL="${VERIQ_DATABASE_URL%/*}/$db" bash "tests/integration/assets/$connector.sh"
           done
       - name: Verify offline Oracle client and isolated read-only snapshot
-        env:
-          MYSQL_PWD: local-ci-only
-          VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_oracle_ci_test
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libaio1t64 unzip
@@ -130,18 +134,17 @@ jobs:
           export LD_LIBRARY_PATH="$RUNNER_TEMP/oci-libs"
           export ORACLE_ZIP="$RUNNER_TEMP/instantclient.zip"
           curl -fsS --retry 3 --proto '=https' https://download.oracle.com/otn_software/linux/instantclient/2326200/instantclient-basiclite-linux.x64-23.26.2.0.0.zip -o "$ORACLE_ZIP"
-          mysql --host=127.0.0.1 --user=root -e 'CREATE DATABASE veriq_oracle_ci_test COLLATE utf8mb4_0900_as_cs'
-          bash tests/integration/assets/oracle.sh
+          mysql --defaults-extra-file="$VERIQ_CI_MYSQL_DEFAULTS" -e 'CREATE DATABASE veriq_oracle_ci_test COLLATE utf8mb4_0900_as_cs'
+          VERIQ_DATABASE_URL="${VERIQ_DATABASE_URL%/*}/veriq_oracle_ci_test" bash tests/integration/assets/oracle.sh
       - name: Detect drift outside the migration ledger
-        env:
-          VERIQ_DATABASE_URL: mysql://root:local-ci-only@127.0.0.1:3306/veriq_drift_ci_test
-          MYSQL_PWD: local-ci-only
         run: |
-          umask 077
-          export MYSQL_DEFAULTS="$RUNNER_TEMP/drift.cnf"
-          printf '[client]\nuser=root\n' > "$MYSQL_DEFAULTS"
-          mysql --host=127.0.0.1 --user=root -e 'CREATE DATABASE veriq_drift_ci_test COLLATE utf8mb4_0900_as_cs'
+          export MYSQL_DEFAULTS="$VERIQ_CI_MYSQL_DEFAULTS"
+          export VERIQ_DATABASE_URL="${VERIQ_DATABASE_URL%/*}/veriq_drift_ci_test"
+          mysql --defaults-extra-file="$VERIQ_CI_MYSQL_DEFAULTS" -e 'CREATE DATABASE veriq_drift_ci_test COLLATE utf8mb4_0900_as_cs'
           tests/integration/distributed/schema.sh
+      - name: Remove the disposable MySQL container, image and credentials
+        if: always()
+        run: bash deploy/centos/mysql/ci.sh stop
 
   native-supervisor:
     strategy:

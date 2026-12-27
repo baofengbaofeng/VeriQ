@@ -1,11 +1,25 @@
 # One host, one FILE volume. Point server.env at a provisioned MySQL 8.4 instance.
 name: veriq
 x-role: &role
-  image: ${VERIQ_SERVER_IMAGE:?supply a verified server image digest}
+  image: ${VERIQ_SERVER_IMAGE:?supply a verified CentOS 8.4 server image digest}
+  platform: linux/amd64
   env_file: [server.env]
   restart: unless-stopped
+  # Match the foreground service group's drain and teardown budget.
+  stop_grace_period: 60s
   user: "65534:65534"
   read_only: true
+  configs:
+    - source: maintainer_pub
+      target: /etc/veriq/centos/maintainer.pub
+    - source: release_pub
+      target: /etc/veriq/centos/release.pub
+    - source: server_json
+      target: /etc/veriq/centos/server.json
+    - source: server_maintainer_sig
+      target: /etc/veriq/centos/server.maintainer.sig
+    - source: server_release_sig
+      target: /etc/veriq/centos/server.release.sig
   init: true
   tmpfs: ["/tmp:size=512m,mode=1777"]
   cap_drop: [ALL]
@@ -13,6 +27,7 @@ x-role: &role
   volumes:
     - "${VERIQ_DATA:?supply a writable private directory}:/var/lib/veriq"
   environment:
+    VERIQ_SERVER_IMAGE: ${VERIQ_SERVER_IMAGE:?supply immutable server digest}
     VERIQ_MODE: standalone
     VERIQ_LISTEN: 0.0.0.0:3000
     VERIQ_STORE: /var/lib/veriq/artifacts
@@ -31,3 +46,14 @@ services:
   compiler:
     <<: *role
     command: ["/opt/veriq/current/bin/veriq-compiler"]
+configs:
+  maintainer_pub:
+    file: /etc/veriq/centos/maintainer.pub
+  release_pub:
+    file: /etc/veriq/centos/release.pub
+  server_json:
+    file: /etc/veriq/centos/server.json
+  server_maintainer_sig:
+    file: /etc/veriq/centos/server.maintainer.sig
+  server_release_sig:
+    file: /etc/veriq/centos/server.release.sig

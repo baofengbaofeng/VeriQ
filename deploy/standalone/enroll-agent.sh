@@ -2,7 +2,8 @@
 # Run as the dedicated service account. Standard input carries a one-use enrollment grant.
 set -euo pipefail
 umask 077
-[[ $# == 2 && $EUID != 0 && ! -t 0 ]] || { echo "Run as the Agent user with SERVER_URL NODE_NAME and a grant on stdin" >&2; exit 2; }
+[[ $# == 2 && $EUID != 0 && ! -t 0 ]] || \
+    { echo "Run as the Agent user with SERVER_URL NODE_NAME and a grant on stdin" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
 export VERIQ_SERVER="$1"
 export VERIQ_PROFILE="${VERIQ_PROFILE:-/var/lib/veriq/agent/server-node}"

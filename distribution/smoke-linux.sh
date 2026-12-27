@@ -4,7 +4,8 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
-[[ $# == 2 && $1 == /* && $2 == /* && $VERIQ_DATABASE_URL =~ ^mysql://[^/]+@127\.0\.0\.1:[0-9]+/veriq_install_[a-z0-9_]+_test$ ]]
+[[ $# == 2 && $1 == /* && $2 == /* && \
+    $VERIQ_DATABASE_URL =~ ^mysql://[^/]+@127\.0\.0\.1:[0-9]+/veriq_install_[a-z0-9_]+_test$ ]]
 : "${DISPLAY:?dedicated Xvfb display required}"
 folder=$1 key=$2
 scratch=$(mktemp -d)
@@ -33,7 +34,8 @@ install_product() {
     if [[ $product == server ]]; then
         deploy/standalone/install.sh "$archive" "$key" "$scratch/server"
     else
-        node distribution/release.mjs install --product "$product" --root "$scratch/$product" --archive "$archive" --key "$key"
+        node distribution/release.mjs install --product "$product" --root "$scratch/$product" \
+            --archive "$archive" --key "$key"
     fi
 }
 uninstall_product() {
@@ -44,6 +46,15 @@ install_product cli
 install_product server
 install_product runtime
 export VERIQ_ROOT=$scratch/server/current VERIQ_STORE=$scratch/store
+# The installed Server needs the verified image inputs. CI databases are never packaged.
+for input in cluster/Dockerfile cluster/Dockerfile.dockerignore centos/vault.repo \
+    cluster/compose.yaml standalone/compose.yaml; do
+    cmp "deploy/$input" "$VERIQ_ROOT/deploy/$input"
+done
+[[ $(ls -A "$VERIQ_ROOT/deploy/centos") == $'images.mjs\nvault.repo' ]] || exit 1
+for product in server runtime; do
+    cmp deploy/centos/images.mjs "$scratch/$product/current/deploy/centos/images.mjs"
+done
 export VERIQ_LISTEN=127.0.0.1:${VERIQ_INSTALL_PORT:-13147}
 export VERIQ_ORIGIN=http://$VERIQ_LISTEN VERIQ_SERVER=http://$VERIQ_LISTEN
 export VERIQ_MAINTENANCE_URL=$VERIQ_DATABASE_URL VERIQ_ADMIN_EMAIL=admin@example.test
@@ -88,7 +99,8 @@ cli=$scratch/cli/current/bin/veriq
 "$cli" --version
 for n in {1..90};do
     kill -0 "$agent"
-    if "$cli" local status >"$scratch/status" 2>/dev/null && grep -Eq '"online" *: *true' "$scratch/status"; then break;fi
+    if "$cli" local status >"$scratch/status" 2>/dev/null && \
+        grep -Eq '"online" *: *true' "$scratch/status"; then break;fi
     sleep 1
 done
 grep -Eq '"online" *: *true' "$scratch/status"

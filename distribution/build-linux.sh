@@ -28,11 +28,25 @@ if [[ $product == all || $product == desktop ]]; then
 elif [[ $product == runtime || $product == server ]]; then
     pnpm --filter @veriq/runner-worker exec playwright install --only-shell chromium
 fi
+centos_bin=
+cleanup() {
+    if [[ -n $centos_bin ]]; then rm -rf -- "$centos_bin"; fi
+}
+trap cleanup EXIT
 for name in "${products[@]}"; do
+    binaries=$CARGO_TARGET_DIR/release
     case $name in
         cli) cargo build --release --locked -p veriq ;;
         server)
-            cargo build --release --locked -p veriq-server -p veriq-mcp -p veriq-agent -p veriq-supervisor -p veriq --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle --bins
+            if [[ ${VERIQ_CENTOS_SERVER:-0} == 1 ]]; then
+                centos_bin=$(mktemp -d)
+                bash distribution/build-centos-server.sh "$centos_bin"
+                binaries=$centos_bin
+            else
+                cargo build --release --locked -p veriq-server -p veriq-mcp -p veriq-agent \
+                    -p veriq-supervisor -p veriq --features \
+                    veriq-server/s3,veriq-server/mongodb,veriq-server/oracle --bins
+            fi
             pnpm --filter @veriq/web build
             ;;
         runtime)
@@ -45,5 +59,5 @@ for name in "${products[@]}"; do
             ;;
     esac
     node distribution/release.mjs build --product "$name" --key "$key" --out "$out" \
-        --bin "$CARGO_TARGET_DIR/release" --desktop "$CARGO_TARGET_DIR/release/veriq-desktop"
+        --bin "$binaries" --desktop "$CARGO_TARGET_DIR/release/veriq-desktop"
 done

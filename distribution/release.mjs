@@ -40,13 +40,15 @@ const {
     },
 });
 if (opts.help) {
-    console.log(`Build or verify a native candidate archive
+    console.log(
+        `Build or verify a native candidate archive
 
   node distribution/release.mjs build --product PRODUCT --key PRIVATE.pem --out DIRECTORY
       [--bin DIR] [--desktop EXE] [--supervisor EXE] [--web DIR] [--browsers DIR] [--verified NEW_DIRECTORY]
   node distribution/release.mjs verify --archive ARCHIVE.tar.gz --key PUBLIC.pem [--out NEW_DIRECTORY]
 
-  node distribution/release.mjs install|upgrade|rollback --root ABSOLUTE_DIR --product PRODUCT --archive ARCHIVE.tar.gz --key PUBLIC.pem
+  node distribution/release.mjs install|upgrade|rollback --root ABSOLUTE_DIR --product PRODUCT ` +
+            `--archive ARCHIVE.tar.gz --key PUBLIC.pem
   node distribution/release.mjs uninstall --root ABSOLUTE_DIR --product PRODUCT
 
 Use a private directory per product. Stop services and drain jobs before upgrading.
@@ -58,7 +60,8 @@ inputs and defaults to target/release for Rust executables. Non-CLI products
 require Node 24. Server, runtime and desktop use PLAYWRIGHT_BROWSERS_PATH unless
 --browsers is set. Keep the external Ed25519 private key outside the checkout.
 Verification expects the .sig and .sha256 files beside the archive. Supply a
-public key from a trusted source. Only verified files reach NEW_DIRECTORY.`);
+public key from a trusted source. Only verified files reach NEW_DIRECTORY.`,
+    );
     process.exit(0);
 }
 function locatePackage(source, name) {
@@ -472,6 +475,10 @@ function stageProduct(product, stage) {
         javascript(packages, stage, components);
     }
     if (product === "server" || product === "desktop") frontendInventory(product, stage, components);
+    if (product === "server" || (product === "runtime" && native.platform === "linux")) {
+        const file = "deploy/centos/images.mjs";
+        copy(join(root, file), join(stage, file));
+    }
     if (product === "server") {
         const web = opts.web ?? join(root, "apps/web/dist");
         assert(fs.existsSync(join(web, "index.html")), "missing web build");
@@ -487,7 +494,9 @@ function stageProduct(product, stage) {
             "config/observability/metrics.toml",
             "config/observability/tracing.toml",
             "deploy/cluster/compose.yaml",
+            "deploy/centos/vault.repo",
             "deploy/cluster/Dockerfile",
+            "deploy/cluster/Dockerfile.dockerignore",
             "deploy/cluster/nginx/upstream.conf",
             "deploy/cluster/storage/s3.example.toml",
         ])

@@ -271,7 +271,8 @@ restore() {
     client "$1" "$2"
     local public=$3 root=$4 store=$5 full=$4 original start_at stop_at
     local -a logs
-    [[ $db =~ ^veriq_restore_[a-z0-9_]+$ && ( $store = s3://* || ( ! -e $store && ! -L $store ) ) ]] || fail "new isolated target required"
+    [[ $db =~ ^veriq_restore_[a-z0-9_]+$ && ( $store = s3://* || ( ! -e $store && ! -L $store ) ) ]] || \
+        fail "new isolated target required"
     verify "$public" "$full"
     [[ -f $full/database.sql ]] || fail "full backup required"
     if [[ $# = 6 ]]; then

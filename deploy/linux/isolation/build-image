@@ -5,10 +5,24 @@ set -eu
 cd "$(dirname "$0")/../../.."
 base=${1:?provide an approved local base image by digest}
 printf '%s\n' "$base" | grep -Eq '^[a-z0-9./:_-]+@sha256:[a-f0-9]{64}$' || exit 2
-docker image inspect "$base" >/dev/null
 test -x engines/node/bin/node
 test -f engines/packages/runner-worker/src/main.ts
-# Pass only public runtime assets to the builder.
-tar -cf - engines deploy/linux/isolation/Dockerfile deploy/linux/isolation/guest.mjs |
-    docker build --pull=false --network=none --platform linux/amd64 --build-arg "BASE=$base" \
-        --file deploy/linux/isolation/Dockerfile --quiet -
+engines/node/bin/node deploy/centos/images.mjs verify executor-base "$base" >/dev/null
+approved=$(docker image inspect --format '{{.Id}}' "$base")
+# Some BuildKit backends contact the registry for a digest even with --pull=false.
+# Bind the inspected image to a private, short-lived local name for the build.
+scratch=$(mktemp -d)
+local_base="localhost/veriq-executor-base:${scratch##*/}"
+trap 'docker image rm "$local_base" >/dev/null 2>&1 || true; rmdir "$scratch"' EXIT
+docker image tag "$approved" "$local_base"
+test "$(docker image inspect --format '{{.Id}}' "$local_base")" = "$approved"
+# A compressed context is recognized as an archive even with BSD tar headers.
+# Keep macOS resource forks and unrelated files out of the isolated build.
+image=$(COPYFILE_DISABLE=1 tar -czf - engines deploy/linux/isolation/Dockerfile deploy/linux/isolation/guest.mjs |
+    docker build --pull=false --network=none --platform linux/amd64 --build-arg "BASE=$local_base" \
+        --file deploy/linux/isolation/Dockerfile --quiet -)
+test "$(docker image inspect --format '{{.Id}}' "$local_base")" = "$approved"
+final=$(docker image inspect --format '{{.Id}}' "$image")
+# A new build is only a candidate until the exact result has independent approvals.
+echo "Offline executor candidate $final" >&2
+engines/node/bin/node deploy/centos/images.mjs verify executor "$final"
