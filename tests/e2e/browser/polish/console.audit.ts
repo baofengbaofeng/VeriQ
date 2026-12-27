@@ -1,5 +1,5 @@
 import { inspectMenus } from "./drill-down";
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/interactive-test";
 import { consoleFixture, membership, pageData, workspace } from "../support/mock-console";
 import { inspectFieldFrames, inspectGeometry } from "./geometry";
 import { inspect } from "./inspect";
@@ -131,11 +131,25 @@ test("English workspace tabs fit the content surface at minimum width", async ({
 });
 
 test("authentication and credential selectors match their adjacent input frames", async ({ page }) => {
+    async function checkSection(name: string) {
+        const panel = page.getByRole("tabpanel", { name, exact: true });
+        await expect(panel.getByRole("heading", { name, exact: true })).toHaveCount(0);
+        const bounds = await panel.boundingBox();
+        if (!bounds) throw new Error("Missing identity panel");
+        for (const area of [panel.locator("form"), panel.locator(".vq-data-table")]) {
+            await expect(area).toBeVisible();
+            const box = await area.boundingBox();
+            if (!box) throw new Error("Missing identity content");
+            expect(Math.abs(box.x - bounds.x)).toBeLessThanOrEqual(1);
+            expect(Math.abs(box.width - bounds.width)).toBeLessThanOrEqual(1);
+        }
+    }
     await consoleFixture(page);
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`);
     const adapter = page.getByRole("tabpanel", { name: "Authentication adapters", exact: true });
     await expect(adapter.getByRole("combobox", { name: "Type", exact: true })).toBeVisible();
     await expect(adapter.getByRole("textbox", { name: "Identity path", exact: true })).toBeVisible();
+    await checkSection("Authentication adapters");
     expect(await adapter.evaluate(inspectFieldFrames)).toEqual([]);
 
     await page.getByRole("tab", { name: "Credential versions", exact: true }).click();
@@ -147,5 +161,6 @@ test("authentication and credential selectors match their adjacent input frames"
     await type.press("ArrowDown");
     await page.getByRole("option", { name: "HTTP_SESSION", exact: true }).click();
     await expect(panel.getByRole("textbox", { name: "Username", exact: true })).toBeVisible();
+    await checkSection("Credential versions");
     expect(await panel.evaluate(inspectFieldFrames)).toEqual([]);
 });

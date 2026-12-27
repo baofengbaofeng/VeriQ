@@ -181,14 +181,17 @@ test("resource settings report rename, archive, and restore after writes", async
     const renamed = "Renamed resource dataset";
     const editor = page.getByRole("main");
     await editor.getByRole("tab", { name: "Settings & references", exact: true }).click();
+    const renameButton = editor.getByRole("button", { name: "Rename", exact: true });
+    await expect(renameButton).toBeDisabled();
     await editor.getByRole("textbox", { name: "Name", exact: true }).fill(renamed);
     const nextWrite = () =>
         page.waitForResponse((r) => r.url().endsWith(`${base}/${id}`) && r.request().method() === "PATCH");
     const rename = nextWrite();
-    await editor.getByRole("button", { name: "Rename", exact: true }).click();
+    await renameButton.click();
     expect(await (await rename).json()).toMatchObject({ status: "DRAFT", name: renamed });
     await acknowledgeOperation(page, "Resource name updated");
     await expect(editor.getByRole("heading", { name: renamed, exact: true })).toBeVisible();
+    await expect(renameButton).toBeDisabled();
 
     for (const [label, status, message] of [
         ["Archive", "ARCHIVED", "Resource archived"],
@@ -258,6 +261,10 @@ test("resource save shows results and preserves recovery for a stale revision", 
     await failure.getByRole("button", { name: "OK", exact: true }).click();
     await expect(editor.getByRole("button", { name: "Reload remote draft" })).toBeVisible();
     await expect(label).toHaveValue("Keep this local change");
+    await editor.getByRole("button", { name: "Reload remote draft" }).click();
+    await page.getByRole("dialog", { name: "Reload remote draft" }).getByRole("button", { name: "Confirm" }).click();
+    await expect(label).toHaveValue("Original");
+    await expect(editor.getByRole("button", { name: "Save draft", exact: true })).toBeFocused();
 });
 
 /**

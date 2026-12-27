@@ -1,8 +1,73 @@
 import { createHash } from "node:crypto";
 import { captureUploads } from "../support/attachment-uploads";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
+
+test("retries the current requirement list, drawer and linked cases independently", async ({ page }) => {
+    await consoleFixture(page);
+    const row = {
+        documentId: crypto.randomUUID(),
+        title: "Refund rules",
+        key: "refund",
+        revision: 1,
+        sourceFormat: "MARKDOWN",
+        createdAt: workspace.createdAt,
+    };
+    const root = `/api/v1/workspaces/${workspace.id}/requirement-documents`;
+    const detail = root + "/" + row.documentId;
+    const reads = new Map<string, number>();
+    await page.route(`**${root}**`, (route) => {
+        const request = route.request();
+        expect(request.method()).toBe("GET");
+        const path = new URL(request.url()).pathname;
+        const attempt = (reads.get(path) ?? 0) + 1;
+        reads.set(path, attempt);
+        if (attempt === 1) return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Unavailable" } });
+        if (path === root) return route.fulfill({ json: pageData([row]) });
+        if (path === detail) return route.fulfill({ json: { ...row, markdown: "Seven days." } });
+        return route.fulfill({ json: pageData([]) });
+    });
+    await page.goto("/resources/requirements");
+    const retry = page.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    await retry.press("Enter");
+    const view = page.getByRole("button", { name: "View", exact: true });
+    await view.press("Enter");
+    const drawer = page.getByRole("dialog", { name: row.title, exact: true });
+    await drawer.getByRole("button", { name: "Retry" }).click();
+    await expect(drawer).toContainText("Seven days.");
+    const links = drawer.locator(".vq-requirement-links");
+    await links.getByRole("button", { name: "Retry" }).press("Enter");
+    await expect(links.getByRole("table")).toContainText("No data");
+    await expect(drawer.getByRole("alert")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(view).toBeFocused();
+    expect(Object.fromEntries(reads)).toEqual({ [root]: 2, [detail]: 2, [detail + "/case-links"]: 2 });
+});
+
+test("denied requirement details drop the selected title until the read succeeds", async ({ page }) => {
+    await consoleFixture(page);
+    const row = { documentId: crypto.randomUUID(), title: "Restricted revision", key: "restricted", revision: 1 };
+    await page.route("**/requirement-documents?*", (route) => route.fulfill({ json: pageData([row]) }));
+    let denied = true;
+    await page.route(`**/requirement-documents/${row.documentId}`, (route) =>
+        denied
+            ? route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Forbidden" } })
+            : route.fulfill({ json: { ...row, markdown: "Now available." } }),
+    );
+    await page.goto("/resources/requirements");
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.getByRole("alert")).toBeVisible();
+    await expect(drawer).toHaveAccessibleName("Requirement documents");
+    await expect(drawer).not.toContainText(row.title);
+    await expect(drawer.locator(".vq-requirement-detail")).toHaveCount(0);
+    denied = false;
+    await drawer.getByRole("button", { name: "Retry" }).click();
+    await expect(drawer).toHaveAccessibleName(row.title);
+    await expect(drawer).toContainText("Now available.");
+});
 
 test("read-only requirements disable list download and omit linked case actions", async ({ page }) => {
     await consoleFixture(page, "en", "VIEWER");
@@ -124,6 +189,7 @@ test("requirement rows show parsing badges and plain attachment counts", async (
         createdAt: workspace.createdAt,
         parseStatus,
         attachmentCount: [0, 4, 2][index],
+        linkedCaseCount: [undefined, 0, 2][index],
     }));
     await page.route("**/requirement-documents?*", (route) => route.fulfill({ json: pageData(rows) }));
     await page.goto("/resources/requirements");
@@ -138,6 +204,9 @@ test("requirement rows show parsing badges and plain attachment counts", async (
     const counts = table.locator("tbody tr td:nth-child(6)");
     await expect(counts).toHaveText(["0", "4", "2"]);
     await expect(counts.locator("*")).toHaveCount(0);
+    await expect(table.locator("tbody tr td:nth-child(2) code")).toHaveText(["DOC-0", "DOC-1", "DOC-2"]);
+    await expect(table.locator("tbody tr td:nth-child(7)")).toHaveText(["", "0", "2"]);
+    await expect(table.locator("tbody tr td:nth-child(8)")).toHaveText(["", "", ""]);
 });
 
 test("imports a requirement revision and opens its source in Agent", async ({ page }) => {
@@ -761,3 +830,147 @@ for (const zh of [false, true]) {
         await expect.poll(() => ["parseStatuses", "submitterIds", "q"].filter((key) => query.has(key))).toEqual([]);
     });
 }
+
+async function resizeRequirementPreview(viewer: import("../../support/interactive-test").Locator, heading: string) {
+    const text = viewer.frameLocator("iframe").getByRole("heading", { name: heading, exact: true });
+    await expect(text).toBeVisible();
+    await expect(viewer).toHaveCSS("width", "800px");
+    await viewer.getByRole("button", { name: "Maximize", exact: true }).click();
+    await expect(viewer).toHaveAttribute("data-full", "true");
+    await expect(viewer).toHaveCSS("width", "1280px");
+    await expect(viewer).toHaveCSS("height", "800px");
+    await expect(text).toBeVisible();
+    await viewer.getByRole("button", { name: "Restore", exact: true }).press("Enter");
+    await expect(viewer).toHaveCSS("width", "800px");
+    await expect(text).toBeVisible();
+}
+
+test("requirement import attachment preview round trip preserves edits and returns to the selected draft file", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await consoleFixture(page);
+    const uploads = await captureUploads(page, "REQUIREMENT");
+    const path = `/api/v1/workspaces/${workspace.id}/requirement-documents`;
+    await page.route(`**${path}**`, (route) => {
+        expect(route.request().method()).toBe("GET");
+        expect(new URL(route.request().url()).pathname).toBe(path);
+        return route.fulfill({ json: pageData([]) });
+    });
+    await page.goto("/resources/requirements");
+    const open = page.getByRole("button", { name: "Import requirement", exact: true });
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "Import requirement", exact: true });
+    const key = dialog.getByLabel("Requirement Key");
+    const title = dialog.getByLabel("Requirement title");
+    await key.fill("REFUND");
+    await title.fill("Draft refund rules");
+    const file = dialog.locator('input[type="file"]');
+    const selected = {
+        name: "rules #2.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.from("# Refund extension\r\n\r\n十四天\r\n"),
+    };
+    await file.setInputFiles([{ ...selected, name: "rules.md", buffer: Buffer.from("# Basic refund") }, selected]);
+    const files = dialog.getByRole("list", { name: "Selected files", exact: true });
+    const row = files.getByRole("listitem").filter({ hasText: selected.name });
+    const opener = row.getByRole("button", { name: "Attachment preview", exact: true });
+    await opener.press("Enter");
+    const viewer = page.getByRole("dialog", { name: selected.name, exact: true });
+    await resizeRequirementPreview(viewer, "Refund extension");
+    await expect(viewer.frameLocator("iframe").locator("body")).toContainText("十四天");
+    const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        viewer.getByRole("button", { name: "Download", exact: true }).press("Enter"),
+    ]);
+    expect(download.suggestedFilename()).toBe(selected.name);
+    const { buffer } = await import("node:stream/consumers");
+    expect(await buffer(await download.createReadStream())).toEqual(selected.buffer);
+    await viewer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(viewer).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(key).toHaveValue("REFUND");
+    await expect(title).toHaveValue("Draft refund rules");
+    await files.getByRole("button", { name: "Remove rules.md", exact: true }).click();
+    await expect(files.getByRole("listitem")).toHaveCount(1);
+    expect(await file.evaluate((input: HTMLInputElement) => Array.from(input.files ?? [], (f) => f.name))).toEqual([
+        selected.name,
+    ]);
+    await opener.click();
+    await expect(viewer.frameLocator("iframe").getByRole("heading", { name: "Refund extension" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+    expect(uploads).toHaveLength(0);
+});
+
+const revisionRetryTitle =
+    "requirement original attachment preview round trip retries the selected revision and restores drawer focus";
+test(revisionRetryTitle, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await consoleFixture(page);
+    const root = `/api/v1/workspaces/${workspace.id}/requirement-documents`;
+    const first = { attachmentId: crypto.randomUUID(), name: "rules.md" };
+    const selected = { attachmentId: crypto.randomUUID(), name: "rules #2.md" };
+    const row = {
+        documentId: crypto.randomUUID(),
+        title: "Refund requirements",
+        key: "REFUND",
+        revision: 2,
+        sourceFormat: "MARKDOWN",
+        sourceName: first.name,
+        parseStatus: "PARSED",
+        attachmentCount: 2,
+        createdAt: workspace.createdAt,
+    };
+    const detail = root + "/" + row.documentId;
+    const reads: string[] = [];
+    await page.route(`**${root}**`, (route) => {
+        const url = new URL(route.request().url());
+        expect(route.request().method()).toBe("GET");
+        if (url.pathname === root) return route.fulfill({ json: pageData([row]) });
+        if (url.pathname === detail)
+            return route.fulfill({
+                json: { ...row, markdown: "Current excerpt", originalAvailable: true, originals: [first, selected] },
+            });
+        if (url.pathname === detail + "/case-links") return route.fulfill({ json: pageData([]) });
+        expect(url.pathname).toBe(detail + "/original");
+        reads.push(url.pathname + url.search);
+        if (reads.length === 1) return route.fulfill({ status: 503, json: { code: "BUSY", message: "Try again" } });
+        const heading =
+            url.searchParams.get("attachmentId") === selected.attachmentId ? "Recorded extension" : "Recorded rules";
+        return route.fulfill({ contentType: "text/markdown", body: "# " + heading });
+    });
+    await page.goto("/resources/requirements");
+    const view = page.getByRole("button", { name: "View", exact: true });
+    await view.press("Enter");
+    const drawer = page.getByRole("dialog", { name: row.title, exact: true });
+    for (const file of [selected, first]) {
+        const link = page.getByRole("link", { name: "Download " + file.name, exact: true });
+        const item = drawer.getByRole("listitem").filter({ has: link });
+        await expect(item.getByRole("link")).toHaveAttribute(
+            "href",
+            detail + "/original?attachmentId=" + file.attachmentId,
+        );
+        const opener = item.getByRole("button", { name: "Attachment preview", exact: true });
+        await opener.press("Enter");
+        const viewer = page.getByRole("dialog", { name: file.name, exact: true });
+        if (file === selected) {
+            await expect(viewer.getByRole("alert")).toContainText("Cannot read attachment");
+            await viewer.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+        }
+        await resizeRequirementPreview(viewer, file === selected ? "Recorded extension" : "Recorded rules");
+        await viewer.getByRole("button", { name: "Close", exact: true }).press("Enter");
+        await expect(viewer).toBeHidden();
+        await expect(opener).toBeFocused();
+        await expect(drawer).toContainText("Current excerpt");
+    }
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await expect(view).toBeFocused();
+    expect(reads).toEqual(
+        [selected, selected, first].map((file) => detail + "/original?attachmentId=" + file.attachmentId),
+    );
+});

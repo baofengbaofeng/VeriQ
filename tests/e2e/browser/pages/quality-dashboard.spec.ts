@@ -1,6 +1,6 @@
 import { editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../../support/interactive-test";
 import { consoleFixture, membership, workspace } from "../support/mock-console";
 
 const dashboard = `/quality/dashboard?workspaceId=${workspace.id}`;
@@ -118,6 +118,22 @@ test("quality dashboard queries each period and links to authorized evidence pag
     await trend.getByRole("link", { name: "View reports" }).click();
     await expect(page).toHaveURL(`/reports?workspaceId=${workspace.id}`);
     await expect(page.getByRole("table", { name: "Run history" })).toBeVisible();
+});
+
+test("dashboard retry keeps keyboard focus on the selected period", async ({ page }) => {
+    await dashboardFixture(page);
+    await page.goto(dashboard);
+    await expect(page.getByRole("region", { name: "Automated runs" })).toBeVisible();
+    await page.route(
+        `**${endpoint}?*`,
+        (route) => route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Try again" } }),
+        { times: 1 },
+    );
+    const period = page.getByRole("button", { name: "7 days" });
+    await period.click();
+    await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(page.getByRole("region", { name: "Automated runs" })).toBeVisible();
+    await expect(period).toBeFocused();
 });
 
 test("Chinese dashboard shows zero counts at the supported minimum width", async ({ page }) => {

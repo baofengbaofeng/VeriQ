@@ -6,6 +6,7 @@ import { readFile, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { checkInventory, scenarioPlan } from "./scenarios.mjs";
 
 const [target, directory, original, ...extra] = process.argv.slice(2);
 if (!["panel", "web"].includes(target) || !directory || !original || extra.length)
@@ -14,14 +15,37 @@ if ((await realpath(original)) === (await realpath(directory))) throw Error("Use
 const manifest = async (dir) => JSON.parse(await readFile(join(dir, "inventory.json"), "utf8"));
 const expected = await manifest(original);
 const actual = await manifest(directory);
-const count = target === "panel" ? 17 : 52;
-if (Object.keys(expected.inventory).length !== count) throw Error(`Expected ${count} ${target} states`);
+if (!expected.captureId || !actual.captureId || expected.captureId === actual.captureId)
+    throw Error("Independent capture IDs required");
+const plan = await scenarioPlan(target);
+for (const capture of [expected, actual]) {
+    checkInventory(plan.expected, capture.inventory);
+    const { platform, fonts, system, kernel, architecture, browser, playwright, clock, timezone } = capture.environment;
+    if (
+        !["linux", "darwin"].includes(platform) ||
+        !system ||
+        !kernel ||
+        !architecture ||
+        !browser ||
+        !playwright ||
+        !clock ||
+        timezone !== "UTC"
+    )
+        throw Error("Missing platform or browser evidence");
+    const roles = ["cjk", "latin", "mono", "outfit"];
+    if (platform === "darwin") roles.push("system", "arial");
+    for (const role of roles) {
+        if (!/^[0-9a-f]{64}$/.test(fonts?.[role])) throw Error(`Missing font fingerprint: ${role}`);
+    }
+}
 const changes = [];
 if (!isDeepStrictEqual(expected.environment, actual.environment))
     changes.push("Environment, font or native lifecycle mismatch");
 const files = new Set(["inventory.json"]);
 for (const [name, entry] of Object.entries(expected.inventory)) {
     if (!/^[a-z0-9-]+$/.test(name)) throw Error("Invalid snapshot name");
+    if (typeof entry.interaction !== "string" || !entry.interaction.trim())
+        throw Error(`Missing interaction for ${name}`);
     if (actual.inventory[name]?.interaction !== entry.interaction) changes.push(`${name} interaction changed`);
     for (const type of ["png", "structure"]) {
         const filename = name + (type === "png" ? ".png" : ".txt");
@@ -34,8 +58,6 @@ for (const [name, entry] of Object.entries(expected.inventory)) {
         }
     }
 }
-if (!isDeepStrictEqual(new Set(Object.keys(expected.inventory)), new Set(Object.keys(actual.inventory))))
-    changes.push("Scenario inventory changed");
 for (const root of [original, directory]) {
     if (!isDeepStrictEqual(new Set(await readdir(root)), files)) changes.push(`File inventory changed in ${root}`);
 }

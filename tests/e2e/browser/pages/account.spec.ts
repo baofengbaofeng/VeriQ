@@ -6,7 +6,7 @@ import { identityFixture } from "../support/control-session";
  */
 import { randomUUID } from "node:crypto";
 import { tableDownload } from "../support/table-download";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { acknowledgeOperation } from "../support/editor-fixture";
 import { acknowledgeBrowserAudit } from "../support/browser-audit";
 
@@ -105,6 +105,20 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await acknowledgeBrowserAudit(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/account");
+    const profile = page.getByRole("tabpanel", { name: "Profile", exact: true });
+    await expect(profile.getByText(user.displayName, { exact: true })).toHaveCount(1);
+    await expect(profile.getByText(user.email, { exact: true })).toBeVisible();
+    await expect(profile.getByRole("heading", { level: 2 })).toHaveText(["Personal information", "Active sessions"]);
+    const summary = profile.locator("dl");
+    const sessionGrid = profile.locator(".vq-data-table");
+    await expect(sessionGrid).toBeVisible();
+    const layout = await Promise.all([profile, summary, sessionGrid].map((area) => area.boundingBox()));
+    const [panel, details, list] = layout;
+    if (!panel || !details || !list) throw new Error("Missing account content");
+    expect(Math.abs(list.x - panel.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(list.width - panel.width)).toBeLessThanOrEqual(1);
+    expect(details.y + details.height).toBeLessThan(list.y);
+    await expect(sessionGrid).toBeInViewport({ ratio: 1 });
     const revokeAll = page.getByRole("button", { name: "Revoke all sessions and sign out", exact: true });
     await revokeAll.click();
     await expect(page.getByRole("dialog", { name: "Revoke all sessions and sign out" })).toBeVisible();
@@ -184,7 +198,9 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await expect(otherRow).toHaveCount(0);
     await expect(search).toHaveValue("Linux");
     await expect(page.getByText("Sessions could not be loaded.", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Retry sessions", exact: true }).click();
+    await expect(page.getByText("Showing 0 to 0", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Retry sessions", exact: true }).press("Enter");
+    await expect(search).toBeFocused();
     await search.clear();
     await expect(currentRow).toBeVisible();
     await expect(page.getByText("Sessions could not be loaded.", { exact: true })).toHaveCount(0);
@@ -267,7 +283,9 @@ test("the account footer aligns its menu and opens theme, language, and searchab
     await zones.hover();
     const search = page.getByRole("searchbox", { name: "Search time zones", exact: true });
     await search.fill("unused-place");
-    await expect(page.getByRole("status").filter({ hasText: "No matching time zones" })).toBeVisible();
+    const empty = page.getByRole("status").filter({ hasText: "No matching time zones" });
+    await expect(empty).toBeVisible();
+    await expect(empty).toHaveCSS("color", "rgb(102, 112, 133)");
     await search.fill("tokyo");
     await expect(page.getByRole("menuitemradio")).toHaveCount(1);
     await page.getByRole("menuitemradio", { name: "Asia/Tokyo", exact: true }).click();
@@ -285,6 +303,14 @@ test("the account footer aligns its menu and opens theme, language, and searchab
     await search.press("ArrowDown");
     const utc = page.getByRole("menuitemradio", { name: "UTC", exact: true });
     await expect(utc).toBeFocused();
+    await utc.press("ArrowUp");
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("UTC");
+    await search.press("ArrowUp");
+    await expect(utc).toBeFocused();
+    await utc.press("ArrowDown");
+    await expect(search).toBeFocused();
+    await search.press("ArrowDown");
     await utc.press("Enter");
     await expect(time).toContainText("12:00:00");
     await name.click();
@@ -313,4 +339,14 @@ test("the account footer aligns its menu and opens theme, language, and searchab
     ).toBeVisible();
     await drawer.getByRole("button", { name: "Close", exact: true }).click();
     await expect(help).toBeFocused();
+    await page.getByRole("button", { name: "Toggle sidebar" }).click();
+    await help.click();
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(help).toBeFocused();
+    // Focus restoration must leave the avatar above Help available to a pointer.
+    await expect(page.getByRole("tooltip", { name: "Help" })).toBeVisible();
+    await name.click();
+    await zones.hover();
+    await search.fill("unused-place");
+    await expect(empty).toHaveCSS("color", "rgb(152, 162, 179)");
 });

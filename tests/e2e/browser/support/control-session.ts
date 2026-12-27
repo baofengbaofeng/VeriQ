@@ -22,7 +22,9 @@ function integer(value: unknown, minimum: number): value is number {
     return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
 }
 
-/** Never attach request headers, credentials or raw error bodies to a failed fixture assertion. */
+/**
+ * Never attach request headers, credentials or raw error bodies to a failed fixture assertion.
+ */
 async function body(response: Reply, status: number) {
     if (response.status() !== status) throw new Error(`Expected HTTP ${status}, received HTTP ${response.status()}`);
     const value: unknown = await response.json().catch(() => {
@@ -48,7 +50,9 @@ export async function expectFailure(response: Reply, status: number, code: strin
     }
 }
 
-/** Bind CSRF to the response that issued it, including when the browser has since switched users. */
+/**
+ * Bind CSRF to the response that issued it, including when the browser has since switched users.
+ */
 function issuedCsrf(response: APIResponse) {
     for (const { name, value } of response.headersArray()) {
         if (name.toLowerCase() !== "set-cookie") continue;
@@ -105,7 +109,9 @@ export async function workspaceResponse(response: Reply) {
     return workspace(await body(response, 200));
 }
 
-/** Reuse the caller's ID on explicit replay. Independent writes always get distinct IDs. */
+/**
+ * Reuse the caller's ID on explicit replay. Independent writes always get distinct IDs.
+ */
 export function submitWorkspace(
     request: APIRequestContext,
     headers: SessionHeaders,

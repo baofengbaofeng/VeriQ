@@ -4,7 +4,7 @@ import { resizeDrawer } from "../support/resize-drawer";
 import { captureUploads } from "../support/attachment-uploads";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import type { PlatformComponents } from "@veriq/contracts";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../../support/interactive-test";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
 const workspacePath = `/api/v1/workspaces/${workspace.id}`;
@@ -218,6 +218,18 @@ for (const language of ["zh", "en"] as const) {
         const drawer = page.getByRole("dialog", { name: title });
         const files = drawer.getByLabel(zh ? "缺陷附件" : "Defect attachments");
         const selected = drawer.getByRole("list", { name: zh ? "已选文件" : "Selected files" });
+        const defectTitle = drawer.getByLabel(zh ? "缺陷标题" : "Defect title");
+        await defectTitle.fill("Refund notes");
+        await files.setInputFiles({ name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) });
+        await expect(files).toHaveAttribute("aria-invalid", "true");
+        await expect(selected).toHaveCount(0);
+        const omit = drawer.getByRole("button", { name: zh ? "不添加附件" : "Continue without attachments" });
+        await omit.press("Enter");
+        await expect(omit).toHaveCount(0);
+        await expect(files).toBeFocused();
+        await expect(files).toHaveValue("");
+        expect(await files.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
+        await expect(defectTitle).toHaveValue("Refund notes");
         const names = [
             "01-订单退款业务规则.md",
             "02-refund.xlsx",
@@ -358,6 +370,17 @@ test("defect registration opens a drawer from the list and the execution link", 
     await drawer.getByRole("combobox", { name: "Source execution type" }).click();
     await page.getByRole("option", { name: "Automated case execution" }).click();
     await expect(source).toHaveValue("");
+    await drawer.getByLabel("Defect title").fill(title);
+    const description = drawer.getByLabel("Defect description");
+    const submit = drawer.getByRole("button", { name: "Create test defect" });
+    await description.fill("   ");
+    await submit.click();
+    await expect(description).toBeFocused();
+    await description.fill("A receipt is missing.");
+    await expect(description).not.toHaveAttribute("aria-invalid", "true");
+    await submit.click();
+    await expect(source).toBeFocused();
+    await expect(source).toHaveAttribute("aria-invalid", "true");
     await drawer.getByRole("button", { name: "Cancel" }).click();
     await expect(create).toBeFocused();
     await page.goto(`${path}&caseExecutionId=${defectId}`);
@@ -419,6 +442,7 @@ test("defect editing requires a selected passing execution before closing", asyn
     const save = drawer.getByRole("button", { name: "Save", exact: true });
     await save.click();
     await expect(retest).toHaveAttribute("aria-invalid", "true");
+    await expect(retest).toBeFocused();
     expect(writes).toEqual([]);
     await retest.fill("Checkout");
     await expect(retest).not.toHaveAttribute("aria-invalid", "true");
@@ -739,6 +763,10 @@ test("restoring the original SSH destination allows keeping its credential", asy
     );
     expect(writes).toEqual([]);
     await host.fill(sshConnection.settings.host);
+    await expect(form.getByRole("textbox", { name: "SSH private key", exact: true })).not.toHaveAttribute(
+        "aria-invalid",
+        "true",
+    );
     await save.click();
     await expect(page.getByText("Evidence connection saved", { exact: true })).toBeVisible();
     expect(writes).toEqual([
@@ -796,6 +824,64 @@ test("Elasticsearch authentication changes require a new secret and do not retur
     await form.getByRole("button", { name: "Save connection" }).click();
     await page.getByRole("button", { name: "OK", exact: true }).click();
     expect(writes[1].secret).toBeUndefined();
+});
+
+test("database evidence objects focus invalid fields and return to the connection draft on dismissal", async ({
+    page,
+}) => {
+    await consoleFixture(page);
+    const writes: string[] = [];
+    await page.route(`**${connectionsPath}**`, (route) => {
+        const method = route.request().method();
+        if (method !== "GET") writes.push(method);
+        return route.fulfill({ json: pageData() });
+    });
+    await page.goto("/workspaces?tab=evidence-sources");
+    await page.getByRole("tab", { name: "Database connections", exact: true }).click();
+    const create = page.getByRole("button", { name: "Add database connection" });
+    await create.press("Enter");
+    const connection = page.getByRole("dialog", { name: "Add database connection" });
+    const add = connection.getByRole("button", { name: "Add evidence object" });
+    await add.press("Enter");
+    const object = page.getByRole("dialog", { name: "Add evidence object" });
+    await object.getByRole("textbox", { name: "Table or collection" }).fill("payment");
+    await object.getByRole("textbox", { name: "Correlation field" }).fill("runId");
+    const fields = object.getByRole("textbox", { name: "Returned fields" });
+    const save = object.getByRole("button", { name: "Save", exact: true });
+    await fields.fill("total,total");
+    await save.press("Enter");
+    await expect(fields).toBeFocused();
+    await expect(fields).toHaveAttribute("aria-invalid", "true");
+    await fields.fill("total,state");
+    await save.press("Enter");
+    await expect(add).toBeFocused();
+    const rules = connection.getByRole("button", { name: "Verification rules for payment" });
+    await rules.press("Enter");
+    const verification = page.getByRole("dialog", { name: "Verification rules" });
+    await verification.getByRole("button", { name: "Add verification rule" }).click();
+    await expect(verification.getByRole("textbox", { name: "Rule name" })).toBeFocused();
+    await verification.getByRole("textbox", { name: "Rule name" }).fill("Amount check");
+    await verification.getByRole("textbox", { name: "Expected value" }).fill("42");
+    await verification.getByRole("button", { name: "Add verification rule" }).click();
+    const cell = verification.getByRole("cell", { name: "Amount check", exact: true });
+    await cell.press("F2");
+    await verification.getByRole("textbox", { name: "Rule name" }).first().fill("Discard");
+    await verification.getByRole("button", { name: "Cancel" }).click();
+    await expect(cell).toBeFocused();
+    await cell.dblclick();
+    await verification.getByRole("textbox", { name: "Rule name" }).first().fill("Amount due");
+    await verification.getByRole("button", { name: "Save verification rule" }).press("Enter");
+    await expect(verification.getByRole("cell", { name: "Amount due", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(rules).toBeFocused();
+    const remove = connection.getByRole("button", { name: "Remove object · payment" });
+    await remove.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Remove object" })).toContainText("payment");
+    await page.keyboard.press("Escape");
+    await expect(remove).toBeFocused();
+    await connection.getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await expect(create).toBeFocused();
+    expect(writes).toEqual([]);
 });
 
 test("new log connections use one tab per type and preserve inactive drafts", async ({ page }) => {

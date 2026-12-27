@@ -5,7 +5,10 @@ export function inspectFieldFrames(root: Element) {
     const visible = (el: Element) =>
         el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
     const frames = root.querySelectorAll(
-        ".vq-user-search, .vq-workspace-picker, .vq-select-trigger, select:not([multiple], [size]), input:is(:not([type]), [type=text], [type=search], [type=url], [type=email], [type=tel], [type=password], [type=number])",
+        ".vq-user-search, .vq-workspace-picker, .vq-select-trigger, " +
+            "select:not([multiple], [size]), input:is(:not([type]), " +
+            "[type=text], [type=search], [type=url], [type=email], " +
+            "[type=tel], [type=password], [type=number])",
     );
     for (const [index, el] of Array.from(frames).entries()) {
         const css = getComputedStyle(el);
@@ -23,7 +26,9 @@ export function inspectFieldFrames(root: Element) {
     }
     const jsonGroups = ".vq-value, .vq-json-property, .vq-json-member";
     const nestedGroups =
-        ".vq-item, .vq-case-step-item-fields, .vq-case-step-fields .vq-section, .recording-tool-content fieldset, .recording-step, .desktop-settings-content fieldset, .desktop-retention fieldset";
+        ".vq-item, .vq-case-step-item-fields, .vq-case-step-fields .vq-section, " +
+        ".recording-tool-content fieldset, .recording-step, " +
+        ".desktop-settings-content fieldset, .desktop-retention fieldset";
     for (const group of root.querySelectorAll(jsonGroups + ", " + nestedGroups)) {
         if (!visible(group)) continue;
         const css = getComputedStyle(group);
@@ -40,12 +45,13 @@ export function inspectFieldFrames(root: Element) {
         const input = group.querySelector(":scope > .vq-json-add input");
         const add = group.querySelector(":scope > .vq-json-add button");
         if (!type || !input || !add || !visible(group)) continue;
-        const controls = [type, input, add].map((el) => el.getBoundingClientRect());
+        const addBounds = add.getBoundingClientRect();
+        const controls = [type.getBoundingClientRect(), input.getBoundingClientRect(), addBounds];
         const centers = controls.map((box) => box.top + box.height / 2);
         if (group.getBoundingClientRect().width > 520 && Math.max(...centers) - Math.min(...centers) > 1)
             issues.push("json-add-row");
         for (const remove of group.querySelectorAll(":scope > .vq-json-member > .vq-icon-button")) {
-            if (Math.abs(remove.getBoundingClientRect().right - controls[2].right) > 1) {
+            if (Math.abs(remove.getBoundingClientRect().right - addBounds.right) > 1) {
                 issues.push("json-action-edge");
                 break;
             }
@@ -73,8 +79,9 @@ export function inspectGeometry() {
                 !el.parentElement?.closest(".vq-workspace-combobox") &&
                 el.closest("table") === parent.closest("table"),
         );
-        if (matches.length !== 1) return;
-        return matches[0].querySelector(".vq-workspace-picker") ?? matches[0];
+        const [match] = matches;
+        if (matches.length !== 1 || !match) return;
+        return match.querySelector(".vq-workspace-picker") ?? match;
     };
     const compare = (rule: string, where: string, ...values: number[]) => {
         const delta = Math.max(...values) - Math.min(...values);
@@ -219,12 +226,13 @@ export function inspectGeometry() {
                 }
             }
             peers(where, boxes);
-            if (!editor || !boxes.length) continue;
+            const firstBox = boxes[0];
+            if (!editor || !firstBox) continue;
             const action = row.querySelector(":scope > .vq-table-action-column");
             const icon =
                 action?.querySelector("button") ?? row.querySelector(":scope > td > .vq-fixture-member-entry > button");
             if (icon && visible(icon)) {
-                compare("action-center", where, center(boxes[0]), center(rect(icon)));
+                compare("action-center", where, center(firstBox), center(rect(icon)));
                 if (action && rect(action).width > rect(icon).width + 26) issues.add("action-space " + where);
             }
             if (hints.length > 1) compare("hint-row", where, ...hints.map((h) => h.top));

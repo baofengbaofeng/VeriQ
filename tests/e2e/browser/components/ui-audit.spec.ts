@@ -1,6 +1,6 @@
 import { currentSession } from "../support/control-session";
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { installed } from "../support/install-console";
 

@@ -37,6 +37,15 @@ test("the full Web guide keeps its location and selected article in sync", async
     await expect(page.locator("#guide-page")).toHaveText("Call history");
     await expect(article.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(article.getByRole("heading", { level: 1, name: "Call history" })).toBeVisible();
+    await page.goBack();
+    await expect(current).toHaveText("Call history");
+    await expect(article.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.goBack();
+    await expect(current).toHaveText("调用历史");
+    await expect(article.getByRole("heading", { level: 1, name: "调用历史" })).toBeVisible();
+    await page.goBack();
+    await expect(current).toHaveText("用例详情");
+    await expect(article.getByRole("heading", { level: 1, name: "用例详情" })).toBeVisible();
     await page.goto("/guides/browser/ai-history.html?lang=en&theme=light");
     await expect(page.locator("html")).not.toHaveAttribute("data-guide-view", "full");
     await expect(page.locator(".guide-header, #guide-contents")).toHaveCount(0);
@@ -116,6 +125,11 @@ test("list and resource detail help follow console preferences and open the matc
     await expect(page).toHaveTitle(`VeriQ · ${key} · 用可复现的验证，支撑软件质量。`);
     await directory.getByRole("link", { name: "Light mode", exact: true }).click();
     await expect(article.locator("html")).toHaveCSS("color-scheme", "light");
+    await directory.close();
+    await expect(frame.locator("html")).toHaveAttribute("data-theme", "dark");
+    await drawer.getByRole("link", { name: "查看全部指南", exact: true }).press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole("button", { name: "帮助", exact: true })).toBeFocused();
 });
 
 test("the browser guide catalog links only to complete bilingual articles", async ({ request }) => {

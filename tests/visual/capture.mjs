@@ -1,10 +1,11 @@
 // Capture the current Web or Tauri renderer into a fresh directory.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { execFileSync } from "node:child_process";
+import { hash, visualEnvironment } from "./environment.mjs";
+import { checkInventory, scenarioPlan, snapshotKey } from "./scenarios.mjs";
 import { captureWeb } from "./web/scenarios/routes.mjs";
 import { capturePanel } from "./desktop/scenarios/panel.mjs";
 
@@ -15,32 +16,19 @@ const root = resolve(directory, "apps");
 const require = createRequire(join(root, "web/package.json"));
 const playwright = require("playwright-core");
 const clock = "2026-12-02T12:30:00.000Z";
-const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const fingerprint = async (path) => hash(await readFile(path));
-const font = (pattern) => fingerprint(execFileSync("fc-match", ["-f", "%{file}", pattern], { encoding: "utf8" }));
+const { options, environment: host } = await visualEnvironment(root);
+const { expected, cases } = await scenarioPlan(target, resolve(directory, "tests/e2e/WEB-PAGES.md"));
 const environment = {
-    system: (await readFile("/etc/os-release", "utf8")).match(/^PRETTY_NAME=(.*)$/m)[1],
-    architecture: process.arch,
+    ...host,
     playwright: require("playwright-core/package.json").version,
     clock,
     timezone: "UTC",
-    fonts: {
-        outfit: await fingerprint(join(root, "web/src/styles/fonts/outfit-latin.woff2")),
-        cjk: await font("sans-serif:lang=zh-cn"),
-        latin: await font("sans-serif:lang=en"),
-        mono: await font("monospace"),
-    },
 };
-const profiles = [
-    { language: "en", theme: "light", width: 1280, height: 800, scale: 1 },
-    { language: "zh", theme: "dark", width: 1440, height: 900, scale: 1 },
-    { language: "zh", theme: "light", width: 1024, height: 800, scale: 1 },
-    { language: "en", theme: "dark", width: 1280, height: 800, scale: 2 },
-];
 await mkdir(output);
 const inventory = {};
 async function capture(page, profile, name, interaction) {
-    const key = [name, profile.language, profile.theme, profile.width, `${profile.scale}x`].join("-");
+    const key = snapshotKey(profile, name);
+    assert(expected.has(key), `Unexpected scenario: ${key}`);
     assert(!inventory[key], key);
     await page.mouse.move(0, 0);
     await page.evaluate(async () => {
@@ -125,6 +113,7 @@ async function capture(page, profile, name, interaction) {
     assert.equal(geometry.scale, profile.scale);
     assert.equal(geometry.language.split("-")[0], profile.language);
     assert.equal(geometry.theme, profile.theme);
+    if (target === "web" && profile.width < 1280) assert.equal(geometry.contentWidth, 1280);
     assert(geometry.boxes.length, key);
     const snapshot = await page.locator("body").ariaSnapshot();
     assert(snapshot.trim().length, key);
@@ -138,5 +127,7 @@ async function capture(page, profile, name, interaction) {
 }
 
 const run = target === "web" ? captureWeb : capturePanel;
-await run({ playwright, root, repository: resolve(directory), clock, profiles, environment, capture });
-await writeFile(join(output, "inventory.json"), `${JSON.stringify({ environment, inventory }, null, 4)}\n`);
+await run({ playwright, root, options, clock, cases, environment, capture });
+checkInventory(expected, inventory);
+const manifest = { captureId: randomUUID(), environment, inventory };
+await writeFile(join(output, "inventory.json"), `${JSON.stringify(manifest, null, 4)}\n`, { flag: "wx" });

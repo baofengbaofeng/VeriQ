@@ -8,9 +8,10 @@ import {
     inspectStep,
     menuStates,
     schemaStates,
+    staticDatasetLink,
     stepStates,
 } from "./drill-down.ts";
-import { inspect } from "./inspect.ts";
+import { inspect, tableLabels } from "./inspect.ts";
 
 const inventory = readFileSync(new URL("../../WEB-PAGES.md", import.meta.url), "utf8");
 // Extract every URL in the first column, including grouped status pages.
@@ -134,8 +135,13 @@ export async function auditWorkspace(
     const errors = new Set<string>();
     const queries = "/api/v1/workspaces/" + workspace + "/table-queries";
     const issued = new Set<string>();
+    const labels: ReturnType<typeof tableLabels>[] = [];
     page.on("pageerror", () => errors.add("page-error"));
     page.on("response", (response) => {
+        if (new URL(response.url()).origin === url.origin && response.url().includes("/api/v1/")) {
+            const environment = new URL(page.url()).pathname.startsWith("/resources/environments/");
+            labels.push(tableLabels(response, environment ? workspace : undefined).catch(() => []));
+        }
         if (response.status() >= 400 && new URL(response.url()).pathname.startsWith("/api/"))
             errors.add("http-" + response.status());
     });
@@ -196,7 +202,7 @@ export async function auditWorkspace(
     }
     async function sample(path: string) {
         await settle();
-        const result = await inspect(page);
+        const result = await inspect(page, true, (await Promise.all(labels)).flat());
         if (!result.language.startsWith(language) || result.theme !== theme) errors.add("profile-mismatch");
         if (result.alerts) errors.add("alert-review");
         await record({ path, state: [...errors].join(",") || "measured", result });
@@ -211,6 +217,7 @@ export async function auditWorkspace(
     await settle();
     for (const path of pages) {
         if (only && !only.has(path)) continue;
+        labels.length = 0;
         errors.clear();
         let current = path;
         try {
@@ -254,18 +261,22 @@ export async function auditWorkspace(
             await inspectDialogs(page, path, dialogVisit(path));
             if (hasDetail(path)) {
                 current = path + "/:id";
-                const href = await page
-                    .locator("main tbody a[href]")
-                    .first()
-                    .getAttribute("href", { timeout: 2000 })
-                    .catch(() => null);
+                const link =
+                    path === "/resources/datasets"
+                        ? await staticDatasetLink(page, workspace)
+                        : page.locator("main tbody a[href]").first();
+                if (!link) {
+                    await record({ path: current, state: "no-static-dataset-with-fields-and-rows" });
+                    continue;
+                }
+                const href = await link.getAttribute("href", { timeout: 2000 }).catch(() => null);
                 const detail = href && new URL(href, url.origin);
                 if (!detail || detail.origin !== url.origin || !detail.pathname.startsWith(path + "/")) {
                     await record({ path: current, state: "no-detail" });
                     continue;
                 }
                 // Leave via the application router to release per-editor temporary query leases.
-                await page.locator("main tbody a[href]").first().click({ timeout: 8000 });
+                await link.click({ timeout: 8000 });
                 await page.waitForURL((u) => u.pathname === detail.pathname, { timeout: 10000 });
                 await page.locator("main [role=tabpanel]:visible").first().waitFor({ timeout: 12000 });
                 try {

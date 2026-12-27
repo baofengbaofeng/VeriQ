@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { captureUploads } from "../support/attachment-uploads";
 import type { PlatformComponents } from "@veriq/contracts";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../../support/interactive-test";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
 const workspacePath = `/api/v1/workspaces/${workspace.id}`;
@@ -104,6 +104,71 @@ async function agentFixture(
     });
     return { sessions: () => sessions, turns, uploads };
 }
+
+test("skill preview keeps the sandbox input and conversation after a failed run", async ({ page }) => {
+    await consoleFixture(page);
+    await agentFixture(page);
+    const skill = {
+        skillId: previousTurnId,
+        versionId: turnId,
+        code: "REVIEW",
+        name: "Review",
+        enabled: true,
+        approved: true,
+        permitted: true,
+        scripted: true,
+        revision: 1,
+        uses: 0,
+    };
+    let available = false;
+    await page.route(`**${workspacePath}/skills?*`, (route) =>
+        available
+            ? route.fulfill({ json: pageData([skill]) })
+            : route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Try later", requestId: "demo" } }),
+    );
+    const script = "review.js";
+    const url = `**${workspacePath}/skills/${skill.versionId}`;
+    await page.route(url, (route) =>
+        route.fulfill({
+            json: {
+                files: { [script]: "42" },
+                manifest: { files: [{ path: script, size: 2, script: true }] },
+            },
+        }),
+    );
+    await page.route(url + "/execute", (route) =>
+        route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Sandbox offline", requestId: "demo" } }),
+    );
+    await page.goto("/ai/history");
+    await page.getByRole("button", { name: "Open Agent window" }).click();
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Check the report");
+    await page.getByRole("button", { name: "Skill · Session defaults" }).click();
+    const picker = page.getByRole("dialog", { name: "Select skills" });
+    await expect(picker.getByRole("alert")).toBeVisible();
+    available = true;
+    await picker.getByRole("button", { name: "Retry" }).click();
+    await picker.getByRole("button", { name: "View" }).click();
+    const input = page.getByRole("textbox", { name: "Script input" });
+    await input.fill("Local review");
+    await expect(page.locator(".vq-skill-picker")).toBeHidden();
+    const form = page.locator(".vq-skill-preview form");
+    const inputWidth = await input.evaluate((node) => {
+        if (!(node instanceof HTMLElement)) throw new Error("Expected an HTML input");
+        return node.offsetWidth;
+    });
+    expect(inputWidth).toBe(await form.evaluate((node) => node.clientWidth));
+    const submit = page.getByRole("button", { name: "Run in sandbox" });
+    await submit.click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(submit).toBeFocused();
+    await expect(input).toHaveValue("Local review");
+    await submit.press("Escape");
+    await expect(picker).toBeVisible();
+    await expect(picker.getByRole("button", { name: "View" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(message).toHaveValue("Check the report");
+});
 
 async function openReportAnalysis(page: Page, supportsImages?: boolean) {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -536,6 +601,13 @@ test("defect analysis opens the Agent window and retains the draft after dismiss
     await page.getByRole("button", { name: "Open Agent window", exact: true }).click();
     await expect(draft).toHaveValue("Compare the observed checkout result.");
     await expect(dialog.getByRole("list", { name: "Selected attachments" })).toContainText("observations.txt");
+    await draft.press("Escape");
+    await expect(dialog).toBeHidden();
+    const reopen = page.getByRole("button", { name: "Open Agent window", exact: true });
+    await expect(reopen).toBeFocused();
+    await reopen.press("Enter");
+    await expect(draft).toHaveValue("Compare the observed checkout result.");
+    await expect(dialog.getByRole("list", { name: "Selected attachments" })).toContainText("observations.txt");
     expect(agent.sessions()).toBe(1);
     expect(agent.turns).toEqual([]);
     await dialog.getByRole("button", { name: "Send", exact: true }).click();
@@ -666,4 +738,50 @@ test("the execution plan shortcut opens an editable draft without leaving the li
     await dialog.getByRole("button", { name: "New conversation", exact: true }).click();
     await expect(dialog.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(new RegExp(planId));
     expect(agent.turns).toEqual([]);
+});
+
+test("creating a conversation locks the old composer and a rejected creation restores its draft", async ({ page }) => {
+    await consoleFixture(page, "en", "OWNER");
+    const agent = await agentFixture(page);
+    const requested = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    await page.route(`**${workspacePath}/agent/sessions`, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        requested.resolve();
+        await release.promise;
+        return route.fulfill({
+            status: 503,
+            json: { code: "UNAVAILABLE", message: "Session unavailable", requestId: "test" },
+        });
+    });
+    await page.goto("/ai/history");
+    await page.getByRole("button", { name: "Open Agent window" }).click();
+    const panel = page.getByRole("dialog", { name: "Agent", exact: true });
+    const message = panel.getByRole("textbox", { name: "Message", exact: true });
+    const attach = panel.getByRole("button", { name: "Add attachments" });
+    const skills = panel.getByRole("button", { name: "Skill · Session defaults" });
+    const submit = panel.getByRole("button", { name: "Send", exact: true });
+    const create = panel.getByRole("button", { name: "New conversation", exact: true });
+    await message.fill("Keep this with the original session");
+    await expect(submit).toBeEnabled();
+    await create.click();
+    await requested.promise;
+    try {
+        await expect(create).toBeDisabled();
+        await expect(message).toBeDisabled();
+        await expect(attach).toBeDisabled();
+        await expect(skills).toBeDisabled();
+        await expect(submit).toBeDisabled();
+    } finally {
+        release.resolve();
+    }
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(message).toBeEditable();
+    await expect(message).toHaveValue("Keep this with the original session");
+    await expect(attach).toBeEnabled();
+    await expect(skills).toBeEnabled();
+    await expect(submit).toBeEnabled();
+    await expect(create).toBeEnabled();
+    expect(agent.turns).toEqual([]);
+    expect(agent.uploads).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 import { installed } from "../support/install-console";
@@ -87,6 +87,16 @@ test("register a defect from a real failed manual execution and reopen it", asyn
         }),
     ).toBe(1);
     for (const file of replacements) {
+        const item = detail
+            .getByRole("listitem")
+            .filter({ has: page.getByRole("link", { name: file.name, exact: true }) });
+        const preview = item.getByRole("button", { name: "Attachment preview" });
+        await preview.press("Enter");
+        const viewer = page.getByRole("dialog", { name: file.name });
+        await expect(viewer).toContainText(file.buffer.toString());
+        await page.keyboard.press("Escape");
+        await expect(viewer).toHaveCount(0);
+        await expect(preview).toBeFocused();
         const href = await detail.getByRole("link", { name: file.name, exact: true }).getAttribute("href");
         expect(href).toMatch(/\/test-defects\/.+\/attachments\//);
         if (!href) throw new Error("Attachment download link has no target");
@@ -213,4 +223,163 @@ test("report defect links open only the exact workspace record and never a regis
     await page.keyboard.press("Escape");
     await expect(details).toHaveCount(0);
     await expect(page).toHaveURL(list);
+});
+
+test("test defect list and detail retry in place after a read failure", async ({ page }) => {
+    await consoleFixture(page);
+    const item = {
+        id: randomUUID(),
+        title: "Retry receipt",
+        description: "Missing payment receipt",
+        state: "OPEN",
+        revision: 1,
+        createdAt: "2026-12-07T01:00:00Z",
+        manualExecutionId: randomUUID(),
+    };
+    const root = `**/api/v1/workspaces/${workspace.id}/test-defects`;
+    const failure = {
+        status: 503,
+        json: { code: "UNAVAILABLE", message: "Temporarily unavailable", requestId: "retry" },
+    };
+    let listReads = 0;
+    let detailReads = 0;
+    await page.route(`${root}?*`, (route) => route.fulfill(listReads++ === 0 ? failure : { json: pageData([item]) }));
+    await page.route(`${root}/${item.id}`, (route) => route.fulfill(detailReads++ === 0 ? failure : { json: item }));
+    await page.route(`${root}/${item.id}/repair-context`, (route) =>
+        route.fulfill({ json: { logCount: 0, suggestedActions: [] } }),
+    );
+    await page.goto(`/quality/test-defects?workspaceId=${workspace.id}`);
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByRole("searchbox", { name: "Search defect titles or external issue keys" })).toBeFocused();
+    await page.getByRole("button", { name: "View test defect" }).click();
+    const dialog = page.getByRole("dialog", { name: "Test defect details" });
+    await dialog.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(dialog.getByText(item.description)).toBeVisible();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+});
+
+async function resizeDefectPreview(viewer: import("../../support/interactive-test").Locator, text: string) {
+    await expect(viewer).toContainText(text);
+    await expect(viewer).toHaveCSS("width", "800px");
+    await viewer.getByRole("button", { name: "Maximize", exact: true }).press("Enter");
+    await expect(viewer).toHaveAttribute("data-full", "true");
+    await expect(viewer).toHaveCSS("width", "1280px");
+    await expect(viewer).toHaveCSS("height", "800px");
+    await expect(viewer).toContainText(text);
+    await viewer.getByRole("button", { name: "Restore", exact: true }).click();
+    await expect(viewer).toHaveCSS("width", "800px");
+    await expect(viewer).toContainText(text);
+}
+
+test("defect draft attachment preview round trip preserves the selected file and unsubmitted fields", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await consoleFixture(page);
+    const root = `/api/v1/workspaces/${workspace.id}`;
+    await page.route(`**${root}/test-defects?*`, (route) => route.fulfill({ json: pageData([]) }));
+    const writes: string[] = [];
+    page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (
+            request.method() !== "GET" &&
+            (path === root + "/test-defects" || path.startsWith(root + "/attachment-uploads/"))
+        )
+            writes.push(path);
+    });
+    await page.goto(`/quality/test-defects?workspaceId=${workspace.id}`);
+    const create = page.getByRole("button", { name: "Create test defect", exact: true });
+    await create.press("Enter");
+    const draft = page.getByRole("dialog", { name: "Create test defect", exact: true });
+    const title = draft.getByLabel("Defect title");
+    await title.fill("Duplicate refund");
+    const files = draft.getByLabel("Defect attachments");
+    const selected = {
+        name: "refund #2.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Second receipt\r\n退回记录\n"),
+    };
+    await files.setInputFiles([{ ...selected, name: "refund.txt", buffer: Buffer.from("First receipt") }, selected]);
+    const list = draft.getByRole("list", { name: "Selected files", exact: true });
+    const item = list.getByRole("listitem").filter({ hasText: selected.name });
+    const opener = item.getByRole("button", { name: "Attachment preview", exact: true });
+    await opener.click();
+    const viewer = page.getByRole("dialog", { name: selected.name, exact: true });
+    await resizeDefectPreview(viewer, "Second receipt");
+    await expect(viewer).not.toContainText("First receipt");
+    const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        viewer.getByRole("button", { name: "Download", exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(selected.name);
+    const { buffer } = await import("node:stream/consumers");
+    expect(await buffer(await download.createReadStream())).toEqual(selected.buffer);
+    await viewer.getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await expect(viewer).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(title).toHaveValue("Duplicate refund");
+    await expect(list.getByRole("listitem")).toHaveText(["refund.txt", selected.name]);
+    await draft.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(draft).toBeHidden();
+    await expect(create).toBeFocused();
+    expect(writes).toEqual([]);
+});
+
+test("saved defect attachment preview round trip retries the same attachment and restores the row focus", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await consoleFixture(page);
+    const selected = { id: randomUUID(), name: "receipt #2.txt" };
+    const item = {
+        id: randomUUID(),
+        title: "Rejected receipt",
+        description: "Retry the selected evidence file",
+        state: "OPEN",
+        revision: 1,
+        createdAt: "2026-12-07T01:00:00Z",
+        manualExecutionId: randomUUID(),
+        attachments: [{ id: randomUUID(), name: "receipt.txt" }, selected],
+    };
+    const root = `/api/v1/workspaces/${workspace.id}/test-defects`;
+    const detail = `${root}/${item.id}`;
+    const path = `${detail}/attachments/${selected.id}`;
+    const reads: string[] = [];
+    await page.route(`**${root}?*`, (route) => route.fulfill({ json: pageData([item]) }));
+    await page.route(`**${detail}`, (route) => route.fulfill({ json: item }));
+    await page.route(`**${detail}/repair-context`, (route) =>
+        route.fulfill({ json: { logCount: 0, suggestedActions: [], repositoryConfigured: false } }),
+    );
+    await page.route(`**${detail}/attachments/*`, (route) => {
+        reads.push(new URL(route.request().url()).pathname);
+        return reads.length === 1
+            ? route.fulfill({ status: 503, json: { code: "BUSY", message: "Retry later" } })
+            : route.fulfill({ contentType: "text/plain", body: "Recorded receipt 2" });
+    });
+    await page.goto(`/quality/test-defects?workspaceId=${workspace.id}`);
+    const view = page
+        .getByRole("row")
+        .filter({ hasText: item.title })
+        .getByRole("button", { name: "View test defect" });
+    await view.click();
+    const drawer = page.getByRole("dialog", { name: "Test defect details", exact: true });
+    const row = drawer
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("link", { name: selected.name, exact: true }) });
+    await expect(row.getByRole("link")).toHaveAttribute("href", path);
+    const opener = row.getByRole("button", { name: "Attachment preview", exact: true });
+    await opener.press("Enter");
+    const viewer = page.getByRole("dialog", { name: selected.name, exact: true });
+    await expect(viewer.getByRole("alert")).toContainText("Cannot read attachment");
+    await viewer.getByRole("button", { name: "Retry", exact: true }).click();
+    await resizeDefectPreview(viewer, "Recorded receipt 2");
+    await expect(viewer.getByRole("alert")).toHaveCount(0);
+    await viewer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(viewer).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(drawer).toContainText(item.description);
+    await drawer.getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await expect(drawer).toBeHidden();
+    await expect(view).toBeFocused();
+    expect(reads).toEqual([path, path]);
 });

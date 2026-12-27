@@ -5,7 +5,7 @@ import { resizeDrawer } from "../support/resize-drawer";
  * The browser follows real production page routes while the test provides isolated responses at the HTTP
  * boundary, verifying console interaction without a database.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../../support/interactive-test";
 import type { Runtime } from "../../../../apps/web/src/features/runtimes/adapters";
 import { editSource, expectAiActionSize, openAiSection, searchAiReference } from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
@@ -44,6 +44,71 @@ async function installClipboardFixture(page: Page) {
         });
     });
 }
+
+test("credential history can retry a failed search while preparing a new version", async ({ page }) => {
+    await consoleFixture(page);
+    const queries: string[] = [];
+    await page.route("**/credentials?*", async (route) => {
+        const query = new URL(route.request().url()).searchParams.get("q");
+        if (query) {
+            queries.push(query);
+            if (queries.length === 1) {
+                await route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Try again" } });
+                return;
+            }
+        }
+        await route.fulfill({ json: pageData() });
+    });
+    await page.goto("/workspaces?tab=auth-credentials");
+    await page.getByRole("tab", { name: "Credential versions" }).click();
+    const operation = page.getByRole("combobox", { name: "Operation", exact: true });
+    await operation.click();
+    await page.getByRole("option", { name: "New version" }).click();
+    const search = page.getByRole("searchbox", { name: "Search credential versions" });
+    await search.fill("reader");
+    await page.getByRole("alert").getByRole("button", { name: "Retry" }).click();
+    await expect(search).toHaveValue("reader");
+    await expect(search).toBeFocused();
+    await expect(operation).toContainText("New version");
+    expect(queries).toEqual(["reader", "reader"]);
+});
+
+test("an unsuccessful attachment upload keeps the selected file for a deliberate retry", async ({ page }) => {
+    await consoleFixture(page);
+    let attempts = 0;
+    await page.route("**/attachment-uploads/*", async (route) => {
+        const { sizeBytes } = route.request().postDataJSON();
+        const uploadId = new URL(route.request().url()).pathname.split("/").pop();
+        await route.fulfill({ json: { uploadId, receivedBytes: sizeBytes, complete: true } });
+    });
+    await page.route("**/attachment-library", async (route) => {
+        if (++attempts === 1) {
+            await route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Try again" } });
+            return;
+        }
+        const { sha256, name } = route.request().postDataJSON();
+        await route.fulfill({ json: { versionId: crypto.randomUUID(), name, sha256, sizeBytes: 7 } });
+    });
+    await page.goto("/workspaces?tab=attachments");
+    const label = { name: "Upload attachment", exact: true };
+    const trigger = page.getByRole("main").getByRole("button", label);
+    await trigger.click();
+    const dialog = page.getByRole("dialog", label);
+    const fileInput = dialog.locator('input[type="file"]');
+    await fileInput.setInputFiles({ name: "retry.txt", mimeType: "text/plain", buffer: Buffer.from("Example") });
+    const submit = dialog.getByRole("button", label);
+    await submit.click();
+    const result = page.locator(".vq-operation-result");
+    await expect(result).toHaveAttribute("data-result", "failure");
+    await result.getByRole("button", { name: "OK" }).click();
+    await expect(submit).toBeFocused();
+    await expect(fileInput).toHaveValue(/retry\.txt$/);
+    await submit.press("Enter");
+    await expect(result).toHaveAttribute("data-result", "success");
+    await result.getByRole("button", { name: "OK" }).click();
+    await expect(trigger).toBeFocused();
+    expect(attempts).toBe(2);
+});
 
 for (const language of ["en", "zh"] as const) {
     test(`attachment library uses matching search controls, KB sizes and uppercase versions (${language})`, async ({
@@ -107,6 +172,8 @@ for (const language of ["en", "zh"] as const) {
             .first()
             .click();
         await expect(page.getByRole("dialog").getByRole("cell", { name: "V1", exact: true })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(table.getByRole("button", { name: zh ? "版本历史" : "Version history" }).first()).toBeFocused();
     });
 
     test(`administrator reset links open in a copy dialog (${language})`, async ({ page }) => {
@@ -813,7 +880,12 @@ test("a device owner can remove a grant for an inactive member", async ({ page }
         const query = new URL(route.request().url()).searchParams;
         expect(query.get("active")).toBe("true");
         expect(query.get("userDisabled")).toBe("false");
-        return route.fulfill({ json: pageData(query.get("userId") === inactive ? [] : [member]) });
+        if (query.has("userIds")) {
+            expect(query.get("userIds")).toBe(inactive);
+            expect(query.get("size")).toBe("1");
+            return route.fulfill({ json: pageData([]) });
+        }
+        return route.fulfill({ json: pageData([member]) });
     });
     await page.route(`**${base}/devices/${id}/grants`, (route) => {
         const data = route.request().postDataJSON();
@@ -952,7 +1024,9 @@ test("provider creation and editing validate field constraints before saving", a
     const monthly = page.getByRole("spinbutton", { name: "Monthly budget USD", exact: true });
     const tokens = page.getByRole("spinbutton", { name: "Maximum output tokens", exact: true });
     const save = page.getByRole("button", { name: "Save provider", exact: true });
+    const normalBorder = await name.evaluate((input) => getComputedStyle(input).borderTopColor);
     await save.click();
+    await expect(name).toBeFocused();
     for (const field of [name, model, apiKey]) await expect(field).toHaveAttribute("aria-invalid", "true");
     expect(writes).toHaveLength(0);
     await expect(name).toHaveCSS("border-top-color", "rgb(166, 45, 45)");
@@ -960,9 +1034,15 @@ test("provider creation and editing validate field constraints before saving", a
         exact: true,
     });
     await expect(nameHint).toHaveCSS("color", "rgb(166, 45, 45)");
-    await name.focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("combobox", { name: "Adapter", exact: true })).toBeFocused();
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await page.keyboard.press("Shift+Tab");
+    await expect(name).toBeFocused();
     await expect(name).not.toHaveAttribute("aria-invalid", "true");
+    await expect(name).toHaveCSS("border-top-color", normalBorder);
     await expect(nameHint).not.toHaveCSS("color", "rgb(166, 45, 45)");
+    for (const field of [model, apiKey]) await expect(field).toHaveAttribute("aria-invalid", "true");
     await name.fill("   ");
     await model.fill("model-id");
     await apiKey.fill("synthetic-provider-key");
@@ -970,9 +1050,15 @@ test("provider creation and editing validate field constraints before saving", a
     await monthly.fill("");
     await tokens.fill("32.5");
     await save.click();
+    await expect(name).toBeFocused();
     for (const field of [name, endpoint, monthly, tokens]) await expect(field).toHaveAttribute("aria-invalid", "true");
     expect(writes).toHaveLength(0);
     await name.fill("Provider fixture");
+    await expect(name).toBeFocused();
+    await expect(name).not.toHaveAttribute("aria-invalid", "true");
+    await expect(name).toHaveCSS("border-top-color", normalBorder);
+    await expect(nameHint).not.toHaveCSS("color", "rgb(166, 45, 45)");
+    for (const field of [endpoint, monthly, tokens]) await expect(field).toHaveAttribute("aria-invalid", "true");
     await endpoint.fill("http://127.0.0.1:14999/v1");
     await monthly.fill("0");
     await tokens.fill("32");
@@ -1460,8 +1546,16 @@ test("administrator audit keeps the table during loading and clears backend filt
     for (const box of [workspaceBox, actorBox, sourceBox, outcomeBox]) expect(box.width).toBeGreaterThan(230);
     expect(startBox.width).toBeGreaterThan(210);
     expect(endBox.width).toBeCloseTo(startBox.width, 0);
+    await source.click();
+    await expect(dialog.getByRole("option")).toHaveText(["Business operation", "Browser interface", "Desktop local"]);
+    await dialog.getByRole("option", { name: "Desktop local", exact: true }).click();
+    await dialog.getByRole("option", { name: "Business operation", exact: true }).click();
+    const selectedSources = dialog.getByRole("list", { name: "Source", exact: true });
+    await expect(selectedSources).toContainText("Desktop local");
     await workspaceFilter.fill("Example");
     await dialog.getByRole("option", { name: workspace.name, exact: true }).click();
+    await expect(selectedSources).not.toContainText("Desktop local");
+    await expect(selectedSources).toContainText("Business operation");
     await actor.fill(user.displayName);
     await dialog.getByRole("option", { name: user.displayName, exact: true }).click();
     expect(optionRequests.some((params) => params.get("q") === "Example")).toBe(true);
@@ -1471,7 +1565,7 @@ test("administrator audit keeps the table during loading and clears backend filt
         ),
     ).toBe(true);
     await source.click();
-    await page.getByRole("option", { name: "Business operation", exact: true }).click();
+    await expect(dialog.getByRole("option")).toHaveText(["Business operation", "Browser interface"]);
     await outcome.click();
     await page.getByRole("option", { name: "Succeeded", exact: true }).click();
     await expect(startCalendar.locator("svg")).toBeVisible();
@@ -1494,14 +1588,17 @@ test("administrator audit keeps the table during loading and clears backend filt
     await expect(dialog).toBeVisible();
     await expect(dates.first()).toHaveCSS("border-top-color", errorBorder);
     await expect(dates.last()).toHaveCSS("border-top-color", errorBorder);
-    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    const dateError = dialog.getByRole("alert");
+    await expect(dateError).toHaveText(["Start date must be before the end date"]);
     expect(requests).toHaveLength(requestCount);
 
     await endCalendar.click();
+    await expect(dateError).toHaveCount(0);
     await expect(dates.last()).toHaveCSS("border-top-color", normalBorder);
     await datePopup.getByRole("button", { name: "Previous month" }).click();
     await monthDays.last().click();
     await apply.click();
+    await expect(dateError).toHaveText(["Start date must be before the end date"]);
     await expect(dates.first()).toHaveCSS("border-top-color", errorBorder);
     await expect(dates.last()).toHaveCSS("border-top-color", errorBorder);
     expect(requests).toHaveLength(requestCount);
@@ -1510,6 +1607,7 @@ test("administrator audit keeps the table during loading and clears backend filt
     await datePopup.getByRole("button", { name: "Next month" }).click();
     await datePopup.getByRole("button", { name: "Next month" }).click();
     await monthDays.first().click();
+    await expect(dateError).toHaveCount(0);
     const clearDates = dialog.getByRole("button", { name: "Clear dates", exact: true });
     await expect(clearDates).toBeVisible();
     const [clearDatesBox, applyWithDatesBox] = await Promise.all([clearDates.boundingBox(), apply.boundingBox()]);
@@ -1533,7 +1631,7 @@ test("administrator audit keeps the table during loading and clears backend filt
     await filter.click();
     await expect(dialog.getByRole("list", { name: "Actor", exact: true })).toContainText(user.displayName);
     await source.click();
-    await page.getByRole("option", { name: "Web session", exact: true }).click();
+    await page.getByRole("option", { name: "Browser interface", exact: true }).click();
     await cancel.click();
     await expect(dialog).toHaveCount(0);
     expect(requests.at(-1)?.get("source")).toBe("domain");
@@ -1624,21 +1722,33 @@ test("native sign-in constraints highlight the existing hints without submitting
     await email.focus();
     const focusColor = await email.evaluate((input) => getComputedStyle(input).borderTopColor);
     await submit.click();
+    await expect(email).toBeFocused();
     await expect(email).toHaveAttribute("aria-invalid", "true");
     await expect(password).toHaveAttribute("aria-invalid", "true");
     await expect(email).toHaveCSS("border-top-color", "rgb(166, 45, 45)");
     await expect(hint).toHaveCSS("color", "rgb(166, 45, 45)");
-    await email.focus();
+    // Leave through the preceding language control so the password error remains untouched.
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByRole("button", { name: "English", exact: true })).toBeFocused();
+    await expect(email).toHaveAttribute("aria-invalid", "true");
+    await page.keyboard.press("Tab");
+    await expect(email).toBeFocused();
+    await expect(email).not.toHaveAttribute("aria-invalid", "true");
     await expect(email).toHaveCSS("border-top-color", focusColor);
     await expect(hint).not.toHaveCSS("color", "rgb(166, 45, 45)");
     await expect(password).toHaveAttribute("aria-invalid", "true");
     await email.fill("invalid-email");
     await password.fill("synthetic-password");
     await submit.click();
+    await expect(email).toBeFocused();
     await expect(email).toHaveAttribute("aria-invalid", "true");
     await expect(email).toHaveAccessibleDescription("Enter the email address used to sign in to VeriQ.");
     expect(attempts).toBe(0);
     await email.fill("owner@example.com");
+    await expect(email).toBeFocused();
+    await expect(email).not.toHaveAttribute("aria-invalid", "true");
+    await expect(email).toHaveCSS("border-top-color", focusColor);
+    await expect(hint).not.toHaveCSS("color", "rgb(166, 45, 45)");
     await submit.click();
     await expect.poll(() => attempts).toBe(1);
 });
@@ -2273,13 +2383,21 @@ test("AI context preview validates references and JSON before sending", async ({
     await expect(run).toHaveAttribute("aria-invalid", "true");
     expect(previews).toHaveLength(0);
     await run.click();
-    await expect(run).not.toHaveAttribute("aria-invalid", "true");
+    await expect(run).toHaveAttribute("aria-expanded", "true");
+    await expect(run).toHaveAttribute("aria-invalid", "true");
     await run.press("Escape");
+    await expect(run).toHaveAttribute("aria-expanded", "false");
+    await expect(run).toHaveAttribute("aria-invalid", "true");
     await editSource(openapi, "{}");
     await expect(openapiField.locator(".view-lines")).toHaveText("{}");
     await expect(openapiField).not.toHaveAttribute("aria-invalid", "true");
+    await preview.click();
+    await expect(run).toHaveAttribute("aria-invalid", "true");
+    expect(previews).toHaveLength(0);
     await page.getByRole("combobox", { name: "Purpose" }).click();
     await page.getByRole("option", { name: "Case draft", exact: true }).click();
+    await expect(run).not.toHaveAttribute("aria-invalid", "true");
+    await expect(run).not.toHaveAttribute("aria-required", "true");
     await preview.click();
     await expect.poll(() => previews.length).toBe(1);
     expect(previews[0]).toMatchObject({ openapi: {}, versionIds: [], providerId });
@@ -3098,7 +3216,10 @@ test("skill file preview renders markdown and switches between attachments and r
     const wide = "data/wide.csv";
     const contents: Record<string, string> = {
         "SKILL.md": main,
-        [svg]: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24"/><image href="https://invalid.example/svg-resource" width="16" height="16"/></svg>',
+        [svg]:
+            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">' +
+            '<rect width="24" height="24"/>' +
+            '<image href="https://invalid.example/svg-resource" width="16" height="16"/></svg>',
         [notes]: text + "\n\n## 末尾",
         [source]: script,
         [csv]: rows,
@@ -3732,7 +3853,7 @@ test("plan choices keep selections when loading additional eligible devices", as
 test("token history resolves visible plans in bounded batches across accounts' tokens", async ({ page }) => {
     await consoleFixture(page);
     const account = { id: crypto.randomUUID(), name: "QA", disabled: false };
-    const ids = Array.from({ length: 102 }, () => crypto.randomUUID()).sort();
+    const ids: string[] = Array.from({ length: 102 }, () => crypto.randomUUID()).sort();
     const tokens = [ids.slice(0, 100), ids.slice(99)].map((planIds) => ({
         id: crypto.randomUUID(),
         purpose: "EXECUTION",

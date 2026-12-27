@@ -672,7 +672,21 @@ test("Workspace create fields keep their default fill for pointer and keyboard f
         await expect(key).toHaveAttribute("aria-invalid", "true");
         expect(await key.evaluate((element) => element.matches(":user-invalid"))).toBe(true);
         await expect(key).not.toHaveCSS("border", idleBorder);
-        await key.focus();
+        // Invalid submission now focuses the first invalid field. Exercise actual re-entry
+        // and a separate correction without leaving the field after keyboard submission.
+        await expect(key).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(dialog.getByLabel("Name")).toBeFocused();
+        await page.keyboard.press("Shift+Tab");
+        await expect(key).toBeFocused();
+        await expect(key).toHaveCSS("border", idleBorder);
+        await key.press("Enter");
+        await expect(key).toBeFocused();
+        await expect(key).toHaveAttribute("aria-invalid", "true");
+        await expect(key).not.toHaveCSS("border", idleBorder);
+        await key.fill("valid_workspace");
+        await expect(key).toBeFocused();
+        await expect(key).not.toHaveAttribute("aria-invalid", "true");
         await expect(key).toHaveCSS("border", idleBorder);
         await expect(key).toHaveCSS("outline-style", "none");
         await expect(key).toHaveCSS("background-color", fill);

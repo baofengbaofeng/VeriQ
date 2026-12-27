@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+const executablePath = process.env.VERIQ_TEST_CHROMIUM;
 /**
  * The standalone browser mounts only the real desktop components and uses controlled delayed IPC, does not start
  * the platform, database or native maintenance, and saves results separately in the ignored desktop output directory.
@@ -13,7 +14,7 @@ export default defineConfig({
     use: {
         baseURL: "http://127.0.0.1:5278",
         viewport: { width: 1280, height: 800 },
-        launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM },
+        launchOptions: executablePath ? { executablePath } : {},
     },
     webServer: {
         command: "pnpm exec vite --config tests/renderer-feedback.vite.ts",

@@ -16,16 +16,26 @@ export const user = {
     disabled: false,
 };
 export const pageData = (items: unknown[] = []) => ({ items, page: 1, size: 25, total: items.length, totalPages: 1 });
-/** The Rust API identifies memberships by workspaceId. The UI exposes the same value as id. */
+/**
+ * The Rust API identifies memberships by workspaceId. The UI exposes the same value as id.
+ */
 export function membership({ id, key, name, role, createdAt }: typeof workspace) {
     return { workspaceId: id, key, name, role, createdAt, revision: 1 };
 }
 
-export async function consoleFixture(target: Page | BrowserContext, language = "en", role = "OWNER") {
+/**
+ * Optional grants model a custom role whose effective permissions override the built-in role.
+ */
+export async function consoleFixture(
+    target: Page | BrowserContext,
+    language = "en",
+    role = "OWNER",
+    permissions?: readonly string[],
+) {
     await target.addInitScript((language) => localStorage.setItem("veriq.language", language), language);
     await target.route("**/api/v1/**", async (route) => {
         const path = new URL(route.request().url()).pathname.replace("/api/v1", "");
-        const selected = membership({ ...workspace, role });
+        const selected = { ...membership({ ...workspace, role }), permissions };
         let data: unknown = pageData();
         if (path === "/setup") data = { initialized: true };
         else if (path === "/me")

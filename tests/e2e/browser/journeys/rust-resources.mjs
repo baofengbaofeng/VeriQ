@@ -1,6 +1,7 @@
 // Built React resource directory with the live Rust API and no intercepted requests.
 import { strict as assert } from "node:assert";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { buffer } from "node:stream/consumers";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 const { chromium, expect } = createRequire(resolve("apps/web/package.json"))("@playwright/test");
@@ -19,8 +20,39 @@ try {
     await expect(page.locator(".vq-account-sessions-table .vq-account-session-current")).toBeVisible({
         timeout: 12000,
     });
+    const post = async (path, data, token, status = 200) => {
+        const response = await fetch(new URL("/api/v1/" + path, baseURL), {
+            method: "POST",
+            headers: { "content-type": "application/json", ...(token && { authorization: "Bearer " + token }) },
+            body: JSON.stringify(data),
+        });
+        assert.equal(response.status, status, path);
+        return response.json();
+    };
+    const admin = await post("login", { email: "admin@example.test", password: process.env.VERIQ_ADMIN_PASSWORD });
+    // Parallel journeys may create or revoke other workspaces while the browser is running.
+    const { workspaceId: workspace, key: workspaceKey } = await post(
+        "workspaces",
+        { requestId: randomUUID(), name: "Step attachments " + randomUUID().slice(-12) },
+        admin.token,
+    );
+    const scope = "?workspaceId=" + workspace;
+    // Directory pages use the tab's current selection. Confirm it before any resource write.
+    const directory = async (tab, path) => {
+        await tab.goto(path + scope);
+        const picker = tab.getByRole("banner").locator('input[role="combobox"][data-workspace-id]');
+        await expect(picker).toBeVisible();
+        if ((await picker.getAttribute("data-workspace-id")) !== workspace) {
+            await picker.fill(workspaceKey);
+            await tab
+                .getByRole("option")
+                .and(tab.locator(`[data-workspace-id="${workspace}"]`))
+                .click();
+        }
+        await expect(picker).toHaveAttribute("data-workspace-id", workspace);
+    };
     const key = "CASE_" + randomUUID().toUpperCase();
-    await page.goto("/resources/cases");
+    await directory(page, "/resources/cases");
     await button(page, /^(?:新建用例|New case)$/).click();
     const submit = button(page, /^(?:创建资源|Create resource)$/);
     const form = page.locator("form").filter({ has: submit });
@@ -31,6 +63,7 @@ try {
     const reply = await created;
     assert.equal(reply.status(), 201);
     const resource = await reply.json();
+    assert.equal(resource.workspaceId, workspace);
     assert.equal(resource.key, key);
     assert.equal(resource.caseSummary.draftStepCount, 1);
     const draftPath = "/resources/" + resource.id + "/draft";
@@ -44,7 +77,7 @@ try {
     await page.reload();
     assert.deepEqual(await (await loaded).json(), draft);
     await expect(heading).toBeVisible();
-    await page.goto("/resources/cases");
+    await directory(page, "/resources/cases");
     const search = page.getByLabel(/^(?:搜索名称或标识|Search name or key)$/).first();
     for (const [q, count] of [
         ["missing_" + key, 0],
@@ -60,17 +93,6 @@ try {
     console.log("PASS real React resource creation, persisted draft detail, reload and directory search");
     const catalogKey = "CATALOG_" + randomUUID().toUpperCase();
     // Separate author and publisher sessions. The receipt alone cannot authorize publication.
-    const workspace = new URL(reply.url()).pathname.split("/")[4];
-    const post = async (path, data, token, status = 200) => {
-        const response = await fetch(new URL("/api/v1/" + path, baseURL), {
-            method: "POST",
-            headers: { "content-type": "application/json", ...(token && { authorization: "Bearer " + token }) },
-            body: JSON.stringify(data),
-        });
-        assert.equal(response.status, status, path);
-        return response.json();
-    };
-    const admin = await post("login", { email: "admin@example.test", password: process.env.VERIQ_ADMIN_PASSWORD });
     const user = { email: randomUUID() + "@example.test", password: randomUUID() };
     const invite = await post(
         "workspaces/" + workspace + "/identity/invite",
@@ -87,7 +109,7 @@ try {
     await expect(author.locator(".vq-account-sessions-table .vq-account-session-current")).toBeVisible({
         timeout: 12000,
     });
-    await author.goto("/resources/element-catalogs");
+    await directory(author, "/resources/element-catalogs");
     await button(author, "New element catalog").click();
     const create = button(author, "Create resource");
     const entry = author.locator("form").filter({ has: create });
@@ -135,8 +157,11 @@ try {
     assert.equal((await (await authorReload).json()).latestVersionId, version.id);
     await expect(button(author, "Publish version")).toBeDisabled();
     console.log(
-        "PASS original React editor submission, separate publisher validation, denied author publish and immutable reload",
+        "PASS original React editor submission, separate publisher validation, denied author publish " +
+            "and immutable reload",
     );
+
+    await checkStepFile(page, workspace, resource, draft, catalogKey, version);
 
     const datasetKey = "DATA_" + randomUUID().toUpperCase();
     const field = { type: "string", required: true, nullable: false };
@@ -186,4 +211,164 @@ try {
     console.log("PASS dataset row and field cancellation, removal, saved values and reload");
 } finally {
     await browser.close();
+}
+
+// Uploading creates an immutable file. Editing a step and saving the parent draft are separate decisions.
+async function checkStepFile(page, workspace, resource, initial, catalogKey, version) {
+    const root = "/api/v1/workspaces/" + workspace;
+    const draft = root + "/resources/" + resource.id + "/draft";
+    const library = root + "/attachment-library";
+    const name = "step-" + randomUUID().slice(-12) + ".txt";
+    const text = "VeriQ step attachment · 合成样本 " + randomUUID();
+    const bytes = Buffer.from(text);
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const match = (path, method) => (r) => r.request().method() === method && new URL(r.url()).pathname === path;
+    const button = (parent, name) => parent.getByRole("button", { name, exact: true });
+    const drawer = page.getByRole("dialog", { name: /^(步骤配置|Step configuration)$/ });
+    const open = button(page, /^(编辑步骤|Edit step) open$/);
+    const action = drawer.getByRole("combobox", { name: /^(动作|Action)$/ });
+    const pickerName = /^(从附件库选择|Select from library)$/;
+    const picker = page.getByRole("dialog", { name: pickerName });
+    const row = picker.getByRole("row").filter({ hasText: name });
+    const selected = drawer.getByRole("list", { name: /^(已选文件|Selected files)$/ });
+    const cancel = button(drawer, /^(取消|Cancel)$/);
+    const choose = async (field, label) => {
+        await field.click();
+        await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).click();
+    };
+    const configure = async () => {
+        await choose(
+            page.getByRole("combobox", { name: /^(元素目录版本|Catalog version)$/ }),
+            catalogKey + " · v" + version.versionNo,
+        );
+        await open.press("Enter");
+        await choose(action, /^(上传文件|Upload file)$/);
+        await choose(drawer.getByRole("combobox", { name: /^(元素 Key|Element key)$/ }), "name");
+    };
+    const reload = async () => {
+        const read = page.waitForResponse(match(draft, "GET"));
+        await page.reload();
+        const result = await read;
+        assert.equal(result.status(), 200);
+        await expect(open).toBeVisible();
+        return result.json();
+    };
+    let saves = 0;
+    const countSave = (request) => {
+        if (request.method() === "PUT" && new URL(request.url()).pathname === draft) saves++;
+    };
+    page.on("request", countSave);
+    const save = async (revision) => {
+        await button(drawer, /^(保存|Save)$/).press("Enter");
+        await expect(drawer).toBeHidden();
+        const saved = page.waitForResponse(match(draft, "PUT"));
+        await button(page, /^(保存草稿|Save draft)$/).click();
+        const response = await saved;
+        assert.equal(response.status(), 200);
+        const result = await response.json();
+        assert.equal(result.revision, revision);
+        await button(page, /^(确定|OK)$/).click();
+        assert.deepEqual(await reload(), result);
+        return result.content.document;
+    };
+    await page.goto("/resources/cases/" + resource.id + "?workspaceId=" + workspace);
+    await configure();
+    const upload = page.waitForResponse(match(root + "/step-files", "POST"));
+    await drawer.locator('input[type="file"]').setInputFiles({ name, mimeType: "text/plain", buffer: bytes });
+    const filed = await upload;
+    assert.equal(filed.status(), 200);
+    const file = await filed.json();
+    assert.equal(file.name, name);
+    assert.equal(file.sizeBytes, bytes.length);
+    assert.equal(file.sha256, digest);
+    assert.ok(file.versionId);
+    await expect(selected.getByRole("listitem")).toHaveText(name);
+    await cancel.press("Enter");
+    await expect(drawer).toBeHidden();
+    assert.deepEqual(await reload(), initial);
+    assert.equal(saves, 0);
+
+    const openLibrary = async (references) => {
+        await button(drawer, pickerName).press("Enter");
+        const list = page.waitForResponse(
+            (r) => match(library, "GET")(r) && new URL(r.url()).searchParams.get("q") === name,
+        );
+        await picker.getByRole("searchbox", { name: /^(搜索文件名|Search filenames)$/ }).fill(name);
+        const response = await list;
+        assert.equal(response.status(), 200);
+        assert.equal(new URL(response.url()).searchParams.get("reusable"), "true");
+        const result = await response.json();
+        assert.equal(result.total, 1);
+        assert.equal(result.items[0].id, file.versionId);
+        assert.equal(result.items[0].references, references);
+        await expect(row).toBeVisible();
+    };
+    await configure();
+    await openLibrary(0);
+    const metadata = page.waitForResponse(match(root + "/step-files/" + file.versionId, "GET"));
+    await button(row, /^(使用此版本|Use this version)$/).press("Enter");
+    assert.deepEqual(await (await metadata).json(), file);
+    await expect(selected.getByRole("listitem")).toHaveText(name);
+    await expect(button(drawer, pickerName)).toBeFocused();
+    assert.equal(saves, 0);
+    const stored = await save(initial.revision + 1);
+    assert.equal(stored.catalogVersionId, version.id);
+    assert.equal(stored.steps[0].action, "upload");
+    assert.equal(stored.steps[0].target, "name");
+    assert.deepEqual(stored.steps[0].value, ["step-files/" + file.versionId]);
+    assert.equal(saves, 1);
+
+    await open.press("Enter");
+    await expect(selected.getByRole("listitem")).toHaveText(name);
+    const preview = button(selected, /^(附件预览|Attachment preview)$/);
+    const content = page.waitForResponse(match(library + "/" + file.versionId + "/content", "GET"));
+    await preview.press("Enter");
+    assert.deepEqual(await (await content).body(), bytes);
+    const viewer = page.getByRole("dialog").filter({ hasText: text });
+    await expect(viewer).toBeVisible();
+    const downloaded = page.waitForEvent("download");
+    await button(viewer, /^(下载|Download)$/).press("Enter");
+    const download = await downloaded;
+    assert.equal(download.suggestedFilename(), name);
+    assert.deepEqual(await buffer(await download.createReadStream()), bytes);
+    await page.keyboard.press("Escape");
+    await expect(preview).toBeFocused();
+    await openLibrary(1);
+    const references = page.waitForResponse(match(library + "/" + file.versionId + "/references", "GET"));
+    await button(row, /^(引用关系|References)$/).press("Enter");
+    const refs = await (await references).json();
+    assert.equal(refs.total, 1);
+    assert.equal(refs.items[0].kind, "CASE");
+    assert.equal(refs.items[0].targetId, resource.id);
+    assert.equal(refs.items[0].revision, 0);
+    await expect(page.getByRole("link", { name: new RegExp(resource.key) })).toHaveAttribute(
+        "href",
+        new RegExp(resource.id),
+    );
+    await page.keyboard.press("Escape");
+    await expect(row).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
+    await button(selected, /^(删除第 1 行|Remove row 1)$/).click();
+    await expect(selected).toHaveCount(0);
+    await cancel.click();
+    await expect(drawer).toBeHidden();
+    assert.deepEqual((await reload()).content.document, stored);
+    assert.equal(saves, 1);
+    await open.press("Enter");
+    await expect(selected.getByRole("listitem")).toHaveText(name);
+    await choose(action, /^(打开页面|Navigate)$/);
+    const restored = await save(initial.revision + 2);
+    assert.deepEqual(restored.steps, initial.content.document.steps);
+    assert.equal(saves, 2);
+    await open.press("Enter");
+    await choose(action, /^(上传文件|Upload file)$/);
+    await openLibrary(0);
+    await page.keyboard.press("Escape");
+    await cancel.click();
+    await expect(drawer).toBeHidden();
+    page.off("request", countSave);
+    console.log(
+        "PASS live React step file cancellation, library selection, draft reference, preview, download and removal",
+    );
 }

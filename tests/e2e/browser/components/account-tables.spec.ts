@@ -53,6 +53,8 @@ test("password editing stays inside a centered modal on both viewport sizes", as
     const current = page.locator('input[name="currentPassword"]');
     const next = page.locator('input[name="newPassword"]');
     const submit = page.getByRole("button", { name: "Change password and sign out", exact: true });
+    await expect(current).toHaveAttribute("autocomplete", "current-password");
+    await expect(next).toHaveAttribute("autocomplete", "new-password");
     await expect(current).toHaveAccessibleName("Current password");
     await expect(next).toHaveAccessibleName("New password (at least 12 characters)");
     await expect(current).toHaveAccessibleDescription("Enter the password you currently use to sign in.");

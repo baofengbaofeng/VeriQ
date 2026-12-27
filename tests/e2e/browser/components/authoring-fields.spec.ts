@@ -1,7 +1,7 @@
 import { inspectSchemas, inspectStep, schemaStates, stepStates } from "../polish/drill-down";
 import { inspectFieldFrames, inspectGeometry } from "../polish/geometry";
 import { identityFixture } from "../support/control-session";
-import { expect, test, type Page, type Locator } from "@playwright/test";
+import { expect, test, type Page, type Locator } from "../../support/interactive-test";
 import { resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { serveFormPages } from "../support/form-pages";
 import { captureUploads } from "../support/attachment-uploads";
@@ -141,6 +141,51 @@ async function openEditor(page: Page, kind: Kind | "DATASET", zh = false, archiv
     return { writes, lookups, errors };
 }
 
+test("long form rows move by keyboard and retain focus across pages", async ({ page }) => {
+    // Keep the standalone fixture independent of the authenticated console. A live
+    // 401 on an unrelated request would invalidate its pending row projections.
+    await page.context().route("**/{api,internal}/**", (route) => route.abort());
+    let revision = 0;
+    await page.route("**/api/v1/workspaces/bindings/table-queries**", (route) => {
+        const request = route.request();
+        if (request.method() === "DELETE") return route.fulfill({ status: 204 });
+        if (request.method() === "GET") {
+            const params = new URL(request.url()).searchParams;
+            const page = Number(params.get("page") ?? 1);
+            const size = Number(params.get("size") ?? 25);
+            return route.fulfill({ json: { items: [], page, size, total: 0, totalPages: 0, revision } });
+        }
+        return route.fulfill({ json: { id: "choice", revision: ++revision, expiresAt: "2099-01-01T00:00:00Z" } });
+    });
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?binding-race&scope&large");
+    const steps = page.getByRole("region", { name: "Steps", exact: true });
+    const rows = steps.locator(":scope > .vq-item");
+    const ids = steps.getByRole("textbox", { name: "Step ID", exact: true });
+    const handle = (i: number) => rows.nth(i).getByRole("button", { name: "Drag to reorder" }).first();
+    await expect(ids).toHaveCount(10);
+    await expect(rows.first().getByRole("button", { name: "Move row 1 up" }).first()).toBeDisabled();
+    await rows.last().getByRole("button", { name: "Move row 10 down" }).click();
+    await expect(ids.first()).toHaveValue("extra7");
+    await expect(handle(0)).toBeFocused();
+    await rows.first().getByRole("button", { name: "Move row 11 up" }).click();
+    await expect(ids.last()).toHaveValue("extra7");
+    await expect(handle(9)).toBeFocused();
+    await steps.getByRole("searchbox", { name: "Steps", exact: true }).fill("scoped-");
+    await expect(ids).toHaveCount(2);
+    for (const key of ["Escape", "Space"]) {
+        await handle(0).press("Space");
+        await expect(handle(0)).toHaveAttribute("aria-pressed", "true");
+        await page.keyboard.press("ArrowDown");
+        await expect(rows.nth(1)).toHaveClass(/vq-drop/);
+        await page.keyboard.press(key);
+        const destination = key === "Escape" ? 0 : 1;
+        await expect(ids.nth(destination)).toHaveValue("scoped-previous");
+        await expect(handle(destination)).toBeFocused();
+        await expect(handle(destination)).toBeInViewport();
+    }
+});
+
 test("dataset row controls and the first line of the note share a center", async ({ page }) => {
     const { writes, errors } = await openEditor(page, "DATASET");
     const row = page.locator(".vq-dataset-record-table tbody tr").first();
@@ -175,6 +220,134 @@ test("dataset row controls and the first line of the note share a center", async
     expect(errors).toEqual([]);
 });
 for (const kind of ["FLOW", "CASE"] as const) {
+    test(kind + " step library keeps references and version selection in one picker", async ({ page }) => {
+        const zh = kind === "FLOW";
+        const { writes, errors } = await openEditor(page, kind, zh);
+        const latest = {
+            id: crypto.randomUUID(),
+            name: "notes.txt",
+            source: "LIBRARY",
+            type: "text",
+            version: 2,
+            references: 1,
+            sizeBytes: 5,
+            uploader: "Owner",
+            createdAt: "2026-07-01T10:00:00Z",
+        };
+        const older = { ...latest, id: crypto.randomUUID(), version: 1, name: "original.txt" };
+        const runId = crypto.randomUUID();
+        const library = `**${base}/attachment-library`;
+        const rows = (items: unknown[]) => ({
+            items,
+            page: 1,
+            size: 10,
+            total: items.length,
+            totalPages: Math.ceil(items.length / 10),
+        });
+        const firstPage = Array.from({ length: 10 }, (_, index) => ({
+            ...latest,
+            id: crypto.randomUUID(),
+            name: `notes-${index}.txt`,
+        }));
+        await page.route(`${library}?*`, (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            expect(params.get("reusable")).toBe("true");
+            if (params.get("q") !== "notes") return route.fulfill({ json: rows([]) });
+            const current = Number(params.get("page"));
+            expect(params.get("size")).toBe("10");
+            return route.fulfill({
+                json: { ...rows(current === 1 ? firstPage : [latest]), page: current, total: 11, totalPages: 2 },
+            });
+        });
+        let hasVersions = false;
+        await page.route(`${library}/${latest.id}/versions?*`, (route) =>
+            route.fulfill({ json: rows(hasVersions ? [older] : []) }),
+        );
+        await page.route(`${library}/${latest.id}/references?*`, (route) =>
+            route.fulfill({
+                json: rows([
+                    { ...older, kind, targetId: id, name: "Order", revision: 2 },
+                    { ...latest, kind: "RUN", targetId: runId, name: runId, revision: 0 },
+                ]),
+            }),
+        );
+        await page.route(`**${base}/step-files/${older.id}`, (route) =>
+            route.fulfill({ json: { ...older, versionId: older.id } }),
+        );
+        const edit = page.getByRole("button", { name: zh ? "编辑步骤 open" : "Edit step open" });
+        await edit.press("Enter");
+        const drawer = page.getByRole("dialog", { name: zh ? "步骤配置" : "Step configuration" });
+        await drawer.getByRole("combobox", { name: zh ? "动作" : "Action", exact: true }).click();
+        await page.getByRole("option", { name: zh ? "上传文件" : "Upload file", exact: true }).click();
+        const label = zh ? "从附件库选择" : "Select from library";
+        const open = drawer.getByRole("button", { name: label });
+        await open.press("Enter");
+        const picker = page.getByRole("dialog", { name: label });
+        const search = picker.getByRole("searchbox", { name: zh ? "搜索文件名" : "Search filenames" });
+        await search.fill("notes");
+        await picker.getByRole("button", { name: "2", exact: true }).press("Enter");
+        await expect(picker.getByText(latest.name, { exact: true })).toBeVisible();
+        const layers = page.locator('[role="dialog"]');
+        await expect(layers).toHaveCount(2);
+        const refs = picker.getByRole("button", { name: zh ? "引用关系" : "References" });
+        await refs.press("Enter");
+        const back = page.getByRole("button", { name: zh ? "返回附件列表" : "Back to attachments" });
+        await expect(page.getByRole("link", { name: "Order · v2" })).toHaveAttribute("target", "_blank");
+        await expect(layers).toHaveCount(2);
+        await expect(back).toBeFocused();
+        if (process.env.VERIQ_CAPTURE_VARIANTS)
+            await page.screenshot({ path: test.info().outputPath("picker-references.png") });
+        const run = page.getByRole("link", { name: runId.slice(-12) });
+        await expect(run).toHaveAttribute("href", `/reports?workspaceId=${ws}&runId=${runId}`);
+        await expect(run.locator("[tabindex]")).toHaveCount(0);
+        await run.focus();
+        await expect(page.getByRole("tooltip")).toHaveText(runId);
+        await back.press("Enter");
+        await expect(refs).toBeFocused();
+        await expect(search).toHaveValue("notes");
+        await expect(picker.getByText(latest.name, { exact: true })).toBeVisible();
+        const history = picker.getByRole("button", { name: zh ? "版本历史" : "Version history" });
+        await history.press("Enter");
+        const versions = page.getByRole("table", { name: zh ? "版本历史" : "Version history" });
+        await expect(versions.getByRole("cell", { name: zh ? "暂无数据" : "No data", exact: true })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(history).toBeFocused();
+        hasVersions = true;
+        await history.press("Enter");
+        await expect(layers).toHaveCount(2);
+        const row = page.getByRole("row").filter({ hasText: "original.txt" });
+        await row.getByRole("button", { name: zh ? "使用此版本" : "Use this version" }).press("Enter");
+        await expect(drawer).toContainText("original.txt");
+        await expect(open).toBeFocused();
+        await expect(layers).toHaveCount(1);
+        await page.route(`${library}/${older.id}/content`, (route) =>
+            route.fulfill({ contentType: "text/plain", body: "Selected revision one" }),
+        );
+        const preview = drawer.getByRole("button", { name: zh ? "附件预览" : "Attachment preview" });
+        await preview.press("Enter");
+        const viewer = page.getByRole("dialog", { name: older.name, exact: true });
+        await expect(viewer).toContainText("Selected revision one");
+        await viewer.getByRole("button", { name: zh ? "最大化" : "Maximize", exact: true }).click();
+        await expect(viewer).toHaveAttribute("data-full", "true");
+        await viewer.getByRole("button", { name: zh ? "还原" : "Restore", exact: true }).press("Enter");
+        await expect(viewer).toHaveAttribute("data-full", "false");
+        await expect(viewer).toContainText("Selected revision one");
+        await page.keyboard.press("Escape");
+        await expect(viewer).toBeHidden();
+        await expect(preview).toBeFocused();
+        await expect(drawer).toContainText(older.name);
+        await drawer.getByRole("button", { name: zh ? "取消" : "Cancel", exact: true }).press("Enter");
+        await expect(edit).toBeFocused();
+        await edit.press("Enter");
+        await expect(drawer.getByRole("textbox", { name: zh ? "相对路径" : "Origin-relative path" })).toHaveValue("/");
+        await expect(drawer).not.toContainText(older.name);
+        await expect(preview).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        await expect(edit).toBeFocused();
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
+
     test(kind + " step uploads use the shared drawer file list", async ({ page }) => {
         const { writes, errors } = await openEditor(page, kind);
         const uploads = await captureUploads(page, "STEP_FILE", ws);
@@ -380,6 +553,28 @@ test("renaming a fixture property keeps the first type click and allows reuse of
     expect(errors).toEqual([]);
 });
 
+test("version search keeps a single retry inside the open picker", async ({ page }) => {
+    await openEditor(page, "FIXTURE");
+    let failed = false;
+    await page.route("**/resource-version-options?*", (route) => {
+        const q = new URL(route.request().url()).searchParams.get("q");
+        if (q === "v3" && !failed) {
+            failed = true;
+            return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Versions unavailable" } });
+        }
+        const items = [{ id: version, resourceId: id, kind: "FIXTURE", resourceName: "Order", versionNo: 3 }];
+        return route.fulfill({ json: { items, page: 1, size: 100, total: 1, totalPages: 1 } });
+    });
+    await page.getByRole("tab", { name: "Versions", exact: true }).click();
+    const picker = page.getByRole("combobox", { name: "Base version" });
+    await picker.fill("v3");
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toHaveCount(1);
+    await retry.click();
+    await expect(page.getByRole("option", { name: /v3/ })).toBeVisible();
+    await expect(retry).toHaveCount(0);
+});
+
 test("fixture schema exposes only scalar and JSON children for both roots", async ({ page }) => {
     const { writes } = await openEditor(page, "FIXTURE");
     const inputTable = page.getByRole("table", { name: "Input schema", exact: true });
@@ -425,6 +620,7 @@ test("fixture schema exposes only scalar and JSON children for both roots", asyn
     await expect(inputs.first()).toHaveValue("[]");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(inputs.first()).toHaveAttribute("aria-invalid", "true");
+    await expect(inputs.first()).toBeFocused();
     expect(writes).toHaveLength(0);
     await inputs.first().fill('{"type":"array","items":{"type":"string"}}');
     await page.getByRole("button", { name: "Save draft" }).click();
@@ -435,6 +631,35 @@ test("fixture schema exposes only scalar and JSON children for both roots", asyn
         },
         outputSchema: documents.FIXTURE.outputSchema,
     });
+});
+
+test("empty step and assertion IDs focus the identifier without marking other valid fields", async ({ page }) => {
+    const { writes } = await openEditor(page, "CASE");
+    await page.getByRole("button", { name: "Edit step request", exact: true }).click();
+    const step = page.locator(".vq-case-step-form");
+    const key = step.getByRole("textbox", { name: "Step ID", exact: true });
+    const path = step.getByRole("textbox", { name: "Origin-relative path", exact: true });
+    await path.fill("/orders/new");
+    await key.clear();
+    await step.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(key).toBeFocused();
+    await expect(key).toHaveAttribute("aria-invalid", "true");
+    await expect(path).not.toHaveAttribute("aria-invalid", "true");
+    await key.fill("request");
+    await step.getByRole("button", { name: "Create", exact: true }).first().click();
+    const assertion = page.locator(".vq-case-step-item-form");
+    const identifier = assertion.getByRole("textbox", { name: "Assertion ID", exact: true });
+    const target = assertion.getByRole("textbox", { name: "Target", exact: true });
+    await target.fill("submit");
+    await identifier.clear();
+    await assertion.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(identifier).toBeFocused();
+    await expect(identifier).toHaveAttribute("aria-invalid", "true");
+    await expect(target).not.toHaveAttribute("aria-invalid", "true");
+    await identifier.fill("submit_visible");
+    await assertion.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(step.getByRole("button", { name: "Edit submit_visible" })).toBeVisible();
+    expect(writes).toEqual([]);
 });
 
 test("template assertion keeps invalid JSON in the dialog until corrected", async ({ page }) => {
@@ -492,11 +717,20 @@ for (const kind of Object.keys(documents) as Kind[]) {
         await dialog.getByRole("button", { name: "Create resource", exact: true }).click();
         await expect(key).toHaveAttribute("aria-invalid", "true");
         await expect(name).toHaveValue("Order");
-        await key.focus();
+        await expect(key).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+        await page.keyboard.press("Shift+Tab");
+        await expect(key).toBeFocused();
         await expect(key).not.toHaveAttribute("aria-invalid", "true");
+        await key.press("Enter");
+        await expect(key).toHaveAttribute("aria-invalid", "true");
+        await key.fill("valid_key");
+        await expect(key).not.toHaveAttribute("aria-invalid", "true");
+        await expect(name).toHaveValue("Order");
     });
     test(kind + " Chinese dark mode with archived workspace", async ({ page }) => {
-        const { lookups } = await openEditor(page, kind, true, true);
+        const { lookups, writes, errors } = await openEditor(page, kind, true, true);
         if (kind === "SUITE") {
             const suite = page.locator(".vq-suite-cases");
             await expect(suite.getByText("reader", { exact: true })).toBeVisible();
@@ -505,6 +739,34 @@ for (const kind of Object.keys(documents) as Kind[]) {
             await expect(page.locator(".vq-editor-fields").first().getByRole("textbox").first()).toBeDisabled();
         }
         await expect(page.getByRole("button", { name: "保存草稿" })).toHaveCount(0);
+        if (kind === "CASE" || kind === "FLOW") {
+            const details = page.getByRole("button", { name: "详情", exact: true });
+            await expect(details).toHaveCount(steps.length);
+            const step = page.getByRole("dialog", { name: "步骤详情" });
+            const close = step.locator("form").getByRole("button", { name: "关闭", exact: true });
+            for (const [index, value] of steps.entries()) {
+                const trigger = details.nth(index);
+                await trigger.press("Enter");
+                const stepId = step.getByRole("textbox", { name: "步骤 ID" });
+                const path = step.getByRole("textbox", { name: "相对路径" });
+                await expect(stepId).toHaveValue(value.id);
+                await expect(stepId).toBeDisabled();
+                await expect(path).toHaveValue(value.path);
+                await expect(path).toBeDisabled();
+                await expect(step.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
+                if (index === 0) await close.click();
+                else {
+                    await expect(step).toBeFocused();
+                    await page.keyboard.press("Tab");
+                    await expect(step.getByRole("button", { name: "关闭", exact: true }).first()).toBeFocused();
+                    await page.keyboard.press("Escape");
+                }
+                await expect(step).toHaveCount(0);
+                await expect(trigger).toBeFocused();
+            }
+            expect(writes).toEqual([]);
+            expect(errors).toEqual([]);
+        }
         expect(lookups).toHaveLength(0);
     });
 }
@@ -601,7 +863,10 @@ for (const zh of [false, true]) {
         await expect(frame.getByRole("heading", { name: title, exact: true })).toBeVisible();
         await expect(frame.locator("html")).toHaveAttribute("data-theme", zh ? "dark" : "light");
         const guide = frame.locator("article:visible");
-        await expect(guide.getByText(zh ? "编辑 Schema" : "Edit schema", { exact: true })).toBeVisible();
+        // The recovery paragraph can repeat the action. Check the instruction
+        // that explains editing the full JSON schema in each language.
+        const definition = guide.locator('p:has(code:text-is("JSON"))');
+        await expect(definition.getByText(zh ? "编辑 Schema" : "Edit schema", { exact: true })).toBeVisible();
         await expect(guide.locator("strong")).not.toContainText([zh ? "编译校验" : "Compile and validate"]);
         const popup = page.waitForEvent("popup");
         await drawer.getByRole("link", { name: zh ? "查看全部指南" : "View all guides" }).click();
@@ -689,9 +954,11 @@ for (const kind of ["FLOW", "CASE"] as const) {
                 );
                 await parameters.locator(".vq-step-value-row button[aria-label^='Add after']").first().click();
                 await expect(parameters.locator(".vq-step-value-row")).toHaveCount(2);
+                await expect(parameters.getByRole("combobox", { name: "Element value 2" })).toBeFocused();
                 await inspectVariant(page, parameters, "multiple options");
                 await parameters.locator(".vq-step-value-row button[aria-label^='Remove']").first().click();
                 await expect(parameters.locator(".vq-step-value-row")).toHaveCount(1);
+                await expect(parameters.getByRole("combobox", { name: "Element value 1" })).toBeFocused();
             }
         }
         const nested = page.locator(".vq-case-step-item-form");
@@ -723,11 +990,13 @@ for (const kind of ["FLOW", "CASE"] as const) {
             const matcher = editor.getByRole("table", { name, exact: true });
             await matcher.getByRole("textbox", { name: name + " Field name" }).fill("code");
             await matcher.getByRole("button", { name: "Add property" }).click();
+            await expect(matcher.getByRole("textbox", { name: name + " Field name" })).toBeFocused();
             const remove = matcher.getByRole("button", { name: /^Remove .*code/ });
             await expect(remove).toBeVisible();
             await inspectVariant(page, editor, name);
             await remove.click();
             await expect(remove).toHaveCount(0);
+            await expect(matcher.getByRole("textbox", { name: name + " Field name" })).toBeFocused();
         }
         for (const mode of ["FIXED", "UNTIL_ACTION_SETTLED"]) {
             await choose("Window", mode);
@@ -745,6 +1014,34 @@ for (const kind of ["FLOW", "CASE"] as const) {
         expect(errors).toEqual([]);
     });
 }
+
+test("removing a new observer restores focus inside the open step", async ({ page }) => {
+    const { writes, errors } = await openEditor(page, "CASE");
+    const opener = page.getByRole("button", { name: "Edit step request" });
+    await opener.press("Enter");
+    const step = page.locator(".vq-case-step-form");
+    const observers = step
+        .locator(".vq-case-step-item-flow")
+        .filter({ has: page.getByRole("heading", { name: "Observers" }) });
+    const create = observers.getByRole("button", { name: "Create", exact: true });
+    await create.press("Enter");
+    const item = page.locator(".vq-case-step-item-form");
+    await item.getByRole("textbox", { name: "Observer ID" }).fill("status");
+    await item.getByRole("button", { name: "Save", exact: true }).press("Enter");
+    const remove = observers.getByRole("button", { name: "Remove status" });
+    await expect(remove).toBeVisible();
+    await remove.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Remove configuration" });
+    await dialog.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+    await expect(remove).toHaveCount(0);
+    await expect(create).toBeFocused();
+    await expect(step.locator(".vq-section .vq-case-step-item-flow")).toHaveCount(0);
+    await expect(step.locator(".vq-case-step-item-flow")).toHaveCount(4);
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});
 
 test("ASSERTION expanded type variants", async ({ page }) => {
     test.setTimeout(60000);
@@ -832,8 +1129,13 @@ test("SUITE expanded case variants", async ({ page }) => {
         if (name === "Edit case 1") {
             await dialog.getByRole("button", { name: "Remove reader" }).click();
             const roles = dialog.getByRole("textbox", { name: "Role keys", exact: true });
+            await roles.fill("bad!");
+            await roles.press("Enter");
+            await expect(roles).toHaveAttribute("aria-invalid", "true");
+            await expect(roles).toBeFocused();
             await roles.fill("reader,writer");
             await roles.press("Enter");
+            await expect(roles).not.toHaveAttribute("aria-invalid", "true");
             await expect(dialog.locator(".vq-suite-role-tags button")).toHaveCount(2);
             const browsers = dialog.getByRole("combobox", { name: "Browsers", exact: true });
             await browsers.click();
@@ -847,9 +1149,20 @@ test("SUITE expanded case variants", async ({ page }) => {
         await page.keyboard.press("Escape");
         await expect(dialog).toBeHidden();
     }
-    await page.getByRole("button", { name: "Remove case 1", exact: true }).click();
-    await inspectVariant(page, page.getByRole("dialog"), "remove-case");
+    const remove = page.getByRole("button", { name: "Remove case 1", exact: true });
+    const confirmation = page.getByRole("dialog");
+    await remove.click();
+    await inspectVariant(page, confirmation, "remove-case");
     await page.keyboard.press("Escape");
+    await expect(remove).toBeFocused();
+    await remove.press("Enter");
+    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(remove).toBeFocused();
+    await remove.press("Enter");
+    await confirmation.getByRole("button", { name: "Confirm removal", exact: true }).press("Enter");
+    await expect(confirmation).toBeHidden();
+    await expect(remove).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add case", exact: true })).toBeFocused();
     expect(writes).toEqual([]);
     expect(errors).toEqual([]);
 });
@@ -868,9 +1181,86 @@ test("FIXTURE expanded validation variants", async ({ page }) => {
     await add.getByRole("button").last().click();
     await expect(schema.locator("tbody tr")).toHaveCount(2);
     await inspectVariant(page, schema, "added-property");
+    const edit = schema.getByRole("button", { name: "Edit schema", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Input schema" });
+    const apply = dialog.getByRole("button", { name: "Apply to form", exact: true });
+    await edit.press("Enter");
+    const code = dialog.locator(".monaco-editor .view-lines");
+    await expect(code).toContainText("zip");
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("[]");
+    await apply.click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    await expect(edit).toBeFocused();
+    await edit.click();
+    await expect(code).toContainText("zip");
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await apply.press("Enter");
+    await expect(edit).toBeFocused();
+    await expect(schema.locator("tbody tr")).toHaveCount(2);
     expect(writes).toEqual([]);
     expect(errors).toEqual([]);
 });
+
+for (const kind of ["CASE", "FLOW", "ASSERTION", "SUITE", "FIXTURE", "ENVIRONMENT", "DATASET"] as const) {
+    test(kind + " groups align with the editor without extra frames", async ({ page }) => {
+        const { writes } = await openEditor(page, kind, kind === "FLOW" || kind === "ENVIRONMENT");
+        const editor = page.locator(".vq-editor-fields").first();
+        const groups = editor.locator(
+            ".vq-case-settings-fields > .vq-section, .vq-case-steps, .vq-template-flow, " +
+                ".vq-suite-draft-flow, .vq-dataset-field-grid",
+        );
+        await expect(groups.first()).toBeVisible();
+        if (process.env.VERIQ_CAPTURE_VARIANTS) await editor.screenshot({ path: test.info().outputPath("editor.png") });
+        for (const width of [1280, 1440, 1920]) {
+            await page.setViewportSize({ width, height: width === 1920 ? 1080 : (width * 5) / 8 });
+            const offsets = await groups.evaluateAll((rows) =>
+                rows.map((row) => {
+                    const style = getComputedStyle(row);
+                    const parent = row.closest(".vq-editor-fields")?.getBoundingClientRect();
+                    if (!parent) throw new Error("Missing editor");
+                    const bounds = row.getBoundingClientRect();
+                    return Math.max(
+                        Math.abs(bounds.left - parent.left),
+                        Math.abs(bounds.right - parent.right),
+                        parseFloat(style.paddingInlineStart),
+                        parseFloat(style.paddingInlineEnd),
+                        parseFloat(style.borderInlineStartWidth),
+                        parseFloat(style.borderInlineEndWidth),
+                    );
+                }),
+            );
+            expect.soft(Math.max(...offsets), String(width)).toBeLessThanOrEqual(1);
+        }
+        expect(writes).toEqual([]);
+    });
+}
+
+for (const kind of ["FLOW", "CASE"] as const) {
+    test(kind + " duplicate step returns to the ID for correction", async ({ page }) => {
+        const { writes, errors } = await openEditor(page, kind);
+        const opener = page.getByRole("button", { name: "Edit step open", exact: true });
+        await opener.press("Enter");
+        const step = page.locator(".vq-case-step-form");
+        const key = step.getByRole("textbox", { name: "Step ID", exact: true });
+        await key.fill("request");
+        const save = step.getByRole("button", { name: "Save", exact: true });
+        await save.click();
+        await expect(step.getByRole("alert")).toContainText("already used");
+        await expect(key).toBeFocused();
+        await expect(key).toHaveAttribute("aria-invalid", "true");
+        await key.fill("start");
+        await expect(key).not.toHaveAttribute("aria-invalid", "true");
+        await expect(step.getByRole("alert")).toHaveCount(0);
+        await save.click();
+        await expect(step).toBeHidden();
+        await expect(page.getByRole("button", { name: "Edit step start", exact: true })).toBeFocused();
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
+}
 
 for (const [kind, label] of [
     ["FLOW", "Remove step request"],
@@ -884,7 +1274,16 @@ for (const [kind, label] of [
         await inspectVariant(page, page.getByRole("dialog"), kind + "-removal");
         await page.keyboard.press("Escape");
         await expect(page.getByRole("dialog")).toBeHidden();
-        await expect(opener).toBeVisible();
+        await expect(opener).toBeFocused();
+        await opener.press("Enter");
+        await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).press("Enter");
+        await expect(opener).toHaveCount(0);
+        const add = page.getByRole("button", { name: kind === "ASSERTION" ? "Create" : "Add step", exact: true });
+        await expect(add).toBeFocused();
+        await add.press("Enter");
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(add).toBeFocused();
         expect(writes).toEqual([]);
         expect(errors).toEqual([]);
     });

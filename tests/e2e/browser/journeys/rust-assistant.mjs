@@ -27,8 +27,20 @@ export async function checkAssistant(baseURL, workspace, workspaceName) {
         }
         await expect(picker).toHaveAttribute("data-workspace-id", workspace);
         await page.getByRole("button", { name: /^(Open Agent window|打开 Agent 窗口)$/ }).click();
-        await page.getByRole("button", { name: /^(New conversation|新建会话)$/ }).click();
-        await page.getByRole("textbox", { name: /^(Message|消息)$/ }).fill("Cover an empty cart");
+        const [created] = await Promise.all([
+            page.waitForResponse(
+                (res) =>
+                    res.request().method() === "POST" &&
+                    new URL(res.url()).pathname === `/api/v1/workspaces/${workspace}/agent/sessions`,
+            ),
+            page.getByRole("button", { name: /^(New conversation|新建会话)$/ }).click(),
+        ]);
+        assert.equal(created.status(), 201);
+        const session = await created.json();
+        await expect(page.locator(".vq-agent-thread-title")).toHaveText(session.title);
+        const message = page.getByRole("textbox", { name: /^(Message|消息)$/ });
+        await expect(message).toBeEditable();
+        await message.fill("Cover an empty cart");
         const original = Buffer.from("A cart may be empty. 购物车可以为空。\n");
         await page.locator('.vq-agent-composer-attachments input[type="file"]').first().setInputFiles({
             name: "cart-conditions.txt",
@@ -39,7 +51,7 @@ export async function checkAssistant(baseURL, workspace, workspaceName) {
             page.locator(".vq-agent-attachment-name").filter({ hasText: "cart-conditions.txt" }).first(),
         ).toBeVisible();
         const [response] = await Promise.all([
-            page.waitForResponse((res) => res.url().endsWith("/turns/stream")),
+            page.waitForResponse((res) => res.url().endsWith(`/sessions/${session.id}/turns/stream`)),
             page.getByRole("button", { name: /^(Send|发送)$/ }).click(),
         ]);
         assert.equal(response.status(), 200);

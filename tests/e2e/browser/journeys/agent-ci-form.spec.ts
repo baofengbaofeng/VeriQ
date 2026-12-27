@@ -3,7 +3,7 @@
  * associates only with the initiating turn and ordinary page operations do not reuse that form origin.
  */
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { conversationForm } from "../support/agent-conversation-form";
 import { chooseWorkspace } from "../support/console-controls";

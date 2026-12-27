@@ -2,7 +2,7 @@ import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import { tableDownload } from "../support/table-download";
 import { expectTabContentGap } from "../support/console-controls";
 import { resizeDrawer } from "../support/resize-drawer";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../../support/interactive-test";
 
 test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
@@ -11,6 +11,46 @@ test.beforeEach(async ({ page }) => {
         if (!localStorage.getItem("veriq.theme")) localStorage.setItem("veriq.theme", "light");
     });
 });
+
+// The parent controls can receive input while the other three documents
+// are still booting. Check the active example in each document before use.
+async function expectMatrixReady(page: Page, number: string) {
+    const example = page.locator(`#${number}`);
+    await expect
+        .poll(
+            () =>
+                example.locator(".vq-preview-tile").evaluateAll(
+                    (tiles) =>
+                        tiles.length === 4 &&
+                        new Set(
+                            tiles.map((tile) =>
+                                [tile.getAttribute("data-locale"), tile.getAttribute("data-mode")].join("-"),
+                            ),
+                        ).size === 4 &&
+                        tiles.every((tile) => {
+                            const frame = tile.querySelector("iframe");
+                            const doc = frame ? frame.contentDocument : document;
+                            if (!doc?.documentElement) return false;
+                            const number = Number(tile.closest("section[id]")?.id.slice(4));
+                            return (
+                                doc.documentElement.lang.startsWith(tile.getAttribute("data-locale") ?? "") &&
+                                doc.documentElement.dataset.theme === tile.getAttribute("data-mode") &&
+                                !!(frame ? doc : tile).querySelector(".vq-preview-demo:not([hidden]) > *") &&
+                                (number < 72 ||
+                                    number > 194 ||
+                                    !!(frame ? doc : tile)
+                                        .querySelector(".vq-preview-demo:not([hidden]) .vq-library-sample")
+                                        ?.shadowRoot?.querySelector(".library > *")) &&
+                                (frame ? doc : tile)
+                                    .querySelector(".vq-preview-demo:not([hidden])")
+                                    ?.getAttribute("data-number") === tile.closest("section[id]")?.id
+                            );
+                        }),
+                ),
+            { timeout: 30_000, message: "Waiting for all four previews of " + number },
+        )
+        .toBe(true);
+}
 
 async function selectSection(page: Page, id: string) {
     const link = page.locator(`.vq-preview-nav .vq-nav-sub[href$="#${id}"]`);
@@ -73,6 +113,47 @@ test("the component index uses sidebar links, keyboard variant tabs and stable n
     await expect(page.getByRole("tab", { name: "详情表格", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
+test("text areas fit their configured rows across languages, themes and validation states", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C031");
+    await expectMatrixReady(page, "VQ-C031");
+    const states = page.locator(".vq-preview-states").getByRole("button");
+    await expect(states).toHaveCount(4);
+    for (const state of await states.all()) {
+        await state.click();
+        await expect(state).toHaveAttribute("aria-pressed", "true");
+        const samples = [page, ...[0, 1, 2].map((index) => page.frameLocator(".vq-preview-tile iframe").nth(index))];
+        for (const sample of samples) {
+            const note = sample.locator('[data-number="VQ-C031"] textarea');
+            await expect(note).toHaveCSS("resize", "vertical");
+            const rows = await note.evaluate((field: HTMLTextAreaElement) => {
+                const style = getComputedStyle(field);
+                return (
+                    (field.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) /
+                    parseFloat(style.lineHeight)
+                );
+            });
+            expect(rows).toBeCloseTo(3, 1);
+        }
+    }
+});
+
+test("the percentage slider has one labelled keyboard stop and honours the disabled state", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C080");
+    const slider = page.getByRole("slider");
+    await expect(slider).toHaveCount(1);
+    await expect(slider).toHaveAccessibleName("Percentage");
+    await slider.press("End");
+    await slider.press("ArrowLeft");
+    await expect(slider).toHaveValue("99");
+    await expect(page.getByRole("group", { name: "Percentage" }).locator("..").locator("output")).toHaveText("99%");
+    await slider.press("Tab");
+    await expect(slider).not.toBeFocused();
+    await page.getByRole("group", { name: "Preview state" }).getByRole("button", { name: "Disabled" }).click();
+    await expect(slider).toBeDisabled();
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(slider).toHaveAccessibleName("比例");
+});
+
 test("Analytics chart uses the demo period track and selected surface in both themes", async ({ page }) => {
     await page.goto("/component-preview#VQ-C019");
     const chart = page.getByRole("region", { name: "Activity trend" });
@@ -109,6 +190,7 @@ test("busy buttons keep their footprint and accessible name in both themes and l
     test.setTimeout(90_000);
     for (const id of ["VQ-C022", "VQ-C023", "VQ-C024", "VQ-C010", "VQ-C041"]) {
         await page.goto("/component-preview#" + id);
+        await expectMatrixReady(page, id);
         const selector = `[data-number="${id}"] ` + (id === "VQ-C041" ? ".desktop-login .vq-btn-primary" : ".vq-btn");
         const buttons = [
             page.locator(selector),
@@ -208,32 +290,7 @@ test("every preview example has its own direct numbered link", async ({ page }) 
             "中文 · Light",
             "中文 · Dark",
         ]);
-        await expect
-            .poll(
-                () =>
-                    example.locator(".vq-preview-tile").evaluateAll((tiles) =>
-                        tiles.every((tile) => {
-                            const frame = tile.querySelector("iframe");
-                            const doc = frame ? frame.contentDocument : document;
-                            const number = Number(tile.closest("section[id]")?.id.slice(4));
-                            return (
-                                doc?.documentElement.lang.startsWith(tile.getAttribute("data-locale") ?? "") &&
-                                doc?.documentElement.dataset.theme === tile.getAttribute("data-mode") &&
-                                !!(frame ? doc : tile).querySelector(".vq-preview-demo:not([hidden]) > *") &&
-                                (number < 72 ||
-                                    number > 194 ||
-                                    !!(frame ? doc : tile)
-                                        .querySelector(".vq-preview-demo:not([hidden]) .vq-library-sample")
-                                        ?.shadowRoot?.querySelector(".library > *")) &&
-                                (frame ? doc : tile)
-                                    .querySelector(".vq-preview-demo:not([hidden])")
-                                    ?.getAttribute("data-number") === tile.closest("section[id]")?.id
-                            );
-                        }),
-                    ),
-                { timeout: 30_000, message: "Waiting for all four previews of " + number },
-            )
-            .toBe(true);
+        await expectMatrixReady(page, number);
     }
     await expect(page.locator(".vq-preview-component-id")).toHaveCount(1);
     await page.goBack();
@@ -260,6 +317,18 @@ test("the preview help drawer and guide index explain tabs and numbered links in
         await expect(frame.locator("html")).toHaveAttribute("data-theme", theme);
         const guidance = language === "zh" ? "请使用 VQ-C008 可搜索的表格" : "Use VQ-C008 for the searchable table";
         await expect(frame.getByText(guidance, { exact: true })).toBeVisible();
+        // Stop over the iframe itself. Moving all the way to the window edge hides a lost pointer capture.
+        await resizeDrawer(drawer, "wide");
+        const grip = await drawer.locator(".vq-sheet-resizer").boundingBox();
+        const before = await drawer.boundingBox();
+        if (!grip || !before) throw new Error("Expected the guide drawer and resize handle");
+        const y = grip.y + grip.height / 2;
+        await page.mouse.move(grip.x + grip.width / 2, y);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + grip.width / 2 + 120, y, { steps: 6 });
+        await page.mouse.up();
+        await expect.poll(async () => (await drawer.boundingBox())?.width).toBeCloseTo(before.width - 120, 0);
+        await resizeDrawer(drawer, "narrow");
         const popup = page.waitForEvent("popup");
         await drawer.getByRole("link", { name: viewAll, exact: true }).click();
         const index = await popup;
@@ -522,12 +591,28 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await form.getByRole("button", { name: "Save", exact: true }).click();
     const name = form.getByRole("textbox", { name: "Example name", exact: true });
     await expect(name).toHaveCSS("height", "36px");
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await name.fill("   ");
+    await name.press("Enter");
+    await expect(name).toBeFocused();
     await expect(name).toHaveAttribute("aria-invalid", "true");
     await name.fill("Preview draft");
+    await expect(name).not.toHaveAttribute("aria-invalid", "true");
+    const enabled = form.getByRole("checkbox", { name: "Enabled" });
+    const paused = form.getByRole("radio", { name: "Paused" });
+    await enabled.uncheck();
+    await paused.check();
     await form.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form).toBeHidden();
     await page.getByRole("button", { name: "Form dialog", exact: true }).click();
     await expect(name).toHaveValue("Preview draft");
+    await expect(enabled).not.toBeChecked();
+    await expect(paused).toBeChecked();
+    await enabled.check();
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Form dialog", exact: true }).click();
+    await expect(enabled).not.toBeChecked();
     await form.getByRole("button", { name: "Cancel" }).click();
 
     await selectSection(page, "drawers");
@@ -738,6 +823,7 @@ test("the preview table pages, searches, filters and exports server-backed sampl
 
 test("menu text actions share dimensions", async ({ page }) => {
     await page.goto("/component-preview#VQ-C196");
+    await expectMatrixReady(page, "VQ-C196");
     for (const sample of [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))]) {
         const action = sample.locator('[data-number="VQ-C196"] .vq-btn');
         await expect(action).toBeVisible();
@@ -749,6 +835,7 @@ test("menu text actions share dimensions", async ({ page }) => {
 
 test("Agent composer uses icon controls in both themes and languages", async ({ page }) => {
     await page.goto("/component-preview#VQ-C059");
+    await expectMatrixReady(page, "VQ-C059");
     for (const sample of [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))]) {
         const controls = sample.locator('[data-number="VQ-C059"] .vq-agent-composer-footer button');
         await expect(controls).toHaveCount(3);
@@ -764,6 +851,7 @@ test("Agent composer uses icon controls in both themes and languages", async ({ 
 
 test("filter and sort match download padding in both languages and themes", async ({ page }) => {
     await page.goto("/component-preview#VQ-C008");
+    await expectMatrixReady(page, "VQ-C008");
     const toolbar = '[data-number="VQ-C008"] .vq-data-table-toolbar';
     for (const language of ["en", "zh"]) {
         for (const theme of ["light", "dark"]) {
@@ -916,6 +1004,8 @@ test("table actions show the row background until individually hovered in both t
         await expect(link).toHaveCSS("background-color", transparent);
 
         await link.hover();
+        await expect(link).not.toHaveAttribute("title");
+        await expect(page.getByRole("tooltip").filter({ hasText: "Open example" })).toBeVisible();
         await expect(link).not.toHaveCSS("background-color", transparent);
         await expect(button).toHaveCSS("background-color", transparent);
 

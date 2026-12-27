@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/interactive-test";
 import { zipSync, strToU8 } from "fflate";
 
 test("attachment preview isolates untrusted content and restores focus", async ({ page, baseURL }) => {
@@ -40,7 +40,9 @@ test("attachment preview isolates untrusted content and restores focus", async (
     }
     await show(
         "note.md",
-        "# Local content\n\n![alt](https://invalid.example/denied)\n\n<iframe src='https://invalid.example/frame'></iframe><script>top.location='https://invalid.example/script'</script>",
+        "# Local content\n\n![alt](https://invalid.example/denied)\n\n" +
+            "<iframe src='https://invalid.example/frame'></iframe>" +
+            "<script>top.location='https://invalid.example/script'</script>",
     );
     await expect(frame.getByRole("heading", { name: "Local content" })).toBeVisible();
     await expect(frame.locator("img,iframe,script")).toHaveCount(0);
@@ -106,7 +108,9 @@ test("attachment preview isolates untrusted content and restores focus", async (
         "legacy.xmind",
         zipSync({
             "content.xml": strToU8(
-                '<xmap-content xmlns="urn:xmind:xmap:xmlns:content:2.0"><sheet><topic><title>Plan</title><children><topics><topic><title>Review</title></topic></topics></children></topic></sheet></xmap-content>',
+                '<xmap-content xmlns="urn:xmind:xmap:xmlns:content:2.0"><sheet><topic><title>Plan</title>' +
+                    "<children><topics><topic><title>Review</title></topic></topics>" +
+                    "</children></topic></sheet></xmap-content>",
             ),
         }),
     );
@@ -156,7 +160,12 @@ test("attachment preview isolates untrusted content and restores focus", async (
     await close();
     await show(
         "report.pdf",
-        "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] /Resources << >> /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 17 >>\nstream\n0 0 60 60 re f\nendstream\nendobj\ntrailer\n<< /Root 1 0 R /Size 5 >>\n%%EOF",
+        "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120]" +
+            " /Resources << >> /Contents 4 0 R >>\nendobj\n" +
+            "4 0 obj\n<< /Length 17 >>\nstream\n0 0 60 60 re f\nendstream\nendobj\n" +
+            "trailer\n<< /Root 1 0 R /Size 5 >>\n%%EOF",
     );
     await expect(dialog.locator("iframe")).toBeVisible({ timeout: 15000 });
     await expect(dialog).toHaveCSS("width", "1040px");
@@ -170,19 +179,35 @@ test("attachment preview isolates untrusted content and restores focus", async (
         "slide.pptx",
         zipSync({
             "[Content_Types].xml": slide(
-                `<Types xmlns="${ns}/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>`,
+                `<Types xmlns="${ns}/package/2006/content-types">` +
+                    '<Override PartName="/ppt/presentation.xml" ' +
+                    'ContentType="application/vnd.openxmlformats-officedocument.' +
+                    'presentationml.presentation.main+xml"/>' +
+                    '<Override PartName="/ppt/slides/slide1.xml" ' +
+                    'ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>' +
+                    "</Types>",
             ),
             "_rels/.rels": slide(
-                `<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
+                `<Relationships xmlns="${ns}/package/2006/relationships">` +
+                    `<Relationship Id="rId1" Type="${rel}/officeDocument" Target="ppt/presentation.xml"/>` +
+                    "</Relationships>",
             ),
             "ppt/presentation.xml": slide(
-                `<p:presentation xmlns:p="${ns}/presentationml/2006/main" xmlns:r="${rel}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>`,
+                `<p:presentation xmlns:p="${ns}/presentationml/2006/main" xmlns:r="${rel}">` +
+                    '<p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>' +
+                    '<p:sldSz cx="9144000" cy="6858000"/></p:presentation>',
             ),
             "ppt/_rels/presentation.xml.rels": slide(
-                `<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/slide" Target="slides/slide1.xml"/></Relationships>`,
+                `<Relationships xmlns="${ns}/package/2006/relationships">` +
+                    `<Relationship Id="rId1" Type="${rel}/slide" Target="slides/slide1.xml"/></Relationships>`,
             ),
             "ppt/slides/slide1.xml": slide(
-                `<p:sld xmlns:p="${ns}/presentationml/2006/main" xmlns:a="${ns}/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Text"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="8000000" cy="2000000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>Release overview</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+                `<p:sld xmlns:p="${ns}/presentationml/2006/main" xmlns:a="${ns}/drawingml/2006/main">` +
+                    '<p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Text"/>' +
+                    '<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm>' +
+                    '<a:off x="0" y="0"/><a:ext cx="8000000" cy="2000000"/></a:xfrm></p:spPr>' +
+                    "<p:txBody><a:bodyPr/><a:p><a:r><a:t>Release overview</a:t></a:r></a:p></p:txBody>" +
+                    "</p:sp></p:spTree></p:cSld></p:sld>",
             ),
         }),
     );
@@ -190,7 +215,14 @@ test("attachment preview isolates untrusted content and restores focus", async (
     await expect(dialog).toHaveCSS("width", "1200px");
     await expect(dialog).toHaveCSS("height", "800px");
     await expect(frame.locator("body")).toContainText("Release overview");
-    await close();
+    const present = dialog.getByRole("button", { name: /Present slides|播放幻灯片/ });
+    await present.click();
+    await expect(frame.locator(".de-present")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(frame.locator(".de-present")).toHaveCount(0);
+    await expect(present).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
     expect(external).toEqual([]);
 });
 
@@ -264,9 +296,43 @@ test("attachment preview shows linked PDF pages without relying on recent Map me
     expect(errors).toEqual([]);
 });
 
-test("attachment preview shows only the spinner while the Office frame stalls, then reads document content locally", async ({
-    page,
-}) => {
+test("a missing Office viewer immediately offers the local document and can reload the original", async ({ page }) => {
+    test.setTimeout(60000);
+    const viewer = "**/assets/veriq-office-frame.js";
+    await page.route(viewer, (route) => route.abort());
+    await page.goto("/component-preview#VQ-C201");
+    const word = zipSync({
+        "word/document.xml": strToU8(
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+                "<w:body><w:p><w:r><w:t>Local text</w:t></w:r></w:p></w:body></w:document>",
+        ),
+    });
+    await page
+        .locator("input[type=file]")
+        .first()
+        .setInputFiles({ name: "local.docx", mimeType: "application/octet-stream", buffer: Buffer.from(word) });
+    await Promise.all([
+        page.waitForEvent("requestfailed", {
+            predicate: (request) => request.url().endsWith("veriq-office-frame.js"),
+            timeout: 25000,
+        }),
+        page
+            .getByRole("button", { name: /^(Attachment preview|附件预览)$/i })
+            .last()
+            .click(),
+    ]);
+    const dialog = page.getByRole("dialog").last();
+    await expect(dialog.getByText("Local text", { exact: true })).toBeVisible({ timeout: 3000 });
+    await expect(dialog.locator("iframe")).toHaveCount(0);
+    await page.unroute(viewer);
+    await dialog.getByRole("button", { name: /Original layout|查看原版/ }).click();
+    await expect(dialog.locator("iframe")).toBeVisible({ timeout: 15000 });
+    await expect(dialog.getByRole("button", { name: /Simple preview|简洁预览/ })).toBeVisible();
+});
+
+const officeLoadingTitle =
+    "attachment preview shows only the spinner while the Office frame stalls, then reads document content locally";
+test(officeLoadingTitle, async ({ page }) => {
     test.setTimeout(45000);
     // Stall only the document handshake, even when Chromium has already cached the viewer bundle.
     await page.addInitScript(() => {
@@ -289,7 +355,8 @@ test("attachment preview shows only the spinner while the Office frame stalls, t
             expected: "Check actual text",
             buffer: zipSync({
                 "word/document.xml": strToU8(
-                    `<w:document xmlns:w="${ns}/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Check actual text</w:t></w:r></w:p></w:body></w:document>`,
+                    `<w:document xmlns:w="${ns}/wordprocessingml/2006/main">` +
+                        "<w:body><w:p><w:r><w:t>Check actual text</w:t></w:r></w:p></w:body></w:document>",
                 ),
             }),
         },
@@ -298,13 +365,20 @@ test("attachment preview shows only the spinner while the Office frame stalls, t
             expected: "Verified cell",
             buffer: zipSync({
                 "xl/workbook.xml": strToU8(
-                    `<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${rel}"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/><sheet name="兑换边界" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+                    `<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${rel}">` +
+                        '<sheets><sheet name="Report" sheetId="1" r:id="rId1"/>' +
+                        '<sheet name="兑换边界" sheetId="2" r:id="rId2"/></sheets></workbook>',
                 ),
                 "xl/_rels/workbook.xml.rels": strToU8(
-                    `<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
+                    `<Relationships xmlns="${ns}/package/2006/relationships">` +
+                        `<Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/>` +
+                        `<Relationship Id="rId2" Type="${rel}/worksheet" Target="worksheets/sheet2.xml"/>` +
+                        "</Relationships>",
                 ),
                 "xl/worksheets/sheet1.xml": strToU8(
-                    `<worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Verified cell</t></is></c></row></sheetData></worksheet>`,
+                    `<worksheet xmlns="${ns}/spreadsheetml/2006/main">` +
+                        '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Verified cell</t></is></c>' +
+                        "</row></sheetData></worksheet>",
                 ),
                 "xl/worksheets/sheet2.xml": strToU8(
                     `<worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData>${Array.from(

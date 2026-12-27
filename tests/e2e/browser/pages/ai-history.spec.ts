@@ -1,7 +1,160 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "../../support/interactive-test";
 import { chooseWorkspace } from "../support/console-controls";
 import { editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
+import { consoleFixture, pageData } from "../support/mock-console";
+
+test("history and usage retry independently with the applied cost range and keyboard caller hints", async ({
+    page,
+}) => {
+    await consoleFixture(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const call = {
+        id: crypto.randomUUID(),
+        actorId: crypto.randomUUID(),
+        actorName: "Synthetic caller",
+        purpose: "CASE_DRAFT",
+        status: "SUCCEEDED",
+        createdAt: "2026-01-01T00:00:00Z",
+        costState: "ESTIMATED",
+        costUsd: 0.2,
+    };
+    const reads: string[] = [];
+    const unavailable = new Set(["usage", "generations"]);
+    await page.route(/\/ai\/generations(?:\/usage)?\?/, (route) => {
+        const url = new URL(route.request().url());
+        const name = url.pathname.endsWith("/usage") ? "usage" : "generations";
+        const cost = url.searchParams.get("costMin");
+        const limit = url.searchParams.get("costMax");
+        if (cost || limit) {
+            reads.push([name, cost, limit].join(" "));
+            if (unavailable.has(name))
+                return route.fulfill({
+                    status: 503,
+                    json: { code: "UNAVAILABLE", message: `${name} failed`, requestId: "synthetic" },
+                });
+        }
+        return route.fulfill({ json: name === "usage" ? { period: "ALL", points: [] } : pageData([call]) });
+    });
+    await page.goto("/ai/history");
+    const table = page.getByRole("table", { name: "Call history" });
+    const chart = page.getByRole("region", { name: "AI usage" });
+    const filter = page.getByRole("button", { name: "Filter", exact: true });
+    await expect(table).toBeVisible();
+    await filter.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Filter model calls" });
+    const min = dialog.getByLabel("Minimum cost");
+    const max = dialog.getByLabel("Maximum cost");
+    const apply = dialog.getByRole("button", { name: "Apply filters" });
+    await min.fill("0.25");
+    await max.fill("0.1");
+    await apply.click();
+    await expect(max).toHaveAttribute("aria-invalid", "true");
+    await expect(max).toHaveAccessibleDescription(/at least the minimum cost/);
+    await expect(max).toBeFocused();
+    await expect(min).toHaveValue("0.25");
+    await min.fill("9223372036854.775808");
+    await apply.click();
+    await expect(min).toBeFocused();
+    await expect(min).toHaveAccessibleDescription(/9223372036854\.775807/);
+    await min.fill("0.1");
+    await max.fill("9223372036854.775808");
+    await apply.click();
+    await expect(max).toHaveAccessibleDescription(/9223372036854\.775807/);
+    expect(reads).toHaveLength(0);
+    await max.fill("0.25");
+    await apply.click();
+    await expect(filter).toBeFocused();
+    await expect(chart.getByRole("alert")).toContainText("usage failed");
+    const retryUsage = chart.getByRole("button", { name: "Retry", exact: true });
+    unavailable.delete("usage");
+    await retryUsage.press("Enter");
+    await expect(chart.getByRole("alert")).toHaveCount(0);
+    await expect(chart.getByRole("status")).toHaveText("No matching calls");
+    await expect(chart.getByRole("button", { pressed: true })).toBeFocused();
+    await expect(table.getByRole("columnheader", { name: "Caller" })).toBeVisible();
+    unavailable.delete("generations");
+    await table.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    const search = page.getByRole("searchbox", { name: "Search calls", exact: true });
+    await expect(search).toBeFocused();
+    const caller = table.getByText(call.actorName, { exact: true });
+    await expect(caller).toBeVisible();
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(filter).toBeFocused();
+    await caller.focus();
+    await expect(page.getByRole("tooltip")).toHaveText(call.actorId);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    expect(reads.sort()).toEqual(["generations", "generations", "usage", "usage"].map((name) => `${name} 0.1 0.25`));
+    await filter.click();
+    await expect(min).toHaveValue("0.1");
+    await expect(max).toHaveValue("0.25");
+    await page.keyboard.press("Escape");
+    await expect(filter).toBeFocused();
+});
+
+test("a pending history detail can be closed and a different call retried in the same drawer", async ({ page }) => {
+    await consoleFixture(page);
+    const first = {
+        id: crypto.randomUUID(),
+        purpose: "CASE_DRAFT",
+        status: "RUNNING",
+        createdAt: "2026-01-01T00:00:00Z",
+        costState: "ESTIMATED",
+    };
+    const second = {
+        ...first,
+        id: crypto.randomUUID(),
+        status: "SUCCEEDED",
+        errorCode: "DEMO_SEARCH_CASE_REVIEW",
+    };
+    await page.route("**/ai/generations?*", (route) => route.fulfill({ json: pageData([first, second]) }));
+    await page.route("**/ai/generations/usage?*", (route) => route.fulfill({ json: { period: "ALL", points: [] } }));
+    let hold!: (route: Route) => void;
+    const delayed = new Promise<Route>((resolve) => {
+        hold = resolve;
+    });
+    await page.route(`**/ai/generations/${first.id}`, hold);
+    let reads = 0;
+    await page.route(`**/ai/generations/${second.id}`, (route) => {
+        reads++;
+        return reads === 1
+            ? route.fulfill({
+                  status: 503,
+                  json: { code: "UNAVAILABLE", message: "Detail unavailable", requestId: "synthetic" },
+              })
+            : route.fulfill({ json: second });
+    });
+    await page.goto("/ai/history");
+    const views = page.getByRole("table", { name: "Call history" }).getByRole("button", { name: "View" });
+    const drawer = page.getByRole("dialog");
+    await expect(views.first()).toBeVisible();
+    await expect(page.getByRole("table", { name: "Call history" })).not.toContainText("USD undefined");
+    await views.first().press("Enter");
+    const firstRead = await delayed;
+    await expect(drawer.getByRole("status", { name: /Loading/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(views.first()).toBeFocused();
+    await views.last().press("Enter");
+    await expect(drawer.getByRole("alert")).toContainText("Detail unavailable");
+    await firstRead.fulfill({ json: first });
+    await drawer.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    const message = drawer.getByText("Local demo for previewing search case review");
+    await message.focus();
+    await expect(message).toBeFocused();
+    const diagnostic = page.getByRole("tooltip");
+    await expect(diagnostic).toHaveText(second.errorCode);
+    // The portal can contain the text before it is positioned on screen.
+    await expect(diagnostic).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(diagnostic).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await expect(message).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(views.last()).toBeFocused();
+    expect(reads).toBe(2);
+});
 
 test("a newly created workspace exposes an empty persisted AI history", async ({ page }) => {
     await installed(page);

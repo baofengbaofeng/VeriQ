@@ -1,10 +1,14 @@
 # Web 与桌面渲染器回归
 
-在源码仓根目录运行。Linux 环境需要 Chromium、Fontconfig、中文字体、锁定的 Node 与 pnpm 依赖。默认使用 `/usr/bin/chromium`，可通过 `VERIQ_TEST_BROWSER` 指定浏览器路径。每次检查使用新目录，保留差异以便定位问题。
+在源码仓根目录运行，使用锁定的 Node 和 pnpm 依赖。每次检查使用新目录，保留差异以便定位问题。
+
+- Linux 默认使用 `/usr/bin/chromium`。需要 Fontconfig 和中文字体。采集进程读取 `/etc/os-release`，用 `fc-match` 定位中英文和等宽字体。
+- macOS 默认使用锁定版 Playwright 对应的 Chromium 无头浏览器。采集进程通过 `sw_vers` 读取系统版本与构建号，通过系统字体接口获取当前字体文件。需要可用的苹方、Helvetica、Menlo、Arial 和系统字体。macOS 的本机复测不能证明 Linux 发布环境已通过。
+- 两个平台都可通过 `VERIQ_TEST_BROWSER` 指定可执行文件。每轮记录系统、内核、架构、浏览器、Playwright、字体文件指纹与独立采集编号。只比较同一环境、同一构建下的两次独立采集。运行 `node --test tests/visual/visual.test.mjs` 检查平台选择、并列路由、漏项、重复采集及文件变动。
 
 ## 日常精修与跨版本回归
 
-使用仓库的 [veriq-ui-polish](../../.agents/skills/veriq-ui-polish/SKILL.md)。以下命令从源码根目录运行，使用锁定的 Node 和 Chromium。日常检查与下方的 Linux 同版本重复渲染检查分别运行。
+使用仓库的 [veriq-ui-polish](../../.agents/skills/veriq-ui-polish/SKILL.md)。以下命令从源码根目录运行，使用锁定的 Node 和 Chromium。日常检查与下方的同版本重复渲染检查分别运行。
 
 ```sh
 pnpm check:ui
@@ -40,6 +44,8 @@ PNG 基线在 `tests/e2e/browser/polish/snapshots/<platform>`。本轮提供 mac
 
 ## 本机演示工作区
 
+重复核对时，可以把 `VERIQ_POLISH_OUTPUT` 设为本轮专用的绝对目录，分别保留各次汇总与明细。工作区巡检与 `test:polish:coverage` 使用同一目录。
+
 先启动本机 Web 和 API。对已经授权的演示工作区设置 `VERIQ_POLISH_WORKSPACE` 为工作区 UUID，执行 `pnpm --filter @veriq/web test:polish:workspace`。默认使用 `http://127.0.0.1:5173`。可用 `VERIQ_POLISH_ORIGIN` 指定回环地址。登录只在浏览器中完成，也可通过 `VERIQ_POLISH_STATE` 指向仓库外受保护的 Playwright 演示会话文件。请勿提交会话文件或将凭据写入命令。
 
 工具从 [页面清单](../e2e/WEB-PAGES.md) 读取已有业务路由，按顺序检查 1280×800 中文浅色和英文浅色、1440×900 英文深色、1920×1080 中文深色。选取首条可访问资源详情、执行计划、矩阵、设备和运行报告。仅在巡检上下文覆盖语言、主题和通知流，允许常规界面审计、编辑器临时查询及当前工作区的运行报告事件订阅（POST），阻止其他业务写入。原生 IPC、真实通知流、多角色授权与保存行为另行验证。
@@ -56,7 +62,28 @@ PNG 基线在 `tests/e2e/browser/polish/snapshots/<platform>`。本轮提供 mac
 
 在同一源码版本完成四组工作区巡检后，运行 `pnpm --filter @veriq/web test:polish:coverage`。脚本用 TypeScript 语法树列出 Web、桌面渲染器和共享 UI 中的对话框、推窗和预览入口。组件与调用方分别计数。每条运行记录只从已显示窗口读取开发构建提供的源码相对路径和行号。生产构建缺少源码位置时，该项保留为未观测。源码行号变化后须重新采集。
 
-有未观测入口时命令返回非零。工作区只读巡检无法打开的授权确认、异常状态、桌面专属窗口等，需使用隔离数据或桌面测试补充。运行 `node tests/e2e/browser/polish/surface-inventory.mjs <报告文件...>` 可合并同版的多份记录。输入为含 `rows` 的 JSON，每个观测项应有 `state: "measured"` 和 `result.origins`。只接受可见窗口的实际调用链。使用 `node --test tests/e2e/browser/polish/surface-inventory.test.mjs` 验证别名、同组件不同入口、缺失元数据和开发构建的行号偏移。
+有未观测入口时命令返回非零。工作区只读巡检无法打开的授权确认、异常状态、桌面专属窗口等，需使用隔离数据或桌面测试补充。运行 `node tests/e2e/browser/polish/surface-inventory.mjs <报告文件...>` 可合并同版的多份工作区记录和 Playwright JSON 报告。工作区只读取 `state` 为 `measured` 的 `rows` 条目中的 `result.origins`。
+
+需要核对动作时，使用 `tests/e2e/support/interactive-test.ts` 导出的 `test`，在启动 Playwright 前设置 `VERIQ_E2E_SURFACES=1`。每批使用独立的 JSON 报告文件。下面的命令在已经构建桌面渲染器、完成四组工作区巡检后使用。
+
+```sh
+evidence=$(mktemp -d)
+VERIQ_E2E_SURFACES=1 PLAYWRIGHT_JSON_OUTPUT_FILE="$evidence/desktop.json" \
+  pnpm --filter @veriq/desktop exec playwright test --reporter=list,json --output="$evidence/results"
+pnpm --filter @veriq/web test:polish:coverage "$evidence/desktop.json"
+```
+
+同样可以追加 Web 主配置、独立组件和视觉回归的 JSON 报告。仅在本机开发页面的默认测试上下文中采集可见弹窗内的浏览器点击和按键事件。附加记录只含动作类别与相对源码位置，不记录按键值和界面文字。嵌套组件可能共享路径。自行创建的浏览器上下文、子框架和缺少源码位置的构建需要分别核对。原始 Playwright 报告可能含调试信息，保留在受控的本地目录。
+
+汇总只采用预期通过且最后一次执行通过的用例动作。用例 ID 可定位原断言，还需逐项确认取消、提交、失败和恢复的实际结果。使用 `node --test tests/e2e/browser/polish/surface-inventory.test.mjs` 验证别名、同组件不同入口、缺失记录、重试结果和开发构建的行号偏移。
+
+要单独核对点击和按键，在仓库根目录直接向清点脚本传入带动作记录的 Playwright JSON 文件，不传工作区汇总。下例假设四个配置的报告分别保存在同一目录。可以追加同一版本的定向复测报告。任何调用位置缺少记录，命令都会以非零状态退出。行号变化后，重新操作对应入口。
+
+```sh
+node tests/e2e/browser/polish/surface-inventory.mjs \
+  "$evidence/web.json" "$evidence/interactions.json" "$evidence/polish.json" "$evidence/desktop.json" \
+  > "$evidence/dialog-actions.md"
+```
 
 检查弹窗内边距、标题和正文首行起点、编辑器底部操作区，以及推窗标题分割线、说明与正文边距。带图标的说明单独比较说明框和内部文字。实际截图、业务交互和键盘焦点验证仍需保留。
 
@@ -68,7 +95,9 @@ mkdir -p work
 tests/visual/check.sh web "$(mktemp -d work/ui.XXXXXX)/web"
 ```
 
-脚本用同一份生产构建和独立浏览器进程采集两轮，核对 52 个状态。场景取自[页面清单](../e2e/WEB-PAGES.md)，使用模拟的 Rust API 响应、固定时钟、UTC 和软件渲染。检查包括中英文、深浅主题、键盘焦点、设备操作和缩放。两轮一致表明当前构建可重复渲染。跨版本界面变化仍需审查。
+脚本用同一份生产构建和独立浏览器进程采集两轮。[场景清单](scenarios.mjs) 读取[页面清单](../e2e/WEB-PAGES.md)首列的每个路由，包括同一行并列的错误页，再加入未注册路径、设备交互、语言菜单、其他主题和缩放状态。两轮都须逐项匹配预期名称。使用模拟的 Rust API 响应、固定时钟、UTC 和软件渲染。两轮一致表明当前构建可重复渲染。跨版本界面变化仍需审查。
+
+资源详情的缺失记录场景会带上已授权的 `workspaceId`，核对标题、资源读取次数和 `NOT_FOUND`，并点击重试。不带 `workspaceId` 的数据集链接须阻止资源读取，点击选择工作区后用键盘选取，确认返回列表。英文浅色和中文深色另行中断一次工作区请求，验证重试后恢复授权、焦点、长错误信息换行和按钮间距。1024 像素宽的 Web 场景单独检查整页保持 1280 像素宽。
 
 ## Tauri 并发面板
 
@@ -78,7 +107,7 @@ mkdir -p work
 tests/visual/check.sh panel "$(mktemp -d work/ui.XXXXXX)/panel"
 ```
 
-[面板场景](desktop/scenarios/panel.mjs)在 Chromium 中模拟 Tauri 命令，检查槽位复用、取消、降额、只读权限和焦点返回。两次独立采集应覆盖相同的 17 个状态。原生 WebView、IPC 权限及真实执行结果另行验收。
+[面板场景](desktop/scenarios/panel.mjs)在 Chromium 中模拟 Tauri 命令，检查槽位复用、取消、降额、只读权限和焦点返回。长任务名、完整执行尝试 ID、槽位变化告警和禁用按钮应同时可见。两次采集逐项核对场景清单。原生 WebView、IPC 权限及真实执行结果另行验收。
 
 ## 定位差异
 

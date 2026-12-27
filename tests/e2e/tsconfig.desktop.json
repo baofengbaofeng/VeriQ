@@ -1,0 +1,12 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "exactOptionalPropertyTypes": true,
+        "noUncheckedIndexedAccess": true
+    },
+    "include": [
+        "desktop/**/*.ts",
+        "../../apps/desktop/playwright.config.ts",
+        "../../apps/desktop/src/renderer/global.d.ts"
+    ]
+}

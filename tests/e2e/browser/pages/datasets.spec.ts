@@ -224,3 +224,57 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
 catalogTest("dataset creation and search use the real workspace catalog", async ({ page }) => {
     await verifyResourceDirectory(page, "DATASET");
 });
+
+test("dataset copy closes on list access denial and stays closed after retry", async ({ page }) => {
+    await installed(page);
+    const { workspaceId } = await editorScope(page, `dataset-access-${randomUUID()}`);
+    const base = `/api/v1/workspaces/${workspaceId}`;
+    let writes = 0;
+    page.on("request", (request) => {
+        if (request.method() === "POST" && new URL(request.url()).pathname === `${base}/dataset-copies`) writes++;
+    });
+    await expect(page.getByRole("region", { name: "Resource list" })).toBeVisible();
+    const copy = page.getByRole("button", { name: "Copy dataset", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Copy dataset", exact: true });
+    const key = dialog.getByRole("textbox", { name: "Key", exact: true });
+    await copy.press("Enter");
+    await key.fill("DRAFT_ONLY");
+    const source = dialog.getByRole("combobox", { name: "Source workspace", exact: true });
+    await source.click();
+    await expect(source).toHaveAttribute("aria-expanded", "true");
+
+    // The directory still permits editing while this list temporarily fails and then denies access.
+    const failNextRead = (status: number, code: string) =>
+        page.route(
+            `**${base}/resources?*`,
+            (route) => route.fulfill({ status, json: { code, message: "List read failed" } }),
+            { times: 1 },
+        );
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    const error = page.locator(".vq-resources").getByRole("alert", { includeHidden: true });
+    await failNextRead(503, "UNAVAILABLE");
+    await refresh();
+    await expect(error).toContainText("UNAVAILABLE");
+    await expect(key).toHaveValue("DRAFT_ONLY");
+    await failNextRead(403, "FORBIDDEN");
+    await refresh();
+    await expect(error).toContainText("FORBIDDEN");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(copy).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "New dataset", exact: true })).toBeDisabled();
+    // After denial, only a successful read can make copying available again.
+    const retry = error.getByRole("button", { name: "Retry" });
+    await failNextRead(503, "UNAVAILABLE");
+    await retry.click();
+    await expect(error).toContainText("UNAVAILABLE");
+    await expect(copy).toHaveCount(0);
+    await retry.click();
+    await expect(copy).toBeEnabled();
+    await expect(dialog).toHaveCount(0);
+    await copy.press("Enter");
+    await expect(key).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(copy).toBeFocused();
+    expect(writes).toBe(0);
+});

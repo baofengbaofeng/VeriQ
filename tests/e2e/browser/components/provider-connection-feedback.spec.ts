@@ -234,6 +234,7 @@ test("new provider opens a centered form without moving the directory", async ({
             }),
         );
         expect(inputs).toHaveLength(10);
+        expect(inputs.map((box) => box.height)).toEqual(Array(10).fill(36));
         expect(inputs.every((box) => box.left >= 0 && box.right <= width)).toBe(true);
         if (width >= 1280)
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -261,6 +262,133 @@ function generation(status: "RUNNING" | "SUCCEEDED" | "FAILED") {
         ...(status === "FAILED" ? { errorCode: "SYNTHETIC_CONNECTION_FAILED" } : {}),
     };
 }
+
+test("provider access denial closes deletion and clears the edit draft until a successful read", async ({ page }) => {
+    await providerSettings(page);
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    const apiKey = page.getByLabel("Write-only API key");
+    await name.fill("Unsaved rename");
+    await apiKey.fill("synthetic-only");
+    const fail = (status: number, code: string) =>
+        page.route(`**${base}/providers?*`, (route) => route.fulfill({ status, json: { code, message: code } }), {
+            times: 1,
+        });
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    const error = page.locator(".vq-ai > [role=alert]");
+    await fail(503, "UNAVAILABLE");
+    await refresh();
+    await expect(error).toContainText("temporarily unavailable");
+    await expect(name).toHaveValue("Unsaved rename");
+    await page.getByRole("button", { name: "Delete provider", exact: true }).press("Enter");
+    await expect(page.getByRole("dialog", { name: "Delete provider", exact: true })).toBeVisible();
+    await fail(403, "FORBIDDEN");
+    await refresh();
+    await expect(error).toContainText("do not have permission");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const create = page.getByRole("button", { name: "New provider", exact: true });
+    await expect(create).toHaveCount(0);
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await fail(503, "UNAVAILABLE");
+    await retry.press("Enter");
+    await expect(error).toContainText("temporarily unavailable");
+    await expect(create).toHaveCount(0);
+    await retry.press("Enter");
+    await expect(create).toBeEnabled();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit · Synthetic provider" }).press("Enter");
+    await expect(name).toHaveValue(provider.name);
+    await expect(apiKey).toHaveValue("");
+});
+
+test("provider deletion identifies the saved record and replaces confirmation with progress", async ({ page }) => {
+    const records = [provider];
+    await providerSettings(page, true, records);
+    let deletes = 0;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route(`**${base}/providers/${providerId}`, async (route) => {
+        if (route.request().method() !== "DELETE") return route.fallback();
+        deletes++;
+        await pending;
+        if (deletes === 2) {
+            records.length = 0;
+            return route.fulfill({ json: {} });
+        }
+        await route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Still in use" } });
+    });
+    const edit = page.getByRole("dialog", { name: "Edit · Synthetic provider" });
+    const name = edit.getByRole("textbox", { name: "Name", exact: true });
+    await name.fill("Unsaved rename");
+    const label = { name: "Delete provider", exact: true };
+    const remove = edit.getByRole("button", label);
+    const confirmation = page.getByRole("dialog", label);
+    await remove.press("Enter");
+    await expect(confirmation).toContainText(provider.name);
+    await expect(confirmation).not.toContainText("Unsaved rename");
+    await page.keyboard.press("Escape");
+    await expect(remove).toBeFocused();
+    expect(deletes).toBe(0);
+    try {
+        await remove.press("Enter");
+        await confirmation.getByRole("button", label).press("Enter");
+        await expect(page.locator('.vq-operation-result[data-result="pending"]')).toBeVisible();
+        await expect(page.locator('[role="dialog"]:visible')).toHaveCount(2);
+        await expect.poll(() => deletes).toBe(1);
+    } finally {
+        release();
+    }
+    const failure = page.getByRole("dialog", { name: "Operation failed" });
+    await expect(failure).toBeVisible();
+    await failure.getByRole("button", { name: "OK", exact: true }).press("Enter");
+    await expect(failure).toBeHidden();
+    await expect(name).toHaveValue("Unsaved rename");
+    await expect(remove).toBeFocused();
+    expect(deletes).toBe(1);
+    await page.keyboard.press("Enter");
+    await confirmation.getByRole("button", label).press("Enter");
+    await page.getByRole("dialog", { name: "Operation succeeded" }).getByRole("button", { name: "OK" }).press("Enter");
+    const blank = page
+        .getByRole("dialog", { name: "New provider" })
+        .getByRole("textbox", { name: "Name", exact: true });
+    await expect(blank).toHaveValue("");
+    await expect(blank).toBeFocused();
+    await page.keyboard.type("Replacement");
+    await expect(blank).toHaveValue("Replacement");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "New provider", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Edit · Synthetic provider", exact: true })).toHaveCount(0);
+    expect(deletes).toBe(2);
+});
+
+test("provider deletion keeps the field chosen before delayed result focus restoration", async ({ page }) => {
+    const records = [provider];
+    await providerSettings(page, true, records);
+    await page.route(`**${base}/providers/${providerId}`, async (route) => {
+        if (route.request().method() !== "DELETE") return route.fallback();
+        records.length = 0;
+        await route.fulfill({ json: {} });
+    });
+    const remove = { name: "Delete provider", exact: true };
+    await page.getByRole("button", remove).press("Enter");
+    await page.getByRole("dialog", remove).getByRole("button", remove).press("Enter");
+    const success = page.getByRole("dialog", { name: "Operation succeeded" });
+    await expect(success).toBeVisible();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await success.getByRole("button", { name: "OK", exact: true }).press("Enter");
+    await expect(success).toBeHidden();
+    const form = page.getByRole("dialog", { name: "New provider", exact: true });
+    const model = form.getByRole("textbox", { name: "Model", exact: true });
+    await model.fill("new-model");
+    await expect(model).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(model).toBeFocused();
+    await page.keyboard.type("-v2");
+    await expect(model).toHaveValue("new-model-v2");
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("");
+});
 
 /**
  * Measure the three actual action boxes of a saved provider; the narrow viewport keeps equal-width, equal-height
@@ -339,6 +467,9 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
         const pending = page.getByRole("dialog", { name: "Operation feedback", exact: true });
         await expect(pending).toBeVisible();
         await expect(pending).toContainText("Testing connection…");
+        const flags = page.locator(".vq-ai-form").getByRole("checkbox", { includeHidden: true });
+        await expect(flags.nth(0)).toBeDisabled();
+        await expect(flags.nth(1)).toBeDisabled();
         const original = await pending.elementHandle();
         expect(await table.boundingBox()).toEqual(location);
         const route = await posted;
@@ -363,6 +494,8 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
         await result.getByRole("button", { name: "OK", exact: true }).press("Enter");
         await expect(result).toBeHidden();
         await expect(trigger).toBeFocused();
+        await expect(flags.nth(0)).toBeEnabled();
+        await expect(flags.nth(1)).toBeEnabled();
     });
 }
 

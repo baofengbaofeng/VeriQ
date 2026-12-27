@@ -7,13 +7,19 @@ export default defineConfig({
         { name: "installation", testMatch: "**/journeys/00-auth.spec.ts" },
         {
             name: "browser",
-            testIgnore: ["**/interactions.spec.ts", "**/journeys/00-auth.spec.ts"],
+            // The polish command runs the inventory's node:test suite in its own process.
+            testIgnore: [
+                "**/interactions.spec.ts",
+                "**/journeys/00-auth.spec.ts",
+                "**/polish/surface-inventory.test.mjs",
+            ],
             dependencies: ["installation"],
         },
     ],
     workers: 1,
     retries: 0,
-    outputDir: "test-results",
+    // The runner clears this directory. Preserve component, polish and manual review evidence.
+    outputDir: "test-results/browser",
     use: {
         actionTimeout: 20_000,
         screenshot: "only-on-failure",
@@ -27,7 +33,8 @@ export default defineConfig({
     // initialize a database or load test credentials in a browser process.
     webServer: {
         command:
-            "node ../../tests/e2e/browser/support/prepare-editor-agent.mjs && node node_modules/vite/bin/vite.js --strictPort --port " +
+            "node ../../tests/e2e/browser/support/prepare-editor-agent.mjs && " +
+            "node node_modules/vite/bin/vite.js --strictPort --port " +
             webPort,
         url: origin,
         reuseExistingServer: false,

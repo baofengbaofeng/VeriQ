@@ -242,7 +242,8 @@ test("table prefix preserves demo retries and employees", (t) => {
     const receipt = initial.prepare(data);
     const { id } = initial.create(data.namespace, "example");
     initial.db.exec(
-        "ALTER TABLE veriq_fixtures RENAME TO fixtures; ALTER TABLE veriq_employees RENAME TO employees; PRAGMA user_version=0",
+        "ALTER TABLE veriq_fixtures RENAME TO fixtures; " +
+            "ALTER TABLE veriq_employees RENAME TO employees; PRAGMA user_version=0",
     );
     initial.db.close();
     for (let i = 0; i < 2; i++) {

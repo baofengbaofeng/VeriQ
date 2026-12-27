@@ -48,13 +48,19 @@ export class Store {
                 check(version === 0 || version === 1, 500);
                 if (version === 0) {
                     // Existing demo stores have no version. Rename both tables in one transaction.
-                    this.db.exec(`
-                        CREATE TABLE IF NOT EXISTS fixtures(fixture_id TEXT PRIMARY KEY,key TEXT UNIQUE NOT NULL,namespace TEXT UNIQUE NOT NULL,request_hash TEXT NOT NULL,cleanup_token TEXT NOT NULL,state TEXT NOT NULL,expires REAL NOT NULL,variables TEXT NOT NULL);
-                        CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY,namespace TEXT NOT NULL,name TEXT NOT NULL);
+                    this.db.exec(
+                        `
+                        CREATE TABLE IF NOT EXISTS fixtures(fixture_id TEXT PRIMARY KEY,` +
+                            `key TEXT UNIQUE NOT NULL,namespace TEXT UNIQUE NOT NULL,` +
+                            `request_hash TEXT NOT NULL,cleanup_token TEXT NOT NULL,` +
+                            `state TEXT NOT NULL,expires REAL NOT NULL,variables TEXT NOT NULL);
+                        CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY,` +
+                            `namespace TEXT NOT NULL,name TEXT NOT NULL);
                         ALTER TABLE fixtures RENAME TO veriq_fixtures;
                         ALTER TABLE employees RENAME TO veriq_employees;
                         PRAGMA user_version=1;
-                    `);
+                    `,
+                    );
                 }
             });
         } catch (error) {
@@ -157,7 +163,8 @@ export class Store {
         check(Number.isInteger(limit) && limit >= 1 && limit <= 100);
         const rows = this.db
             .prepare(
-                "SELECT key,namespace FROM veriq_fixtures WHERE state='OPEN' AND expires<=? ORDER BY expires,rowid LIMIT ?",
+                "SELECT key,namespace FROM veriq_fixtures WHERE state='OPEN' " +
+                    "AND expires<=? ORDER BY expires,rowid LIMIT ?",
             )
             .all(now(), limit + 1);
         for (const row of rows.slice(0, limit)) this.cleanup(row.key, row.namespace);

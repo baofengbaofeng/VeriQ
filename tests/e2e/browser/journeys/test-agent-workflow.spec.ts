@@ -3,7 +3,7 @@
  * with a local protocol service, and all business state is saved by the control service.
  */
 import { createServer } from "node:http";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { editorScope } from "../support/editor-fixture";
 import { chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";

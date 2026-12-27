@@ -11,7 +11,13 @@ import { chooseWorkspace, workspacePicker } from "../support/console-controls";
 import { planAssets } from "../support/plan-assets";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
-import { test, expect, type BrowserContext, type Page, type Response as BrowserResponse } from "@playwright/test";
+import {
+    test,
+    expect,
+    type BrowserContext,
+    type Page,
+    type Response as BrowserResponse,
+} from "../../support/interactive-test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { acknowledgeOperation, editorScope, type EditorScope } from "../support/editor-fixture";
 import { captureTextResponse } from "../support/capture-text-response";
@@ -1362,16 +1368,19 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
         page,
         browser,
     }) => {
+        // Two employee sessions prepare a plan, confirm it and re-read the
+        // report after the stream fails. Keep individual action deadlines.
+        test.setTimeout(90_000);
         test.info().annotations.push({ type: "browser", description: browser.version() });
         const member = await browser.newContext({ baseURL: memberOrigin });
-        const streamStarted = Promise.withResolvers<void>();
+        let streamStarted = false;
         const releaseStream = Promise.withResolvers<void>();
         try {
             const { scope, workspace, membership } = await agentMember(page, member, `r15-stream-${status}`);
             const { savedPlan } = await queueableAgentPlan(page, scope, workspace);
             const view = await member.newPage();
             await view.exposeFunction("holdAgentDesktopOpen", () => {
-                streamStarted.resolve();
+                streamStarted = true;
                 return releaseStream.promise;
             });
             await view.addInitScript(() => {
@@ -1417,7 +1426,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
             expect((await history).status()).toBe(200);
             const card = view.getByRole("region", { name: "Run status" });
             await expect(card).toContainText("QUEUED");
-            await streamStarted.promise;
+            await expect.poll(() => streamStarted, { message: "The queued run must open its event stream" }).toBe(true);
 
             const checks: BrowserResponse[] = [];
             view.on("response", (response) => {
@@ -1570,8 +1579,14 @@ for (const read of ["settings", "sessions"] as const) {
                 cancelled = true;
             });
             await view.addInitScript((path) => {
-                const observeAbort = (window as Window & { recordSettingsWriteAbort: () => void })
-                    .recordSettingsWriteAbort;
+                const observeAbort = () => {
+                    if (
+                        !("recordSettingsWriteAbort" in window) ||
+                        typeof window.recordSettingsWriteAbort !== "function"
+                    )
+                        throw new Error("Missing settings cancellation observer");
+                    return window.recordSettingsWriteAbort();
+                };
                 const fetch = window.fetch.bind(window);
                 window.fetch = (input, options) => {
                     if (typeof input !== "string" || !input.endsWith(path) || options?.method !== "PUT") {
@@ -1644,9 +1659,11 @@ for (const read of ["settings", "sessions"] as const) {
             );
             const triggerRead =
                 read === "settings"
-                    ? view.evaluate(() =>
-                          (window as Window & { refetchAgentSettings: () => Promise<void> }).refetchAgentSettings(),
-                      )
+                    ? view.evaluate(() => {
+                          if (!("refetchAgentSettings" in window) || typeof window.refetchAgentSettings !== "function")
+                              throw new Error("Missing settings refresh fixture");
+                          return window.refetchAgentSettings();
+                      })
                     : view.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
             const [denial] = await Promise.all([denied, triggerRead]);
             expect(denial.status()).toBe(403);
@@ -2147,7 +2164,8 @@ test("streams authorized Agent activity before completion and restores it from h
             started.resolve();
             await resume.promise;
             res.end(
-                'data: {"choices":[{"delta":{"content":"Withheld second part."}}],"usage":{"prompt_tokens":14,"completion_tokens":4}}\n\ndata: [DONE]\n\n',
+                'data: {"choices":[{"delta":{"content":"Withheld second part."}}],' +
+                    '"usage":{"prompt_tokens":14,"completion_tokens":4}}\n\ndata: [DONE]\n\n',
             );
         };
         const pending = submitStream("Replace settings during stream");

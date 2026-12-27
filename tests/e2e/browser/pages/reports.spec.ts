@@ -28,9 +28,16 @@ const failureGroups = [
 ];
 const retryRecovery = [{ kind: "RETRY_RECOVERY", caseExecutionId, firstOutcome: "FAILED", attemptCount: 2 }];
 
-async function reportFixture(page: Page, language = "en", reportAllowed = true, role = "VIEWER") {
+async function reportFixture(
+    page: Page,
+    language = "en",
+    reportAllowed = true,
+    role = "VIEWER",
+    execute = false,
+    permissions?: readonly string[],
+) {
     const context = page.context();
-    await consoleFixture(context, language, role);
+    await consoleFixture(context, language, role, permissions);
     await context.route("**/attempts/*/history?*", (route) =>
         route.fulfill({ json: { items: [], hasMore: false, nextSequence: 0 } }),
     );
@@ -44,8 +51,8 @@ async function reportFixture(page: Page, language = "en", reportAllowed = true, 
                 return data({
                     revision: 1,
                     latest: 1,
-                    manage: false,
-                    execute: false,
+                    manage: role === "OWNER",
+                    execute,
                     repositoryBytes: 0,
                     run: header.run,
                     generatedAt: "2026-01-01T00:00:00Z",
@@ -346,10 +353,20 @@ test("database verification dialog refreshes evidence and keeps snapshot scrolli
     const empty = requirePresent(await details.getByText("No matching evidence rows.").boundingBox());
     expect(empty.x + empty.width / 2).toBeCloseTo(body.x + body.width / 2, 0);
     expect(empty.y + empty.height / 2).toBeCloseTo(body.y + body.height / 2, 0);
-    await page.keyboard.press("Escape");
+    await details.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(details).toBeHidden();
+    await expect(view.last()).toBeFocused();
     await view.first().click();
+    await expect(intro).toContainText(retryId);
     const editor = details.locator(".monaco-editor");
     await expect(editor).toBeVisible();
+    const lines = editor.locator(".view-lines");
+    await expect(lines).toContainText(/"id":\s*0/);
+    const evidence = requirePresent(await lines.textContent());
+    const input = details.getByRole("textbox", { name: /Evidence rows/ });
+    await input.press("x");
+    await expect(input).toBeFocused();
+    await expect.poll(() => lines.textContent()).toBe(evidence);
     const before = await intro.boundingBox();
     await editor.hover();
     await page.mouse.wheel(0, 1500);
@@ -358,6 +375,10 @@ test("database verification dialog refreshes evidence and keeps snapshot scrolli
         .toBeGreaterThan(1);
     expect(await intro.boundingBox()).toEqual(before);
     expect(await details.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
+    await expect(view.first()).toBeFocused();
+    expect(writes).toHaveLength(2);
 });
 
 test("data evidence shows connection names and filters objects and results on the server", async ({ page }) => {
@@ -877,6 +898,68 @@ for (const language of ["zh", "en"] as const) {
     });
 }
 
+test("attempt history retries a sequence gap from the last complete batch", async ({ page }) => {
+    await reportFixture(page);
+    const reads: number[] = [];
+    const event = (sequence: number) => ({
+        attemptId,
+        sequence,
+        timestamp: "2026-12-07T02:00:00Z",
+        type: sequence === 1 ? "ATTEMPT_STARTED" : "STEP_FINISHED",
+        payload: { withheld: true },
+        valuesAvailable: false,
+    });
+    await page.route(`**/attempts/${attemptId}/history?*`, (route) => {
+        const after = Number(new URL(route.request().url()).searchParams.get("after"));
+        reads.push(after);
+        const retry = reads.length > 3;
+        const items = retry ? [event(2), event(3)] : [event(after === 2 ? 4 : after + 1)];
+        return route.fulfill({
+            json: { items, nextSequence: items.at(-1)?.sequence, hasMore: !retry && after < 2 },
+        });
+    });
+    await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
+    const detail = page.getByRole("region", { name: "Diagnostic execution attempts" });
+    const sequence = detail.locator(".report-event-table tbody tr td:first-child");
+    const retry = detail.getByRole("alert").getByRole("button", { name: "Retry" });
+    await expect(retry).toBeVisible();
+    await expect(sequence).toHaveText(["1"]);
+    await retry.press("Enter");
+    await expect(sequence).toHaveText(["1", "2", "3"]);
+    await expect(retry).toHaveCount(0);
+    expect(reads).toEqual([0, 1, 2, 1]);
+});
+
+test("report files and diagnostic attempts can retry failed reads in place", async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    await page.route(`**${runPath}/step-files`, (route) => route.fulfill({ json: { files: {} } }));
+    await page.route(`**${runPath}/report/artifacts?*`, (route) => route.fulfill({ json: pageData() }));
+    for (const path of ["step-files", "report/artifacts?*", "report/cases?*caseExecutionId=*"]) {
+        await page.route(
+            `**${runPath}/${path}`,
+            (route) =>
+                route.fulfill({
+                    status: 503,
+                    json: { code: "UNAVAILABLE", message: "Read interrupted", requestId: "unavailable" },
+                }),
+            { times: 1 },
+        );
+    }
+    await page.goto(reportPath);
+    await page.getByRole("tab", { name: "File evidence", exact: true }).click();
+    const files = page.getByRole("tabpanel", { name: "File evidence" });
+    const alerts = files.getByRole("alert");
+    await expect(alerts).toHaveCount(2);
+    await alerts.first().getByRole("button", { name: "Retry" }).press("Enter");
+    await expect(alerts).toHaveCount(1);
+    await alerts.getByRole("button", { name: "Retry" }).click();
+    await expect(alerts).toHaveCount(0);
+    await expect(files.getByRole("table", { name: "Run evidence" })).toBeVisible();
+    await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
+    await page.getByRole("alert").getByRole("button", { name: "Retry" }).press("Enter");
+    await expect(page.getByRole("tab", { name: "Attempt 1 · Failed" })).toBeVisible();
+});
+
 test("diagnostic attempt tabs load independently of the report summary and request only the active details", async ({
     page,
 }) => {
@@ -1150,6 +1233,9 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(technicalButton.locator("svg")).toHaveCount(0);
         await technicalButton.click();
         const technical = page.getByRole("dialog", { name: "Technical details" });
+        // The first technical view loads the editor bundle independently of the timeline.
+        await expect(technical).toBeVisible();
+        await expect(technical.getByRole("status", { name: "Loading…" })).toBeHidden({ timeout: 20_000 });
         await expect(technical.locator(".monaco-editor")).toBeVisible();
         const technicalWidth = requirePresent(await technical.boundingBox()).width;
         const sourceLines = technical.locator(".view-lines");
@@ -1285,6 +1371,12 @@ test("evidence screenshots scale within the preview dialog and remain available 
             .toBeGreaterThan(dialogBox.height);
         await preview.getByRole("button", { name: "Zoom out screenshot", exact: true }).click();
         await expect.poll(async () => requirePresent(await image.boundingBox()).width).toBeCloseTo(imageBox.width, 0);
+        await expect(preview.getByRole("button", { name: "Zoom in screenshot" })).toBeFocused();
+        if (i === 0) {
+            for (let step = 0; step < 12; step++) await page.keyboard.press("Enter");
+            await expect(preview.getByRole("button", { name: "Zoom in screenshot" })).toBeDisabled();
+            await expect(preview.getByRole("button", { name: "Zoom out screenshot" })).toBeFocused();
+        }
         await preview.getByRole("button", { name: "Close", exact: true }).click();
         await expect(button).toBeFocused();
     }
@@ -1527,6 +1619,23 @@ test("run evidence previews and downloads on the current page while attempt evid
     page,
 }) => {
     await reportFixture(page, "en", true, "OWNER");
+    const inputVersion = crypto.randomUUID();
+    await page.route(`**${runPath}/step-files`, (route) =>
+        route.fulfill({
+            json: {
+                files: {
+                    [`step-files/${inputVersion}`]: {
+                        versionId: inputVersion,
+                        name: "inputs.txt",
+                        sha256: "a".repeat(64),
+                    },
+                },
+            },
+        }),
+    );
+    await page.route(`**/attachment-library/${inputVersion}/content`, (route) =>
+        route.fulfill({ contentType: "text/plain", body: "Recorded input" }),
+    );
     const otherCase = "99999999-9999-4999-8999-999999999999";
     const otherAttempt = "88888888-8888-4888-8888-888888888888";
     const cases = [
@@ -1598,12 +1707,22 @@ test("run evidence previews and downloads on the current page while attempt evid
     const evidenceTab = page.getByRole("tab", { name: "File evidence", exact: true });
     await evidenceTab.click();
     const evidencePanel = page.getByRole("tabpanel", { name: "File evidence", exact: true });
+    const inputPreview = evidencePanel
+        .getByRole("table", { name: "Execution input files" })
+        .getByRole("button", { name: "Attachment preview" });
+    await inputPreview.press("Enter");
+    await expect(page.getByRole("dialog").last()).toContainText("Recorded input");
+    await page.keyboard.press("Escape");
+    await expect(inputPreview).toBeFocused();
     const table = evidencePanel.getByRole("table", { name: "Run evidence" });
     await expect(table.getByRole("cell", { name: "file-1", exact: true })).toBeVisible();
     const expired = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "file-1", exact: true }) });
     await expect(expired.getByRole("button")).toHaveCount(0);
     await expired.getByText("file-1", { exact: true }).hover();
-    await expect(page.getByRole("tooltip")).toHaveText("evidence-1");
+    // While focus stays on the preview button its hint can overlap the
+    // incoming hover hint for a frame. Only the evidence ID should remain.
+    await expect(page.getByRole("tooltip")).toHaveText(["evidence-1"]);
+    await expect(page.getByRole("tooltip")).toBeInViewport();
     await expect(table.getByRole("cell", { name: "Second case" })).toHaveCount(0);
     await evidencePanel.getByRole("button", { name: "Next", exact: true }).click();
     await expect(table.getByRole("cell", { name: "file-11", exact: true })).toBeVisible();
@@ -1712,8 +1831,83 @@ test("file evidence preview aligns the introduction and centers unsupported file
     for (const offset of offsets) expect(Math.abs(offset)).toBeLessThan(1);
 });
 
+for (const grants of [[], ["manage_environment"], ["download"], ["manage_environment", "download"]]) {
+    test(`cloud originals require both permissions · ${grants.join("+") || "view only"}`, async ({ page }) => {
+        const permissions = ["view", ...grants];
+        await reportFixture(page, "en", true, "ADMIN", false, permissions);
+        const log = { attemptId, caseExecutionId, attemptNo: 1, kind: "LOG", sizeBytes: 128 };
+        const files = [
+            { ...log, id: "retained-log", filename: "kept.log", state: "AVAILABLE" },
+            { ...log, id: "expired-log", filename: "gone.log", state: "EXPIRED" },
+        ];
+        await page.route(`**${runPath}/report/artifacts?*`, (route) => route.fulfill({ json: pageData(files) }));
+        await page.route("**/attempts/*/artifacts?*", (route) => route.fulfill({ json: pageData(files) }));
+        let reads = 0;
+        await page.route("**/attempts/*/artifacts/*", (route) => {
+            reads++;
+            expect(route.request().url()).toContain("/artifacts/retained-log");
+            return route.fulfill({ contentType: "text/plain", body: "Readable evidence" });
+        });
+        await page.goto(reportPath);
+        await page.getByRole("tab", { name: "File evidence", exact: true }).click();
+        const rows = page.getByRole("table", { name: "Run evidence" }).locator("tbody tr");
+        await expect(rows).toHaveCount(2);
+        await expect(rows.last().getByRole("button")).toHaveCount(0);
+        const available = rows.first();
+        await expect(available).toContainText("kept.log");
+        if (grants.length === 2) {
+            const preview = available.getByRole("button", { name: "Preview Log", exact: true });
+            await preview.press("Enter");
+            const dialog = page.getByRole("dialog", { name: "Preview Log" });
+            await expect(dialog).toContainText("Readable evidence");
+            await page.keyboard.press("Escape");
+            await expect(preview).toBeFocused();
+            const [file] = await Promise.all([
+                page.waitForEvent("download"),
+                available.getByRole("button", { name: "Download Log", exact: true }).click(),
+            ]);
+            expect(file.suggestedFilename()).toBe("evidence-retained-log.log");
+            expect(reads).toBe(2);
+        } else {
+            await expect(available.getByRole("button")).toHaveCount(0);
+            expect(reads).toBe(0);
+        }
+        await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
+        await page.getByRole("button", { name: "Evidence", exact: true }).click();
+        const drawer = page.getByRole("dialog", { name: "Evidence", exact: true });
+        const detail = drawer.getByRole("table", { name: "Evidence", exact: true }).locator("tbody tr");
+        await expect(detail).toHaveCount(2);
+        await expect(detail.last().getByRole("button")).toHaveCount(0);
+        if (grants.length === 2) {
+            await detail.first().getByRole("button", { name: "Preview Log" }).click();
+            await expect(page.getByRole("dialog", { name: "Preview Log" })).toContainText("Readable evidence");
+            await page.keyboard.press("Escape");
+            const [file] = await Promise.all([
+                page.waitForEvent("download"),
+                detail.first().getByRole("button", { name: "Download Log" }).click(),
+            ]);
+            expect(file.suggestedFilename()).toBe("evidence-retained-log.log");
+            permissions.pop();
+            await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+            await expect(drawer.getByRole("button", { name: /Download Log|Preview Log/ })).toHaveCount(0);
+            expect(reads).toBe(4);
+        } else {
+            await expect(detail.first().getByRole("button")).toHaveCount(0);
+            expect(reads).toBe(0);
+        }
+    });
+}
+
 test("read-only report viewers see evidence metadata without raw file actions", async ({ page }) => {
     await reportFixture(page);
+    const versionId = crypto.randomUUID();
+    await page.route(`**${runPath}/step-files`, (route) =>
+        route.fulfill({
+            json: {
+                files: { [`step-files/${versionId}`]: { versionId, name: "private.txt", sha256: "a".repeat(64) } },
+            },
+        }),
+    );
     const artifact = { attemptId, caseExecutionId, attemptNo: 1, kind: "LOG", state: "AVAILABLE", sizeBytes: 128 };
     await page.route(`**${runPath}/report/artifacts?*`, (route) => {
         expect(new URL(route.request().url()).searchParams.get("includeLabels")).toBe("true");
@@ -1727,6 +1921,9 @@ test("read-only report viewers see evidence metadata without raw file actions", 
     });
     await page.goto(reportPath);
     await page.getByRole("tab", { name: "File evidence", exact: true }).click();
+    const inputs = page.getByRole("table", { name: "Execution input files" });
+    await expect(inputs).toContainText("private.txt");
+    await expect(inputs.getByRole("button", { name: "Attachment preview" })).toHaveCount(0);
     const row = page.getByRole("table", { name: "Run evidence" }).locator("tbody tr");
     await expect(row.locator("td:nth-child(2)")).toHaveText(["restricted-log", retryId.slice(-12), "retained.log"]);
     await expect(row.getByRole("cell", { name: "Log", exact: true })).toHaveCount(3);
@@ -1984,6 +2181,44 @@ test("a denied query clears the combined attempt rows", async ({ page }) => {
     await expect(row).toHaveCount(1);
 });
 
+test("recollecting system logs distinguishes one failed source from several", async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    let failedSources = 0;
+    await page.route(`**${runPath}/system-logs/collect`, (route) =>
+        route.fulfill({ json: { matched: 8, saved: 7, failedSources: ++failedSources } }),
+    );
+    await page.goto(reportPath);
+    await page.getByRole("tab", { name: "System logs" }).click();
+    const collect = page.getByRole("button", { name: "Recollect" });
+    for (const message of ["1 source failed", "2 sources failed"]) {
+        await collect.click();
+        const result = page.getByRole("dialog", { name: "Operation succeeded" });
+        await expect(result).toContainText(message);
+        await result.getByRole("button", { name: "OK" }).click();
+        await expect(collect).toBeFocused();
+    }
+});
+
+test("system log messages expose the full text by keyboard without covering the toolbar", async ({ page }) => {
+    await reportFixture(page);
+    const message = `Payment gateway ${"missing receipt ".repeat(15).trim()}`;
+    const row = { id: attemptId, eventAt: "2026-12-07T00:00:00Z", level: "ERROR", service: "checkout", message };
+    await page.route(`**${runPath}/system-logs?*`, (route) =>
+        route.fulfill({ json: { ...pageData([row]), sourceConfigured: true } }),
+    );
+    await page.goto(`${reportPath}#system-logs`);
+    const panel = page.getByRole("tabpanel", { name: "System logs" });
+    await panel.getByRole("region", { name: "Log records" }).focus();
+    await page.keyboard.press("Tab");
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toHaveText(message);
+    await expect(panel.getByRole("button", { name: "All", exact: true })).toBeVisible();
+    const toolbar = requirePresent(await panel.getByRole("searchbox").boundingBox());
+    expect(requirePresent(await tooltip.boundingBox()).y).toBeGreaterThan(toolbar.y + toolbar.height);
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+});
+
 test("workspace log configuration controls visibility independently of retained rows", async ({ page }) => {
     await reportFixture(page);
     let configured = false;
@@ -2040,6 +2275,34 @@ test("a rejected report does not request diagnostics", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Reload report and history" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Execution attempts" })).toHaveCount(0);
     expect(diagnosticReads()).toBe(0);
+});
+
+test("retrying a report header restores focus after rejection and recovery", async ({ page }) => {
+    await reportFixture(page);
+    let unavailable = true;
+    await page.route(`**${runPath}/report/header`, (route) =>
+        unavailable
+            ? route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Report unavailable" } })
+            : route.fulfill({ json: header }),
+    );
+    const reload = page.getByRole("button", { name: "Reload report and history" });
+    for (const [path, name] of [
+        [reportPath, "Run report"],
+        [`${reportPath}&caseExecutionId=${caseExecutionId}`, "Diagnostic execution attempts"],
+    ] as const) {
+        unavailable = true;
+        await page.goto(path);
+        await Promise.all([
+            page.waitForResponse(
+                (response) => response.url().endsWith(runPath + "/report/header") && response.status() === 503,
+            ),
+            reload.press("Enter"),
+        ]);
+        await expect(reload).toBeFocused();
+        unavailable = false;
+        await reload.press("Enter");
+        await expect(page.getByRole("region", { name, exact: true })).toBeFocused();
+    }
 });
 
 test("run history selects only the current page and preserves other pages for archive", async ({ page }) => {
@@ -2120,6 +2383,11 @@ for (const [timeZone, placeholder, expected] of [
         await expect(filter.locator("legend")).toHaveText("Created");
         const field = filter.getByRole("group", { name: "Start time", exact: true });
         expect(await reportTimeText(field)).toBe(placeholder);
+        if (timeZone === "America/New_York") {
+            await enterReportTime(field, "2026-03-08T02:35");
+            await filter.getByRole("button", { name: "Apply filters" }).click();
+            await expect(filter.getByRole("alert")).toHaveText("Choose a valid date and time in America/New_York");
+        }
         await enterReportTime(field, "2026-12-03T10:25");
         const input = field.locator(".react-aria-DateInput");
         expect(await reportTimeText(field)).toBe(expected);
@@ -2211,8 +2479,10 @@ test("combined report filters, standalone detail and Back preserve the matching 
     await enterReportTime(end, "2026-12-01T09:30");
     await filter.getByRole("button", { name: "Apply filters" }).click();
     await expect(filter).toBeVisible();
+    await expect(filter.getByRole("alert")).toHaveText("End time must be after start time");
     expect(queries.some((query) => query.has("from"))).toBe(false);
     await enterReportTime(end, "2026-12-02T10:00");
+    await expect(filter.getByRole("alert")).toHaveCount(0);
     await filter.getByRole("button", { name: "Apply filters" }).click();
     await expect.poll(() => queries.at(-1)?.get("to")).toBe("2026-12-02T02:00:00.000Z");
     await expect(history.getByRole("cell", { name: imported.id.slice(-12), exact: true })).toHaveCount(0);
@@ -2256,6 +2526,7 @@ for (const [language, theme] of [
         await reportFixture(page, language);
         await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
         const loadReport = Promise.withResolvers<void>();
+        const loadDocument = Promise.withResolvers<void>();
         const loadCases = Promise.withResolvers<void>();
         const loadPicker = Promise.withResolvers<void>();
         const loadDrawer = Promise.withResolvers<void>();
@@ -2269,6 +2540,14 @@ for (const [language, theme] of [
             await loadReport.promise;
             await route.fulfill({ json: header });
         });
+        await page.route(
+            `**${runPath}/document`,
+            async (route) => {
+                await loadDocument.promise;
+                await route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "UNAVAILABLE" } });
+            },
+            { times: 1 },
+        );
         await page
             .context()
             .route(`**${runPath}/events/stream`, (route) =>
@@ -2295,6 +2574,19 @@ for (const [language, theme] of [
             await expect(loading).toHaveText("");
             await expect(loading.locator("svg")).toBeVisible();
             loadReport.resolve();
+            const report = page.getByRole("tabpanel", { name: zh ? "报告" : "Report", exact: true });
+            const pending = report.getByRole("status", { name: zh ? "正在加载" : "Loading" });
+            await expect(pending.locator("svg")).toBeVisible();
+            await expect(pending).toHaveText("");
+            loadDocument.resolve();
+            const retry = report.getByRole("alert").getByRole("button", { name: zh ? "重试" : "Retry" });
+            await retry.press("Enter");
+            await expect(report.getByRole("heading", { name: zh ? "1. 整体结论" : "1. Conclusion" })).toBeVisible();
+            await expect(report.getByRole("alert")).toHaveCount(0);
+            await expect(report.locator(".vq-document")).toHaveCSS("border-width", "0px");
+            await expect(report.locator(".vq-document")).toHaveCSS("padding", "0px");
+            await expect(report.getByRole("tab")).toHaveCount(9);
+            await expect(report.getByRole("tab").locator("svg")).toHaveCount(0);
             await page.getByRole("tab", { name: zh ? "文件证据" : "File evidence", exact: true }).click();
             const picker = page.getByRole("combobox", { name: zh ? "搜索用例" : "Search cases", exact: true });
             await picker.click();
@@ -2339,6 +2631,7 @@ for (const [language, theme] of [
             await details.close();
         } finally {
             loadReport.resolve();
+            loadDocument.resolve();
             loadCases.resolve();
             loadDrawer.resolve();
             loadPicker.resolve();
@@ -2412,6 +2705,45 @@ for (const [language, theme] of [
     });
 }
 
+test("closing report archive confirmation returns focus to report actions", async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    await page.goto(reportPath);
+    const trigger = page.getByRole("button", { name: "Report actions" });
+    await trigger.press("Enter");
+    await page.getByRole("menuitem", { name: "Archive (1)" }).press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Archive runs?" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+});
+
+test("failed report writes return focus to the command that can be retried", async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER", true);
+    await page.route(`**${runPath}/{archive,document}`, (route) =>
+        route.request().method() === "POST"
+            ? route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Revision is stale" } })
+            : route.fallback(),
+    );
+    await page.goto(reportPath);
+    const trigger = page.getByRole("button", { name: "Report actions" });
+    const feedback = page.getByRole("dialog", { name: "Operation failed" });
+    await trigger.press("Enter");
+    await page.getByRole("menuitem", { name: "Regenerate" }).press("Enter");
+    await expect(feedback).toContainText("Revision is stale");
+    await feedback.getByRole("button", { name: "OK" }).click();
+    await expect(trigger).toBeFocused();
+    await trigger.press("Enter");
+    await page.getByRole("menuitem", { name: "Archive (1)" }).press("Enter");
+    const confirm = page.getByRole("button", { name: "Confirm archive" });
+    await confirm.press("Enter");
+    await expect(feedback).toContainText("Revision is stale");
+    await feedback.getByRole("button", { name: "OK" }).click();
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+});
+
 test("report chapter tabs navigate inside the report and show score limits", async ({ page }) => {
     await reportFixture(page);
     await page.goto(reportPath);
@@ -2419,6 +2751,26 @@ test("report chapter tabs navigate inside the report and show score limits", asy
     await expect(page.getByRole("heading", { name: "1. Conclusion" })).toBeVisible();
     await expectTabContentGap(page.locator(".vq-document [role=tablist]"), page.locator(".vq-doc-body"));
     const document = page.locator(".vq-document");
+    await document.screenshot({ path: test.info().outputPath("report-chapters.png") });
+    const chapters = document.getByRole("tab");
+    const sections = document.getByRole("tabpanel");
+    await expect(chapters).toHaveCount(9);
+    await expect(sections).toHaveCount(9);
+    const start = requirePresent(await document.boundingBox()).x;
+    expect(requirePresent(await chapters.first().boundingBox()).x).toBeCloseTo(start, 0);
+    expect(requirePresent(await document.getByRole("heading").first().boundingBox()).x).toBeCloseTo(start, 0);
+    await chapters.first().focus();
+    for (let i = 1; i < 9; i++) {
+        await page.keyboard.press("ArrowRight");
+        await expect(chapters.nth(i)).toBeFocused();
+        await expect(chapters.nth(i - 1)).toHaveAttribute("aria-selected", "true");
+        await page.keyboard.press("Enter");
+        await expect(sections.nth(i).getByRole("heading")).toBeInViewport();
+        await expect(chapters.nth(i)).toHaveAttribute("aria-selected", "true");
+    }
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Space");
+    await expect(sections.first().getByRole("heading")).toBeInViewport();
     const trigger = document.getByRole("button", { name: "Report actions" });
     const tabs = requirePresent(await document.getByRole("tablist").boundingBox());
     const actions = requirePresent(await trigger.boundingBox());
@@ -2564,4 +2916,489 @@ test("report actions use the selected revision and keep archive confirmation out
     expect(await printedId.evaluate((el) => getComputedStyle(el, "::after").content)).toContain(attemptId);
     await expect(document.getByRole("heading")).toHaveCount(9);
     await expect(document.locator(".vq-doc-body")).toHaveCSS("overflow", "visible");
+});
+
+test("report filter calendars keep the last week clickable within the dialog", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await reportFixture(page, "en", true, "OWNER");
+    await page.goto("/reports");
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    const filter = page.getByRole("dialog", { name: "Filter reports" });
+    for (const name of [/Select start date/, /Select end date/]) {
+        const trigger = filter.getByRole("button", { name });
+        await trigger.press("Enter");
+        const calendar = filter.getByRole("dialog", { name });
+        const last = calendar.locator(".react-aria-CalendarCell:not([data-outside-month])").last();
+        await expect(last).toBeVisible();
+        await expect
+            .poll(() =>
+                last.evaluate((cell) => {
+                    const { x, y, width, height } = cell.getBoundingClientRect();
+                    return cell.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+                }),
+            )
+            .toBe(true);
+        await last.click();
+        await expect(calendar).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await expect(filter).toBeVisible();
+    }
+});
+
+// Browser download events alone cannot distinguish the selected version from an error payload.
+async function checkReportFile(page: Page, trigger: Locator, filename: string, expected: Buffer) {
+    const [download] = await Promise.all([page.waitForEvent("download"), trigger.press("Enter")]);
+    expect(download.suggestedFilename()).toBe(filename);
+    expect(await download.failure()).toBeNull();
+    const { buffer } = await import("node:stream/consumers");
+    const actual = await buffer(await download.createReadStream());
+    expect(actual.byteLength).toBe(expected.byteLength);
+    expect(actual.equals(expected)).toBe(true);
+}
+
+test("report file drilldown retries a replaced execution input after digest rejection and restores focus", async ({
+    page,
+}) => {
+    await reportFixture(page, "en", true, "OWNER");
+    const original = crypto.randomUUID();
+    const replacement = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const name = "run-input.txt";
+    const bytes = Buffer.from("Recorded replacement\r\n执行输入 42\r\n", "utf8");
+    const digest = Buffer.from(await crypto.subtle.digest("SHA-256", bytes));
+    const selected = { name, versionId: replacement, sha256: digest.toString("hex"), sizeBytes: bytes.length };
+    await page.route(`**${runPath}/step-files`, (route) =>
+        route.fulfill({
+            json: {
+                files: {
+                    [`step-files/${other}`]: { name, versionId: other, sha256: "a".repeat(64) },
+                    [`step-files/${original}`]: selected,
+                },
+            },
+        }),
+    );
+    await page.route(`**${runPath}/report/artifacts?*`, (route) => route.fulfill({ json: pageData([]) }));
+    const reads: string[] = [];
+    const path = `/api/v1/workspaces/${workspace.id}/attachment-library/${replacement}/content`;
+    await page.context().route("**/attachment-library/*/content", (route) => {
+        reads.push(new URL(route.request().url()).pathname);
+        return route.fulfill({
+            contentType: "text/plain",
+            headers: {
+                "Content-Digest": "sha-256=:" + digest.toString("base64") + ":",
+                "Content-Disposition": 'attachment; filename="' + name + '"',
+            },
+            body: reads.length === 1 ? Buffer.from("Unverified replacement") : bytes,
+        });
+    });
+    await page.goto(reportPath);
+    const evidence = page.getByRole("tab", { name: "File evidence", exact: true });
+    await evidence.click();
+    const inputs = page.getByRole("table", { name: "Execution input files", exact: true });
+    const row = inputs.getByRole("row").filter({ hasText: "Replaced for this run" });
+    await expect(inputs.locator("tbody tr")).toHaveCount(2);
+    await expect(inputs.locator("tbody tr").first()).toContainText("Default file");
+    await expect(row).toContainText(selected.sha256);
+    const version = row.getByText(replacement.slice(-12), { exact: true });
+    await version.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(replacement);
+    await expect(row).toContainText(original.slice(-12));
+    const opener = row.getByRole("button", { name: "Attachment preview", exact: true });
+    await opener.press("Enter");
+    const dialog = page
+        .getByRole("dialog")
+        .filter({ has: page.getByRole("button", { name: "Download", exact: true }) });
+    await expect(dialog.getByRole("alert")).toContainText("Cannot read attachment");
+    await expect(dialog).not.toContainText("Unverified replacement");
+    expect(reads).toEqual([path]);
+    await dialog.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(dialog).toContainText("Recorded replacement");
+    await expect(dialog).toContainText("执行输入 42");
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    const width = async () => requirePresent(await dialog.boundingBox()).width;
+    const initial = await width();
+    await dialog.getByRole("button", { name: "Maximize", exact: true }).click();
+    await expect.poll(width).toBeGreaterThan(initial);
+    await dialog.getByRole("button", { name: "Restore", exact: true }).click();
+    await expect.poll(width).toBe(initial);
+    // Direct attachment navigation bypasses Playwright's fetch routes. The Rust journey verifies those bytes.
+    await expect(dialog.getByRole("button", { name: "Download", exact: true })).toBeEnabled();
+    expect(reads).toEqual([path, path]);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(evidence).toHaveAttribute("aria-selected", "true");
+    await expect(page).toHaveURL(reportPath);
+});
+
+test("report file drilldown recovers a rejected log preview and downloads the complete untruncated bytes", async ({
+    page,
+}) => {
+    await reportFixture(page, "en", true, "OWNER");
+    const id = crypto.randomUUID();
+    const limit = 256 * 1024;
+    const start = "Attempt output\n".padEnd(limit - 1, "x");
+    const bytes = Buffer.from(start + "界\nFinal output after the preview boundary\r\n", "utf8");
+    const artifact = {
+        id,
+        attemptId,
+        caseExecutionId,
+        attemptNo: 1,
+        kind: "LOG",
+        state: "AVAILABLE",
+        sizeBytes: bytes.length,
+    };
+    await page.route(`**${runPath}/step-files`, (route) => route.fulfill({ json: { files: {} } }));
+    await page.route(`**${runPath}/report/artifacts?*`, (route) => route.fulfill({ json: pageData([artifact]) }));
+    const reads: string[] = [];
+    const path = `/api/v1/workspaces/${workspace.id}/attempts/${attemptId}/artifacts/${id}`;
+    await page.route(`**/attempts/*/artifacts/${id}`, (route) => {
+        reads.push(new URL(route.request().url()).pathname);
+        if (reads.length === 1)
+            return route.fulfill({ status: 503, json: { code: "BUSY", message: "Evidence store busy" } });
+        if (reads.length === 3)
+            return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Download access denied" } });
+        return route.fulfill({ contentType: "text/plain", body: bytes });
+    });
+    let downloads = 0;
+    page.on("download", () => downloads++);
+    await page.goto(reportPath);
+    const evidence = page.getByRole("tab", { name: "File evidence", exact: true });
+    await evidence.click();
+    const table = page.getByRole("table", { name: "Run evidence", exact: true });
+    const preview = table.getByRole("button", { name: "Preview Log", exact: true });
+    const download = table.getByRole("button", { name: "Download Log", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Preview Log", exact: true });
+    await preview.press("Enter");
+    await expect(dialog.getByRole("alert")).toHaveText("Evidence store busy");
+    await expect(dialog.locator("pre")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(preview).toBeFocused();
+    await preview.click();
+    await expect(dialog.getByText(/This preview shows the start of the file/)).toBeVisible();
+    const head = await dialog.locator("pre").textContent();
+    expect(head?.length).toBe(start.length);
+    expect(head === start).toBe(true);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(preview).toBeFocused();
+    await download.press("Enter");
+    const denied = page.getByRole("dialog", { name: "Operation failed", exact: true });
+    await expect(denied).toContainText("Download access denied");
+    expect(downloads).toBe(0);
+    await denied.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(download).toBeFocused();
+    await checkReportFile(page, download, `evidence-${id}.log`, bytes);
+    await acknowledgeOperation(page, "Evidence download started");
+    await expect(download).toBeFocused();
+    await expect(evidence).toHaveAttribute("aria-selected", "true");
+    await expect(page).toHaveURL(reportPath);
+    expect(reads).toEqual([path, path, path, path]);
+    expect(downloads).toBe(1);
+});
+
+const previewSwitchTitle =
+    "report file drilldown keeps the attempt drawer open when a pending preview closes and the next file opens";
+test(previewSwitchTitle, async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    const context = page.context();
+    const detailRead = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const served = Promise.withResolvers<void>();
+    const reads: string[] = [];
+    const retained = Buffer.from("Current attempt output\r\n新记录\n");
+    await context.route(`**${runPath}/report/cases?*`, (route) =>
+        route.fulfill({
+            json: pageData([
+                {
+                    id: caseExecutionId,
+                    state: "FINISHED",
+                    outcome: "FAILED",
+                    attempts: [
+                        {
+                            id: attemptId,
+                            attemptNo: 1,
+                            phase: "FINISHED",
+                            outcome: "FAILED",
+                            facts: {},
+                            compensations: [],
+                        },
+                    ],
+                },
+            ]),
+        }),
+    );
+    await context.route(`**/attempts/${attemptId}/artifacts?*`, (route) =>
+        route.fulfill({
+            json: pageData(
+                [first, second].map((id, i) => ({
+                    id,
+                    attemptId,
+                    kind: "LOG",
+                    state: "AVAILABLE",
+                    filename: i ? "current.log" : "previous.log",
+                    sizeBytes: retained.length,
+                })),
+            ),
+        }),
+    );
+    for (const id of [first, second]) {
+        await context.route(`**/attempts/*/artifacts/${id}`, async (route) => {
+            reads.push(new URL(route.request().url()).pathname);
+            if (id === first) {
+                detailRead.resolve();
+                await release.promise;
+                try {
+                    await route.fulfill({ contentType: "text/plain", body: "Late output from a closed preview" });
+                } finally {
+                    served.resolve();
+                }
+            } else {
+                await route.fulfill({ contentType: "text/plain", body: retained });
+            }
+        });
+    }
+    await page.goto(reportPath);
+    const attempts = page.getByRole("tab", { name: "Execution attempts", exact: true });
+    await attempts.click();
+    const launch = page.getByRole("link", { name: "Attempt 1 Failed", exact: true });
+    const [detail] = await Promise.all([page.waitForEvent("popup"), launch.click()]);
+    try {
+        const evidence = detail.getByRole("button", { name: "Evidence", exact: true });
+        await evidence.press("Enter");
+        const drawer = detail.getByRole("dialog", { name: "Evidence", exact: true });
+        const rows = drawer.getByRole("table", { name: "Evidence", exact: true });
+        const row = (filename: string) => rows.getByRole("row").filter({ hasText: filename });
+        const preview = (filename: string) => row(filename).getByRole("button", { name: "Preview Log", exact: true });
+        const log = detail.getByRole("dialog", { name: "Preview Log", exact: true });
+        await preview("previous.log").press("Enter");
+        await detailRead.promise;
+        await expect(log.locator(".vq-spinner")).toBeVisible();
+        await detail.keyboard.press("Escape");
+        await expect(log).toBeHidden();
+        await expect(drawer).toBeVisible();
+        await expect(preview("previous.log")).toBeFocused();
+        await preview("current.log").click();
+        await expect(log.locator("pre")).toContainText("Current attempt output");
+        release.resolve();
+        await served.promise;
+        await expect(log.locator("pre")).toContainText("新记录");
+        await expect(log).not.toContainText("Late output");
+        await log.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(preview("current.log")).toBeFocused();
+        const download = row("current.log").getByRole("button", { name: "Download Log", exact: true });
+        await checkReportFile(detail, download, `evidence-${second}.log`, retained);
+        await acknowledgeOperation(detail, "Evidence download started");
+        await expect(download).toBeFocused();
+        await drawer.getByRole("button", { name: "Close", exact: true }).press("Enter");
+        await expect(drawer).toBeHidden();
+        await expect(evidence).toBeFocused();
+        expect(reads).toEqual(
+            [first, second, second].map(
+                (id) => `/api/v1/workspaces/${workspace.id}/attempts/${attemptId}/artifacts/${id}`,
+            ),
+        );
+    } finally {
+        release.resolve();
+        await detail.close();
+    }
+    await expect(page).toHaveURL(reportPath);
+    await expect(attempts).toHaveAttribute("aria-selected", "true");
+    await expect(launch).toBeVisible();
+});
+
+function fileReportDocument(revision: number, archive?: string) {
+    return {
+        revision,
+        latest: revision,
+        manage: !!archive,
+        execute: !archive,
+        repositoryBytes: archive === "ARCHIVED" ? 0 : 1048576,
+        run: header.run,
+        generatedAt: "2026-01-01T00:00:00Z",
+        attempts: [],
+        totals: {},
+        defects: [],
+        archive: archive && { state: archive, actor: "Archive operator", at: "2026-01-01T01:00:00Z" },
+        confidence: {
+            algorithm: "VQ-1",
+            score: null,
+            availableWeight: 0,
+            axes: Array.from({ length: 6 }, () => ({ hits: 0, total: 0, weight: 0, value: null })),
+        },
+    };
+}
+
+test("report file drilldown retries failed archive confirmation and follows cleanup to the archived report", async ({
+    page,
+}) => {
+    // A live archive refreshes every four seconds. Keep the menu open across both server transitions.
+    test.setTimeout(60000);
+    await reportFixture(page, "en", true, "OWNER");
+    const writes: unknown[] = [];
+    const reads = new Set<string>();
+    let state = "FAILED";
+    await page.route(`**${runPath}/document`, (route) => {
+        expect(route.request().method()).toBe("GET");
+        reads.add(state);
+        return route.fulfill({ json: fileReportDocument(1, state) });
+    });
+    await page.route(`**${runPath}/archive`, (route) => {
+        expect(route.request().method()).toBe("POST");
+        writes.push(route.request().postDataJSON());
+        if (writes.length === 1)
+            return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Archive still locked" } });
+        state = "QUEUED";
+        return route.fulfill({ json: { accepted: true } });
+    });
+    await page.goto(reportPath);
+    const actions = page.getByRole("button", { name: "Report actions", exact: true });
+    const menu = page.getByRole("menu", { name: "Report actions" });
+    const archive = menu.getByRole("menuitem", { name: "Archive (1)", exact: true });
+    await actions.press("Enter");
+    await expect(menu).toContainText("Archive failed");
+    await expect(menu).toContainText("Archive operator");
+    await archive.press("Enter");
+    const confirmation = page.getByRole("dialog", { name: "Archive runs?", exact: true });
+    const submit = confirmation.getByRole("button", { name: "Confirm archive", exact: true });
+    await submit.press("Enter");
+    const failure = page.getByRole("dialog", { name: "Operation failed", exact: true });
+    await expect(failure).toContainText("Archive still locked");
+    await failure.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(submit).toBeFocused();
+    expect(writes).toEqual([{ confirm: true }]);
+    await submit.press("Enter");
+    await acknowledgeOperation(page, "Archive requested");
+    await expect(confirmation).toBeHidden();
+    await expect(actions).toBeFocused();
+    await actions.press("Enter");
+    await expect(menu).toContainText("Queued");
+    await expect(archive).toHaveCount(0);
+    state = "CLEANING";
+    await expect(menu).toContainText("Cleaning up", { timeout: 12000 });
+    await expect(archive).toHaveCount(0);
+    state = "ARCHIVED";
+    await expect(menu).toContainText("Archived", { timeout: 12000 });
+    await page.keyboard.press("Escape");
+    await expect(actions).toBeFocused();
+    await page.reload();
+    await actions.press("Enter");
+    await expect(menu).toContainText("Archived");
+    await expect(archive).toHaveCount(0);
+    expect([...reads]).toEqual(["FAILED", "QUEUED", "CLEANING", "ARCHIVED"]);
+    expect(writes).toEqual([{ confirm: true }, { confirm: true }]);
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(reportPath);
+});
+
+const evidenceDownloadTitle =
+    "report file drilldown downloads named evidence from its attachment preview and returns through both dialogs";
+test(evidenceDownloadTitle, async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    const id = crypto.randomUUID();
+    const bytes = Buffer.from("Run-scoped file\r\nDownloaded evidence 取证\n", "utf8");
+    const artifact = {
+        id,
+        attemptId,
+        caseExecutionId,
+        attemptNo: 1,
+        kind: "DOWNLOAD",
+        state: "AVAILABLE",
+        filename: "output.txt",
+        sizeBytes: bytes.length,
+    };
+    await page.route(`**${runPath}/step-files`, (route) => route.fulfill({ json: { files: {} } }));
+    await page.route(`**${runPath}/report/artifacts?*`, (route) => route.fulfill({ json: pageData([artifact]) }));
+    const path = `/api/v1/workspaces/${workspace.id}/attempts/${attemptId}/artifacts/${id}`;
+    const urls: string[] = [];
+    await page.route(`**/attempts/*/artifacts/${id}`, (route) => {
+        urls.push(new URL(route.request().url()).pathname);
+        if (urls.length === 2)
+            return route.fulfill({ status: 503, json: { code: "BUSY", message: "Retry this file" } });
+        return route.fulfill({ contentType: "text/plain", body: bytes });
+    });
+    let downloads = 0;
+    page.on("download", () => downloads++);
+    await page.goto(reportPath);
+    const evidence = page.getByRole("tab", { name: "File evidence", exact: true });
+    await evidence.click();
+    const row = page
+        .getByRole("table", { name: "Run evidence", exact: true })
+        .getByRole("row")
+        .filter({ hasText: artifact.filename });
+    const opener = row.getByRole("button", { name: "Preview Downloaded file", exact: true });
+    await opener.press("Enter");
+    const dialog = page
+        .getByRole("dialog")
+        .filter({ has: page.getByRole("button", { name: "Download", exact: true }) });
+    await expect(dialog).toContainText("Run-scoped file");
+    const download = dialog.getByRole("button", { name: "Download", exact: true });
+    await download.press("Enter");
+    await acknowledgeOperation(page, "Retry this file", "failed");
+    await expect(download).toBeFocused();
+    await expect(dialog).toContainText("Downloaded evidence 取证");
+    expect(downloads).toBe(0);
+    await checkReportFile(page, download, `evidence-${id}.bin`, bytes);
+    await acknowledgeOperation(page, "Evidence download started");
+    await expect(download).toBeFocused();
+    await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(evidence).toHaveAttribute("aria-selected", "true");
+    await expect(page).toHaveURL(reportPath);
+    expect(downloads).toBe(1);
+    expect(urls).toEqual([path, path, path]);
+});
+
+test("report file drilldown recovers a document read, generates the first revision and invokes print", async ({
+    page,
+}) => {
+    await reportFixture(page, "en", true, "OWNER", true);
+    let available = false;
+    const writes: unknown[] = [];
+    await page.route(`**${runPath}/document`, (route) => {
+        if (!available)
+            return route.fulfill({
+                status: 503,
+                json: { code: "BUSY", message: "Report snapshot unavailable", requestId: runId },
+            });
+        if (route.request().method() === "POST") writes.push(route.request().postDataJSON());
+        return route.fulfill({ json: fileReportDocument(writes.length) });
+    });
+    await page.goto(reportPath);
+    const error = page.getByRole("alert").filter({ hasText: "Report snapshot unavailable" });
+    await expect(error).toBeVisible();
+    available = true;
+    await error.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    const document = page.locator(".vq-document");
+    const sections = document.getByRole("tablist", { name: "Report sections", exact: true });
+    await expect(document).toContainText("Reports are available after execution and evidence collection");
+    await expect(sections).toHaveCount(0);
+    const actions = document.getByRole("button", { name: "Report actions", exact: true });
+    const menu = page.getByRole("menu", { name: "Report actions" });
+    await actions.press("Enter");
+    await expect(menu.getByRole("menuitem")).toHaveText(["Generate report"]);
+    await menu.getByRole("menuitem", { name: "Generate report" }).press("Enter");
+    await expect(sections.getByRole("tab")).toHaveCount(9);
+    await expect(actions).toBeEnabled();
+    await expect(document.getByText(/V1 · Generated/)).toBeVisible();
+    expect(writes).toEqual([{ revision: 0 }]);
+    await actions.click();
+    await expect(menu.getByRole("menuitem", { name: "Regenerate" })).toBeEnabled();
+    for (const name of ["Older", "Newer"])
+        await expect(menu.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
+    await page.evaluate(() =>
+        window.addEventListener("beforeprint", () => performance.mark("report-print-start"), { once: true }),
+    );
+    await menu.getByRole("menuitem", { name: "Print / Save PDF", exact: true }).press("Enter");
+    await expect(menu).toBeHidden();
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByName("report-print-start").length)).toBe(1);
+    const pdf = await page.pdf({ format: "A4", printBackground: true });
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.subarray(-16).toString()).toContain("%%EOF");
+    await expect(page).toHaveURL(reportPath);
+    await expect(actions).toBeVisible();
+    expect(writes).toHaveLength(1);
 });

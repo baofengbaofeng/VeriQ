@@ -55,10 +55,20 @@ test("private skill upload, workspace sharing and versioned Agent defaults", asy
     await dialog.locator('[name="code"]').fill(code.toLowerCase());
     await expect(dialog.locator('[name="code"]')).toHaveValue(code);
     await dialog.locator('[name="description"]').fill(copy.description);
+    await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+    await expect(dropzone).toBeFocused();
+    await expect(dropzone).toHaveAccessibleDescription(/nonempty Markdown or ZIP/);
+    await dialog.locator('input[type="file"]').setInputFiles({
+        name: "empty.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.alloc(0),
+    });
+    await expect(dropzone).toHaveAttribute("aria-invalid", "true");
     await dialog
         .locator('input[type="file"]')
         .setInputFiles({ name: "orders.md", mimeType: "text/markdown", buffer: Buffer.from("Verify the total") });
     await expect(dropzone.getByText("orders.md", { exact: true })).toHaveCSS("font-weight", "400");
+    await expect(dropzone).not.toHaveAttribute("aria-invalid", "true");
     await expect(dialog.getByRole("button", { name: "Upload", exact: true })).toHaveCSS("font-weight", "400");
     const uploaded = page.waitForResponse((r) => r.url().endsWith(skills) && r.request().method() === "POST");
     await dialog.getByRole("button", { name: "Upload", exact: true }).click();

@@ -15,7 +15,7 @@ import { consoleFixture, membership, pageData, workspace } from "../support/mock
  */
 import { createHash, randomUUID } from "node:crypto";
 import { tableDownload } from "../support/table-download";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "../../support/interactive-test";
 
 test.describe("browser language without a saved preference", () => {
     test.use({ locale: "zh-CN" });
@@ -29,6 +29,51 @@ test.describe("browser language without a saved preference", () => {
         await page.goto("/component-preview");
         await expect(page).toHaveTitle("VeriQ · 用可复现的验证，支撑软件质量。");
     });
+});
+
+test("workspace paging and retry return the keyboard to the search field", async ({ page }) => {
+    await consoleFixture(page);
+    const second = { ...workspace, id: randomUUID(), name: "Another workspace" };
+    let fail = true;
+    await page.route("**/api/v1/workspaces?*", (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const number = Number(params.get("page"));
+        if (number === 2 && fail) {
+            fail = false;
+            return route.fulfill({ status: 503 });
+        }
+        return route.fulfill({
+            json: {
+                ...pageData([membership(number === 2 ? second : workspace)]),
+                size: 100,
+                page: number,
+                total: 101,
+                totalPages: 2,
+            },
+        });
+    });
+    await page.goto("/account");
+    const header = page.getByRole("banner");
+    const picker = header.getByRole("combobox");
+    await picker.press("ArrowDown");
+    const more = header.getByRole("button", { name: "Load more" });
+    const less = header.getByRole("button", { name: "Load less" });
+    await more.press("Enter");
+    const retry = header.getByRole("button", { name: "Retry Workspaces" });
+    await expect(retry).toBeVisible();
+    await expect(picker).toBeFocused();
+    await retry.press("Enter");
+    await expect(header.getByRole("option", { name: second.name })).toBeVisible();
+    await expect(picker).toBeFocused();
+    await less.press("Space");
+    await expect(less).toBeHidden();
+    await expect(picker).toBeFocused();
+    await more.press("Enter");
+    await expect(more).toBeHidden();
+    await expect(picker).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+    await expect(picker).toHaveValue(workspace.name);
 });
 
 test("tab titles follow each authorized workspace and the shared sign-in language", async ({ context, page }) => {
@@ -260,12 +305,68 @@ test("workbook reuses the filter for every batch and discards incomplete downloa
     expect(batches).toEqual([1, 2]);
     fail = false;
     const [file] = await Promise.all([page.waitForEvent("download"), download.press("Enter")]);
-    expect(batches).toEqual([1, 2, 1, 2, 3]);
+    expect(batches).toEqual([1, 2, 1, 2, 3, 3, 2, 1]);
     const sheet = await tableDownload(page, file);
     expect(sheet.slice(1)).toEqual(Array.from({ length: 205 }, (_, i) => ["match " + (i + 1), "001 <A> & +测试"]));
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByText("Showing 1 to 10 of 205 entries")).toBeVisible();
 });
+
+for (const change of ["reorder", "replace", "revoke", "cancel"] as const) {
+    test(`workbook rejects equal-count changes or loss of scope · ${change}`, async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        const original = Array.from({ length: 101 }, (_, i) => ({
+            id: String(i + 1),
+            name: "Row " + (i + 1),
+            note: "sample",
+        }));
+        const changed = change === "reorder" ? [...original.slice(-1), ...original.slice(0, -1)] : [...original];
+        if (change === "replace") changed[0] = { id: "102", name: "Row 102", note: "sample" };
+        const hold = Promise.withResolvers<void>();
+        const next = Promise.withResolvers<void>();
+        const downloads: string[] = [];
+        page.on("download", (file) => downloads.push(file.suggestedFilename()));
+        let calls = 0;
+        let retry = false;
+        await page.route("**/fixture/data-table?*", async (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            const number = Number(params.get("page"));
+            const size = Number(params.get("size"));
+            const exporting = size === 100 && !retry;
+            if (exporting) calls++;
+            if (exporting && calls === 2) {
+                if (change === "revoke") return route.fulfill({ status: 403, json: { code: "FORBIDDEN" } });
+                if (change === "cancel") {
+                    next.resolve();
+                    await hold.promise;
+                }
+            }
+            const rows = exporting && calls > 1 ? changed : original;
+            const items = rows.slice((number - 1) * size, number * size);
+            await route.fulfill({ json: { items, page: number, size, total: 101, totalPages: Math.ceil(101 / size) } });
+        });
+        await page.goto("/tests/interaction-fixture.html?data-table");
+        const button = page.getByRole("button", { name: "Download", exact: true });
+        await button.click();
+        if (change === "cancel") {
+            await next.promise;
+            try {
+                await page.getByRole("searchbox").fill("Row");
+                await expect(button).toBeEnabled();
+            } finally {
+                hold.resolve();
+            }
+        } else {
+            await expect(page.getByRole("alert")).toContainText("Could not export all rows");
+        }
+        expect(downloads).toEqual([]);
+        retry = true;
+        const [file] = await Promise.all([page.waitForEvent("download"), button.press("Enter")]);
+        expect((await tableDownload(page, file)).slice(1)).toEqual(original.map((item) => [item.name, item.note]));
+        expect(downloads).toHaveLength(1);
+        await expect(page.getByRole("alert")).toHaveCount(0);
+    });
+}
 
 test("badge columns align by the largest group in one cell and update after filtering", async ({ page }) => {
     await page.route("**/fixture/data-table?*", (route) => {
@@ -365,6 +466,75 @@ test("resource directory loads after StrictMode effect replay", async ({ page })
     expect(completedReads).toBeGreaterThan(0);
 });
 
+test("offline bundle choices and exports survive StrictMode effect replay", async ({ page }) => {
+    const invoice = { id: "00000000-0000-4000-8000-000000000010", name: "Invoice" };
+    const versions = [1, 2, 3].map((versionNo) => ({
+        id: `00000000-0000-4000-8000-00000000011${versionNo}`,
+        versionNo,
+    }));
+    const suite = { id: "00000000-0000-4000-8000-000000000011", name: "Checkout" };
+    const environment = { id: "00000000-0000-4000-8000-000000000012", name: "Staging" };
+    const suiteVersion = { id: "00000000-0000-4000-8000-000000000021", versionNo: 3 };
+    const environmentVersion = { id: "00000000-0000-4000-8000-000000000022", versionNo: 5 };
+    const exports: unknown[] = [];
+    await page.route("**/api/v1/workspaces/*/**", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.pathname.endsWith("/bundles")) {
+            if (request.method() === "POST") {
+                exports.push(request.postDataJSON());
+                return route.fulfill({ status: 201, json: { id: crypto.randomUUID() } });
+            }
+            return route.fulfill({ json: pageData() });
+        }
+        if (url.pathname.endsWith("/versions")) {
+            if (url.pathname.includes(invoice.id)) return route.fulfill({ json: pageData(versions) });
+            const version = url.pathname.includes(environment.id) ? environmentVersion : suiteVersion;
+            return route.fulfill({ json: pageData([version]) });
+        }
+        const kind = url.searchParams.get("kind");
+        const rows =
+            kind === "ENVIRONMENT" ? [environment] : kind === "SUITE" ? [suite] : kind === "CASE" ? [invoice] : [];
+        return route.fulfill({ json: pageData(rows) });
+    });
+    await page.goto("/tests/interaction-fixture.html?bundle-workspace");
+    const choice = (name: string) => page.getByRole("combobox", { name, exact: true });
+    await choice("Resource").selectOption(invoice.id);
+    const published = choice("Published version");
+    await published.click();
+    for (const { versionNo } of versions) {
+        await page.getByRole("option", { name: new RegExp("^v" + versionNo) }).click();
+    }
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Add case versions" }).click();
+    await expect(published).toBeFocused();
+    await page.getByRole("button", { name: "Remove Invoice v2" }).press("Enter");
+    await expect(page.getByRole("button", { name: "Remove Invoice v3" })).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: "Remove Invoice v1" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(published).toBeFocused();
+    await expect(page.getByRole("list", { name: "Selected case versions" }).getByRole("listitem")).toHaveCount(0);
+    await choice("Selection").selectOption("SUITE");
+    await choice("Resource").selectOption(suite.id);
+    await choice("Published version").click();
+    await page.getByRole("option", { name: /^v3/ }).click();
+    await choice("Published version").click();
+    await expect(page.getByRole("tooltip")).toContainText(suiteVersion.id);
+    await page.getByRole("option", { name: "Select", exact: true }).click();
+    await expect(choice("Published version")).toHaveAttribute("data-placeholder", "");
+    await choice("Published version").click();
+    await page.getByRole("option", { name: /^v3/ }).click();
+    await choice("Environment").selectOption(environment.id);
+    await choice("Environment version").click();
+    await page.getByRole("option", { name: /^v5/ }).click();
+    await page.getByRole("button", { name: "Export signed bundle" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Bundle exported");
+    expect(exports).toEqual([
+        { suiteVersionId: suiteVersion.id, environmentVersionId: environmentVersion.id, validationStatus: "VALIDATED" },
+    ]);
+});
+
 /**
  * * Place the read-only conversation in the real drawer, check list styling and long/short history scrolling,
  * * and retain behavior assertions for the compact control and pre-send draft.
@@ -391,6 +561,17 @@ async function expectAgentPanelComposer(page: Page) {
         "1. [Ordered entry](https://example.test/ordered)",
     ].join("\n");
     let turnCount = 1;
+    const original = {
+        attachmentId: "00000000-0000-4000-8000-000000000004",
+        name: "history.txt",
+        mediaType: "text/plain",
+        sizeBytes: 12,
+    };
+    const originalPath =
+        `${agentPath}/sessions/${session.id}/turns/` +
+        `00000000-0000-4000-8000-000000000010/attachments/${original.attachmentId}`;
+    let originalReads = 0;
+    let originalAvailable = false;
     const historyPages: number[] = [];
     const unexpectedMethods: string[] = [];
     await page.route("**/api/v1/**", async (route) => {
@@ -423,6 +604,11 @@ async function expectAgentPanelComposer(page: Page) {
             });
         }
         if (url.pathname === `${agentPath}/sessions/${session.id}`) return route.fulfill({ json: session });
+        if (url.pathname === originalPath) {
+            originalReads++;
+            if (!originalAvailable) return route.fulfill({ status: 503, body: "" });
+            return route.fulfill({ contentType: "text/plain", body: "Saved report" });
+        }
         if (url.pathname === `${agentPath}/sessions/${session.id}/tasks`) return route.fulfill({ json: { items: [] } });
         if (url.pathname === `${agentPath}/sessions/${session.id}/turns`) {
             expect(url.searchParams.get("size")).toBe("100");
@@ -432,6 +618,7 @@ async function expectAgentPanelComposer(page: Page) {
             const turns = Array.from({ length: turnCount }, (_, index) => ({
                 id: `00000000-0000-4000-8000-${String(index + 10).padStart(12, "0")}`,
                 text: index ? `Synthetic message ${index + 1}` : text,
+                attachmentDetails: index ? [] : [original],
                 reply,
                 status: "COMPLETED",
                 createdAt: session.createdAt,
@@ -499,6 +686,33 @@ async function expectAgentPanelComposer(page: Page) {
         await expect(item).toHaveCSS("display", "list-item");
     }
     await expect(turns.last()).toHaveCSS("border-bottom-width", "0px");
+    async function resizePreview(dialog: Locator, content: string) {
+        await expect(dialog).toContainText(content);
+        const bounds = requirePresent(await dialog.boundingBox());
+        const viewport = requirePresent(page.viewportSize());
+        await dialog.getByRole("button", { name: "Maximize", exact: true }).click();
+        await expect(dialog).toHaveAttribute("data-full", "true");
+        await expect(dialog).toHaveCSS("width", `${viewport.width}px`);
+        await expect(dialog).toHaveCSS("height", `${viewport.height}px`);
+        await expect(dialog).toContainText(content);
+        await dialog.getByRole("button", { name: "Restore", exact: true }).press("Enter");
+        await expect(dialog).toHaveAttribute("data-full", "false");
+        await expect.poll(() => dialog.boundingBox()).toEqual(bounds);
+        await expect(dialog).toContainText(content);
+    }
+    const preview = turns.first().getByRole("button", { name: "Attachment preview" });
+    await preview.press("Enter");
+    const viewer = page.getByRole("dialog", { name: original.name });
+    await expect(viewer.getByRole("alert")).toContainText("Cannot read attachment");
+    const failedReads = originalReads;
+    expect(failedReads).toBeGreaterThan(0);
+    originalAvailable = true;
+    await viewer.getByRole("button", { name: "Retry", exact: true }).click();
+    await resizePreview(viewer, "Saved report");
+    expect(originalReads).toBe(failedReads + 1);
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await expect(preview).toBeFocused();
     await expectComposerInset();
     const guidance =
         "Up to 10 TXT, Markdown, CSV, PNG or JPEG files at 10 MiB each. The model gets images and excerpts.";
@@ -520,9 +734,18 @@ async function expectAgentPanelComposer(page: Page) {
     await expectComposerInset();
     if (page.viewportSize()?.width === 1280) {
         const [chooser] = await Promise.all([page.waitForEvent("filechooser"), attachment.click()]);
-        await chooser.setFiles({ name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("sample") });
+        const draft = "Unsent local draft";
+        await chooser.setFiles({ name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from(draft) });
         const files = composer.getByRole("list", { name: "Selected attachments", exact: true });
         await expect(files).toContainText("sample.txt");
+        const local = files.getByRole("button", { name: "Attachment preview", exact: true });
+        await local.click();
+        const localDialog = page.getByRole("dialog", { name: "sample.txt", exact: true });
+        await resizePreview(localDialog, draft);
+        await localDialog.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(localDialog).toHaveCount(0);
+        await expect(local).toBeFocused();
+        expect(originalReads).toBe(failedReads + 1);
         await files.getByRole("button", { name: "Remove sample.txt", exact: true }).click();
         await expect(files).toHaveCount(0);
 
@@ -1792,6 +2015,7 @@ test("dataset row removal requires confirmation and cancellation preserves the r
     await expect(confirmation).toHaveCount(0);
     await expect(value).toHaveCount(0);
     await expect(rows.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Add row", exact: true })).toBeFocused();
 });
 
 test("dataset row editors follow declared field types and preserve mismatches", async ({ page }) => {
@@ -1967,6 +2191,7 @@ test("editing a null dataset value keeps focus in the cell without moving the dr
     await revealDatasetCellControl(setNull);
     await setNull.click();
     const edit = rows.getByRole("button", { name: "Edit value", exact: true });
+    await expect(edit).toBeFocused();
     await revealDatasetCellControl(edit);
     const nullBox = await rows.getByText("null", { exact: true }).boundingBox();
     const editBox = await edit.boundingBox();
@@ -2025,6 +2250,35 @@ test("dataset add row explains optional values and stacks the include and null c
     await expect(adding).toHaveCount(0);
 });
 
+test("adding a dataset row focuses the first invalid control and returns to the enabled trigger", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    await drawer.getByRole("button", { name: "Edit field", exact: true }).click();
+    const field = page.getByRole("dialog", { name: "Edit field", exact: true });
+    await field.getByRole("combobox", { name: "Field type", exact: true }).click();
+    await page.getByRole("option", { name: "Object", exact: true }).click();
+    await field.getByRole("button", { name: "Apply", exact: true }).click();
+    const trigger = drawer.getByRole("button", { name: "Add row", exact: true });
+    await trigger.click();
+    const adding = page.getByRole("dialog", { name: "Add row", exact: true });
+    const key = adding.getByRole("textbox", { name: "Row key", exact: true });
+    const value = adding.getByRole("textbox", { name: "name", exact: true });
+    const save = adding.getByRole("button", { name: "Add row", exact: true });
+    await key.fill("-invalid");
+    await value.fill("[]");
+    await save.click();
+    await expect(key).toBeFocused();
+    await expect(key).toHaveAttribute("aria-invalid", "true");
+    await key.fill("valid_row");
+    await save.click();
+    await expect(value).toBeFocused();
+    await expect(value).toHaveAttribute("aria-invalid", "true");
+    await value.fill("{}");
+    await save.click();
+    await expect(adding).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+});
+
 test("dataset rows distinguish null, missing and nested JSON types", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
@@ -2065,10 +2319,11 @@ test("dataset rows distinguish null, missing and nested JSON types", async ({ pa
     await expect(booleanValue).toContainText("False");
     await expect(booleanValue).toBeFocused();
     await rows.getByRole("button", { name: "Mark missing", exact: true }).click();
-    await expect(rows.getByRole("button", { name: "Set name", exact: true })).toBeVisible();
+    await expect(rows.getByRole("button", { name: "Set name", exact: true })).toBeFocused();
 
     await setType("Object");
     await rows.getByRole("button", { name: "Set name", exact: true }).click();
+    await expect(rows.getByText("JSON value", { exact: true })).toBeFocused();
     await rows.getByText("JSON value", { exact: true }).click();
     await expect(rows.getByRole("combobox", { name: "name Type", exact: true })).toHaveCount(0);
     await rows.getByRole("textbox", { name: "name Field name", exact: true }).fill("nested");
@@ -2164,9 +2419,10 @@ async function expectAddIcon(button: Locator) {
  * the field area.
  */
 test("dataset drawer lays out fields and import controls in a narrow sheet", async ({ page }) => {
-    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    await expect(drawer).toHaveCSS("width", "425px");
     const fields = drawer.getByRole("group", { name: "Dataset fields", exact: true });
     await expect(fields.locator(".vq-dataset-field-card")).toHaveCount(1);
     expect(await fields.evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
@@ -2231,9 +2487,10 @@ test("dataset drawer lays out fields and import controls in a narrow sheet", asy
  * changes and the final import result through public labels.
  */
 test("dataset import menu selects a format and applies the current preview", async ({ page }) => {
-    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    await expect(drawer).toHaveCSS("width", "425px");
     const format = drawer.getByRole("combobox", { name: "Import format" });
     await format.click();
     const menu = page.getByRole("listbox");
@@ -2269,6 +2526,22 @@ test("dataset import menu selects a format and applies the current preview", asy
     await expect(drawer.getByRole("textbox", { name: "name", exact: true })).toHaveValue("Updated value");
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
+});
+
+test("an incomplete import preview cannot be applied and the same file can be retried", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const picker = drawer.getByLabel("Import file", { exact: true });
+    const file = { name: "retry.csv", mimeType: "text/csv", buffer: Buffer.from("key,name\nrow_2,Example") };
+    const apply = drawer.getByRole("button", { name: "Apply import" });
+    await page.route("**/table-queries/import-preview", (route) => route.fulfill({ json: {} }), { times: 1 });
+    await picker.setInputFiles(file);
+    const failure = page.getByRole("dialog", { name: "Operation failed", exact: true });
+    await expect(failure).toContainText("The import preview was incomplete");
+    await failure.getByRole("button", { name: "OK" }).click();
+    await expect(apply).toBeDisabled();
+    await picker.setInputFiles(file);
+    await expect(apply).toBeEnabled();
 });
 
 test("dataset import rejects invalid UTF-8 before preflight and keeps the previous text", async ({ page }) => {
@@ -2649,7 +2922,6 @@ test("the dataset import tab places Apply import next to Save draft", async ({ p
 test("a wide import preview keeps the row values aligned when changing the column page", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
-    await resizeDrawer(drawer, "wide");
     const headers = Array.from({ length: 27 }, (_, index) => `field_${index + 1}`);
     const values = headers.map((header) => `value of ${header}`);
     const firstKey = "imported_".padEnd(145, "a");
@@ -2673,8 +2945,25 @@ test("a wide import preview keeps the row values aligned when changing the colum
         toolbar.getByRole("combobox", { name: "Search row keys", exact: true }),
         toolbar.getByRole("combobox", { name: "Search column mappings", exact: true }),
         toolbar.getByRole("button", { name: "All", exact: true }),
+        toolbar.getByRole("button", { name: "Sort", exact: true }),
         toolbar.getByRole("button", { name: "Download", exact: true }),
     ];
+    for (const width of ["425px", "1280px"]) {
+        if (width === "1280px") await resizeDrawer(drawer, "wide");
+        await expect(drawer).toHaveCSS("width", width);
+        await expect(toolbar.getByRole("combobox", { name: /^Search / })).toHaveCount(2);
+        for (const field of toolbarControls.slice(0, 2)) {
+            const available = await field.evaluate(async (input: HTMLInputElement) => {
+                await document.fonts.ready;
+                const context = document.createElement("canvas").getContext("2d");
+                if (!context) throw new Error("Unable to measure the search prompt");
+                context.font = getComputedStyle(input).font;
+                return input.clientWidth - context.measureText(input.placeholder).width;
+            });
+            expect(available, "Both import search prompts must fit at " + width).toBeGreaterThanOrEqual(0);
+        }
+        expect(await toolbar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
     const toolbarBoxes = await Promise.all(toolbarControls.map((control) => control.boundingBox()));
     const toolCenters = toolbarBoxes.map((box) => {
         if (!box) throw new Error("Expected a visible import toolbar control");
@@ -2880,6 +3169,7 @@ test("Tab reaches meaningful field help and exposes its complete advice", async 
     await expect(input).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(help).toBeFocused();
+    await expect(help.locator('svg[aria-hidden="true"]')).toBeVisible();
     const [inputBox, helpBox] = await Promise.all([input.boundingBox(), help.boundingBox()]);
     if (!inputBox || !helpBox) throw new Error("The field and help button must be visible");
     expect(helpBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
@@ -3462,9 +3752,14 @@ test("workspace administrators edit roles and membership status and confirm remo
         email: "worker@example.test",
         role: "EDITOR",
         displayName: "Worker",
+        revision: 3,
     };
     const workspace = { id: ws, name: "Membership", key: "membership", role: "ADMIN", archived: false, createdAt };
     const requests: string[] = [];
+    let rejectUpdate!: () => void;
+    const pending = new Promise<void>((resolve) => {
+        rejectUpdate = resolve;
+    });
     let removed = false;
     const responses: Record<string, unknown> = {
         "/api/v1/setup": { initialized: true },
@@ -3496,7 +3791,11 @@ test("workspace administrators edit roles and membership status and confirm remo
         if (path === base + "/members/" + member.userId) {
             requests.push(req.method());
             if (req.method() === "PUT") {
-                expect(req.postDataJSON()).toEqual({ role: "EXECUTOR", status: "DISABLED" });
+                expect(req.postDataJSON()).toEqual({ role: "EXECUTOR", status: "DISABLED", expectedRevision: 3 });
+                if (requests.length === 1) {
+                    await pending;
+                    return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Try again" } });
+                }
                 Object.assign(member, req.postDataJSON());
                 return reply(member);
             }
@@ -3540,18 +3839,34 @@ test("workspace administrators edit roles and membership status and confirm remo
     await page.getByRole("option", { name: "Executor", exact: true }).click();
     await dialog.getByRole("combobox", { name: "Membership status" }).click();
     await page.getByRole("option", { name: "Disabled", exact: true }).click();
-    await dialog.getByRole("button", { name: "Save member" }).click();
+    const save = dialog.getByRole("button", { name: "Save member" });
+    await save.click();
+    const feedback = page.locator(".vq-operation-result");
+    try {
+        await expect(feedback).toHaveAttribute("data-result", "pending");
+        await page.keyboard.press("Escape");
+        await expect(feedback).toBeVisible();
+    } finally {
+        rejectUpdate();
+    }
+    await expect(feedback).toHaveAttribute("data-result", "failure");
+    await feedback.getByRole("button", { name: "OK" }).click();
+    await expect(save).toBeFocused();
+    await expect(dialog.getByRole("combobox", { name: "Role", exact: true })).toContainText("Executor");
+    await expect(dialog.getByRole("combobox", { name: "Membership status" })).toContainText("Disabled");
+    await save.press("Enter");
     await expect(page.getByText("Membership updated", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(row.getByRole("button", { name: "Edit membership" })).toBeFocused();
     await expect(row).toContainText("Executor");
     await expect(row).toContainText("Disabled");
     await row.getByRole("button", { name: "Remove member" }).click();
     const removal = page.getByRole("dialog", { name: "Remove member" });
     await expect(removal).toContainText(member.email);
-    expect(requests).toEqual(["PUT"]);
+    expect(requests).toEqual(["PUT", "PUT"]);
     await removal.getByRole("button", { name: "Remove member" }).click();
     await expect(page.getByText("Member removed", { exact: true })).toBeVisible();
-    expect(requests).toEqual(["PUT", "DELETE"]);
+    expect(requests).toEqual(["PUT", "PUT", "DELETE"]);
     await expect(row).toHaveCount(0);
 });
 
@@ -3745,6 +4060,7 @@ test("case binding choices use one raw editor source and load more and recover a
     const base = "/api/v1/workspaces/bindings/table-queries";
     const calls: number[] = [];
     const owners = new Set<string>();
+    const bindingSearches: (string | null)[] = [];
     let declarations: string[] = [];
     let revision = 0;
     let expired = false;
@@ -3769,6 +4085,7 @@ test("case binding choices use one raw editor source and load more and recover a
         if (field === "bindings") {
             owners.add(url.pathname);
             calls.push(n);
+            bindingSearches.push(q);
             if (n === 2 && !expired) {
                 expired = true;
                 return route.fulfill({ status: 410, json: { code: "TABLE_QUERY_EXPIRED", message: "expired" } });
@@ -3789,7 +4106,9 @@ test("case binding choices use one raw editor source and load more and recover a
     });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&editor-choices");
-    const select = page.getByRole("combobox", { name: "Fixture input bindings.destination", exact: true });
+    const bindings = page.getByRole("table", { name: "Fixture input bindings", exact: true });
+    const select = bindings.getByRole("combobox", { name: "Fixture input bindings.destination", exact: true });
+    await expect(select).toBeEditable();
     await select.click();
     await expect(page.getByRole("option", { name: "{{vars.key0}}", exact: true })).toBeVisible();
     expect(owners.size).toBe(1);
@@ -3800,6 +4119,13 @@ test("case binding choices use one raw editor source and load more and recover a
     await more.click();
     await page.getByRole("option", { name: "{{vars.key200}}", exact: true }).click();
     await expect(select).toHaveValue("{{vars.key200}}");
+    await select.fill("literal draft value");
+    await expect(page.getByRole("option", { name: "{{vars.key0}}", exact: true })).toBeVisible();
+    await more.click();
+    await expect(page.getByRole("option", { name: "{{vars.key100}}", exact: true })).toBeVisible();
+    await select.press("Escape");
+    await expect(select).toHaveValue("literal draft value");
+    expect(bindingSearches.every((query) => !query)).toBe(true);
     expect(new Set(calls)).toEqual(new Set([1, 2, 3]));
 });
 
@@ -3839,12 +4165,15 @@ test("step selectors retain an off-page value and scope late edits to the latest
         const exact = url.searchParams.get("exactChoice");
         if (exact) choices = choices.filter((v) => v === exact);
         const size = Number(url.searchParams.get("size"));
+        const number = Number(url.searchParams.get("page"));
+        const term = url.searchParams.get("q");
+        if (term) choices = choices.filter((v) => v.includes(term));
         return route.fulfill({
             json: {
-                items: choices.slice(0, size).map((v) => ({ id: v, value: v })),
+                items: choices.slice((number - 1) * size, number * size).map((v) => ({ id: v, value: v })),
                 total: choices.length,
                 totalPages: Math.ceil(choices.length / size),
-                page: 1,
+                page: number,
                 size,
                 revision,
             },
@@ -3882,15 +4211,24 @@ test("step selectors retain an off-page value and scope late edits to the latest
     expect(
         calls.some((u) => u.searchParams.get("choiceField") === "sources" && u.searchParams.get("stepIndex") === "1"),
     ).toBe(true);
-    const id = page.getByRole("textbox", { name: /Step ID/ }).last();
-    await id.fill("first-change");
-    await expect.poll(() => edits.length).toBe(1);
-    const finalEdit = "abcdefghijklmnopqrstuvwx";
-    await id.press("ControlOrMeta+A");
-    await id.pressSequentially(finalEdit);
-    await expect(id).toHaveValue(finalEdit);
-    expect(edits).toEqual(["first-change"]);
-    release.resolve();
+    const id = page.getByRole("textbox", { name: "Step ID", exact: true });
+    const prefix = "abcdefghijkl";
+    const suffix = "mnopqrstuvwx";
+    const finalEdit = prefix + suffix;
+    try {
+        await id.fill("first-change");
+        await expect.poll(() => edits.length).toBe(1);
+        await id.press("ControlOrMeta+A");
+        await id.pressSequentially(prefix);
+        await expect(id).toHaveValue(prefix);
+        await expect(id).toBeFocused();
+        expect(edits).toEqual(["first-change"]);
+        await id.pressSequentially(suffix);
+        await expect(id).toHaveValue(finalEdit);
+        expect(edits).toEqual(["first-change"]);
+    } finally {
+        release.resolve();
+    }
     await expect.poll(() => edits).toEqual(["first-change", finalEdit]);
     await active.click();
     await expect.poll(() => calls.some((u) => u.searchParams.get("revision") === "3")).toBe(true);
@@ -4341,7 +4679,11 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
             if (u.searchParams.get("page") === "2") await nextBatch.promise;
             return list(spaces, "spaces");
         }
-        if (u.pathname.endsWith("/resources/dataset-copies")) return list(versions, "versions");
+        if (u.pathname.endsWith("/resources/dataset-copies")) {
+            if (route.request().method() === "POST")
+                return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Key in use" } });
+            return list(versions, "versions");
+        }
         const detail = spaces.find((row) => u.pathname === `/api/v1/workspaces/${row.workspaceId}`);
         if (detail) return send(detail);
         const selected = versions.find((row) => u.pathname.endsWith(`/resource-version-options/${row.versionId}`));
@@ -4406,6 +4748,17 @@ test("dataset copy comboboxes query 100 rows and load more or less without pagin
     await published.click();
     await published.press("Escape");
     await expect(dialog).toBeVisible();
+    await dialog.getByLabel("Key", { exact: true }).fill("ALREADY_TAKEN");
+    const name = dialog.getByLabel("Name", { exact: true });
+    await name.fill("Retained copy");
+    const submit = dialog.getByRole("button", { name: "Create draft", exact: true });
+    await submit.press("Enter");
+    const failure = page.getByRole("dialog", { name: "Operation failed", exact: true });
+    await expect(failure).toContainText("Key in use");
+    await failure.getByRole("button", { name: "OK" }).click();
+    await expect(submit).toBeFocused();
+    await expect(name).toHaveValue("Retained copy");
+    await expect(published).toHaveValue("Dataset 101 DATASET-101 v101");
     await source.click();
     await page.getByRole("option", { name: "Source 1", exact: true }).click();
     await expect(published).toHaveValue("Select");
@@ -4696,7 +5049,7 @@ for (const zh of [true, false]) {
             const form = page.locator(".vq-http-dataset-configuration");
             await expect(form).toBeVisible();
             await page.setViewportSize({ width: 1280, height: 800 });
-            await page.evaluate(() => document.fonts.ready);
+            await page.evaluate(() => window.document.fonts.ready);
             const sameRow = async (controls: Locator, count: number) => {
                 await expect(controls).toHaveCount(count);
                 const tops = await controls.evaluateAll((items) =>
@@ -4734,7 +5087,9 @@ for (const zh of [true, false]) {
             const authMode = zh ? "认证方式" : "Authentication mode";
             const checkCredentials = async (count: number) => {
                 const controls = credentials.locator(
-                    ':scope > .vq-field .vq-workspace-picker, :scope > .vq-resource-draft-field:not([data-resource-field-group]) :is(input, [role="combobox"])',
+                    ":scope > .vq-field .vq-workspace-picker, " +
+                        ":scope > .vq-resource-draft-field:not([data-resource-field-group])" +
+                        ' :is(input, [role="combobox"])',
                 );
                 await sameRow(controls, count);
                 expect(await form.evaluate(inspectFieldFrames)).toEqual([]);
@@ -4877,17 +5232,20 @@ for (const zh of [true, false]) {
                 await steps.first().click();
                 await addPart.click();
                 await expect(steps).toHaveCount(part + 1);
+                await expect(steps.last()).toBeFocused();
             }
             await steps.nth(1).click();
             await expect(names).toHaveCount(1);
             await expect(names).toHaveValue("limit\noffset\ncategory\nstatus");
             expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
             await sheet.screenshot({ path: test.info().outputPath("signature-parameters.png") });
-            for (let part = 5; part >= 2; part--)
+            for (let part = 5; part >= 2; part--) {
                 await sheet
                     .getByRole("button", { name: /删除配置项|Remove entry/ })
                     .last()
                     .click();
+                await expect(steps.last()).toBeFocused();
+            }
             await choose(1, "SHA-256");
             await choose(2, "Base64");
             await choose(3, zh ? "百分号编码" : "Percent encoding");
@@ -5153,6 +5511,7 @@ test("HTTP request sections stay stacked while adding, editing and removing entr
             await dialog.getByRole("textbox", { name: "Value", exact: true }).fill("25");
             await apply.click();
             await expect(table.getByRole("cell", { name: "25", exact: true })).toBeVisible();
+            await expect(table.getByRole("button", { name: "Edit entry", exact: true })).toBeFocused();
         } else await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await table.getByRole("button", { name: "Remove entry", exact: true }).click();
         await dialog.getByRole("button", { name: "Remove entry", exact: true }).click();
@@ -5185,13 +5544,16 @@ test("HTTP request entries use dialogs, preserve duplicate query names and confi
             { name: "tag", value: "first" },
         ]);
     await expect(query).toHaveAttribute("aria-busy", "false");
+    await expect(query.getByRole("row", { name: /second/u }).getByRole("button", { name: "Edit entry" })).toBeFocused();
     await query.getByRole("button", { name: "Remove entry", exact: true }).first().click();
     const confirmation = page.getByRole("dialog", { name: "Remove entry", exact: true });
     await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(query.getByRole("button", { name: "Remove entry", exact: true }).first()).toBeFocused();
     await expect(query.getByRole("cell", { name: "tag", exact: true })).toHaveCount(2);
     await query.getByRole("button", { name: "Remove entry", exact: true }).first().click();
     await confirmation.getByRole("button", { name: "Remove entry", exact: true }).click();
     await expect(query.getByRole("cell", { name: "tag", exact: true })).toHaveCount(1);
+    await expect(add).toBeFocused();
     expect(JSON.parse(requirePresent(await document.textContent())).source.query).toEqual([
         { name: "tag", value: "first" },
     ]);
@@ -5470,6 +5832,18 @@ test("HTTP request credential pickers scope versions, preserve full IDs and rese
     await expect(version).toBeDisabled();
 });
 
+test("read-only static dataset locks values and row mutations while preserving table navigation", async ({ page }) => {
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?readOnly");
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    await expect(drawer.getByRole("textbox", { name: "name", exact: true })).toBeDisabled();
+    for (const name of ["Remove row", "Mark missing", "Apply import"]) {
+        await expect(drawer.getByRole("button", { name, exact: true })).toBeDisabled();
+    }
+    await expect(drawer.getByRole("combobox", { name: "Dataset rows per page" })).toBeEnabled();
+});
+
 test("HTTP dataset read-only fields and request configuration cannot be changed", async ({ page }) => {
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?sample&httpShape=TREE&readOnly");
@@ -5522,6 +5896,14 @@ test("masked sample pages reuse one preview receipt and release it when closed",
         return send({ page: 1, size: 25, total: 0, totalPages: 0, items: [], revision: 1 });
     });
     await page.goto("/tests/interaction-fixture.html?sample");
+    for (const json of [{}, { signatureMatches: true }, { rowCount: 0, context: null }]) {
+        await page.route("**/http-preview", (route) => route.fulfill({ json }), { times: 1 });
+        await page.getByRole("button", { name: "Preview mapped rows" }).click();
+        const failed = page.getByRole("dialog", { name: "Operation failed" });
+        await expect(failed).toContainText("The result was incomplete");
+        await failed.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(page.getByRole("button", { name: "Close preview" })).toHaveCount(0);
+    }
     await page.getByRole("button", { name: "Preview mapped rows" }).click();
     const dialog = page.getByRole("dialog", { name: "Operation succeeded" });
     await expect(dialog).toContainText("Mapped rows · 12");
@@ -5544,6 +5926,7 @@ test("masked sample pages reuse one preview receipt and release it when closed",
         .poll(() => reads.some((query) => query.q === "lab" && query.page === 1 && query.size === 5))
         .toBe(true);
     await page.getByRole("button", { name: "Close preview", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Preview mapped rows", exact: true })).toBeFocused();
     await expect.poll(() => closes).toBe(1);
     await expect(page.getByRole("searchbox", { name: "Masked preview" })).toHaveCount(0);
     expect(starts).toBe(1);
@@ -5589,8 +5972,10 @@ test("wide V1 rows share the declared field page and repair one original row", a
     expect(row?.values.col_30).toBe("edited declared");
     expect(neighbor?.values.col_30).toBe("row-value-11");
     await cell.getByRole("button", { name: "Mark missing" }).click();
+    await expect(cell.getByRole("button", { name: /Set.*col_30/ })).toBeFocused();
     expect((await inspect())[0]?.values).not.toHaveProperty("col_30");
     await cell.getByRole("button", { name: /Set.*col_30/ }).click();
+    await expect(cell.getByRole("button", { name: "Mark missing" })).toBeFocused();
     await cell.getByRole("combobox").click();
     await page.getByRole("option", { name: "null", exact: true }).click();
     expect((await inspect())[0]?.values.col_30).toBeNull();
@@ -5614,6 +5999,7 @@ test("wide V1 rows share the declared field page and repair one original row", a
     expect(sources).toHaveLength(initialRequests);
     await odd.locator("xpath=ancestor::section[1]").getByRole("button", { name: "Remove", exact: true }).click();
     await expect(odd).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Undeclared fields", exact: true }).first()).toBeFocused();
     expect(Object.hasOwn(requirePresent((await inspect())[0]).values, "Odd.字段")).toBe(false);
 });
 
@@ -5677,11 +6063,14 @@ for (const [status, code] of [
         await expect(page.getByText("old masked field", { exact: true })).toBeAttached();
         await expect(page.getByText("Mapped rows · 12", { exact: true }).last()).toBeVisible();
         const previousReads = reads;
+        if (status === 410) await page.getByRole("searchbox", { name: "Masked preview" }).focus();
         revoked = true;
         await page.evaluate(() => Reflect.get(window, "refocusSample")());
         await expect(page.getByRole("alert").filter({ hasText: "prior sample unavailable" })).toBeVisible();
         await expect(page.getByText("old masked field", { exact: true })).toHaveCount(0);
         await expect(page.getByText("Mapped rows · 12", { exact: true })).toHaveCount(0);
+        await expect(page.getByText("Select Preview mapped rows to see the results")).toHaveCount(0);
+        if (status === 410) await expect(preview).toBeFocused();
         await expect.poll(() => closes).toBe(1);
         expect([starts, reads]).toEqual([1, previousReads + 1]);
         await preview.click();
@@ -6044,8 +6433,10 @@ test("fixture directory shares draft counts, published versions and timestamps w
     ];
     await expect(table.locator("th[data-column-id]")).toHaveText(labels);
     const first = table.locator("tbody tr").first();
-    await expect(first.locator("time")).toHaveAttribute("datetime", saved);
-    const timestamp = await first.locator("time").innerText();
+    const time = first.locator("time");
+    await expect(time).toBeVisible();
+    await expect(time).toHaveAttribute("datetime", saved);
+    const timestamp = requirePresent(await time.textContent());
     const values = [
         "SETUP",
         "Order setup",
@@ -6389,9 +6780,9 @@ test.describe("element catalog upgrade", () => {
     });
 
     for (const field of ["name", "search"] as const) {
-        test(`catalog accepts 160 Unicode characters in ${field}`, async ({ page }) => {
+        test(`catalog accepts 200 Unicode characters in ${field}`, async ({ page }) => {
             await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
-            const value = "😀".repeat(160);
+            const value = "😀".repeat(200);
             let expectedName = value;
             let writes = 0;
             const queries: string[] = [];
@@ -6426,19 +6817,20 @@ test.describe("element catalog upgrade", () => {
                 await expect.poll(() => writes).toBe(1);
                 await expect(page.getByRole("dialog").last()).toContainText("CONFLICT");
                 await page.getByRole("dialog").last().getByRole("button", { name: "OK", exact: true }).click();
-                expectedName = "a".repeat(160);
+                expectedName = "a".repeat(200);
                 await form.getByRole("textbox", { name: "Name", exact: true }).fill(expectedName);
                 await form.getByRole("button", { name: "Create resource", exact: true }).click();
                 await expect.poll(() => writes).toBe(2);
                 await page.getByRole("dialog").last().getByRole("button", { name: "OK", exact: true }).click();
-                for (const invalid of [value + "😀", "a".repeat(161)]) {
+                for (const invalid of [value + "😀", "a".repeat(201)]) {
                     const name = form.getByRole("textbox", { name: "Name", exact: true });
                     await name.fill(invalid);
                     await form.getByRole("button", { name: "Create resource", exact: true }).click();
                     await expect(name).toHaveAttribute("aria-invalid", "true");
                     expect(writes).toBe(2);
                     await expect(name).toHaveValue(invalid);
-                    await name.focus();
+                    await expect(name).toBeFocused();
+                    await name.fill("Checkout");
                     await expect(name).not.toHaveAttribute("aria-invalid", "true");
                 }
             }
@@ -6700,7 +7092,12 @@ test.describe("element catalog upgrade", () => {
         await page.getByRole("textbox", { name: "Element key", exact: true }).fill("element_1");
         await page.getByRole("button", { name: "Apply", exact: true }).click();
         await expect(page.getByRole("alert")).toHaveText("Element key already exists.");
-        await page.getByRole("textbox", { name: "Element key", exact: true }).fill("element_26");
+        const keyInput = editor.getByRole("textbox", { name: "Element key", exact: true });
+        await expect(keyInput).toBeFocused();
+        await expect(keyInput).toHaveAttribute("aria-invalid", "true");
+        await keyInput.fill("element_26");
+        await expect(editor.getByRole("alert")).toHaveCount(0);
+        await expect(keyInput).not.toHaveAttribute("aria-invalid", "true");
         await page.getByRole("textbox", { name: "CSS", exact: true }).fill("#updated-26");
         await page.getByRole("button", { name: "Apply", exact: true }).click();
         await expect(row.getByRole("cell", { name: "#updated-26", exact: true })).toBeVisible();
@@ -6842,12 +7239,19 @@ test.describe("element catalog upgrade", () => {
         await page.getByRole("button", { name: "New element catalog" }).click();
         const dialog = page.getByRole("dialog", { name: "New element catalog" });
         await expect(dialog.getByRole("textbox")).toHaveCount(2);
-        await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Checkout");
-        await dialog.getByRole("button", { name: "Create resource", exact: true }).click();
+        const create = dialog.getByRole("button", { name: "Create resource", exact: true });
+        const name = dialog.getByRole("textbox", { name: "Name", exact: true });
+        await create.click();
+        await expect(name).toBeFocused();
+        await expect(name).toHaveAttribute("aria-invalid", "true");
+        await name.fill("Checkout");
+        await expect(name).not.toHaveAttribute("aria-invalid", "true");
+        await create.click();
         const key = dialog.getByRole("textbox", { name: "Key", exact: true });
         await expect(key).toHaveAttribute("aria-invalid", "true");
         await expect(page.getByRole("dialog")).toHaveCount(1);
-        await key.focus();
+        await expect(key).toBeFocused();
+        await key.fill("cart");
         await expect(key).not.toHaveAttribute("aria-invalid", "true");
         await expect(dialog.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Checkout");
     });
@@ -7009,9 +7413,8 @@ test.describe("element catalog upgrade", () => {
                 return route.abort();
             });
             await serveFormPages(page);
-            await page.goto(
-                `/resources/${fixture ? "fixtures" : dataset ? "datasets" : "element-catalogs"}/${id}?workspaceId=${ws}`,
-            );
+            const folder = fixture ? "fixtures" : dataset ? "datasets" : "element-catalogs";
+            await page.goto(`/resources/${folder}/${id}?workspaceId=${ws}`);
             const heading = page.getByRole("heading", {
                 name: resource.name,
                 level: 1,
@@ -7787,3 +8190,178 @@ test.describe("resource detail cache isolation", () => {
         });
     }
 });
+
+/**
+ * Preflight accepts the file before either temporary query returns. Recovery must refresh only the failed
+ * source and keep the existing draft intact until both pages have been read and the user confirms.
+ */
+for (const order of [
+    ["DATASET_ROWS"],
+    ["IMPORT_MAPPING"],
+    ["DATASET_ROWS", "IMPORT_MAPPING"],
+    ["IMPORT_MAPPING", "DATASET_ROWS"],
+] as const) {
+    test(`import preview retries independently in order ${order.join(" then ")}`, async ({ page }) => {
+        await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).press("Enter");
+        const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+        const draft = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+        const key = draft.getByRole("textbox", { name: "Row key", exact: true });
+        const originalKey = await key.inputValue();
+        const preview = drawer.getByRole("table", { name: "Import preview", exact: true });
+        const apply = drawer.getByRole("button", { name: "Apply import", exact: true });
+        const input = drawer.getByRole("textbox", { name: "Import text", exact: true });
+        const csv = "key,name\nfrom_csv,Imported";
+        const requests = { DATASET_ROWS: 0, IMPORT_MAPPING: 0 };
+        const failures = new Set<string>(order);
+        const release = { DATASET_ROWS: Promise.withResolvers<void>(), IMPORT_MAPPING: Promise.withResolvers<void>() };
+        let preflights = 0;
+        page.on("request", (request) => {
+            if (request.url().endsWith("/table-queries/import-preview")) preflights++;
+        });
+        const registration = "**/workspaces/synthetic-dataset/table-queries";
+        await page.route(registration, async (route) => {
+            const { kind, rows } = route.request().postDataJSON();
+            if (kind !== "IMPORT_MAPPING" && !(kind === "DATASET_ROWS" && rows[0]?.value.row.key === "from_csv"))
+                return route.fallback();
+            const source = kind as keyof typeof requests;
+            requests[source]++;
+            if (failures.delete(source))
+                return route.fulfill({ status: 503, json: { code: "PREVIEW_INTERRUPTED", message: source } });
+            if (requests[source] === 2) await release[source].promise;
+            return route.fallback();
+        });
+        const row = preview.getByRole("cell", { name: "from_csv", exact: true });
+        const column = preview.getByRole("columnheader", { name: "name (String)", exact: true });
+        const buttons = {
+            DATASET_ROWS: drawer.getByRole("button", { name: "Retry row preview" }),
+            IMPORT_MAPPING: drawer.getByRole("button", { name: "Retry column mappings" }),
+        };
+        try {
+            await input.fill(csv);
+            for (const source of order) await expect(buttons[source]).toBeVisible();
+            await expect(apply).toBeDisabled();
+            if (order.length === 1) await expect(order[0] === "DATASET_ROWS" ? column : row).toBeVisible();
+            const expected = { DATASET_ROWS: 1, IMPORT_MAPPING: 1 };
+            for (const source of order) {
+                const search = drawer.getByRole("combobox", {
+                    name: source === "DATASET_ROWS" ? "Search row keys" : "Search column mappings",
+                });
+                await buttons[source].press("Enter");
+                expected[source]++;
+                await expect.poll(() => requests).toEqual(expected);
+                await expect(search).toBeFocused();
+                await expect(apply).toBeDisabled();
+                await expect(key).toHaveValue(originalKey);
+                release[source].resolve();
+                await expect(source === "DATASET_ROWS" ? row : column).toBeVisible();
+                await expect(buttons[source]).toBeHidden();
+                await expect(search).toBeFocused();
+                await expect(input).toHaveValue(csv);
+            }
+            await expect(preview.getByRole("cell", { name: "Imported", exact: true })).toBeVisible();
+            await expect(apply).toBeEnabled();
+            expect(preflights).toBe(1);
+            expect(requests).toEqual(expected);
+            // Applying the preview creates a different DATASET_ROWS context for the editable draft.
+            await page.unroute(registration);
+            await apply.press("Enter");
+            await expect(key).toHaveValue("from_csv");
+            await expect(draft.getByRole("textbox", { name: "name", exact: true })).toHaveValue("Imported");
+            await expect(preview).toBeHidden();
+            await expect(apply).toBeDisabled();
+        } finally {
+            release.DATASET_ROWS.resolve();
+            release.IMPORT_MAPPING.resolve();
+        }
+    });
+}
+
+test("the narrow Web fallback scrolls the document and preserves the dialog opener on resize", async ({ page }) => {
+    await consoleFixture(page, "en");
+    await page.goto("/resources/cases");
+    const create = page.getByRole("button", { name: /^(Create|New) (test )?case$/i });
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1024, height: 800 });
+    const layout = () => page.evaluate(() => [document.documentElement.scrollWidth, window.scrollX]);
+    await expect.poll(layout).toEqual([1280, 0]);
+    await page.mouse.move(30, 20);
+    await page.mouse.wheel(600, 0);
+    await expect.poll(layout).toEqual([1280, 256]);
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await create.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(create).toBeFocused();
+    await expect.poll(layout).toEqual([1280, 0]);
+});
+
+for (const dimension of ["row", "column"] as const) {
+    test(`failed import ${dimension} page restores the requested page and preserves the whole candidate`, async ({
+        page,
+    }) => {
+        await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+        const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+        const input = drawer.getByRole("textbox", { name: "Import text", exact: true });
+        const apply = drawer.getByRole("button", { name: "Apply import", exact: true });
+        const preview = drawer.getByRole("table", { name: "Import preview", exact: true });
+        const draft = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+        const rowPage = dimension === "row";
+        const names = Array.from({ length: rowPage ? 1 : 11 }, (_, i) => "field_" + i);
+        const contents = [
+            ["key", ...names],
+            ...Array.from({ length: rowPage ? 11 : 1 }, (_, i) => [
+                "row_" + i,
+                ...names.map((name) => "value_" + i + "_" + name),
+            ]),
+        ]
+            .map((values) => values.join(","))
+            .join("\n");
+        await input.fill(contents);
+        await expect(preview.getByRole("cell", { name: "value_0_field_0", exact: true })).toBeVisible();
+        await expect(apply).toBeEnabled();
+        const reads: string[] = [];
+        await page.route("**/workspaces/synthetic-dataset/table-queries/*?*", async (route) => {
+            const url = new URL(route.request().url());
+            if (route.request().method() !== "GET" || url.searchParams.get("page") !== "2") return route.fallback();
+            expect(url.searchParams.get("size")).toBe("10");
+            reads.push(url.pathname);
+            if (reads.length === 1)
+                return route.fulfill({ status: 410, json: { code: "TABLE_QUERY_EXPIRED", message: "Expired" } });
+            return route.fallback();
+        });
+        const pagination = drawer.getByRole("navigation", {
+            name: rowPage ? "Import preview" : "Import column pagination",
+            exact: true,
+        });
+        await pagination.getByRole("button", { name: "2", exact: true }).press("Enter");
+        const retry = drawer.getByRole("button", { name: rowPage ? "Retry row preview" : "Retry column mappings" });
+        await expect(retry).toBeVisible();
+        await expect(apply).toBeDisabled();
+        await expect(input).toHaveValue(contents);
+        await retry.press("Enter");
+        const lastValue = rowPage ? "value_10_field_0" : "value_0_field_10";
+        await expect(preview.getByRole("cell", { name: lastValue, exact: true })).toBeVisible();
+        await expect(preview.getByRole("cell", { name: "value_0_field_0", exact: true })).toHaveCount(0);
+        await expect(
+            drawer.getByRole("combobox", { name: rowPage ? "Search row keys" : "Search column mappings" }),
+        ).toBeFocused();
+        expect(reads).toHaveLength(2);
+        expect(new Set(reads).size).toBe(2);
+        await expect(apply).toBeEnabled();
+        await apply.press("Enter");
+        await expect(draft.getByRole("textbox", { name: "field_0", exact: true }).first()).toHaveValue(
+            "value_0_field_0",
+        );
+        if (rowPage)
+            await drawer
+                .getByRole("navigation", { name: "Dataset row pagination" })
+                .getByRole("button", { name: "2", exact: true })
+                .click();
+        await expect(draft.getByRole("textbox", { name: rowPage ? "field_0" : "field_10", exact: true })).toHaveValue(
+            lastValue,
+        );
+    });
+}

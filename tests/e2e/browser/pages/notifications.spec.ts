@@ -161,6 +161,18 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     expect(await title.boundingBox()).toEqual(titleBeforeScroll);
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
+    // A keyboard user must be able to read the entire reply without
+    // scrolling the surrounding notifications table or marking it read.
+    const replyButton = tableReply.locator(".vq-message-trigger");
+    await replyButton.press("Enter");
+    await expect(popup).toBeFocused();
+    await page.keyboard.press("PageDown");
+    await expect.poll(() => popup.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press("Home");
+    await expect.poll(() => popup.evaluate((node) => node.scrollTop)).toBe(0);
+    await page.keyboard.press("Escape");
+    await expect(popup).toBeHidden();
+    await expect(replyButton).toBeFocused();
     await expect(tableReply.getByText("未读", { exact: true })).toBeVisible();
     const tableActions = [
         table.getByRole("button", { name: "接受邀请", exact: true }),
@@ -413,7 +425,8 @@ test("mark all checks the original unread rows even when the write returns HTTP 
     });
     await page.route("**/api/v1/notifications/read-all", (route) => {
         expect(route.request().postDataJSON()).toEqual({ through: row.id });
-        if (++writes === 2) row.readAt = stamp; // another tab completed the write
+        // Another tab completes the same write between the retry and its response.
+        if (++writes === 2) row.readAt = stamp;
         return route.fulfill({ json: { updated: 0 } });
     });
     await page.goto("/notifications");
@@ -864,3 +877,80 @@ for (const count of [4, 5, 25, 26, 100]) {
         await expect(alerts).toHaveCount(0);
     });
 }
+
+test("notification detail and reply retry a temporary outage without marking read or retrying access denial", async ({
+    page,
+}) => {
+    await shellFixture(page, []);
+    // The explicit retry owns the next read. A simulated delivery would refetch the detail on its own.
+    await page.route("**/api/v1/notifications/stream", (route) =>
+        route.fulfill({ contentType: "text/event-stream", body: ": connected\n\n" }),
+    );
+    const row = {
+        id: randomUUID(),
+        kind: "AGENT_REPLY",
+        workspaceId: randomUUID(),
+        workspaceName: "Inbox",
+        sessionId: randomUUID(),
+        sessionTitle: "Thread",
+        turnId: randomUUID(),
+        preview: "Public summary",
+        occurredAt: stamp,
+        readAt: null,
+    };
+    await page.route("**/api/v1/notifications?*", (route) =>
+        route.fulfill({
+            json: { items: [row], page: 1, size: 25, total: 1, totalPages: 1, unreadCount: 1, readThrough: "marker" },
+        }),
+    );
+    let status = 503;
+    let reads = 0;
+    await page.route(`**/api/v1/notifications/${row.id}/read`, (route) => {
+        reads++;
+        return route.fulfill({ json: row });
+    });
+    await page.route(`**/api/v1/notifications/${row.id}`, (route) =>
+        route.fulfill({
+            status,
+            json: status === 200 ? { ...row, preview: "Fetched reply" } : { code: "error", message: "internal" },
+        }),
+    );
+    await page.goto(`/notifications?notificationId=${row.id}`);
+    const detail = page.getByRole("region", { name: "Notification details" });
+    const retry = { name: "Retry", exact: true };
+    await expect(detail.getByRole("alert")).toHaveText("Unable to load notifications.");
+    await detail.getByRole("button", retry).focus();
+    status = 200;
+    await page.keyboard.press("Enter");
+    await expect(detail).toContainText("Fetched reply");
+    const back = detail.getByRole("link", { name: "Back to notifications" });
+    await expect(back).toBeFocused();
+    await back.press("Enter");
+    status = 503;
+    const trigger = page.locator(".vq-message-trigger");
+    await trigger.press("Enter");
+    const popup = page.locator(".vq-top-popover");
+    await expect(popup.getByRole("alert")).toHaveText("Unable to load notifications.");
+    status = 200;
+    await popup.getByRole("button", retry).focus();
+    await page.keyboard.press("Enter");
+    await expect(popup).toContainText("Fetched reply");
+    await page.keyboard.press("Escape");
+    await expect(popup).toBeHidden();
+    status = 503;
+    await trigger.hover();
+    await expect(popup.getByRole("alert")).toHaveText("Unable to load notifications.");
+    status = 200;
+    await popup.getByRole("button", retry).click();
+    await expect(popup).toContainText("Fetched reply");
+    await expect(popup.locator(".vq-popover-scroll")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(popup).toBeHidden();
+    await expect(trigger).toBeFocused();
+    status = 403;
+    await trigger.press("Enter");
+    await expect(popup.getByRole("alert")).toContainText("no longer available");
+    await expect(popup).not.toContainText("Fetched reply");
+    await expect(popup.getByRole("button", retry)).toHaveCount(0);
+    expect(reads).toBe(0);
+});

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 
 for (const theme of ["light", "dark"]) {
     test(`status pages use shared typography in ${theme} mode`, async ({ page }) => {

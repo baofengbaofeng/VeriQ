@@ -5,7 +5,7 @@
  * Observe with the real installation state, constructing no permission or report responses.
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { installed } from "../support/install-console";
 
 test.beforeEach(async ({ page }) => installed(page));
@@ -19,6 +19,7 @@ test("sign-in page renders the standalone split layout", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/login");
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
+    await expect(page.getByLabel("Password")).toHaveAttribute("autocomplete", "current-password");
     await expect(page.getByRole("banner")).toHaveCount(0);
     const panel = page.getByRole("complementary");
     await expect(panel).toBeVisible();

@@ -8,7 +8,7 @@ import { resourcePageAt, resourcePages } from "../../../../apps/web/src/features
 import { chooseWorkspace, profileButton } from "./console-controls";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { test as baseTest, expect, type Locator, type Page } from "@playwright/test";
+import { test as baseTest, expect, type Locator, type Page } from "../../support/interactive-test";
 import { installTemporaryQueryCleanup } from "./temporary-query-cleanup";
 import { withCleanup } from "./case-profile-cleanup";
 import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";

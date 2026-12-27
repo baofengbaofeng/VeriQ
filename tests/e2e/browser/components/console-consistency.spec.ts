@@ -5,7 +5,7 @@ import { identityFixture } from "../support/control-session";
  */
 import { inspectGeometry } from "../polish/geometry";
 import { inspectMenus } from "../polish/drill-down";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { additionalResourceKinds, resourcePages } from "../../../../apps/web/src/features/resources/resource-routes";
 import { serveFormPages } from "../support/form-pages";
 import { expectTabContentGap } from "../support/console-controls";
@@ -195,6 +195,9 @@ for (const language of ["en", "zh"] as const) {
             });
             const zh = language === "zh";
             if (kind === "ASSERTION") {
+                await expect(
+                    scope.getByRole("textbox", { name: zh ? "预期依据" : "Expected source", exact: true }),
+                ).toHaveValue(zh ? "人工审核" : "Human review");
                 const labels = zh
                     ? ["断言 ID", "断言类型", "严重性", "超时 ms", "运算符", "预期值方式"]
                     : ["Assertion ID", "Assertion type", "Severity", "Timeout", "Operator", "Expected value mode"];
@@ -228,6 +231,13 @@ for (const language of ["en", "zh"] as const) {
                 await expect(confirm).toContainText("secondary");
                 await page.keyboard.press("Escape");
                 await expect(remove).toBeFocused();
+                await remove.press("Enter");
+                await confirm.getByRole("button", { name: zh ? "取消" : "Cancel", exact: true }).click();
+                await expect(remove).toBeFocused();
+                await remove.press("Enter");
+                await confirm.getByRole("button", { name: zh ? "移除" : "Remove", exact: true }).press("Enter");
+                await expect(confirm).toBeHidden();
+                await expect(remove).toHaveCount(0);
                 await expect(
                     scope.getByLabel(zh ? "应用构建 SHA" : "Build SHA", { exact: true }),
                 ).toHaveAccessibleDescription(/Git/);
@@ -269,7 +279,18 @@ for (const language of ["en", "zh"] as const) {
                 )
                 .toBe(true);
             expect(draftWrites).toBe(0);
-            await field.focus();
+            if (kind === "FLOW") {
+                await expect(field).toBeFocused();
+                await page.keyboard.press("Tab");
+                await expect(field).not.toBeFocused();
+                await page.keyboard.press("Shift+Tab");
+                await expect(field).toBeFocused();
+                // An unchanged, empty step ID remains invalid across focus changes.
+                await expect(field).toHaveAttribute("aria-invalid", "true");
+                await field.fill("open");
+                await expect(field).toHaveValue("open");
+                expect(draftWrites).toBe(0);
+            } else await field.focus();
             if (kind === "SUITE") await expect(field).toBeFocused();
             else await expect(field).not.toHaveAttribute("aria-invalid", "true");
             const choose = async (name: string, option: string) => {

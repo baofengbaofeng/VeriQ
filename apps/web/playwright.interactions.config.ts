@@ -8,7 +8,7 @@
  */
 import { defineConfig } from "@playwright/test";
 
-const webPort = Number(process.env.VERIQ_TEST_WEB_PORT ?? process.env.VERIQ_INTERACTIONS_PORT ?? "5173");
+const webPort = Number(process.env.VERIQ_TEST_WEB_PORT ?? "5173");
 const origin = "http://127.0.0.1:" + webPort;
 export default defineConfig({
     testDir: "../../tests/e2e/browser/components",
@@ -19,7 +19,9 @@ export default defineConfig({
     reporter: [["list"], ["junit", { outputFile: "test-results/components/junit.xml" }]],
     use: {
         baseURL: origin,
-        launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM },
+        ...(process.env.VERIQ_TEST_CHROMIUM
+            ? { launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM } }
+            : {}),
         channel: process.env.VERIQ_BROWSER_CHANNEL,
         viewport: { width: 1280, height: 800 },
         actionTimeout: 5_000,

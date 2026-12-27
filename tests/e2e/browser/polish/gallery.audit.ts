@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { strToU8, zipSync } from "fflate";
 import { inspect } from "./inspect";
 
@@ -117,13 +117,16 @@ test("select keeps its insets, keyboard selection and focus", async ({ page }) =
 });
 
 test("the scanner distinguishes regressions from intentional scroll areas and compact controls", async ({ page }) => {
-    await page.setContent(`
-    <style>main,.table-scroll{width:420px}.table-scroll{overflow:auto} table{width:800px}th{width:90px} td,th,button{font-size:12px}</style>
+    await page.setContent(
+        `
+    <style>main,.table-scroll{width:420px}.table-scroll{overflow:auto}` +
+            ` table{width:800px}th{width:90px} td,th,button{font-size:12px}</style>
     <main><div class="table-scroll"><table data-vq-table>
       <thead><tr><th class="vq-table-row-number">#</th><th>Name</th></tr></thead>
       <tbody><tr><td>1</td><td><time datetime="2026-12-22T00:00:00Z">12/22/26</time></td></tr></tbody>
     </table></div><button class="vq-btn" data-vq-icon-only aria-label="Close">×</button>
-    <div class="vq-preview-body"><span role="status">Loading…</span></div></main>`);
+    <div class="vq-preview-body"><span role="status">Loading…</span></div></main>`,
+    );
     const report = await inspect(page, false);
     expect(report.issues).toEqual(
         expect.arrayContaining([

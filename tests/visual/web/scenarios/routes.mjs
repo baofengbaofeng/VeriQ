@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import { routeName } from "../../scenarios.mjs";
+import { recoverWorkspace, retryResource, selectWorkspace } from "./recovery.mjs";
 
 const origin = "http://127.0.0.1:5173";
 const guest = ["/setup", "/login", "/reset", "/reset/confirm"];
@@ -38,6 +39,8 @@ const runtime = {
 };
 const paged = (items = []) => ({ items, page: 1, size: 10, total: items.length, totalPages: +!!items.length });
 const base = `/workspaces/${workspace.id}`;
+const resource = `${base}/resources/${runtime.id}`;
+const resourceEndpoint = `/api/v1${resource}`;
 const data = {
     [`${base}/quality/dashboard`]: {
         days: 30,
@@ -78,6 +81,7 @@ function controlResponse(path, current) {
     }
     if (path === "/setup") return { json: { initialized: current !== "/setup" } };
     if (path === "/account/preferences") return { json: { timeZone: "UTC", sorts: {} } };
+    if (path === "/admin/config") return { json: { ...paged(), rights: [] } };
     if (path === "/notifications") return { json: data[path] };
     if (path === `${base}/service-accounts`) return { json: paged() };
     if (path === "/workspaces") return { json: list(membership) };
@@ -119,6 +123,8 @@ async function serve(route, dist, state) {
     if (url.pathname.startsWith("/api/v1/")) {
         const path = url.pathname.slice(7);
         const error = (status, code) => route.fulfill({ status, json: { code, message: code } });
+        if (path === "/notifications/stream" && request.method() === "POST")
+            return route.fulfill({ contentType: "text/event-stream", body: "" });
         if (request.method() !== "GET") return error(405, "METHOD_NOT_ALLOWED");
         if (path === `${base}/devices` && url.searchParams.has("q")) {
             await state.loading.promise;
@@ -126,7 +132,13 @@ async function serve(route, dist, state) {
         }
         const response = controlResponse(path, state.route);
         if (response) return route.fulfill(response);
-        if (path === "/notifications/stream") return route.fulfill({ status: 204 });
+        if (path === resource) {
+            state.resourceReads++;
+            return route.fulfill({
+                status: 404,
+                json: { code: "NOT_FOUND", message: "Resource not found.", requestId: "visual-missing-resource" },
+            });
+        }
         if (path === `${base}/quality/dashboard`) return route.fulfill({ json: data[path] });
         const collection = path.startsWith(`${base}/`) ? path.slice(base.length) : path;
         if (
@@ -190,15 +202,16 @@ async function deviceJourney(page, profile, capture, state) {
         .waitFor();
     await capture(page, profile, "device-loading", "Hold filtered page response");
     state.loading.resolve();
-    await page.getByText("No matching devices").waitFor();
+    const table = page.getByRole("table", { name: "Registered devices", exact: true });
+    await table.getByRole("cell", { name: "No data", exact: true }).waitFor();
+    assert.equal(await search.inputValue(), "missing");
+    assert.equal(await table.getByRole("row").count(), 2);
+    assert.equal(await table.getByText(runtime.name, { exact: true }).count(), 0);
     await capture(page, profile, "device-empty", "Release empty filtered page");
 }
 
-export async function captureWeb({ playwright, root, repository, clock, profiles, environment, capture }) {
+export async function captureWeb({ playwright, root, options, clock, cases, environment, capture }) {
     const dist = resolve(root, "web/dist");
-    const pages = await readFile(resolve(repository, "tests/e2e/WEB-PAGES.md"), "utf8");
-    const routes = [...pages.matchAll(/^\| `(\/[^\x60]*)`/gm)].map((m) => m[1]);
-    assert(routes.includes("/runtimes") && routes.includes("/login"));
     // Use identical software rendering settings when comparing two independent captures.
     if (process.env.VERIQ_VISUAL_SOFTWARE === "1") {
         environment.chromiumArgs = [
@@ -210,16 +223,11 @@ export async function captureWeb({ playwright, root, repository, clock, profiles
             "--force-color-profile=srgb",
         ];
     }
-    const browser = await playwright.chromium.launch({
-        args: environment.chromiumArgs,
-        executablePath: process.env.VERIQ_TEST_BROWSER || "/usr/bin/chromium",
-    });
+    const browser = await playwright.chromium.launch({ ...options, args: environment.chromiumArgs });
     environment.browser = browser.version();
     const errors = [];
-    const primary = ["/login", "/runtimes"];
-    const inventory = [...primary, ...routes.filter((route) => !primary.includes(route)), "/unregistered"];
     try {
-        for (const profile of profiles) {
+        for (const { profile, pages, interactive } of cases) {
             const { language, theme, width, height, scale } = profile;
             const page = await browser.newPage({
                 locale: language === "zh" ? "zh-CN" : "en-US",
@@ -230,7 +238,7 @@ export async function captureWeb({ playwright, root, repository, clock, profiles
                 reducedMotion: "reduce",
             });
             page.setDefaultTimeout(30000);
-            const state = { loading: Promise.withResolvers() };
+            const state = { loading: Promise.withResolvers(), resourceReads: 0 };
             await page.route("**/*", (route) => serve(route, dist, state));
             await page.clock.setFixedTime(new Date(clock));
             await page.addInitScript(({ language, theme }) => {
@@ -241,14 +249,43 @@ export async function captureWeb({ playwright, root, repository, clock, profiles
                 console.error("pageerror", state.route, error.message);
                 errors.push(state.route);
             });
-            for (const route of profile === profiles[0] ? inventory : primary) {
+            for (const route of pages) {
                 state.route = route;
-                const path = route.replace(/:\w+/, runtime.id);
+                // Missing-resource states must reach the resource lookup in an authorized workspace.
+                // A missing workspace would stop earlier at the directory and never exercise that lookup.
+                const detail = route.startsWith("/resources/") && route.includes(":");
+                const address = route.replace(/:\w+/, runtime.id);
+                const reads = state.resourceReads;
+                if (route === "/resources/datasets/:datasetId") {
+                    await page.goto(origin + address, { waitUntil: "networkidle" });
+                    await page
+                        .getByRole("main")
+                        .getByRole("alert")
+                        .filter({ hasText: "Invalid Workspace link." })
+                        .waitFor();
+                    await capture(page, profile, "dataset-invalid-workspace", "Open dataset link without workspaceId");
+                    await selectWorkspace(page, workspace);
+                    assert.equal(state.resourceReads, reads, "An invalid workspace must not read resource metadata");
+                }
+                const path = detail ? `${address}?workspaceId=${workspace.id}` : address;
                 await page.goto(origin + path, { waitUntil: "networkidle" });
                 await page.locator("#root > *").first().waitFor({ state: "attached" });
                 if (route === "/runtimes") await page.getByText(runtime.name, { exact: true }).waitFor();
                 // Home redirects to the profile. The source editor starts after the initial React commit.
                 if (route === "/") await page.getByRole("heading", { name: "Profile", exact: true }).waitFor();
+                if (detail) {
+                    await page
+                        .getByRole("heading", { name: /details$/i, level: 1 })
+                        .first()
+                        .waitFor();
+                    await page.getByRole("main").getByRole("alert").filter({ hasText: "NOT_FOUND" }).waitFor();
+                    assert.equal(
+                        state.resourceReads,
+                        reads + 1,
+                        "Read the absent resource in the authorized workspace",
+                    );
+                }
+                assert.equal(new URL(page.url()).pathname, route === "/" ? "/account" : path.split("?")[0]);
                 if (route === "/ai/generation-analysis")
                     await page.getByRole("textbox", { name: "Supplied nonsecret test data JSON" }).waitFor();
                 if (route === "/component-preview") {
@@ -257,9 +294,12 @@ export async function captureWeb({ playwright, root, repository, clock, profiles
                 } else {
                     await page.locator(".vq-spinner:visible").first().waitFor({ state: "hidden" });
                 }
-                const name = route.slice(1).replace(/:\w+/, "missing").replaceAll("/", "-") || "root";
-                await capture(page, profile, name, `Navigate ${route}`);
-                if (profile !== profiles[0]) continue;
+                await capture(page, profile, routeName(route), `Navigate ${route}`);
+                if (detail) {
+                    await retryResource(page, resourceEndpoint, language);
+                    assert.equal(state.resourceReads, reads + 2, "Retry only the missing resource");
+                }
+                if (!interactive) continue;
                 if (route === "/runtimes") await deviceJourney(page, profile, capture, state);
                 if (route === "/login") {
                     await page.keyboard.press("Tab");
@@ -269,6 +309,11 @@ export async function captureWeb({ playwright, root, repository, clock, profiles
                     await page.getByRole("menuitemradio", { name: "中文" }).waitFor();
                     await capture(page, profile, "language-menu", "Skip to main and open language menu");
                 }
+            }
+            if (width >= 1280 && scale === 1) {
+                state.route = "/resources/datasets/:datasetId";
+                const link = `${origin}/resources/datasets/${runtime.id}?workspaceId=${workspace.id}`;
+                await recoverWorkspace(page, language, link, `/api/v1${base}`, resourceEndpoint);
             }
             await page.close();
         }

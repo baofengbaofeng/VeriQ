@@ -270,7 +270,8 @@ try {
     await expect(first.locator(".vq-notification-table")).toBeVisible();
     await expect(first.locator(".vq-notification-empty [role=alert]")).toHaveCount(0);
     console.log(
-        "PASS built React current session, notifications and stream, audit receipt and table, workspace creation, immutable key, two-tab rename and stale revision refusal",
+        "PASS built React current session, notifications and stream, audit receipt and table, " +
+            "workspace creation, immutable key, two-tab rename and stale revision refusal",
     );
 } finally {
     await browser.close();

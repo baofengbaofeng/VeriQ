@@ -1205,8 +1205,16 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await page.getByRole("button", { name: "Save draft" }).click();
     await acknowledgeOperation(page, "The content has changed", "failed");
     await expect(page.getByRole("heading", { name: "The remote draft changed" }).locator("..")).toBeVisible();
+    const reloadRemote = page.getByRole("button", { name: "Reload remote draft" });
+    await reloadRemote.press("Enter");
+    const reloadConfirmation = page.getByRole("dialog", { name: "Reload remote draft" });
+    await expect(reloadConfirmation).toContainText("Replace local content with the remote draft");
+    await page.keyboard.press("Escape");
+    await expect(reloadConfirmation).toHaveCount(0);
+    await expect(reloadRemote).toBeFocused();
     await expect(saveElement.getByRole("cell", { name: "local", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Keep local content with remote revision" }).click();
+    await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Save draft" }).click();
     await acknowledgeOperation(page, "Saved");
     const retained = await (await page.request.get(base + "/draft")).json();
@@ -1787,7 +1795,9 @@ async function publishWriterDataset(page: Page, scope: Awaited<ReturnType<typeof
     }
 }
 
-/** A failed receipt read must stop publication. Retrying starts a new compilation. */
+/**
+ * A failed receipt read must stop publication. Retrying starts a new compilation.
+ */
 test("dataset JSON actions report their results and keep compiler feedback in one dialog", async ({ page }) => {
     test.setTimeout(360_000);
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -1815,9 +1825,11 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     const apply = panel.getByRole("button", { name: "Apply JSON", exact: true });
     const save = panel.getByRole("button", { name: "Save draft", exact: true });
     const publish = panel.getByRole("button", { name: "Publish version", exact: true });
-    await replaceEditorJson(page, "{");
+    await replaceEditorJson(page, '{"draft_marker":}');
     await apply.click();
-    await acknowledgeOperation(page, /JSON|property name/, "failed");
+    await expect(page.getByRole("dialog")).not.toContainText("draft_marker");
+    await acknowledgeOperation(page, "Enter a valid JSON object", "failed");
+    await expect(panel.locator(".view-lines")).toContainText("draft_marker");
     await discard.click();
     await acknowledgeOperation(page, "JSON changes discarded");
     await expect(discard).toBeFocused();

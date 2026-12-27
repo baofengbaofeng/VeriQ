@@ -1,6 +1,6 @@
 import { currentSession } from "../support/control-session";
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
 
@@ -68,11 +68,14 @@ test("workspace audit reads only its workspace's persisted operations", async ({
     const filter = page.getByRole("dialog", { name: "Filter audit records" });
     await expect(filter.getByRole("combobox", { name: "Select Workspace" })).toBeDisabled();
     await filter.getByRole("combobox", { name: "Source", exact: true }).click();
+    await expect(filter.getByRole("option")).toHaveText(["Business operation", "Browser interface"]);
     await filter.getByRole("option", { name: "Business operation", exact: true }).click();
-    await filter.getByRole("option", { name: "Web session", exact: true }).click();
+    await filter.getByRole("option", { name: "Browser interface", exact: true }).click();
     await filter.getByRole("combobox", { name: "Outcome", exact: true }).click();
     await filter.getByRole("option", { name: "Succeeded", exact: true }).click();
     await filter.getByRole("option", { name: "Denied", exact: true }).click();
+    await filter.getByRole("option", { name: "Delivery pending", exact: true }).click();
+    await filter.getByRole("option", { name: "Delivery unconfirmed", exact: true }).click();
     const applied = page.waitForResponse((response) => {
         const url = new URL(response.url());
         return url.pathname === `/api/v1/workspaces/${workspaceId}/audit` && url.searchParams.has("outcomes");
@@ -81,7 +84,7 @@ test("workspace audit reads only its workspace's persisted operations", async ({
     const response = await applied;
     expect(response.ok(), await response.text()).toBe(true);
     const params = new URL(response.url()).searchParams;
-    expect(params.get("sources")).toBe("domain,cookie");
-    expect(params.get("outcomes")).toBe("success,denied");
+    expect(params.get("sources")).toBe("domain,ui");
+    expect(params.get("outcomes")).toBe("success,denied,pending,unknown");
     await expect(filter).toBeHidden();
 });

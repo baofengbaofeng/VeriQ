@@ -3,7 +3,7 @@
  * checking that operation feedback, keyboard dismissal, and list presentation each carry correct semantics.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { editorScope } from "../support/editor-fixture";
 import { installed } from "../support/install-console";
 

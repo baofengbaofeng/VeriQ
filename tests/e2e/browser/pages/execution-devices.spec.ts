@@ -203,8 +203,16 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
             path: test.info().outputPath("runtime-managed.png"),
             fullPage: true,
         });
-        await row.getByRole("button", { name: "Device sharing", exact: true }).click();
-        await settings.getByRole("button", { name: "Revoke device" }).click();
+        for (const [title, save] of [
+            ["Device sharing", "Save sharing"],
+            ["Device trust", "Save trust"],
+            ["Workspace credential delivery", "Save credential delivery"],
+        ] as const) {
+            await row.getByRole("button", { name: title, exact: true }).click();
+            await expect(settings.getByRole("button", { name: save })).toBeDisabled();
+            await settings.getByRole("button", { name: "Close", exact: true }).press("Enter");
+        }
+        await row.getByRole("button", { name: "Revoke device" }).click();
         await page
             .getByRole("dialog", { name: "Revoke device" })
             .getByRole("button", { name: "Revoke device" })
@@ -364,6 +372,7 @@ test("browser mode uses the current revision and requires an available display t
     await expect(headless).toBeChecked();
     await expect(headless).toBeDisabled();
     await expect(windowed).toBeDisabled();
+    await expect(group).toBeFocused();
     const message = "Waiting for the device to switch to headless mode";
     const progress = group.getByRole("status", { name: message });
     await expect(progress).toBeVisible();

@@ -5,7 +5,9 @@ import { workspaceResponse } from "./control-session";
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 
-/** Measure the rendered gap so extra spacing inside a panel cannot hide behind its outer box. */
+/**
+ * Measure the rendered gap so extra spacing inside a panel cannot hide behind its outer box.
+ */
 export async function expectTabContentGap(tabs: Locator, content: Locator) {
     await expect(content).toBeVisible();
     const [row, body] = await Promise.all([tabs.boundingBox(), content.boundingBox()]);
@@ -106,7 +108,9 @@ export async function chooseLanguage(page: Page, language: "en" | "zh") {
     await page.getByRole("menuitemradio", { name: language === "zh" ? "中文" : "English", exact: true }).press("Enter");
 }
 
-/** Preview, generation and result actions reserve the widest translated label plus standard button padding. */
+/**
+ * Preview, generation and result actions reserve the widest translated label plus standard button padding.
+ */
 export async function expectAiActionSize(action: Locator) {
     await expect(action).toBeVisible();
     await expect(action).toHaveCSS("padding-inline", "12px");

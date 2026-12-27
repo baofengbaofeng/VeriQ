@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { consoleFixture, user } from "../support/mock-console";
 
 const challenge = "a".repeat(43);

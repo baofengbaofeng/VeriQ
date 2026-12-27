@@ -41,7 +41,7 @@ test("long resource keys stay in the table and leave the details action reachabl
     await page.setViewportSize({ width: 1280, height: 900 });
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `resource-long-value-${randomUUID()}`);
-    const key = `DATASET_${"LONG_KEY_".repeat(14)}END`;
+    const key = `DATASET_${"W".repeat(126)}END`;
     const name = `Dataset ${"long name ".repeat(12)}end`;
     const created = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
         headers,
@@ -71,6 +71,13 @@ test("long resource keys stay in the table and leave the details action reachabl
     expect(await region.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
     await expect(value).toHaveText(key);
+    const fullKey = value.getByRole("button", { name: key, exact: true });
+    await fullKey.press("Enter");
+    const fullValue = page.getByRole("dialog", { name: "Key", exact: true });
+    await expect(fullValue).toContainText(key);
+    await page.keyboard.press("Escape");
+    await expect(fullValue).toHaveCount(0);
+    await expect(fullKey).toBeFocused();
     const details = table.getByRole("link", { name: `Manage ${name} (${key})`, exact: true });
     await details.click();
     await expect(page.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();

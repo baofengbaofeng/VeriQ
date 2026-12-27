@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/interactive-test";
 import { consoleFixture } from "../support/mock-console";
 import { inspect } from "./inspect";
 import { guestPages, publicPages } from "./workspace";

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/interactive-test";
 import { expectedPaths, isReportSubscription, profiles, summarize, publicPages, routes } from "./workspace";
 
 test("a missing drill-down or an HTTP failure cannot pass the workspace sweep", () => {

@@ -1,5 +1,5 @@
 import { installation } from "../support/control-session";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { acknowledgeOperation } from "../support/editor-fixture";
 
 test("setup cannot replace the administrator after installation", async ({ page }) => {
@@ -10,6 +10,8 @@ test("setup cannot replace the administrator after installation", async ({ page 
     });
     await page.goto("/setup");
     await expect(page.getByRole("heading", { name: "Set up VeriQ" })).toBeVisible();
+    await expect(page.getByLabel("Installation secret")).toHaveAttribute("autocomplete", "off");
+    await expect(page.getByLabel("Password")).toHaveAttribute("autocomplete", "new-password");
     await page.getByLabel("Installation secret").fill("browser-operator-secret");
     await page.getByLabel("Administrator email").fill("replacement@example.test");
     await page.getByLabel("Display name").fill("Replacement admin");

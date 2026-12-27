@@ -26,6 +26,7 @@ interface EditorProbe {
     baselineModels: number;
     models: () => number;
     rerender: () => void;
+    updateValue: (next: string) => void;
     replace: () => void;
     unmount: () => void;
     remount: () => void;
@@ -316,6 +317,10 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
                 turn++;
                 render();
             },
+            updateValue: (next) => {
+                value = next;
+                render();
+            },
             replace: () => {
                 value = "latest controlled replacement";
                 label = "Recreated source";
@@ -362,6 +367,17 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
         probe.editor.pushUndoStop();
         return probe.editor.getSelection()?.toString();
     });
+    for (const theme of ["dark", "light"]) {
+        await page.evaluate((mode) => {
+            document.documentElement.dataset.theme = mode;
+        }, theme);
+        const editor = page.getByTestId("component-editor-host").locator(".monaco-editor");
+        await expect(editor).toHaveClass(theme === "dark" ? /\bvs-dark\b/ : /\bvs(?:\s|$)/);
+        await expect(input).toBeFocused();
+        expect(await page.evaluate(() => window.resourceEditor.editor.getModel() === window.resourceEditor.model)).toBe(
+            true,
+        );
+    }
     await page.evaluate(() => window.resourceEditor.rerender());
     expect(
         await page.evaluate(() => {
@@ -383,6 +399,18 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
         });
     await input.press(undo);
     await expect.poll(() => page.evaluate(() => window.resourceEditor.model.getValue())).toBe("alpha beta");
+    expect(
+        await page.evaluate(() => {
+            const probe = window.resourceEditor;
+            const before = probe.events.length;
+            probe.updateValue("incoming source");
+            return {
+                sameModel: probe.editor.getModel() === probe.model,
+                value: probe.model.getValue(),
+                edits: probe.events.length - before,
+            };
+        }),
+    ).toEqual({ sameModel: true, value: "incoming source", edits: 0 });
     expect(
         await page.evaluate(() => {
             const probe = window.resourceEditor;

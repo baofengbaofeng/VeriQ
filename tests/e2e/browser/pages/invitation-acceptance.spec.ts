@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 
 test("direct entry without an invitation token cannot offer acceptance", async ({ page }) => {
     await page.goto("/invitations/accept");

@@ -3,7 +3,7 @@
  * and focus, without calling a model or replacing the application's network responses.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { editorScope } from "../support/editor-fixture";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";

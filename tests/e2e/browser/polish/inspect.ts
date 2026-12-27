@@ -1,12 +1,67 @@
 import { inspectFieldFrames, inspectGeometry } from "./geometry.ts";
-import type { Page } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 const axePath = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 
+type TableLabel = { field: "device" | "workspace" | "employee" | "email" | "notice" | "roleRefDigest"; text: string };
+
+// A demo name can include a random UUID. Only accept an exact source label from the corresponding
+// response. Never exempt a bare UUID or a label containing the row's own referenced identifiers.
+export async function tableLabels(response: Response, environmentWorkspace?: string): Promise<TableLabel[]> {
+    const path = new URL(response.url()).pathname;
+    if (!response.ok() || response.request().method() !== "GET") return [];
+    const draft = path.match(/^\/api\/v1\/workspaces\/([\da-f-]{36})\/resources\/([\da-f-]{36})\/draft$/i);
+    if (draft) {
+        if (draft[1] !== environmentWorkspace) return [];
+    } else if (
+        !/^\/api\/v1\/(?:workspaces\/[\da-f-]+\/(?:devices|audit)|admin\/(?:audit|users)|notifications)$/i.test(path)
+    )
+        return [];
+    const data = await response.json();
+    if (draft && (data?.resourceId !== draft[2] || data.content?.kind !== "ENVIRONMENT")) return [];
+    const items = draft ? data.content.document?.roles : data.items;
+    if (!Array.isArray(items)) return [];
+    const labels: TableLabel[] = [];
+    const bareUuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+    for (const row of items) {
+        if (!row || typeof row !== "object") continue;
+        const ids = Object.entries(row)
+            .filter(([key]) => /^(?:id|\w+Ids?)$/.test(key))
+            .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+            .map((value) => String(value).toLowerCase());
+        if (draft) ids.push(draft[1].toLowerCase(), draft[2].toLowerCase());
+        function add(field: TableLabel["field"], text: unknown) {
+            if (typeof text !== "string" || bareUuid.test(text.trim())) return;
+            const matches = text.match(/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}/gi);
+            if (!matches || matches.some((id) => ids.includes(id.toLowerCase()))) return;
+            // Keep the reference name out of measurement arguments and diagnostics. Bind the
+            // comparison to this workspace, environment and role even after sorting or paging.
+            if (field === "roleRefDigest") {
+                const key = JSON.stringify([environmentWorkspace, data.resourceId, row.roleKey, text]);
+                labels.push({ field, text: createHash("sha256").update(key).digest("hex") });
+            } else labels.push({ field, text });
+        }
+        if (draft && typeof row.roleKey === "string" && row.roleKey.trim()) add("roleRefDigest", row.secretRef);
+        if (path.endsWith("/devices")) add("device", row.name);
+        if (path.endsWith("/audit")) add("workspace", row.workspaceName);
+        if (path.endsWith("/users")) {
+            add("employee", row.displayName);
+            add("email", row.email);
+        }
+        if (path.endsWith("/notifications") && row.planName && row.workspaceName) {
+            if (bareUuid.test(row.planName.trim()) || bareUuid.test(row.workspaceName.trim())) continue;
+            add("notice", `【${row.workspaceName}】${row.planName}`);
+            add("notice", `[${row.workspaceName}] ${row.planName}`);
+        }
+    }
+    return labels;
+}
+
 // Return measurements, never HTML, labels, IDs, query strings or field values from a real account.
-export async function inspect(page: Page, accessibility = true) {
-    const result = await page.evaluate(() => {
+export async function inspect(page: Page, accessibility = true, labels: TableLabel[] = []) {
+    const result = await page.evaluate(async (sources) => {
         const issues = new Set<string>();
         const visible = (el: HTMLElement) =>
             el.offsetWidth > 0 && el.offsetHeight > 0 && getComputedStyle(el).visibility === "visible";
@@ -115,8 +170,56 @@ export async function inspect(page: Page, accessibility = true) {
         for (const el of all(".vq-preview-body [role=status], .vq-spinner")) {
             if (/^(loading|正在加载|加载中)[.… ]*$/i.test(el.innerText.trim())) check(el, "loading-text");
         }
+        const uuid = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}/i;
+        async function originalLabel(el: HTMLElement) {
+            if (
+                !(el instanceof HTMLTableCellElement) ||
+                el.matches("[data-vq-identifier]") ||
+                el.querySelector("[data-vq-identifier]")
+            )
+                return false;
+            const text = el.innerText;
+            const matches = (field: TableLabel["field"], value = text) =>
+                sources.some((label) => label.field === field && label.text === value);
+            const table = el.closest("table");
+            if (
+                el.cellIndex === 3 &&
+                table?.matches('[aria-label="业务角色身份"],[aria-label="Business role identities"]')
+            ) {
+                const heading = table.tHead?.rows[0]?.cells[3]?.innerText;
+                const role = el.closest("tr")?.cells[1]?.innerText;
+                const resource = location.pathname.match(/^\/resources\/environments\/([\da-f-]{36})$/i)?.[1];
+                const workspaces = new URLSearchParams(location.search).getAll("workspaceId");
+                if (
+                    !resource ||
+                    workspaces.length !== 1 ||
+                    !role ||
+                    (heading !== "凭证引用" && heading !== "Secret reference")
+                )
+                    return false;
+                const key = JSON.stringify([workspaces[0], resource, role, text]);
+                const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+                return matches(
+                    "roleRefDigest",
+                    Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join(""),
+                );
+            }
+            if (el.cellIndex === 1 && el.closest(".vq-runtime-devices-table")) return matches("device");
+            if (el.cellIndex === 1 && el.closest(".vq-operation-audit-table")) return matches("workspace");
+            if (el.closest(".vq-admin-user-table")) {
+                if (el.querySelector(".vq-admin-user-email")) return matches("email");
+                const name = el.querySelector<HTMLElement>(".vq-admin-user-name")?.innerText;
+                if (name && text.endsWith(name) && !uuid.test(text.slice(0, -name.length)))
+                    return matches("employee", name);
+            }
+            if (el.matches(".vq-notification-table td.vq-table-summary")) {
+                const prefix = text.replace(/(?:（[^（）]*）| \([^()]*\))$/, "");
+                return !uuid.test(text.slice(prefix.length)) && matches("notice", prefix);
+            }
+            return false;
+        }
         for (const el of all("main table[data-vq-table] td, [role=option]")) {
-            if (/\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/i.test(el.innerText)) check(el, "uuid-review");
+            if (uuid.test(el.innerText) && !(await originalLabel(el))) check(el, "uuid-review");
         }
         return {
             issues: Array.from(issues),
@@ -127,7 +230,7 @@ export async function inspect(page: Page, accessibility = true) {
             language: root.lang,
             theme: root.dataset.theme,
         };
-    });
+    }, labels);
     result.issues.push(...(await page.locator("html").evaluate(inspectFieldFrames)));
     result.issues.push(...(await page.evaluate(inspectGeometry)));
     const violations: string[] = [];

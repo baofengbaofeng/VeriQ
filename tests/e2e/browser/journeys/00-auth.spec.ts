@@ -2,10 +2,9 @@ import { loginSession, currentSession as browserSession } from "../support/contr
 // A default single worker first performs real installation on an empty database, then runs business cases
 // that prepare test accounts through the API.
 import { profileButton, signOut } from "../support/console-controls";
-import { test, expect, type APIResponse, type Locator, type Page, type Route } from "@playwright/test";
+import { test, expect, type APIResponse, type Locator, type Page, type Route } from "../../support/interactive-test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
 import { holdAuthResponse } from "../support/hold-auth-response";
 import { withCleanup } from "../support/case-profile-cleanup";
 import { restoreTestAdmin, type TestAdminRecovery } from "../support/restore-test-admin";
@@ -190,7 +189,12 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     };
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Set up VeriQ" })).toBeVisible();
-    await page.getByRole("textbox", { name: "Installation secret", exact: true }).fill("wrong-secret");
+    const installationSecret = page.getByRole("textbox", { name: "Installation secret", exact: true });
+    await page.getByRole("button", { name: "Create administrator" }).click();
+    await expect(installationSecret).toBeFocused();
+    await expect(installationSecret).toHaveAttribute("aria-invalid", "true");
+    await installationSecret.fill("wrong-secret");
+    await expect(installationSecret).not.toHaveAttribute("aria-invalid", "true");
     await page.getByRole("textbox", { name: "Administrator email", exact: true }).fill("browser-admin@example.com");
     await page.getByRole("textbox", { name: /^Display name/ }).fill("Browser Administrator");
     await page.getByLabel("Password").fill("Browser password 123!");
@@ -284,8 +288,16 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(memberEnabled).not.toBeChecked();
     await confirmUserChange(page, memberEnabled, "Enable user");
     await acknowledge("Operation succeeded", "User enabled");
-    await row.getByRole("button", { name: "Revoke sessions", exact: true }).click();
+    const revokeSessions = row.getByRole("button", { name: "Revoke sessions", exact: true });
+    await revokeSessions.click();
+    const revokePrompt = page.getByRole("dialog", { name: "Revoke sessions", exact: true });
+    await expect(revokePrompt).toContainText("Browser User");
+    await revokePrompt.getByRole("button", { name: "Cancel" }).click();
+    await expect(revokeSessions).toBeFocused();
+    await revokeSessions.press("Enter");
+    await revokePrompt.getByRole("button", { name: "Revoke sessions", exact: true }).click();
     await acknowledge("Operation succeeded", "Sessions revoked");
+    await expect(revokeSessions).toBeFocused();
     await row.getByRole("button", { name: "Reset link", exact: true }).click();
     let link: string;
     try {

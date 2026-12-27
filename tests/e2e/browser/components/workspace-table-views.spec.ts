@@ -8,7 +8,135 @@ import { expect } from "@playwright/test";
 import { test, editorScope } from "../support/editor-fixture";
 import { chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
-import { consoleFixture } from "../support/mock-console";
+import { consoleFixture, membership, workspace } from "../support/mock-console";
+
+test("a failed refresh after a workspace rename can be retried without replaying the write", async ({ page }) => {
+    await consoleFixture(page);
+    let writes = 0;
+    const current = membership(workspace);
+    await page.route("**/api/v1/workspaces/" + workspace.id, async (route) => {
+        if (route.request().method() === "PATCH") {
+            writes++;
+            current.name = route.request().postDataJSON().name;
+            current.revision++;
+        }
+        await route.fulfill({ json: current });
+    });
+    await page.goto("/workspaces");
+    await page.getByRole("button", { name: "Rename Workspace", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Rename Workspace" });
+    await dialog.getByRole("textbox").fill("Workspace after save");
+    // HTTP failures stay with their own queries. Interrupt the cache refresh itself once, after the write.
+    await page.evaluate(async (id) => {
+        const path = performance
+            .getEntriesByType("resource")
+            .find((entry) => entry.name.includes("/@tanstack_react-query.js"))?.name;
+        if (!path) throw new Error("Missing browser query module");
+        const { QueryClient } = await import(/* @vite-ignore */ path);
+        const original = QueryClient.prototype.invalidateQueries;
+        QueryClient.prototype.invalidateQueries = function (filters: { queryKey?: string[] }, ...rest: unknown[]) {
+            if (!filters?.queryKey?.includes(id)) return original.call(this, filters, ...rest);
+            QueryClient.prototype.invalidateQueries = original;
+            return Promise.reject(new Error("Interrupted cache refresh"));
+        };
+    }, workspace.id);
+    await dialog.getByRole("button", { name: "Rename Workspace" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Workspace changes saved");
+    await page.getByRole("button", { name: "Refresh workspace details" }).click();
+    await expect(page.getByRole("heading", { name: current.name })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Copy Workspace ID" })).toBeFocused();
+    expect(writes).toBe(1);
+});
+
+test("blank workspace names keep focus in both dialogs without starting a write", async ({ page }) => {
+    await consoleFixture(page);
+    const writes: string[] = [];
+    page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (/^\/api\/v1\/workspaces(?:\/[\da-f-]+)?$/u.test(path) && ["POST", "PATCH"].includes(request.method()))
+            writes.push(request.method());
+    });
+    await page.goto("/workspaces");
+    for (const action of ["Add workspace", "Rename Workspace"]) {
+        const trigger = page.getByRole("button", { name: action, exact: true });
+        await trigger.click();
+        const dialog = page.getByRole("dialog", { name: action, exact: true });
+        if (action === "Add workspace") await dialog.getByRole("textbox", { name: "Key" }).fill("test_workspace");
+        const name = dialog.getByRole("textbox", { name: "Name", exact: true });
+        await name.fill("  　");
+        await name.press("Enter");
+        await expect(name).toHaveAttribute("aria-invalid", "true");
+        await expect(name).toBeFocused();
+        await name.fill("Team A");
+        await expect(name).not.toHaveAttribute("aria-invalid", "true");
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect(trigger).toBeFocused();
+    }
+    expect(writes).toEqual([]);
+});
+
+test("new invitations always start as Viewer and retries preserve the current role", async ({ page }) => {
+    await consoleFixture(page);
+    await page.route("**/invitations", (route) => route.fulfill({ status: 503, json: { message: "Unavailable" } }));
+    await page.goto("/workspaces?tab=members");
+    await page.getByRole("tab", { name: "Invitations" }).click();
+    const invite = page.getByRole("button", { name: "Invite a member" });
+    const role = page.getByRole("combobox", { name: "Role", exact: true });
+    await invite.click();
+    await role.click();
+    await page.getByRole("option", { name: "Administrator" }).click();
+    await page.getByRole("textbox", { name: "Email", exact: true }).fill("reviewer@example.test");
+    await page.getByRole("button", { name: "Create invitation" }).click();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(role).toContainText("Administrator");
+    await page.keyboard.press("Escape");
+    await invite.click();
+    await expect(role).toContainText("Viewer");
+});
+
+test("retrying either directory restores focus to the original search", async ({ page }) => {
+    await consoleFixture(page);
+    await page.goto("/workspaces?tab=members");
+    for (const [endpoint, name, label] of [
+        ["admin/users", "members", "Search users"],
+        ["invitations", "invitations", "Search email"],
+    ] as const) {
+        if (name === "invitations") await page.getByRole("tab", { name: "Invitations" }).click();
+        const search = page.getByRole("searchbox", { name: label });
+        await page.route(
+            (url) => url.pathname.endsWith("/" + endpoint) && url.searchParams.get("q") === "review",
+            (route) => route.fulfill({ status: 503, json: { message: "Unavailable" } }),
+            { times: 1 },
+        );
+        await search.fill("review");
+        await page.getByRole("button", { name: "Retry " + name }).click();
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue("review");
+    }
+});
+
+test("retrying a workspace directory or file query returns focus to the surviving field", async ({ page }) => {
+    await consoleFixture(page);
+    const interrupted = (path: string) =>
+        page.route(
+            (url) => url.pathname.startsWith("/api/v1/") && url.pathname.endsWith("/" + path),
+            (route) => route.fulfill({ status: 503, json: { message: "Unavailable" } }),
+            { times: 1 },
+        );
+    await interrupted("workspaces");
+    await page.goto("/workspaces?tab=attachments");
+    await page.getByRole("button", { name: "Retry Workspaces" }).click();
+    await expect(page.getByRole("combobox", { name: /^Workspace:/ })).toBeFocused();
+    const search = page.getByRole("searchbox", { name: "Search filenames" });
+    await expect(search).toBeVisible();
+    await interrupted("attachment-library");
+    await search.fill("review");
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("review");
+});
 
 test("member and invitation role filters show the selected count", async ({ page }) => {
     await consoleFixture(page, "en", "OWNER");

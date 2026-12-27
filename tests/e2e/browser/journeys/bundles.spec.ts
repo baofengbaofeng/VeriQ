@@ -1,5 +1,5 @@
 import { installed } from "../support/install-console";
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/interactive-test";
 
 test("MVP exposes connected runtime only", async ({ page }) => {
     await installed(page);

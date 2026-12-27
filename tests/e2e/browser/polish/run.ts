@@ -1,5 +1,7 @@
 import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { auditWorkspace, profiles, summarize, type Sample } from "./workspace.ts";
 
 // An interactive login or an existing private test session belongs to this local browser only.
@@ -15,7 +17,9 @@ const workspace = process.env.VERIQ_POLISH_WORKSPACE;
 if (!workspace || !/^[-a-f0-9]{36}$/i.test(workspace))
     throw Error("Set VERIQ_POLISH_WORKSPACE to the demo workspace UUID");
 const start = new URL("/reports?workspaceId=" + workspace, base).href;
-const folder = new URL("../../../../apps/web/test-results/polish/workspace/", import.meta.url);
+const folder = process.env.VERIQ_POLISH_OUTPUT
+    ? pathToFileURL(process.env.VERIQ_POLISH_OUTPUT + sep)
+    : new URL("../../../../apps/web/test-results/polish/workspace/", import.meta.url);
 mkdirSync(folder, { recursive: true });
 const state = process.env.VERIQ_POLISH_STATE;
 const browser = await chromium.launch({ headless: !!state, executablePath: process.env.VERIQ_TEST_CHROMIUM });

@@ -3,7 +3,7 @@
  * session revocation, and the exact target of same-workspace reports.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 
 test("desktop inbox scopes writes, reports and polling to the current form", async ({ page }) => {
     const workspace = randomUUID();

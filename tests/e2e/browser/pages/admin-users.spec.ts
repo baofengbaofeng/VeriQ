@@ -3,10 +3,11 @@
  * text boundaries and available list width, covering the normal page entry.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test as browserTest, type Locator, type Page } from "@playwright/test";
+import { expect, test as browserTest, type Locator, type Page } from "../../support/interactive-test";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
+import { tableDownload } from "../support/table-download";
 
 const test = browserTest.extend<{ workspaceId: string }>({
     workspaceId: [
@@ -72,6 +73,53 @@ test("empty system users table centers its filtered result", async ({ page }) =>
     await search.fill(`no-user-${randomUUID()}`);
     await search.press("Enter");
     await expectEmptyTable(page.getByRole("cell", { name: "No data", exact: true }));
+});
+
+test("employee exports bind the downloaded rows to the selected directory", async ({ page, workspaceId }) => {
+    const email = "browser-admin@example.com";
+    const scopes: string[] = [];
+    for (const members of [false, true]) {
+        if (members) await openEmptyWorkspace(page, "/workspaces?tab=members", workspaceId);
+        else await page.goto("/admin/users");
+        const search = members
+            ? page.getByPlaceholder("Search users")
+            : page.getByLabel("Search email or display name");
+        const table = page.locator(".vq-data-table").filter({ has: search });
+        const read = (download: boolean) =>
+            page.waitForResponse((response) => {
+                const { pathname, searchParams } = new URL(response.url());
+                return (
+                    pathname === "/api/v1/admin/users" &&
+                    searchParams.get("q") === email &&
+                    searchParams.get("export") === (download ? "true" : null)
+                );
+            });
+        const listed = read(false);
+        await search.fill(email);
+        if (!members) await search.press("Enter");
+        const view = await (await listed).json();
+        expect(view.total).toBe(1);
+        expect(view.exportPageDigests).toBeUndefined();
+        await expect(table.getByRole("row").filter({ hasText: email })).toHaveCount(1);
+        const result = read(true);
+        const pending = page.waitForEvent("download");
+        await table.getByRole("button", { name: "Download", exact: true }).click();
+        const response = await result;
+        expect(response.status()).toBe(200);
+        expect(new URL(response.url()).searchParams.get("workspaceId")).toBe(members ? workspaceId : null);
+        const batch = await response.json();
+        expect(batch).toMatchObject({ page: 1, size: 100, total: 1, totalPages: 1 });
+        expect(batch.exportPageDigests).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+        expect(batch.exportScope).toMatch(/^[0-9a-f]{64}$/);
+        scopes.push(batch.exportScope);
+        const file = await pending;
+        const rows = await tableDownload(page, file);
+        expect(rows).toHaveLength(2);
+        expect(rows[1][1]).toBe(email);
+        if (members) expect(rows[1][0]).toBe(view.items[0].id);
+        await file.delete();
+    }
+    expect(scopes[0]).not.toBe(scopes[1]);
 });
 
 test("create users with the selected platform role and reset the default on reopen", async ({ page, workspaceId }) => {

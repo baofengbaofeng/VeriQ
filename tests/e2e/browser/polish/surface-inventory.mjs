@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = new URL("../../../../", import.meta.url);
@@ -42,8 +43,10 @@ function branches(source, node) {
     return lines.reverse();
 }
 
-const formTag =
-    /^(?:input|select|textarea|option|fieldset)$|(?:Field|Fields|Input|Select|SelectItem|Combobox|Picker|Checkbox|Radio|Switch|VersionSelection|JsonValueControl)$/;
+const formTag = new RegExp(
+    "^(?:input|select|textarea|option|fieldset)$|(?:Field|Fields|Input|Select" +
+        "|SelectItem|Combobox|Picker|Checkbox|Radio|Switch|VersionSelection|JsonValueControl)$",
+);
 
 // Count each JSX invocation independently, including shared implementations. A visited route
 // or another instance of the same component is not evidence for a specific call site.
@@ -104,6 +107,35 @@ export function inventory(mode = "dialogs") {
     return sites;
 }
 
+// Reports may contain sensitive browser state. Read only our in-memory JSON
+// attachments, never follow file paths or print test output from the reporter.
+export function evidenceRows(report) {
+    if (Array.isArray(report.rows)) return report.rows;
+    if (!Array.isArray(report.suites)) throw Error("Expected a workspace sample or Playwright JSON report");
+    const rows = [];
+    function visit(suite) {
+        for (const spec of suite.specs ?? []) {
+            for (const test of spec.tests) {
+                const result = test.results.at(-1);
+                if (test.expectedStatus !== "passed" || result?.status !== "passed") continue;
+                for (const file of result.attachments ?? []) {
+                    if (file.name !== "veriq-dialog-actions" || !file.body || file.contentType !== "application/json")
+                        continue;
+                    const actions = JSON.parse(Buffer.from(file.body, "base64").toString("utf8"));
+                    for (const { action, origins } of actions) {
+                        if (action !== "click" && action !== "keydown") continue;
+                        if (!Array.isArray(origins) || !origins.every((item) => typeof item === "string")) continue;
+                        rows.push({ state: "measured", action, testId: spec.id, result: { origins } });
+                    }
+                }
+            }
+        }
+        for (const child of suite.suites ?? []) visit(child);
+    }
+    visit(report);
+    return rows;
+}
+
 export function coverage(sites, rows) {
     // Vite Fast Refresh adds a preamble in development. Only normalize when the
     // shared content AND its portal have the same offset as a verified dev build.
@@ -111,12 +143,17 @@ export function coverage(sites, rows) {
     const anchor = sites.find(({ site, tag }) => tag === "Dialog.Content" && site.startsWith(surface));
     const line = Number(anchor?.site.slice(surface.length));
     const seen = new Set();
+    const actions = new Map();
     for (const row of rows) {
         if (row.state !== "measured") continue;
         const origins = row.result?.origins ?? [];
         const injected = origins.includes(surface + (line + 19)) && origins.includes(surface + (line - 2 + 19));
         for (const location of origins) {
-            seen.add(injected ? location.replace(/:(\d+)$/, (_, n) => ":" + (Number(n) - 19)) : location);
+            const site = injected ? location.replace(/:(\d+)$/, (_, n) => ":" + (Number(n) - 19)) : location;
+            seen.add(site);
+            if (!row.action || !row.testId) continue;
+            if (!actions.has(site)) actions.set(site, new Set());
+            actions.get(site).add(row.action + " " + row.testId);
         }
     }
     const missing = sites.filter(({ site }) => !seen.has(site));
@@ -124,15 +161,17 @@ export function coverage(sites, rows) {
         "# 弹窗和推窗入口核对",
         "",
         `共 ${sites.length} 处 JSX 调用，其中 ${missing.length} 处未观测。共用组件和调用方分别计数。`,
-        "已观测只表示界面出现过。不同角色、数据、主题和交互结果仍需分别核实。",
+        "已观测只表示界面出现过。动作记录列出通过用例里接收点击或按键的弹窗组件路径，可按用例 ID " +
+            "回查。嵌套组件共享事件路径，具体业务结果仍需核对用例断言。",
         "",
-        "| 源码位置 | 组件 | 浏览器记录 |",
-        "| --- | --- | --- |",
-        ...sites.map(
-            ({ site, tag }) => "| " + site + " | " + tag + " | " + (seen.has(site) ? "已观测" : "未观测") + " |",
-        ),
+        "| 源码位置 | 组件 | 浏览器记录 | 动作与用例 ID |",
+        "| --- | --- | --- | --- |",
+        ...sites.map(({ site, tag }) => {
+            const records = [...(actions.get(site) ?? [])].sort().join("<br>");
+            return `| ${site} | ${tag} | ${seen.has(site) ? "已观测" : "未观测"} | ${records} |`;
+        }),
     ];
-    return { missing, markdown: lines.join("\n") + "\n" };
+    return { missing, actions, markdown: lines.join("\n") + "\n" };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -148,9 +187,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             "",
             summary,
             "",
-            "按源码位置列出待核对的控件。条件行从外到内排列。先触发条件，再分别核对展开、编辑、取消或提交后的状态并关联用例。",
+            "按源码位置列出待核对的控件。条件行从外到内排列。先触发条件，再分别核对展开、编辑、取消或" +
+                "提交后的状态并关联用例。",
             "",
-            "此表不计通过率。静态扫描无法枚举接口返回的选项、权限组合、数据量或组件内部生成的所有状态。行号会随源码变化。",
+            "此表不计通过率。静态扫描无法枚举接口返回的选项、权限组合、数据量或组件内部生成的所有状态" +
+                "。行号会随源码变化。",
             "",
             "| 代码位置 | 控件 | 条件行 | 操作和验收证据 |",
             "| --- | --- | --- | --- |",
@@ -162,7 +203,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         console.log(summary);
         process.exit(0);
     }
-    const rows = process.argv.slice(2).flatMap((file) => JSON.parse(readFileSync(file, "utf8")).rows);
+    const files = process.argv.slice(2);
+    if (files[0] === "--workspace") {
+        const dir = process.env.VERIQ_POLISH_OUTPUT || "test-results/polish/workspace";
+        const samples = ["zh-light-1280", "en-dark-1440", "zh-dark-1920", "en-light-1280"];
+        files.splice(0, 1, ...samples.map((name) => join(dir, name + ".json")));
+    }
+    const rows = files.flatMap((file) => evidenceRows(JSON.parse(readFileSync(file, "utf8"))));
     const result = coverage(inventory(), rows);
     process.stdout.write(result.markdown);
     if (result.missing.length) process.exitCode = 1;

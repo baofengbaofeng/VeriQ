@@ -24,7 +24,9 @@ export async function installed(page: Pick<Page, "request">, baseURL?: string): 
     expect(created.status()).toBe(201);
 }
 
-/** Wait for the signed-in shell and verify the employee owning its cookies before writing test fixtures. */
+/**
+ * Wait for the signed-in shell and verify the employee owning its cookies before writing test fixtures.
+ */
 export async function signInAdministrator(page: Page) {
     const email = "browser-admin@example.com";
     await page.goto("/login");

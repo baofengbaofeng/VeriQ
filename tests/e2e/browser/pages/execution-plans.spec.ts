@@ -15,6 +15,67 @@ import { installed } from "../support/install-console";
 // artifacts do not retain short-lived tokens and their raw responses long-term.
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
+test("service metadata exports require download permission across plans and deployment", async ({ page }) => {
+    await installed(page);
+    const { workspaceId, headers } = await editorScope(page, "service-export-" + randomUUID());
+    const base = "/api/v1/workspaces/" + workspaceId;
+    const accounts = base + "/service-accounts";
+    const created = await page.request.post(accounts, { headers, data: { name: "Metadata fixture" } });
+    expect(created.status()).toBe(201);
+    const tokens = accounts + "/" + (await created.json()).id + "/tokens";
+    const issued = await page.request.post(tokens, { headers, data: { purpose: "RUNTIME_ENROLLMENT" } });
+    expect(issued.status()).toBe(201);
+    const policy = base + "/role-policy";
+    const initial = await (await page.request.get(policy)).json();
+    const save = async (permissions: string[]) => {
+        const { version } = await (await page.request.get(policy)).json();
+        const updated = await page.request.put(policy, {
+            headers,
+            data: { version, roles: { ...initial.roles, OWNER: permissions } },
+        });
+        expect(updated.status()).toBe(200);
+    };
+    const original: string[] = initial.roles.OWNER;
+    const restricted = original.filter((right) => right !== "download");
+    const panel = async (url: string, name: string) => {
+        await page.goto(url + "?workspaceId=" + workspaceId);
+        await page.getByRole("tab", { name, exact: true }).click();
+        const view = page.getByRole("tabpanel", { name, exact: true });
+        await expect(view.locator("tbody tr")).toHaveCount(1);
+        await expect(view.locator("tbody")).toContainText(/Metadata fixture|Runtime enrollment/);
+        return view.getByRole("button", { name: "Download", exact: true });
+    };
+    const downloads: string[] = [];
+    page.on("download", (file) => downloads.push(file.suggestedFilename()));
+    try {
+        await save(restricted);
+        await expect(await panel("/execution-plans", "Service accounts")).toBeDisabled();
+        await expect(await panel("/execution-plans", "Service tokens")).toBeDisabled();
+        await expect(await panel("/runtimes", "Deployment service accounts")).toBeDisabled();
+        await save(original);
+        const button = await panel("/execution-plans", "Service accounts");
+        await expect(button).toBeEnabled();
+        // An operation in another session can withdraw download while this tab still shows metadata.
+        await save(restricted);
+        await button.click();
+        await expect(page.getByText("Could not export all rows. Refresh the table and try again")).toBeVisible();
+        expect(downloads).toHaveLength(0);
+        await save(original);
+        const pending = page.waitForEvent("download");
+        await button.click();
+        const file = await pending;
+        try {
+            const sheet = await tableDownload(page, file);
+            expect(sheet).toHaveLength(2);
+            expect(sheet[1]).toContain("Metadata fixture");
+        } finally {
+            await file.delete();
+        }
+    } finally {
+        await save(original);
+    }
+});
+
 /**
  * A registration token that needs no published suite can be verified directly through a real issuance
  * request; before and after receipt confirmation, observe the operation instructions and restricted delivery
@@ -176,4 +237,137 @@ test("localizes plan policy options and preserves the draft choice", async ({ pa
     await expect.poll(async () => (await localizedSuite.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(56);
     await expect(page.getByText("套件版本", { exact: true })).toHaveCSS("white-space", "nowrap");
     await page.screenshot({ path: testInfo.outputPath("plan-zh.png") });
+});
+
+test("execution input files recover previews and discard local and library replacements on cancel", async ({
+    page,
+}) => {
+    const { consoleFixture, pageData, workspace } = await import("../support/mock-console");
+    await consoleFixture(page);
+    const root = `/api/v1/workspaces/${workspace.id}`;
+    const plan = { id: randomUUID(), name: "File review", revision: 3, overlapPolicy: "QUEUE", archived: false };
+    const original = { versionId: randomUUID(), name: "original.txt" };
+    const replacement = {
+        id: randomUUID(),
+        name: "library.txt",
+        source: "LIBRARY",
+        type: "text",
+        version: 2,
+        references: 0,
+        sizeBytes: 14,
+        uploader: "Owner",
+        createdAt: workspace.createdAt,
+    };
+    const local = { name: "local.txt", mimeType: "text/plain", buffer: Buffer.from("Unsaved local content") };
+    const plans = root + "/execution-plans";
+    const library = root + "/attachment-library";
+    const writes: string[] = [];
+    const reads: string[] = [];
+    let manifests = 0;
+    await page.route("**/api/v1/**", (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (request.method() !== "GET" && path.startsWith("/api/v1/workspaces/")) {
+            writes.push(request.method() + " " + path);
+            return route.abort();
+        }
+        if (path === plans) return route.fulfill({ json: pageData([plan]) });
+        if (path === plans + "/" + plan.id + "/step-files") {
+            manifests++;
+            return route.fulfill({
+                json: {
+                    revision: manifests === 1 ? plan.revision + 1 : plan.revision,
+                    files: { ["step-files/" + original.versionId]: original },
+                },
+            });
+        }
+        if (path === library) return route.fulfill({ json: pageData([replacement]) });
+        if (path === library + "/" + original.versionId + "/content") {
+            reads.push(original.versionId);
+            if (reads.length === 1) return route.fulfill({ status: 503 });
+            return route.fulfill({ contentType: "text/plain", body: "Original content" });
+        }
+        if (path === library + "/" + replacement.id + "/content") {
+            reads.push(replacement.id);
+            return route.fulfill({ contentType: "text/plain", body: "Library update" });
+        }
+        return route.fallback();
+    });
+
+    await page.goto("/execution-plans");
+    const trigger = page
+        .getByRole("row")
+        .filter({ hasText: plan.name })
+        .getByRole("button", { name: "Trigger", exact: true });
+    const files = page.getByRole("dialog", { name: "Execution input files", exact: true });
+    await trigger.press("Enter");
+    const failure = page.getByRole("dialog", { name: "Operation failed" });
+    await expect(failure).toContainText("Refresh the plan and try again");
+    await expect(files).toHaveCount(0);
+    await failure.getByRole("button", { name: "OK" }).press("Enter");
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(files).toContainText(original.name);
+    const previews = files.getByRole("button", { name: "Attachment preview", exact: true });
+    const file = files.locator('input[type="file"]');
+    const restore = files.getByRole("button", { name: "Restore default file" });
+    const preview = async (index: number, name: string, content: string, retry = false) => {
+        const opener = previews.nth(index);
+        await opener.press("Enter");
+        const viewer = page.getByRole("dialog", { name, exact: true });
+        if (retry) {
+            await expect(viewer).toContainText("Cannot read attachment. Check access or retry.");
+            await viewer.getByRole("button", { name: "Retry" }).press("Enter");
+        }
+        await expect(viewer).toContainText(content);
+        await expect(viewer.getByRole("button", { name: "Retry" })).toHaveCount(0);
+        await viewer.getByRole("button", { name: "Maximize", exact: true }).click();
+        await expect(viewer).toHaveAttribute("data-full", "true");
+        await viewer.getByRole("button", { name: "Restore", exact: true }).press("Enter");
+        await expect(viewer).toHaveAttribute("data-full", "false");
+        await expect(viewer).toContainText(content);
+        await page.keyboard.press("Escape");
+        await expect(viewer).toBeHidden();
+        await expect(opener).toBeFocused();
+    };
+    await preview(0, original.name, "Original content", true);
+    await file.setInputFiles(local);
+    await expect(previews).toHaveCount(2);
+    await preview(1, local.name, "Unsaved local content");
+    expect(reads).toEqual([original.versionId, original.versionId]);
+    await restore.press("Enter");
+    await expect(file).toHaveValue("");
+    await expect(previews).toHaveCount(1);
+    await expect(restore).toHaveCount(0);
+
+    await file.setInputFiles(local);
+    const select = files.getByRole("button", { name: "Select from library" });
+    await select.press("Enter");
+    const picker = page.getByRole("dialog", { name: "Select from library" });
+    await picker
+        .getByRole("row")
+        .filter({ hasText: replacement.name })
+        .getByRole("button", { name: "Use this version" })
+        .press("Enter");
+    await expect(select).toBeFocused();
+    await expect(file).toHaveValue("");
+    await expect(files).toContainText(replacement.name + " · v2");
+    await expect(previews).toHaveCount(2);
+    await preview(1, replacement.name, "Library update");
+    await preview(0, original.name, "Original content");
+    expect(reads).toEqual([original.versionId, original.versionId, replacement.id, original.versionId]);
+    await files.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    await expect(files).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(files).toContainText(original.name);
+    await expect(files).not.toContainText(replacement.name);
+    await expect(previews).toHaveCount(1);
+    await expect(restore).toHaveCount(0);
+    await expect(file).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(files).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(manifests).toBe(3);
+    expect(writes).toEqual([]);
 });

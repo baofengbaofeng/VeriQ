@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/interactive-test";
 
 test("shared canonical source bytes run in a real browser without Node APIs", async ({ page }) => {
     // A static same-origin document isolates browser contract verification from application startup, so a

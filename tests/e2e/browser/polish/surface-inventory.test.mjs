@@ -1,6 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { coverage, findSurfaces } from "./surface-inventory.mjs";
+import { coverage, evidenceRows, findSurfaces } from "./surface-inventory.mjs";
+
+test("only real dialog actions on a passing final attempt supplement workspace observations", () => {
+    const attempt = (status, action, site) => ({
+        status,
+        attachments: [
+            { name: "veriq-dialog-actions", contentType: "application/json", path: "/never/read/paths" },
+            {
+                name: "veriq-dialog-actions",
+                contentType: "application/json",
+                body: Buffer.from(JSON.stringify([{ action, origins: [site] }])).toString("base64"),
+            },
+        ],
+    });
+    const run = (...results) => ({ expectedStatus: "passed", results });
+    const tests = [
+        run(attempt("failed", "click", "f:1")),
+        run(attempt("passed", "hover", "f:2")),
+        run(attempt("failed", "keydown", "f:1"), attempt("passed", "click", "f:3")),
+        run(attempt("passed", "keydown", "f:3")),
+        run(attempt("passed", "click", "f:1"), attempt("skipped", "click", "f:2")),
+        { expectedStatus: "failed", results: [attempt("passed", "click", "f:1")] },
+    ];
+    const report = { suites: [{ suites: [{ specs: [{ id: "test-id", tests }] }] }] };
+    const sites = [1, 2, 3].map((line) => ({ site: "f:" + line, tag: "Sheet" }));
+    const workspace = { rows: [{ state: "measured", result: { origins: ["f:2"] } }] };
+    const result = coverage(sites, [...evidenceRows(report), ...evidenceRows(workspace)]);
+    assert.deepEqual(result.missing, [sites[0]]);
+    assert.deepEqual(result.actions, new Map([["f:3", new Set(["click test-id", "keydown test-id"])]]));
+    assert.throws(() => evidenceRows({}), /Expected/);
+});
 
 test("track independent openers, imported aliases and inline dialogs without counting spreadsheet sheets", () => {
     const sites = findSurfaces(

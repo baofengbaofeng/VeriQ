@@ -1,5 +1,5 @@
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { recordTestTrace } from "../support/record-test-trace";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 

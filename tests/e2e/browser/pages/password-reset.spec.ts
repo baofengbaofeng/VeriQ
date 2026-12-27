@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { acknowledgeOperation } from "../support/editor-fixture";
 
 test("password reset requests give the same receipt for known and unknown email addresses", async ({ page }) => {

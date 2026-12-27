@@ -87,9 +87,15 @@ export class BrowserLogin {
             this.pending(state);
             res.setHeader("Content-Type", "text/html; charset=utf-8");
             res.end(
-                "<!doctype html><html lang='en'><title>Employee demo identity</title><h1>Employee demo sign in</h1><form method='post' action='/browser-login/login'><input type='hidden' name='state' value='" +
+                "<!doctype html><html lang='en'><title>Employee demo identity</title>" +
+                    "<h1>Employee demo sign in</h1>" +
+                    "<form method='post' action='/browser-login/login'>" +
+                    "<input type='hidden' name='state' value='" +
                     state +
-                    "'><label>Username <input name='username' autocomplete='username' required></label><label>Password <input name='password' type='password' autocomplete='current-password' required></label><button type='submit'>Sign in</button></form></html>",
+                    "'><label>Username <input name='username' " +
+                    "autocomplete='username' required></label><label>Password " +
+                    "<input name='password' type='password' autocomplete='current-password' required></label>" +
+                    "<button type='submit'>Sign in</button></form></html>",
             );
             return;
         }

@@ -63,13 +63,48 @@ export function dialogsFor(path: string) {
     return [];
 }
 
+// HTTP datasets expose mapping fields but no editable rows. Match the list's summary columns,
+// never a name containing "Static table", and keep the selected link stable if the list reorders.
+export async function staticDatasetLink(page: Page, workspace: string) {
+    const links = page
+        .locator("main tbody > tr:visible")
+        .filter({
+            has: page.locator('td[data-column-id="datasetFormat"]', {
+                hasText: /^(静态表格|静态树|Static table|Static tree)$/,
+            }),
+        })
+        .filter({ has: page.locator('td[data-column-id="datasetFields"]', { hasText: /^[1-9]\d*$/ }) })
+        .filter({
+            has: page.locator('td[data-column-id="datasetSize"]', {
+                hasText: /^[1-9][\d,]* (行|个节点|rows?|nodes?)$/,
+            }),
+        })
+        .locator('a[href^="/resources/datasets/"]');
+    const hrefs = await links.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")));
+    for (const href of hrefs) {
+        if (!href) continue;
+        const target = new URL(href, page.url());
+        const scope = target.searchParams.getAll("workspaceId");
+        if (
+            !/^\/resources\/datasets\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(target.pathname) ||
+            scope.length !== 1 ||
+            scope[0] !== workspace
+        )
+            continue;
+        return links.and(page.locator("a[href=" + JSON.stringify(href) + "]")).first();
+    }
+}
+
 export async function inspectDialogs(page: Page, path: string, visit: Visit) {
     for (const [key, name] of dialogsFor(path)) {
         const main = page.locator("main");
         const scope =
             key === "remove-role" ? main.getByRole("table", { name: /业务角色身份|Business role identities/ }) : main;
         const opener = scope.getByRole("button", { name }).first();
-        const dialog = page.getByRole("dialog").last();
+        // The dataset dialogs share their exact title with the opener. A skipped action must not
+        // dismiss an existing sheet, or measure it as the child after an opening timeout.
+        const dialog =
+            path === "/resources/datasets/:id" ? page.getByRole("dialog", { name }) : page.getByRole("dialog").last();
         const opened = await visit(key, async () => {
             if (await opener.isDisabled({ timeout: 4000 })) throw Error("disabled-opener");
             await opener.press("Enter", { timeout: 6000 });

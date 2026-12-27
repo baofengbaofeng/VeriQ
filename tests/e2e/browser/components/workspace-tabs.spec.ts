@@ -271,6 +271,10 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     await expect(basics.getByText("Archived", { exact: true })).toBeVisible();
     await expect(basics.getByRole("button", { name: "Rename Workspace", exact: true })).toHaveCount(0);
     await expect(archiveButton).toHaveCount(0);
+    // Renaming the workspace also changes its region's accessible name.
+    const archived = basics.getByRole("region", { name: "Updated via settings", exact: true });
+    await expect(archived.getByText(workspaceId, { exact: true })).toBeVisible();
+    await expect(archived.getByRole("button", { name: "Copy Workspace ID", exact: true })).toBeFocused();
 });
 
 /**
@@ -612,7 +616,7 @@ test("Workspace viewers can open the credential tab without loading identity sum
         const requests = observeIdentityRequests(viewer);
         await viewer.goto(path);
         const panel = viewer.getByRole("tabpanel", { name: "Authentication and credentials" });
-        await expect(panel).toContainText("Only Workspace owners and administrators can manage credentials.");
+        await expect(panel).toContainText("Environment management permission is required to view these versions.");
         await expect(panel.getByRole("button", { name: "Save credential version" })).toHaveCount(0);
         await viewer.reload();
         await expect(panel).toBeVisible();
@@ -666,13 +670,21 @@ test("workspace attachment history preserves earlier uploads and cleans up unuse
         await expect(row).toHaveCount(1);
     }
     await expect(row.getByText("V2", { exact: true })).toBeVisible();
-    await row.getByRole("button", { name: "Version history" }).click();
+    const showHistory = row.getByRole("button", { name: "Version history" });
+    await showHistory.click();
     const history = page.getByRole("dialog", { name: "Version history" });
     const original = history.getByRole("row").filter({ hasText: "V1" });
     const preview = original.getByRole("button", { name: "Attachment preview" });
     await preview.click();
-    await expect(page.getByRole("dialog").last()).toContainText("first");
+    const viewer = page.getByRole("dialog", { name: "example.txt", exact: true });
+    await expect(viewer).toContainText("first");
+    await viewer.getByRole("button", { name: "Maximize", exact: true }).click();
+    await expect(viewer).toHaveAttribute("data-full", "true");
+    await viewer.getByRole("button", { name: "Restore", exact: true }).press("Enter");
+    await expect(viewer).toHaveAttribute("data-full", "false");
+    await expect(viewer).toContainText("first");
     await page.keyboard.press("Escape");
+    await expect(viewer).toBeHidden();
     await expect(preview).toBeFocused();
     const download = page.waitForEvent("download");
     await original.getByRole("link", { name: "Download", exact: true }).click();
@@ -681,6 +693,14 @@ test("workspace attachment history preserves earlier uploads and cleans up unuse
     for await (const chunk of stream) content += chunk.toString();
     expect(content).toBe("first");
     await history.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(showHistory).toBeFocused();
+    const latest = row.getByRole("button", { name: "Attachment preview" });
+    await latest.press("Enter");
+    await expect(viewer).toContainText("second");
+    await expect(viewer).not.toContainText("first");
+    await viewer.getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await expect(latest).toBeFocused();
+    await expect(row.getByText("V2", { exact: true })).toBeVisible();
     const cleanup = "Clean up unused file";
     await row.getByRole("button", { name: cleanup }).click();
     await page.getByRole("dialog", { name: cleanup }).getByRole("button", { name: cleanup }).click();

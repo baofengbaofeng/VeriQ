@@ -1,6 +1,6 @@
 import { loginSession, currentSession } from "../support/control-session";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../../support/interactive-test";
 import { installed } from "../support/install-console";
 
 async function signIn(page: Page, baseURL?: string, email = "browser-admin@example.com") {

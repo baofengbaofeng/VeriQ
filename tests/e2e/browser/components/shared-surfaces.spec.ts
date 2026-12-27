@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { expectTabContentGap } from "../support/console-controls";
 import { consoleFixture, membership, pageData, workspace } from "../support/mock-console";
 
@@ -113,6 +113,118 @@ test("console page containers are invisible in both themes", async ({ page }) =>
         }
     }
     await expect(page.locator(".vq-data-table")).toHaveCSS("border-width", "1px");
+});
+
+for (const grants of [[], ["edit"], ["download"], ["edit", "download"]]) {
+    test(`identity grants separate editing from export · ${grants.join("+") || "read only"}`, async ({ page }) => {
+        await consoleFixture(page, "en", "ADMIN", ["view", "manage_environment", ...grants]);
+        const summary = { versionId: "a0000000-0000-4000-8000-000000000001", revoked: false };
+        const configuration = { kind: "HTTP_BEARER", identityPath: "/me", identityPointer: "/id" };
+        const credential = { ...summary, secretRef: "demo", allowedIdentityIds: ["reader"] };
+        for (const [endpoint, row] of [
+            ["auth-adapters", { ...summary, configuration }],
+            ["credentials", credential],
+        ] as const) {
+            await page.route(`**/${endpoint}?*`, (route) => {
+                const size = Number(new URL(route.request().url()).searchParams.get("size"));
+                return route.fulfill({ json: { ...pageData([row]), size } });
+            });
+        }
+        await page.goto(settingsUrl);
+        for (const [tab, submit] of [
+            ["Authentication adapters", "Create adapter version"],
+            ["Credential versions", "Save credential version"],
+        ] as const) {
+            await page.getByRole("tab", { name: tab, exact: true }).click();
+            const panel = page.getByRole("tabpanel", { name: tab, exact: true });
+            await expect(panel.getByRole("table")).toContainText("Active");
+            const download = panel.getByRole("button", { name: "Download", exact: true });
+            await expect(download).toBeEnabled({ enabled: grants.includes("download") });
+            if (grants.includes("download")) {
+                const pending = page.waitForEvent("download");
+                await download.press("Enter");
+                const file = await pending;
+                expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
+                expect(await file.failure()).toBeNull();
+            }
+            const editable = Number(grants.includes("edit"));
+            await expect(panel.getByRole("button", { name: submit, exact: true })).toHaveCount(editable);
+            await expect(panel.getByRole("button", { name: /Revoke/ })).toHaveCount(editable);
+            if (tab === "Credential versions") {
+                await expect(panel.locator("input[type=password]")).toHaveCount(editable);
+            }
+        }
+        if (!grants.includes("edit")) {
+            await expect(page.locator(".vq-identity-manager")).toContainText("Edit permission");
+            await expect(page.locator(".vq-identity-manager")).not.toContainText("Archived");
+        }
+    });
+}
+
+test("credential forms forget unsaved values when edit access is revoked or the workspace is archived", async ({
+    page,
+}) => {
+    const permissions = ["view", "manage_environment", "edit"];
+    await consoleFixture(page, "en", "ADMIN", permissions);
+    let archived = false;
+    await page.route(`**/workspaces/${workspace.id}`, (route) =>
+        route.fulfill({ json: { ...membership(workspace), permissions, archived } }),
+    );
+    await page.goto(settingsUrl);
+    const manager = page.locator(".vq-identity-manager");
+    const form = manager.getByRole("tab", { name: "Credential versions" });
+    const secret = manager.locator("input[type=password]");
+    const refocus = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    for (const reason of ["permission", "archived"]) {
+        await form.click();
+        await expect(secret).toHaveValue("");
+        await secret.fill("fixture draft");
+        if (reason === "permission") permissions.pop();
+        else archived = true;
+        await refocus();
+        await expect(manager).toContainText(archived ? "Archived Workspaces" : "Edit permission");
+        await form.click();
+        await expect(secret).toHaveCount(0);
+        if (reason === "permission") permissions.push("edit");
+        else archived = false;
+        await refocus();
+        await expect(manager.getByText(/Archived Workspaces|Edit permission/)).toHaveCount(0);
+    }
+    await form.click();
+    await expect(secret).toHaveValue("");
+});
+
+test("credential export stops when list access remains but download access expires", async ({ page }) => {
+    const grants = ["view", "manage_environment", "download"];
+    await consoleFixture(page, "en", "ADMIN", grants);
+    const downloads: string[] = [];
+    page.on("download", (file) => downloads.push(file.suggestedFilename()));
+    let revoked = false;
+    await page.route("**/credentials?*", (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const size = Number(params.get("size"));
+        const number = Number(params.get("page"));
+        if (size === 100 && number === 2 && !revoked) {
+            grants.pop();
+            revoked = true;
+        }
+        const start = (number - 1) * size;
+        const items = Array.from({ length: Math.min(size, 101 - start) }, (_, i) => ({
+            versionId: "a0000000-0000-4000-8000-" + String(start + i).padStart(12, "0"),
+            secretRef: "demo",
+            allowedIdentityIds: ["reader"],
+            revoked: false,
+        }));
+        return route.fulfill({ json: { items, page: number, size, total: 101, totalPages: Math.ceil(101 / size) } });
+    });
+    await page.goto(settingsUrl);
+    await page.getByRole("tab", { name: "Credential versions" }).click();
+    const panel = page.getByRole("tabpanel", { name: "Credential versions" });
+    await panel.getByRole("button", { name: "Download", exact: true }).click();
+    await expect(panel.getByRole("alert")).toContainText("Could not export all rows");
+    expect(revoked).toBe(true);
+    expect(downloads).toEqual([]);
+    await expect(panel.getByRole("table").locator("tbody tr")).toHaveCount(10);
 });
 
 test("authentication adapters use the shared table columns and frame in both themes", async ({ page }) => {

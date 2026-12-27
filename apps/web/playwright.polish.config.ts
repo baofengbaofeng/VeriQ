@@ -27,7 +27,9 @@ export default defineConfig({
         reducedMotion: "reduce",
         actionTimeout: 8000,
         viewport: { width: 1280, height: 800 },
-        launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM },
+        ...(process.env.VERIQ_TEST_CHROMIUM
+            ? { launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM } }
+            : {}),
     },
     webServer: {
         command: "node node_modules/vite/bin/vite.js --strictPort --host 127.0.0.1 --port " + port,

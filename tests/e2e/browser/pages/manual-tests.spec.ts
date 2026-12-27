@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../support/interactive-test";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
-import { consoleFixture, pageData, workspace } from "../support/mock-console";
+import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
 import { installed } from "../support/install-console";
 
 test("initial manual tests loading is centered in the main pane below the breadcrumb", async ({ page }) => {
@@ -99,9 +99,10 @@ test("manual assignment dates follow the account time zone across daylight savin
     }
 });
 
-test("manual requirement revision searches only parsed documents and source selectors separate table columns from compact selections", async ({
-    page,
-}) => {
+const selectorTitle =
+    "manual requirement revision searches only parsed documents " +
+    "and source selectors separate table columns from compact selections";
+test(selectorTitle, async ({ page }) => {
     await consoleFixture(page, "zh");
     const document = { documentId: randomUUID(), key: "REFUND", revision: 2, title: "退款规则", parseStatus: "PARSED" };
     const version = { id: randomUUID(), resourceName: "退款成功", versionNo: 12, kind: "CASE" };
@@ -224,6 +225,7 @@ test("manual assignment validates required steps and persists after reload", asy
     await page.mouse.move(x, to.y + to.height / 2, { steps: 12 });
     await page.mouse.up();
     await expect(first.getByLabel("Instruction")).toHaveValue("Check the receipt");
+    await expect(board.getByRole("status")).toHaveText("Reordering finished");
     await first.getByRole("button", { name: "Move step 1", exact: true }).press("ArrowDown");
     await expect(first.getByLabel("Instruction")).toHaveValue("Open the order");
     const created = page.waitForResponse(
@@ -269,6 +271,7 @@ test("manual assignment validates required steps and persists after reload", asy
         .getByRole("button", { name: "Complete test", exact: true })
         .click();
     await acknowledgeOperation(page, "Manual test completed");
+    await expect(details).toBeFocused();
     await expect(details.getByRole("button", { name: "Edit result", exact: true })).toHaveCount(0);
     const saved = await page.request.get(`${workspaceRoot}/manual-tests/${data.id}`);
     expect(saved.ok(), await saved.text()).toBe(true);
@@ -373,6 +376,64 @@ for (const [theme, language] of [
     ["light", "zh"],
     ["dark", "en"],
 ]) {
+    test(`manual steps align with the form and keep keyboard focus after removal in ${theme} theme`, async ({
+        page,
+    }) => {
+        await consoleFixture(page, language);
+        await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);
+        await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
+        const name = language === "zh" ? "分派人工测试" : "Assign manual test";
+        const assign = page.getByRole("button", { name, exact: true });
+        await assign.press("Enter");
+        const drawer = page.getByRole("dialog", { name, exact: true });
+        const actions = drawer.getByRole("button", { name: /^(步骤操作|Step actions)$/ });
+        const add = /^(添加步骤|Add step)$/;
+        const instructions = drawer.getByRole("textbox", { name: /操作说明|Instruction/ });
+        await instructions.first().fill("Keep this instruction");
+        await actions.press("Enter");
+        await drawer.getByRole("menuitem", { name: add }).press("Enter");
+        await expect(instructions).toHaveCount(2);
+        await expect(instructions.last()).toBeFocused();
+        const rows = await instructions.first().evaluate((field: HTMLTextAreaElement) => {
+            const style = getComputedStyle(field);
+            return (
+                (field.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) /
+                parseFloat(style.lineHeight)
+            );
+        });
+        expect.soft(rows).toBeCloseTo(2, 1);
+        await expect(instructions.first()).toHaveCSS("resize", "vertical");
+        const bounds = await drawer.locator('input[name="title"], textarea').evaluateAll((fields) =>
+            fields.map((field) => {
+                const { left, right } = field.getBoundingClientRect();
+                return { left, right };
+            }),
+        );
+        expect(bounds).toHaveLength(5);
+        for (const field of bounds.slice(1)) {
+            expect.soft(Math.abs(field.left - bounds[0].left)).toBeLessThanOrEqual(1);
+            expect.soft(Math.abs(field.right - bounds[0].right)).toBeLessThanOrEqual(1);
+        }
+        const remove = drawer.getByRole("button", { name: /移除步骤|Remove step/ });
+        await remove.last().press("Enter");
+        await expect(instructions).toHaveCount(1);
+        await expect(instructions.first()).toHaveValue("Keep this instruction");
+        await expect(instructions.first()).toBeFocused();
+        await remove.first().press("Enter");
+        await expect(instructions).toHaveCount(0);
+        await expect(drawer.getByRole("button", { name, exact: true })).toBeDisabled();
+        await expect(actions).toBeFocused();
+        await actions.press("Enter");
+        await expect(drawer.getByRole("menuitem", { name: /清理全部步骤|Clear all steps/ })).toBeDisabled();
+        await drawer.getByRole("menuitem", { name: add }).press("Enter");
+        await expect(instructions.first()).toHaveValue("");
+        await expect(instructions.first()).toBeFocused();
+        await expect(drawer.getByRole("button", { name, exact: true })).toBeEnabled();
+        await page.keyboard.press("Escape");
+        await expect(drawer).toBeHidden();
+        await expect(assign).toBeFocused();
+    });
+
     test(`manual retest links directly to the original test in ${theme} theme`, async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 800 });
         await consoleFixture(page, language);
@@ -405,6 +466,9 @@ for (const [theme, language] of [
         await page.goto(path + retest.id);
         const drawer = page.getByRole("dialog", { name: retest.title });
         await expect(drawer.getByRole("cell", { name: retest.assigneeName, exact: true })).toBeVisible();
+        const steps = drawer.getByRole("list", { name: /测试步骤|Test steps/ });
+        await expect(steps).toHaveCSS("padding-inline-start", "0px");
+        await expect(steps.getByRole("listitem")).toHaveCSS("border-inline-start-width", "0px");
         await expect(drawer).not.toContainText(retest.assigneeId);
         const link = drawer.getByRole("link", { name: original.id, exact: true });
         await expect(link).toHaveAttribute("href", path + original.id);
@@ -457,3 +521,87 @@ for (const [theme, language] of [
         await expect(title).toHaveCSS("font-weight", "400");
     });
 }
+
+test("manual retry and blank blocked observations focus a control that can resolve the issue", async ({ page }) => {
+    await consoleFixture(page);
+    const root = `**/api/v1/workspaces/${workspace.id}/manual-tests`;
+    const item = {
+        id: randomUUID(),
+        title: "Invoice check",
+        assigneeId: user.id,
+        state: "PENDING",
+        revision: 1,
+        createdAt: "2026-12-07T01:00:00Z",
+        steps: [{ number: 1, instruction: "Checkout", expected: "Receipt" }],
+    };
+    let reads = 0;
+    await page.route(`${root}?*`, (route) =>
+        route.fulfill(
+            reads++ ? { json: pageData([item]) } : { status: 503, json: { code: "UNAVAILABLE", message: "Retry" } },
+        ),
+    );
+    await page.route(`${root}/${item.id}`, (route) => route.fulfill({ json: item }));
+    await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
+    await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(page.getByRole("searchbox", { name: "Search manual tests" })).toBeFocused();
+    await page.getByRole("button", { name: "View manual test" }).click();
+    await page.getByRole("button", { name: "Record result" }).click();
+    await page.getByRole("combobox", { name: "Step result" }).click();
+    await page.getByRole("option", { name: "Blocked" }).click();
+    const observation = page.getByRole("textbox", { name: "Observation" });
+    await observation.fill("   ");
+    await page.getByRole("button", { name: "Save result" }).click();
+    await expect(observation).toBeFocused();
+    await expect(observation).toHaveAttribute("aria-invalid", "true");
+    await observation.fill("Waiting for approval");
+    await expect(observation).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("manual retest reuses one sheet and assignees collapse back to the first page", async ({ page }) => {
+    await consoleFixture(page);
+    const root = `**/api/v1/workspaces/${workspace.id}`;
+    const original = {
+        id: randomUUID(),
+        title: "Invoice review",
+        state: "FAILED",
+        assigneeId: randomUUID(),
+        revision: 1,
+        createdAt: "2026-12-07T01:00:00Z",
+        steps: [{ number: 1, instruction: "Checkout", expected: "Order created", outcome: "FAILED" }],
+    };
+    const members = Array.from({ length: 26 }, (_, i) => ({ userId: randomUUID(), displayName: `Reviewer ${i + 1}` }));
+    await page.route(`${root}/members?*`, (route) => {
+        const number = Number(new URL(route.request().url()).searchParams.get("page"));
+        return route.fulfill({
+            json: {
+                ...pageData(number === 1 ? members.slice(0, 25) : members.slice(25)),
+                page: number,
+                total: 26,
+                totalPages: 2,
+            },
+        });
+    });
+    await page.route(`${root}/manual-tests?*`, (route) => route.fulfill({ json: pageData([original]) }));
+    await page.route(`${root}/manual-tests/${original.id}`, (route) => route.fulfill({ json: original }));
+    await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
+    await page.getByRole("button", { name: "View manual test" }).click();
+    const assign = page.getByRole("button", { name: "Assign retest", exact: true });
+    await assign.press("Enter");
+    await expect(page.locator('[data-vq-dialog="sheet"]')).toHaveCount(1);
+    const title = page.getByRole("textbox", { name: "Test title" });
+    await expect(title).toBeFocused();
+    await title.fill("Discard this title");
+    await page.getByRole("combobox", { name: "Assignee" }).click();
+    const last = page.getByRole("option", { name: "Reviewer 26" });
+    await page.getByRole("button", { name: "Load more" }).press("Enter");
+    await expect(last).toBeVisible();
+    await page.getByRole("button", { name: "Load less" }).press("Enter");
+    await expect(last).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(assign).toBeFocused();
+    await assign.click();
+    await expect(title).toHaveValue(original.title);
+    await page.keyboard.press("Escape");
+    await expect(assign).toBeFocused();
+});
