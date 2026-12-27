@@ -6,31 +6,38 @@ import test from "node:test";
 import { distribution, latency, readInterval, resourceSummary, sample, writer } from "../../benchmarks/measure.mjs";
 import { checkRows, control, sustainedGrowth } from "../../benchmarks/runtime.mjs";
 
-test("dedicated API stderr counts only the measured interval, excluding empty claims and failures from granted latency", (t) => {
-    const dir = mkdtempSync(join(tmpdir(), "veriq-bench-test-"));
-    t.after(() => rmSync(dir, { force: true, recursive: true }));
-    const log = join(dir, "api");
-    const emit = (route, status, sec) =>
-        appendFileSync(log, `[NOTICE] _com_request_out||uri=/api/v1/${route}||errno=${status}||proc_time=${sec}\n`);
-    emit("runtime/claims", 200, 20);
-    const end = readInterval(log);
-    emit("runtime/claims", 200, 0.02);
-    emit("runtime/claims", 204, 30);
-    emit("runtime/claims", 503, 2);
-    emit("runtime/attempts/{id}/heartbeat", 200, 0.4);
-    emit("workspaces/{id}/runs/{id}", 200, 0.12);
-    const rows = end();
-    const result = latency(rows);
-    assert.equal(result.emptyClaim.successMs.max, 30000);
-    assert.equal(result.claim.successMs.p95, 20);
-    assert.equal(result.claim.failureRate, 0.5);
-    assert.equal(result.query.successMs.p95, 120);
-    assert.equal(result.heartbeat.successMs.p99, 400);
-    const out = join(dir, "results");
-    writer(out)("server", { rows });
-    assert.deepEqual(JSON.parse(readFileSync(out, "utf8")).rows, rows);
-    assert.throws(() => writer(out), { code: "EEXIST" });
-});
+test(
+    "dedicated API stderr counts only the measured interval, excluding empty claims and failures from " +
+        "granted latency",
+    (t) => {
+        const dir = mkdtempSync(join(tmpdir(), "veriq-bench-test-"));
+        t.after(() => rmSync(dir, { force: true, recursive: true }));
+        const log = join(dir, "api");
+        const emit = (route, status, sec) =>
+            appendFileSync(
+                log,
+                `[NOTICE] _com_request_out||uri=/api/v1/${route}||errno=${status}||proc_time=${sec}\n`,
+            );
+        emit("runtime/claims", 200, 20);
+        const end = readInterval(log);
+        emit("runtime/claims", 200, 0.02);
+        emit("runtime/claims", 204, 30);
+        emit("runtime/claims", 503, 2);
+        emit("runtime/attempts/{id}/heartbeat", 200, 0.4);
+        emit("workspaces/{id}/runs/{id}", 200, 0.12);
+        const rows = end();
+        const result = latency(rows);
+        assert.equal(result.emptyClaim.successMs.max, 30000);
+        assert.equal(result.claim.successMs.p95, 20);
+        assert.equal(result.claim.failureRate, 0.5);
+        assert.equal(result.query.successMs.p95, 120);
+        assert.equal(result.heartbeat.successMs.p99, 400);
+        const out = join(dir, "results");
+        writer(out)("server", { rows });
+        assert.deepEqual(JSON.parse(readFileSync(out, "utf8")).rows, rows);
+        assert.throws(() => writer(out), { code: "EEXIST" });
+    },
+);
 
 test("rank statistics and sustained growth warnings", () => {
     assert.deepEqual(distribution(Array.from({ length: 100 }, (_, i) => 100 - i)), {

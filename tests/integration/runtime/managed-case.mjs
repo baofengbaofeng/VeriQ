@@ -75,9 +75,15 @@ export async function business(secret, fixtureSecret) {
                     .writeHead(200, { "content-type": "text/html" })
                     .end('<a href="/clicked" veriq-id="name">Open</a>'.repeat(2));
             }
-            return res
-                .writeHead(200, { "content-type": "text/html" })
-                .end('<a href="/clicked" veriq-id="name">Open</a>');
+            return res.writeHead(200, { "content-type": "text/html" })
+                .end(`<a href="/clicked" veriq-id="name">Open</a><input type="file" veriq-id="file">
+                    <script>
+                    document.querySelector("input").onchange = async (event) => {
+                        const [file] = event.target.files;
+                        if (file.name === "probe.txt" && await file.text() === "verified upload\\n")
+                            document.querySelector("a").textContent = "Received";
+                    };
+                    </script>`);
         }
         if (req.url === "/clicked") hits.push("clicked");
         res.end("ok");
@@ -194,21 +200,44 @@ export async function exercise({
     };
     const create = base + "/plans/create";
     await call(b, create, token, { ...planConfig, matrix: [entry, { ...entry, identity: "stranger" }] }, 403);
-    await call(b, create, token, { ...planConfig, matrix: [entry, { ...entry, fixtureIdentity: "employee" }] }, 403);
+    await call(
+        b,
+        create,
+        token,
+        { ...planConfig, matrix: [entry, { ...entry, fixtureIdentity: "employee" }] },
+        403,
+    );
     const plan = await call(a, create, token, planConfig);
     const trigger = { planId: plan.planId, revision: 1, requestId: randomUUID() };
     const run = await call(a, path, token, request);
     assert.deepEqual(await call(b, path, token, request), run);
     const state = async () => (await call(b, path + "/" + run.runId, token)).items[0];
     // A managed, permitted legacy engine cannot interpret a protected START.
-    const legacy = await call(a, base + "/devices", token, { name: "legacy-" + randomUUID(), quota: 1 });
+    const nativeEngine = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
+    const legacy = await call(a, base + "/devices", token, {
+        name: "legacy-" + randomUUID(),
+        quota: 1,
+        engineId: nativeEngine,
+    });
     const legacyPath = base + "/devices/" + legacy.runtimeId;
-    await update(a, legacyPath + "/grants", "PUT", { workspaceId: ws, userIds: [], sharedWithWorkspace: true }, 200);
+    await update(
+        a,
+        legacyPath + "/grants",
+        "PUT",
+        { workspaceId: ws, userIds: [], sharedWithWorkspace: true },
+        200,
+    );
     await update(a, legacyPath + "/trust", "PUT", { trustStatus: "MANAGED" }, 200);
     await update(a, legacyPath + "/credential-delivery", "PUT", { allowCredentialDelivery: true }, 200);
     const old = await call(a, "runtime/enroll", null, { enrollmentToken: legacy.enrollmentToken });
     const { runtimeId, sessionEpoch, engineId } = await call(b, "runtime/presence", old.token, {});
-    const capabilities = { os: "linux", arch: "x86_64", headless: true, isolation: "L1", engineId };
+    const capabilities = {
+        os: { linux: "linux", darwin: "macos", win32: "windows" }[process.platform],
+        arch: { x64: "x86_64", arm64: "aarch64" }[process.arch],
+        headless: true,
+        isolation: "L1",
+        engineId,
+    };
     const claim = { requestId: randomUUID(), runtimeId, sessionEpoch, availableSlots: 1, capabilities };
     await call(a, "runtime/claims", old.token, claim, 204);
     for (const editorProtocol of [null, 1, 3, "2"])
@@ -223,14 +252,14 @@ export async function exercise({
     const grant = await call(a, base + "/devices", token, {
         name: "managed-" + randomUUID(),
         quota: 1,
-        engineId: `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`,
+        engineId: nativeEngine,
     });
     const device = await call(a, "runtime/enroll", null, { enrollmentToken: grant.enrollmentToken });
     const directory = await mkdtemp(join(tmpdir(), "veriq-editor-"));
     const tokenFile = join(directory, "token");
     const profile = join(directory, "profile");
     await writeFile(tokenFile, device.token, { mode: 0o600 });
-    const live = await liveSource({ call, base, ws, token, entry, ...liveOptions });
+    const live = await liveSource({ call, update, base, ws, token, entry, ...liveOptions });
     const env = process.env;
     const childEnv = {
         VERIQ_SERVER: live.api,
@@ -340,7 +369,15 @@ export async function exercise({
         }
         await retryAttempt(rows[1], 409);
         assert.deepEqual((await call(b, path + "/" + scheduled.runId, token)).items, rows);
-        const lifecycle = ["identity", "fixture identity", "prepare", "page", "clicked", "fixture identity", "cleanup"];
+        const lifecycle = [
+            "identity",
+            "fixture identity",
+            "prepare",
+            "page",
+            "clicked",
+            "fixture identity",
+            "cleanup",
+        ];
         assert.deepEqual(fixture.hits, ["identity", "page", "clicked", ...lifecycle, ...lifecycle]);
         console.log("PASS independent fixture authorization, prepare, namespace and verified cleanup");
         const selection = {
@@ -404,7 +441,7 @@ export async function exercise({
         const idle = await call(a, base + "/devices", token, {
             name: "reserved-" + randomUUID(),
             quota: 1,
-            engineId: `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`,
+            engineId: nativeEngine,
         });
         const reserved = base + "/devices/" + idle.runtimeId;
         await call(a, "runtime/enroll", null, { enrollmentToken: idle.enrollmentToken });
@@ -430,7 +467,13 @@ export async function exercise({
         };
         await call(a, plans, viewer, input, 403);
         await call(a, plans, token, input, 403);
-        await update(a, reserved + "/grants", "PUT", { workspaceId: ws, userIds: [], sharedWithWorkspace: true }, 200);
+        await update(
+            a,
+            reserved + "/grants",
+            "PUT",
+            { workspaceId: ws, userIds: [], sharedWithWorkspace: true },
+            200,
+        );
         await update(a, reserved + "/trust", "PUT", { trustStatus: "MANAGED" }, 200);
         await update(a, reserved + "/credential-delivery", "PUT", { allowCredentialDelivery: true }, 200);
         await call(a, plans, token, { ...input, runtimeIds: [randomUUID()] }, 403);
@@ -536,7 +579,11 @@ export async function exercise({
         const directory = base + "/service-accounts";
         const ci = await call(a, directory, token, { name: "External CI " + randomUUID() }, 201);
         const keys = directory + "/" + ci.id + "/tokens";
-        const authority = { purpose: "EXECUTION", operations: ["trigger", "read", "cancel"], planIds: [created.id] };
+        const authority = {
+            purpose: "EXECUTION",
+            operations: ["trigger", "read", "cancel"],
+            planIds: [created.id],
+        };
         for (const changes of [
             { operations: ["trigger", "trigger"] },
             { operations: [] },
@@ -764,7 +811,8 @@ export async function exercise({
         await until("AUTHENTICATION_REQUIRED");
         await stream.cancel();
         console.log(
-            "PASS workspace report filters, ordered attempt facts, recovery diagnostics and cross-node SSE authorization",
+            "PASS workspace report filters, ordered attempt facts, recovery diagnostics and " +
+                "cross-node SSE authorization",
         );
         const timeline = base + "/attempts/" + original.attemptId;
         const display = await call(a, reportRoot + "/attempts/" + original.attemptId + "/display", viewer);
@@ -821,10 +869,12 @@ export async function exercise({
         for (const suffix of ["/ci-report", "/junit"])
             await call(a, externalPath + suffix, reader.token, undefined, 403);
         console.log(
-            "PASS scoped CI summaries and JUnit, pending, passed, debug, cancelled, unstable, unrelated runs and revoked grants",
+            "PASS scoped CI summaries and JUnit, pending, passed, debug, cancelled, unstable, " +
+                "unrelated runs and revoked grants",
         );
         console.log(
-            "PASS plan-specific CI grant, token metadata, operation limits, owned runs, revocation and queued cancellation",
+            "PASS plan-specific CI grant, token metadata, operation limits, owned runs, revocation " +
+                "and queued cancellation",
         );
         await update(b, detail, "DELETE", { revision: 1 }, 409);
         await update(b, detail, "DELETE", { revision: 3 }, 200);
@@ -832,7 +882,8 @@ export async function exercise({
         await submit(b, submission, 409);
         await call(b, reserved + "/revoke", token, {});
         console.log(
-            "PASS console plan revision, device pinning, matrix preview, concurrent replay, reject, skip, queue and cancellation",
+            "PASS console plan revision, device pinning, matrix preview, concurrent replay, reject, " +
+                "skip, queue and cancellation",
         );
         await live.verify(poll);
         const manualConfig = { ...planConfig, name: "Manual retry " + randomUUID(), matrix: [entry] };
@@ -925,7 +976,9 @@ export async function exercise({
                 const ordinaryRoot = ordinaryAttempt && join(profile, "execution", "attempts", ordinaryAttempt);
                 if (!ordinaryRoot || !file.parentPath.startsWith(ordinaryRoot + sep)) {
                     assert.ok(
-                        !["trace.zip", "video.webm", "screenshot.png", "downloads.tar", "test.mjs"].includes(file.name),
+                        !["trace.zip", "video.webm", "screenshot.png", "downloads.tar", "test.mjs"].includes(
+                            file.name,
+                        ),
                         "unexpected protected file " + file.name,
                     );
                 }

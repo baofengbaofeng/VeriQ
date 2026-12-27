@@ -1,7 +1,7 @@
 -- Keep the metadata acknowledgment across interruptions. The receipt on
 -- offline_queue now means that all declared files have also been confirmed.
 CREATE TABLE offline_receipts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, -- Local receipt number
+    id INTEGER PRIMARY KEY AUTOINCREMENT, -- Keep local ordering separate from the immutable server receipt.
     attempt TEXT NOT NULL UNIQUE REFERENCES offline_queue(attempt), -- Immutable local execution
     receipt TEXT NOT NULL UNIQUE, -- Server receipt for the exact manifest
     deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1)), -- Retirement flag

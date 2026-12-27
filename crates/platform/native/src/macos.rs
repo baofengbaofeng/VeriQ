@@ -274,7 +274,7 @@ pub fn resources(root: &Path) -> io::Result<(u64, u64, u64, u64, u64)> {
         Ok((
             total >> 20,
             available.min(total) >> 20,
-            stat.f_bavail * u64::from(stat.f_bsize) >> 20,
+            (stat.f_bavail * u64::from(stat.f_bsize)) >> 20,
             ticks,
             ticks - u64::from(cpu.cpu_ticks[libc::CPU_STATE_IDLE as usize]),
         ))

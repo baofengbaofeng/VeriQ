@@ -72,7 +72,9 @@ test("attempt finish events accept bounded browser login results and reject unre
         errorCode: "SSO_CHALLENGE_REQUIRED",
     };
     expect(validateSchema("ExecutionEventV1", event)).toEqual([]);
-    expect(validateSchema("ExecutionEventV1", { ...event, payload: { ...event.payload, authentication } })).toEqual([]);
+    expect(
+        validateSchema("ExecutionEventV1", { ...event, payload: { ...event.payload, authentication } }),
+    ).toEqual([]);
     expect(
         validateSchema("ExecutionEventV1", {
             ...event,
@@ -132,7 +134,9 @@ test("evidence manifests require an explicit sensitivity classification", () => 
         }),
     ).toEqual([]);
 });
-test("registry source projection matches the Rust publication vector with mixed-case UUID lexical ordering", async () => {
+test(
+    "registry source projection matches the Rust publication vector with mixed-case UUID lexical ordering",
+    async () => {
     const { createHash } = await import("node:crypto");
     const vector = (await import("../fixtures/identity-source.json", { with: { type: "json" } })).default;
     expect(createHash("sha256").update(assetSourceBytes(vector.snapshot)).digest("hex")).toBe(vector.sha256);
@@ -144,7 +148,9 @@ test("initial variable declarations expose only own correctly typed frozen value
     ).toEqual({ name: "Ada", count: 2 });
     expect(resolveInitialVariables(undefined, { legacy: true })).toEqual({});
     expect(() => resolveInitialVariables({ name: "string" }, {})).toThrow("INITIAL_VARIABLES_INVALID");
-    expect(() => resolveInitialVariables({ name: "string" }, { name: 42 })).toThrow("INITIAL_VARIABLES_INVALID");
+    expect(() => resolveInitialVariables({ name: "string" }, { name: 42 })).toThrow(
+        "INITIAL_VARIABLES_INVALID",
+    );
     expect(() => resolveInitialVariables({ name: "string" }, Object.create({ name: "Ada" }))).toThrow(
         "INITIAL_VARIABLES_INVALID",
     );

@@ -18,7 +18,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 jsonschema = { version = "=0.66.1", default-features = false }
-veriq-crypto = { version = "=0.1.0", path = "../../foundation/crypto" }
+veriq-crypto = { version = "=0.1.0", path = "../../foundation/crypto", features = ["image-approval"] }
 # Git object identifier verification for existing SHA-1 repositories only.
 sha1 = "0.10"
 sha2.workspace = true

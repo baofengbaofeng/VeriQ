@@ -56,7 +56,12 @@ pub fn secret(path: &Path) -> Result<String> {
 }
 
 pub fn persist(path: &Path, content: &str) -> Result<()> {
-    persist_with(path, content, |_| Ok(()))
+    persist_with(path, content, true, |_| Ok(()))
+}
+
+/// Publish an immutable report without replacing a file restored during recovery.
+pub(super) fn persist_new(path: &Path, content: &str) -> Result<()> {
+    persist_with(path, content, false, |_| Ok(()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,6 +76,7 @@ enum Stage {
 fn persist_with(
     path: &Path,
     content: &str,
+    replace: bool,
     mut before: impl FnMut(Stage) -> std::io::Result<()>,
 ) -> Result<()> {
     let parent = path.parent().context("missing parent")?;
@@ -91,7 +97,14 @@ fn persist_with(
         file.sync_all()?;
         drop(file);
         before(Stage::Rename)?;
-        fs::rename(&temp, path)
+        if replace {
+            fs::rename(&temp, path)
+        } else {
+            // A same-directory link publishes the entire synced file atomically.
+            // Unsupported filesystems must never fall back to overwriting evidence.
+            fs::hard_link(&temp, path)?;
+            fs::remove_file(&temp)
+        }
     };
     // The handle is closed on every return, including early write errors.
     if let Err(error) = publish() {
@@ -202,7 +215,7 @@ mod tests {
                 let root = tempfile::tempdir()?;
                 let path = root.path().join("report.json");
                 fs::write(&path, "old")?;
-                let error = persist_with(&path, "new", |at| {
+                let error = persist_with(&path, "new", true, |at| {
                     if at == stage {
                         Err(kind.into())
                     } else {
@@ -222,6 +235,18 @@ mod tests {
                 assert_eq!(fs::read_dir(root.path())?.count(), 1);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn report_publication_preserves_a_file_created_after_the_initial_check() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("report.json");
+        assert!(!path.try_exists()?);
+        fs::write(&path, "another report")?;
+        assert!(persist_new(&path, "new report").is_err());
+        assert_eq!(fs::read_to_string(&path)?, "another report");
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
         Ok(())
     }
 

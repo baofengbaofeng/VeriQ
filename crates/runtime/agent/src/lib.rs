@@ -56,6 +56,14 @@ impl Runtime {
             ..self.clone()
         }
     }
+
+    // A signed package cannot inherit a current or future online display mode.
+    fn for_signed_package(&self) -> Self {
+        Self {
+            headless: true,
+            ..self.for_attempt()
+        }
+    }
 }
 
 type Execution = (watch::Sender<bool>, JoinHandle<Result<()>>);
@@ -112,6 +120,13 @@ impl Coordinator {
             Some("paused")
         } else if records.iter().any(|r| r.phase == "QUARANTINED") {
             Some("stop_unconfirmed")
+        } else if records
+            .iter()
+            .any(|r| r.phase == "SETTLING" && r.package.is_some())
+        {
+            // Keep intake paused until the local report is durable. The journal
+            // retains the occupied slot and this gate across process restarts.
+            Some("disk")
         } else {
             None
         };
@@ -289,6 +304,14 @@ impl Coordinator {
                     Err(error) if journal::is_full(&error) => {
                         let deadline = self.back_off_disk();
                         self.retry.insert(id, deadline);
+                    }
+                    Err(error) if error.is::<offline::ReportConflict>() => {
+                        // An operator can preserve and move the conflicting file.
+                        // Keep other execution handles and their renewal loops alive.
+                        tracing::warn!(target:"veriq.runtime",
+                            source="agent",event="offline.report_conflict",attempt=%id);
+                        self.retry
+                            .insert(id, Instant::now() + Duration::from_secs(30));
                     }
                     result => ensure!(result?, "missing offline assignment"),
                 }
@@ -592,6 +615,11 @@ pub async fn run() -> Result<()> {
     } else {
         isolation.to_owned()
     };
+    // A launch probe can exceed the IPC response budget. Warm the local
+    // shell before accepting commands, including on a headed online device.
+    if !managed {
+        inventory::verify_headless().await;
+    }
     let mut inventory = inventory::inspect(&rt.db, &rt.supervisor).await?;
     inventory["isolation"] = json!(isolation);
     inventory["headless"] = json!(rt.headless);

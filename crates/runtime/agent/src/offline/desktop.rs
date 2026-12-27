@@ -87,11 +87,14 @@ async fn cancel(
 }
 
 impl Coordinator {
+    /// Recheck local browser availability before reserving the single-use grant.
     pub(crate) async fn start_package(&mut self, package: Uuid, expected: String) -> Result<Value> {
         let (p, hash) = load(&self.rt, self.workspace, &self.user, package, &expected).await?;
         let records = self.rt.db.active().await?;
         // Keep the coordinator's pressure, rotation and quarantine gates.
         // A pending claim retains its reserved slot even after a timeout.
+        // A headed online session says nothing about the separate headless
+        // executable required by the signed offline package.
         let (effective, available, _) = self.capacity(&records, false);
         ensure!(
             available > 0
@@ -100,6 +103,7 @@ impl Coordinator {
                 && self.rt.db.pending().await?.is_none()
                 && records.iter().all(|r| r.package.is_none())
                 && matches!(self.inventory["isolation"].as_str(), Some("L1" | "L2"))
+                && crate::inventory::headless_ready()
                 && Pressure::offline_denial(&self.settings, self.metrics).is_none(),
             "package admission denied"
         );
@@ -115,7 +119,7 @@ impl Coordinator {
         let id = a.attempt_id;
         let (signal, rx) = watch::channel(false);
         let task = tokio::spawn(executor::execute(
-            self.rt.for_attempt(),
+            self.rt.for_signed_package(),
             a,
             rx,
             Some(deadline),
@@ -172,6 +176,7 @@ impl Coordinator {
 
 #[cfg(test)]
 mod tests {
+    mod live;
     use super::*;
     use crate::{Api, journal::digest, profile};
     use ring::signature::{Ed25519KeyPair, KeyPair};
@@ -199,11 +204,17 @@ mod tests {
             &trust.to_string(),
         )?;
         let now = OffsetDateTime::now_utc();
+        let script = r#"export default async function({page, expect}) {
+            expect(process.env.VERIQ_HEADLESS).toBe("1");
+            expect(await page.evaluate(() => navigator.userAgent)).toContain("HeadlessChrome/");
+            await page.setContent("<p>local</p>");
+            await expect(page.locator("p")).toHaveText("local");
+        }"#;
         let payload = json!({"v":1,"packageId":package,"publicationId":Uuid::new_v4(),
             "runtimeId":rt.device,"workspaceId":workspace,
             "server":rt.api.server,"user":"local","issuedAt":veriq_clock::stamp(now-time::Duration::seconds(1)),
             "expiresAt":veriq_clock::stamp(now+time::Duration::minutes(1)), "engineId":crate::ENGINE,
-            "title":"example","script":"source","sha256":digest("source"),"data":data,"timeoutMs":500}).to_string();
+            "title":"example","script":script,"sha256":digest(script),"data":data,"timeoutMs":30000}).to_string();
         let file = rt.root.join(format!("offline-package-{package}.json"));
         let envelope =
             json!({"payload":payload,"signature":hex::encode(pair.sign(payload.as_bytes()))});
@@ -212,17 +223,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn full_export_backs_off_one_attempt_without_shortening_the_claim_delay() -> Result<()> {
-        use std::time::{Duration, Instant};
+    async fn signed_package_mode_is_independent_of_active_attempts_and_future_presence()
+    -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("profile");
         let _guard = profile::lock(&root)?;
-        let rt = runtime(root, "https://example.org".into()).await?;
-        let workspace = Uuid::new_v4();
+        let mut runtime = runtime(root, "https://example.org".into()).await?;
+        runtime.headless = false;
+        let online = runtime.for_attempt();
+        let offline = runtime.for_signed_package();
+        assert!(offline.headless);
+        assert!(!online.headless && !runtime.headless);
+        runtime.headless = true;
+        assert!(runtime.for_attempt().headless && offline.headless && !online.headless);
+        runtime.headless = false;
+        assert!(!runtime.for_attempt().headless && offline.headless && !online.headless);
+        Ok(())
+    }
+
+    async fn coordinator(rt: &Runtime, workspace: Uuid) -> Result<Coordinator> {
+        use std::time::{Duration, Instant};
         let now = Instant::now();
-        let mut owner = Coordinator {
+        let mut metrics = crate::Metrics::default();
+        metrics.cores = 4;
+        metrics.total = 32768;
+        metrics.disk = 16384;
+        Ok(Coordinator {
             snapshots: crate::ipc::Versions::open(&rt.db).await?,
-            inventory: json!({}),
+            inventory: json!({"isolation":"L1","browserReady":true}),
             rt: rt.clone(),
             workspace,
             user: "local".into(),
@@ -236,7 +264,7 @@ mod tests {
                 transfers: 1,
             },
             paused: false,
-            metrics: Default::default(),
+            metrics,
             sampled: now,
             usage: Default::default(),
             pressure: Default::default(),
@@ -251,12 +279,96 @@ mod tests {
             presence: None,
             rotation: None,
             awaiting_confirmation: false,
-            next_presence: now,
+            next_presence: now + Duration::from_secs(60),
             last_seen: now,
             quota: 2,
             offline_upload: None,
             pruning: None,
-        };
+        })
+    }
+
+    #[tokio::test]
+    async fn conflicting_report_preserves_the_slot_across_restart_until_safe_export() -> Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let _guard = profile::lock(&root)?;
+        let mut rt = runtime(root, "https://example.org".into()).await?;
+        let workspace = Uuid::new_v4();
+        let package = Uuid::new_v4();
+        let hash = sign(&rt, workspace, package, json!({}))?;
+        let (p, hash) = load(&rt, workspace, "local", package, &hash).await?;
+        let (a, _) = enqueue(&rt.db, 1, p, hash).await?;
+        let id = a.attempt_id;
+        let terminal = json!({"proof":{"drained":true},"outcome":"CANCELLED"});
+        rt.db.stopped(id, &terminal).await?;
+        let directory = profile::dir(&rt.root, id);
+        std::fs::create_dir(&directory)?;
+        let file = directory.join("report.json");
+        let original = b"unrelated report";
+        std::fs::write(&file, original)?;
+        for _ in 0..2 {
+            let mut owner = coordinator(&rt, workspace).await?;
+            assert_eq!(owner.capacity(&[], false).1, 2);
+            owner.tick_with_disk_backoff().await?;
+            let records = rt.db.active().await?;
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].phase, "SETTLING");
+            assert_eq!(records[0].terminal, Some(terminal.to_string()));
+            assert!(!records[0].released && owner.disk_retry.is_none());
+            assert_eq!(owner.capacity(&records, false).1, 0);
+            assert!(owner.retry.contains_key(&id) && owner.in_flight.is_none());
+            assert!(rt.db.pending().await?.is_none());
+            assert_eq!(std::fs::read(&file)?, original);
+            drop(owner);
+            rt.db.0.close().await;
+            rt.db.1.close().await;
+            rt.db = Journal::open(&rt.root).await?;
+        }
+        // A directory in place of a regular file and inconsistent database receipts
+        // still fail the whole coordinator, even after a local conflict was seen.
+        let retained = directory.join("retained.json");
+        std::fs::rename(&file, &retained)?;
+        std::fs::create_dir(&file)?;
+        let mut owner = coordinator(&rt, workspace).await?;
+        assert!(owner.supervise().await.is_err());
+        std::fs::remove_dir(&file)?;
+        sqlx::query("UPDATE veriq_offline_queue SET report='{}'")
+            .execute(&rt.db.0)
+            .await?;
+        assert!(owner.supervise().await.is_err());
+        assert!(!file.exists());
+        sqlx::query("UPDATE veriq_offline_queue SET report=NULL")
+            .execute(&rt.db.0)
+            .await?;
+        owner.supervise().await?;
+        owner.supervise().await?;
+        assert!(rt.db.active().await?.is_empty());
+        assert_eq!(std::fs::read(&retained)?, original);
+        let report: Value = serde_json::from_slice(&std::fs::read(&file)?)?;
+        assert_eq!(report["attemptId"], json!(id));
+        assert_eq!(report["proof"], terminal["proof"]);
+        let saved: Vec<(String, String)> = sqlx::query_as(
+            "SELECT j.receipt,o.report FROM veriq_attempt_journal j
+             JOIN veriq_offline_queue o ON j.attempt=o.attempt WHERE j.phase='CLOSED'",
+        )
+        .fetch_all(&rt.db.1)
+        .await?;
+        assert_eq!(saved, vec![("LOCAL_EXPORT".into(), report.to_string())]);
+        assert_eq!(owner.capacity(&[], false).1, 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn full_export_backs_off_one_attempt_without_shortening_the_claim_delay() -> Result<()> {
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let _guard = profile::lock(&root)?;
+        let rt = runtime(root, "https://example.org".into()).await?;
+        let workspace = Uuid::new_v4();
+        let now = Instant::now();
+        let mut owner = coordinator(&rt, workspace).await?;
         let mut ids = vec![];
         for slot in 1..=2 {
             let package = Uuid::new_v4();

@@ -117,7 +117,10 @@ try {
             title: "Offline receipt",
             timeoutMs: 55000,
             dependencies: [],
-            source: "export default async function test({page,expect}) { await page.setContent('<b>Offline</b>'); await expect(page.locator('b')).toHaveText('Offline'); }",
+            source:
+                "export default async function test({page,expect}) { await " +
+                "page.setContent('<b>Offline</b>'); await expect(page.locator('b')).toHaveText('Offline')" +
+                "; }",
         },
         202,
     );
@@ -159,7 +162,12 @@ try {
     assert.equal(payload.publicationId, record.publicationId);
     assert.equal(payload.packageId, receipt.packageId);
     assert.equal(payload.user, session.accountId);
-    const input = { requestId, runtimeId: device.runtimeId, publicationId: record.publicationId, validSeconds: 3600 };
+    const input = {
+        requestId,
+        runtimeId: device.runtimeId,
+        publicationId: record.publicationId,
+        validSeconds: 3600,
+    };
     assert.deepEqual(await api(b, root + "offline-packages", input), signed);
     await api(a, root + "offline-packages", { ...input, validSeconds: 3500 }, 409);
     assert.equal(payload.data.publication.resourceId, publication.compilationId);
@@ -361,7 +369,8 @@ try {
     await upload(a, exported, 401);
     await api(a, "logout", {});
     console.log(
-        "PASS signed publication, both APIs down, headless offline Chromium, local export, restart, receipt deduplication, evidence, cross-node chunk replay, duplicate seal and revocation",
+        "PASS signed publication, both APIs down, headless offline Chromium, local export, restart, " +
+            "receipt deduplication, evidence, cross-node chunk replay, duplicate seal and revocation",
     );
 } finally {
     await stopAPIs();

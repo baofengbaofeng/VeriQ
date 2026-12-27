@@ -17,9 +17,13 @@ mod maintenance;
 pub(crate) fn is_full(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         if let Some(e) = cause.downcast_ref::<std::io::Error>() {
-            return matches!(e.kind(), std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded);
+            return matches!(
+                e.kind(),
+                std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+            );
         }
-        matches!(cause.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::Database(db)) if db.code().as_deref()==Some("13"))
+        matches!(cause.downcast_ref::<sqlx::Error>(),
+            Some(sqlx::Error::Database(db)) if db.code().as_deref()==Some("13"))
     })
 }
 
@@ -185,12 +189,22 @@ impl Journal {
     }
     pub async fn update(&self, binding: &str, s: &Settings, paused: bool) -> Result<()> {
         s.validate()?;
-        sqlx::query("INSERT INTO veriq_desired_state(binding,revision,settings,paused,created_by,updated_by) VALUES(?,?,?,?,json_extract(?,'$[3]'),json_extract(?,'$[3]'))")
-          .bind(binding).bind(s.revision).bind(serde_json::to_string(s)?).bind(paused).bind(binding).bind(binding).execute(&self.0).await?;
+        sqlx::query("INSERT INTO veriq_desired_state(binding,revision,settings,paused,created_by,updated_by) \
+                VALUES(?,?,?,?,json_extract(?,'$[3]'),json_extract(?,'$[3]'))")
+          .bind(binding)
+            .bind(s
+              .revision)
+            .bind(serde_json::to_string(s)?)
+            .bind(paused)
+            .bind(binding)
+            .bind(binding)
+            .execute(&self
+              .0).await?;
         Ok(())
     }
     pub async fn reserve(&self, slot: u32, request: &str) -> Result<()> {
-        let result=sqlx::query("INSERT INTO veriq_pending_claim(slot,request,sha256) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM veriq_attempt_journal WHERE slot=? AND phase!='CLOSED' AND released=0)")
+        let result=sqlx::query("INSERT INTO veriq_pending_claim(slot,request,sha256) SELECT ?,?,? WHERE NOT \
+                EXISTS (SELECT 1 FROM veriq_attempt_journal WHERE slot=? AND phase!='CLOSED' AND released=0)")
           .bind(slot).bind(request).bind(digest(request)).bind(slot).execute(&self.0).await?;
         ensure!(result.rows_affected() == 1, "slot occupied");
         Ok(())
@@ -215,8 +229,14 @@ impl Journal {
                 .await
                 .context("claim identity mismatch")?;
         if let Some(a) = assignment {
-            sqlx::query("INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
-              .bind(slot).bind(a.attempt_id.to_string()).bind(serde_json::to_string(&a)?).bind(veriq_clock::stamp(OffsetDateTime::now_utc()))
+            sqlx::query("INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,\
+                    'PREPARING',?)")
+              .bind(slot)
+                .bind(a
+                  .attempt_id
+                  .to_string())
+                .bind(serde_json::to_string(&a)?)
+                .bind(veriq_clock::stamp(OffsetDateTime::now_utc()))
               .execute(&mut *tx).await?;
         }
         tx.commit().await?;
@@ -232,12 +252,14 @@ impl Journal {
         .await?)
     }
     pub async fn identity(&self, id: Uuid, value: &Value) -> Result<()> {
-        sqlx::query("UPDATE veriq_attempt_journal SET identity=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND identity IS NULL")
+        sqlx::query("UPDATE veriq_attempt_journal SET identity=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? \
+                AND identity IS NULL")
            .bind(value.to_string()).bind(id.to_string()).execute(&self.0).await?;
         Ok(())
     }
     pub async fn transition(&self, id: Uuid, from: &str, to: &str) -> Result<bool> {
-        Ok(sqlx::query("UPDATE veriq_attempt_journal SET phase=?, updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase=?")
+        Ok(sqlx::query("UPDATE veriq_attempt_journal SET phase=?, updated_at=CURRENT_TIMESTAMP WHERE attempt=? \
+                AND phase=?")
             .bind(to).bind(id.to_string()).bind(from).execute(&self.0).await?.rows_affected()==1)
     }
     pub async fn heartbeat(&self, id: Uuid) -> Result<()> {
@@ -251,18 +273,40 @@ impl Journal {
         Ok(())
     }
     pub async fn quarantine(&self, id: Uuid) -> Result<()> {
-        sqlx::query("UPDATE veriq_attempt_journal SET phase='QUARANTINED',updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase NOT IN ('CLOSED','SETTLING','QUARANTINED')")
+        sqlx::query("UPDATE veriq_attempt_journal SET phase='QUARANTINED',updated_at=CURRENT_TIMESTAMP WHERE \
+                attempt=? AND phase NOT IN ('CLOSED','SETTLING','QUARANTINED')")
           .bind(id.to_string()).execute(&self.0).await?;
         Ok(())
     }
     pub async fn stopped(&self, id: Uuid, body: &Value) -> Result<()> {
-        ensure!(sqlx::query("UPDATE veriq_attempt_journal SET phase='SETTLING',terminal=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND terminal IS NULL")
-            .bind(body.to_string()).bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"duplicate terminal");
+        ensure!(
+            sqlx::query(
+                "UPDATE veriq_attempt_journal SET phase='SETTLING',terminal=?,\
+                updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND terminal IS NULL"
+            )
+            .bind(body.to_string())
+            .bind(id.to_string())
+            .execute(&self.0)
+            .await?
+            .rows_affected()
+                == 1,
+            "duplicate terminal"
+        );
         Ok(())
     }
     pub async fn release_slot(&self, id: Uuid) -> Result<()> {
-        ensure!(sqlx::query("UPDATE veriq_attempt_journal SET released=1,updated_at=CURRENT_TIMESTAMP WHERE attempt=? AND phase='SETTLING' AND terminal IS NOT NULL")
-            .bind(id.to_string()).execute(&self.0).await?.rows_affected()==1,"release without stop");
+        ensure!(
+            sqlx::query(
+                "UPDATE veriq_attempt_journal SET released=1,updated_at=CURRENT_TIMESTAMP WHERE \
+                attempt=? AND phase='SETTLING' AND terminal IS NOT NULL"
+            )
+            .bind(id.to_string())
+            .execute(&self.0)
+            .await?
+            .rows_affected()
+                == 1,
+            "release without stop"
+        );
         Ok(())
     }
     pub async fn event(&self, id: Uuid, sequence: i64) -> Result<()> {
@@ -457,14 +501,18 @@ mod tests {
         ] {
             sqlx::raw_sql(sql).execute(&mut db).await?;
         }
-        sqlx::raw_sql("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,'a','{}','CLOSED','now'),(1,'b','{}','CLOSED','now');
+        sqlx::raw_sql("INSERT INTO attempt_journal(slot,attempt,assignment,phase,started) VALUES(1,'a','{}',\
+                'CLOSED','now'),(1,'b','{}','CLOSED','now');
            INSERT INTO offline_queue(package,attempt,digest,report,receipt) VALUES
            ('one','a','hash',json_object('manifest',json_object('artifacts',json_array(1))),'original'),
-           ('two','b','hash',json_object('manifest',json_object('artifacts',json_array())),'empty');").execute(&mut db).await?;
+           ('two','b','hash',json_object('manifest',json_object('artifacts',json_array())),\
+                'empty');").execute(&mut db).await?;
         db.close().await?;
         for _ in 0..2 {
             let reopened = Journal::open(&root).await?;
-            let rows:Vec<(String,Option<String>,String)>=sqlx::query_as("SELECT o.attempt,o.receipt,r.receipt FROM veriq_offline_queue o JOIN veriq_offline_receipts r ON r.attempt=o.attempt ORDER BY o.id").fetch_all(&reopened.1).await?;
+            let rows:Vec<(String,Option<String>,String)>=sqlx::query_as("SELECT o.attempt,o.receipt,r.receipt FROM \
+                    veriq_offline_queue o JOIN veriq_offline_receipts r ON r.attempt=o.attempt ORDER BY \
+                    o.id").fetch_all(&reopened.1).await?;
             assert_eq!(
                 rows,
                 vec![
@@ -545,7 +593,14 @@ mod tests {
         assert_eq!(db.pending().await?, Some((1, request.to_string())));
         let a: Assignment = serde_json::from_value(
             json!({"jobId":Uuid::new_v4(),"attemptId":Uuid::new_v4(),"nonce":"fixture",
-         "fencingToken":"1","title":"example","timeoutMs":10000,"leaseToken":"sensitive","script":"sensitive","data":{"sensitive":1},"sha256":"dummy"}),
+            "fencingToken": "1",
+                   "title": "example",
+                   "timeoutMs": 10000,
+                   "leaseToken": "sensitive",
+                   "script": "sensitive",
+                   "data": {"sensitive":1},
+                   "sha256": "dummy"
+               }),
         )?;
         db.register(request, Some(&a)).await?;
         assert!(!db.active().await?[0].assignment.contains("sensitive"));

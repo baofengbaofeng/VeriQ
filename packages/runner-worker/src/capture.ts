@@ -5,7 +5,11 @@ import { resolve } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 const restricted =
-    /^(?:proxy-authorization|authorization|cookie|cookies|set-cookie|password|secret|client_secret|token|access_token|refresh_token|api[-_]?key|x-api-key|cleanupToken|x-veriq-.*-token)$/iu;
+    new RegExp(
+        "^(?:proxy-authorization|authorization|cookie|cookies|set-cookie|password|secret|client_secret|token" +
+            "|access_token|refresh_token|api[-_]?key|x-api-key|cleanupToken|x-veriq-.*-token)$",
+        "iu",
+    );
 const traceKeys = new Set([
     "type",
     "version",
@@ -24,7 +28,9 @@ const traceKeys = new Set([
 ]);
 const mask = "[REDACTED]";
 
-/** Only the sanitized archive is eligible for Supervisor collection. */
+/**
+ * Only the sanitized archive is eligible for Supervisor collection.
+ */
 export class Capture {
     private readonly context: BrowserContext;
     private readonly values = new ProtectedStrings();
@@ -126,7 +132,10 @@ export class Capture {
                 }
             }
             if (result) files["resources/veriq-case-result.json"] = strToU8(JSON.stringify(this.clean(result)));
-            await writeFile(resolve("evidence/trace.zip"), zipSync(files, { level: 1 }), { mode: 0o600, flag: "wx" });
+            await writeFile(resolve("evidence/trace.zip"), zipSync(files, { level: 1 }), {
+                mode: 0o600,
+                flag: "wx",
+            });
             return true;
         } catch {
             return false;

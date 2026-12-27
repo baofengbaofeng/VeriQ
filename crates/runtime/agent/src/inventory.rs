@@ -7,6 +7,7 @@ use std::{
     env,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 use veriq_worker_contract::engine;
@@ -112,6 +113,18 @@ pub async fn inspect(db: &Journal, supervisor: &Path) -> Result<Value> {
 }
 
 static MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static HEADLESS_READY: AtomicBool = AtomicBool::new(false);
+
+/// Recheck the installed shell without starting a browser on the IPC path.
+pub(crate) fn headless_ready() -> bool {
+    HEADLESS_READY.load(Ordering::Relaxed) && binaries().0
+}
+
+/// Require an actual headless launch independent of the device's display mode.
+pub(crate) async fn verify_headless() -> bool {
+    binaries().0 && (HEADLESS_READY.load(Ordering::Relaxed) || probe(true).await)
+}
+
 pub(crate) fn requested(headless: bool) {
     MODE.store(
         if headless { 1 } else { 2 },
@@ -129,7 +142,7 @@ pub(crate) fn default_headless() -> bool {
 // Probe the same bundled Playwright build once per mode. No service credentials
 // or task material enter the probe. Failed launches are retried on presence.
 pub(crate) async fn browser_status() -> Value {
-    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::sync::atomic::AtomicU8;
     static READY: AtomicU8 = AtomicU8::new(0);
     let headless = default_headless();
     let mode = if headless { 1 } else { 2 };
@@ -196,10 +209,29 @@ async fn probe(headless: bool) -> bool {
     }
     cmd.arg("-e").arg(r#"
 const {chromium}=require('node:module').createRequire(process.argv[1])('@playwright/test');
-(async()=>{const b=await chromium.launch({headless:process.argv[2]==='1',chromiumSandbox:process.env.VERIQ_TRUSTED_TESTS!=='1',timeout:4500});
-try{const p=await b.newPage(); await p.setContent('<title>VeriQ</title>'); if(await p.title()!=='VeriQ'||b.version()!==process.argv[3])process.exitCode=1}finally{await b.close()}})().catch(()=>process.exitCode=1)
+(async () => {
+    const browser = await chromium.launch({
+        headless: process.argv[2] === '1',
+        chromiumSandbox: process.env.VERIQ_TRUSTED_TESTS !== '1',
+        timeout: 4500,
+    });
+    try {
+        const page = await browser.newPage();
+        await page.setContent('<title>VeriQ</title>');
+        if (await page.title() !== 'VeriQ' || browser.version() !== process.argv[3]) process.exitCode = 1;
+    } finally {
+        await browser.close();
+    }
+})().catch(() => process.exitCode = 1)
 "#).arg(worker).arg(if headless{"1"}else{"0"}).arg(engine::BROWSER_VERSION);
-    matches!(tokio::time::timeout(Duration::from_secs(8),cmd.status()).await,Ok(Ok(s)) if s.success())
+    let launched = matches!(
+        tokio::time::timeout(Duration::from_secs(8), cmd.status()).await,
+        Ok(Ok(s)) if s.success()
+    );
+    if headless {
+        HEADLESS_READY.store(launched, Ordering::Relaxed);
+    }
+    launched
 }
 #[cfg(test)]
 mod tests {

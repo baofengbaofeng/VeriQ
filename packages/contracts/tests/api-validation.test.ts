@@ -61,6 +61,30 @@ test.each(Object.keys(definitions))("API component %s compiles with strict JSON 
     expect(ajv.getSchema(`${apiId}#/$defs/${name}`)).toBeTypeOf("function");
 });
 
+test("resource names and keys follow the create, rename and dataset copy limits", () => {
+    const content = fixtures.find((x: { name: string }) => x.name === "asset-CASE").value;
+    const id = "00000000-0000-4000-8000-000000000001";
+    const key = "LOCAL.ENV";
+    const name = "例".repeat(200);
+    const create = { kind: "CASE", key, name, content };
+    const copy = { sourceWorkspaceId: id, sourceDatasetVersionId: id, key, name };
+    for (const [schema, body] of [
+        ["ResourceCreate", create],
+        ["ResourceUpdate", { name }],
+        ["DatasetCopyRequest", copy],
+    ] as const) {
+        expect(validate(schema, body)).toBe(true);
+        expect(validate(schema, { ...body, name: name + "例" })).toBe(false);
+        expect(validate(schema, { ...body, name: "  " })).toBe(false);
+    }
+    for (const invalid of [".LOCAL", "local", "A".repeat(161)]) {
+        expect(validate("ResourceCreate", { ...create, key: invalid })).toBe(false);
+        expect(validate("DatasetCopyRequest", { ...copy, key: invalid })).toBe(false);
+    }
+    expect(validate("ResourceDTO", { id, workspaceId: id, kind: "CASE", key, name, status: "DRAFT" })).toBe(true);
+    expect(validate("DatasetCopySource", { resourceId: id, key, name, versionId: id, versionNo: 1 })).toBe(true);
+});
+
 test("draft updates require revision and typed resource documents", () => {
     const content = fixtures.find((x: { name: string }) => x.name === "asset-CASE").value;
     expect(validate("DraftWrite", { revision: 1, content })).toBe(true);

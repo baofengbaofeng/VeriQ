@@ -1,6 +1,8 @@
 import { getDomain } from "tldts";
 
-/** Only a complete leftmost wildcard is allowed. Never expand a public suffix. */
+/**
+ * Only a complete leftmost wildcard is allowed. Never expand a public suffix.
+ */
 function parseRule(rule: string) {
     try {
         const url = new URL(rule);

@@ -43,6 +43,50 @@ pub(super) fn sandbox_env(cmd: &mut Command) {
     }
 }
 
+// READY and the pre-READY fallback must describe the same authorized attempt.
+// A separately written guest manifest cannot bind a sandbox to this process.
+fn validate_preparation(identity: &Value, rt: &Runtime, a: &Assignment) -> Result<()> {
+    let supervisor = identity["supervisor_pid"].as_u64().unwrap_or_default();
+    let worker = identity["worker_pid"].as_u64().unwrap_or_default();
+    let start = identity["supervisor_start"].as_u64().unwrap_or_default();
+    ensure!(
+        identity["attempt_id"] == json!(a.attempt_id)
+            && identity["device_id"] == json!(rt.device)
+            && identity["nonce"] == a.nonce
+            && identity["fence"] == a.fencing_token.parse::<u64>()?
+            && (1..=u64::from(u32::MAX)).contains(&worker)
+            && (1..=u64::from(u32::MAX)).contains(&supervisor)
+            && supervisor != worker
+            && start > 0
+            && identity["worker_start"]
+                .as_u64()
+                .is_some_and(|ticks| ticks >= start)
+            && identity["boot_id"]
+                .as_str()
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                .is_some_and(|id| !id.is_nil()),
+        "preparation identity mismatch"
+    );
+    if let Some(level @ ("L3" | "L4")) = a.isolation.as_deref() {
+        let sandbox = &identity["sandbox"];
+        ensure!(
+            sandbox["level"] == level
+                && sandbox["destroyed"] == false
+                && sandbox["id"].as_str().is_some_and(|id| {
+                    id.len() == 64
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                }),
+            "invalid prepared sandbox"
+        );
+    } else {
+        ensure!(identity.get("sandbox").is_none(), "unexpected sandbox");
+    }
+    Ok(())
+}
+
+/// Check the prepared identity before the lease can authorize a single START.
 pub async fn execute(
     rt: Runtime,
     a: Assignment,
@@ -54,6 +98,10 @@ pub async fn execute(
     ensure!(
         digest(&a.script) == a.sha256 && a.data.is_object() && a.timeout_ms > 0,
         "invalid executable assignment"
+    );
+    ensure!(
+        offline_deadline.is_none() || rt.headless,
+        "offline execution requires a headless browser"
     );
     let required = env::var("VERIQ_ISOLATION").unwrap_or_else(|_| {
         if env::var_os("VERIQ_CGROUP_ROOT").is_some() {
@@ -137,20 +185,13 @@ pub async fn execute(
         ready["type"] == "READY" && ready["supervisor_pid"] == json!(child.id()),
         "invalid supervisor identity"
     );
+    validate_preparation(&ready, &rt, &a)?;
     #[cfg(target_os = "linux")]
     if env::var_os("VERIQ_CGROUP_ROOT").is_some() {
         ensure!(ready["isolation"] == "L2", "worker limits not confirmed");
     }
     if matches!(required.as_str(), "L3" | "L4") {
-        ensure!(
-            ready["isolation"] == required
-                && ready["sandbox"]["level"] == required
-                && ready["sandbox"]["destroyed"] == false
-                && ready["sandbox"]["id"]
-                    .as_str()
-                    .is_some_and(|v| v.len() == 64),
-            "sandbox identity missing"
-        );
+        ensure!(ready["isolation"] == required, "sandbox isolation mismatch");
     }
     rt.db.identity(id, &ready).await?;
     let start = boot_ms();
@@ -220,7 +261,17 @@ pub async fn execute(
                 let file=event["type"]=="FILE_REQUEST";
                 ensure!((file||event["type"]=="DATASET_REQUEST")&&transfers.is_empty(),"unexpected dataset request");
                 let request=event["id"].clone();
-                let body=if file {json!({"versionId":event["version"],"part":event["part"],"leaseToken":a.lease_token,"sessionEpoch":rt.epoch,"fencingToken":a.fencing_token})} else {json!({"requestId":request,"versionId":event["version"],"parameters":event["parameters"],"leaseToken":a.lease_token,"sessionEpoch":rt.epoch,"fencingToken":a.fencing_token})};
+                let body = if file {
+                    json!({
+                        "versionId":event["version"],"part":event["part"],"leaseToken":a.lease_token,
+                        "sessionEpoch":rt.epoch,"fencingToken":a.fencing_token
+                    })
+                } else {
+                    json!({
+                        "requestId":request,"versionId":event["version"],"parameters":event["parameters"],
+                        "leaseToken":a.lease_token,"sessionEpoch":rt.epoch,"fencingToken":a.fencing_token
+                    })
+                };
                 let api=rt.api.clone();
                 transfers.spawn(async move{(request,api.input(id,body,deadline).await)});
                 continue;
@@ -228,7 +279,9 @@ pub async fn execute(
             Some(reply)=transfers.join_next(),if !transfers.is_empty() && boot_ms()<renew_at=>{
                 let (request,result)=reply?;
                 if rt.api.revoked()||*cancelled.borrow()||boot_ms()>=deadline{break}
-                send(&mut input,json!({"type":"DATASET_RESULT","id":request,"result":result.unwrap_or(Value::Null)})).await?;
+                send(&mut input, json!({
+                    "type":"DATASET_RESULT","id":request,"result":result.unwrap_or(Value::Null)
+                })).await?;
                 continue;
             }
             _=sleep(Duration::from_millis(wait.min(renew_at.saturating_sub(boot_ms()))))=>{}
@@ -286,7 +339,9 @@ pub(super) async fn open(path: &Path) -> Result<tokio::fs::File> {
     #[cfg(unix)]
     opts.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
     #[cfg(windows)]
-    opts.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    // FILE_FLAG_OPEN_REPARSE_POINT opens the link itself so we can reject
+    // a redirected path before reading bytes from a different directory.
+    opts.custom_flags(0x00200000);
     let file = opts.read(true).open(path).await?;
     ensure!(file.metadata().await?.is_file(), "invalid evidence file");
     Ok(file)
@@ -300,6 +355,7 @@ pub(crate) async fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Accept a terminal proof only for the original preparation, without replaying START.
 pub async fn recover(rt: &Runtime, record: &Record, a: &Assignment) -> Result<()> {
     let dir = profile::dir(&rt.root, a.attempt_id);
     let terminal: Value = serde_json::from_slice(&read(&dir.join("stopped.json"), 65536).await?)?;
@@ -308,16 +364,13 @@ pub async fn recover(rt: &Runtime, record: &Record, a: &Assignment) -> Result<()
     } else {
         serde_json::from_slice(&read(&dir.join("prepared.json"), 65536).await?)?
     };
+    validate_preparation(&identity, rt, a)?;
     let proof = &terminal["proof"];
     ensure!(
         terminal["type"] == "STOPPED"
             && proof["scope"] == veriq_platform_native::SCOPE
             && proof["drained"] == true
             && proof["gate_closed"] == true
-            && proof["attempt_id"] == json!(a.attempt_id)
-            && proof["device_id"] == json!(rt.device)
-            && proof["nonce"] == a.nonce
-            && proof["fence"] == a.fencing_token.parse::<u64>()?
             && proof["sequence"].as_u64().is_some_and(|v| v > 0),
         "stop proof mismatch"
     );
@@ -326,22 +379,24 @@ pub async fn recover(rt: &Runtime, record: &Record, a: &Assignment) -> Result<()
         ensure!(
             sandbox["level"] == level
                 && sandbox["destroyed"] == true
-                && identity["sandbox"]["id"].is_string()
                 && identity["sandbox"]["id"] == sandbox["id"],
             "sandbox destruction mismatch"
         );
+    } else {
+        ensure!(proof.get("sandbox").is_none(), "unexpected sandbox proof");
     }
     for key in [
+        "attempt_id",
+        "device_id",
+        "nonce",
+        "fence",
         "supervisor_pid",
         "worker_pid",
         "supervisor_start",
         "worker_start",
         "boot_id",
     ] {
-        ensure!(
-            !identity[key].is_null() && identity[key] == proof[key],
-            "process identity mismatch"
-        );
+        ensure!(identity[key] == proof[key], "process identity mismatch");
     }
     rt.db.stopped(a.attempt_id, &terminal).await
 }
@@ -407,7 +462,10 @@ pub async fn settle(rt: Runtime, record: Record, mut a: Assignment) -> Result<()
             rt.db.release_slot(a.attempt_id).await?;
             let manifest =
                 crate::uploads::manifest(&rt, &a, &dir, &files, sequence, &terminal).await?;
-            sqlx::query("UPDATE veriq_attempt_journal SET manifest=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?").bind(manifest.to_string()).bind(a.attempt_id.to_string()).execute(&rt.db.0).await?;
+            sqlx::query("UPDATE veriq_attempt_journal SET manifest=?,updated_at=CURRENT_TIMESTAMP WHERE attempt=?")
+                .bind(manifest.to_string())
+                .bind(a.attempt_id.to_string())
+                .execute(&rt.db.0).await?;
             manifest
         };
         rt.api
@@ -447,4 +505,161 @@ pub async fn settle(rt: Runtime, record: Record, mut a: Assignment) -> Result<()
         tokio::fs::remove_file(path).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::{Api, Journal};
+    use uuid::Uuid;
+
+    // Cancel before START can leave a durable preparation without a READY row.
+    // A second crash point is after READY on stdout but before SQLite commits.
+    #[tokio::test]
+    async fn managed_recovery_requires_the_original_guest_and_complete_destruction() -> Result<()> {
+        for level in ["L3", "L4"] {
+            for ready_saved in [false, true] {
+                let temp = tempfile::tempdir()?;
+                let root = temp.path().join("profile");
+                let _guard = profile::lock(&root)?;
+                let assignment = Assignment {
+                    isolation: Some(level.into()),
+                    attempt_id: Uuid::new_v4(),
+                    job_id: Uuid::new_v4(),
+                    fencing_token: "7".into(),
+                    nonce: Uuid::new_v4().to_string(),
+                    title: "Interrupted preparation".into(),
+                    timeout_ms: 500,
+                    lease_token: String::new(),
+                    script: String::new(),
+                    data: json!({}),
+                    sha256: digest("fixture"),
+                };
+                let id = assignment.attempt_id;
+                let device = Uuid::new_v4();
+                let journal = Journal::open(&root).await?;
+                let request = json!({"requestId":Uuid::new_v4()}).to_string();
+                journal.reserve(1, &request).await?;
+                journal.register(&request, Some(&assignment)).await?;
+                let dir = profile::dir(&root, id);
+                std::fs::create_dir(&dir)?;
+                let prepared = json!({
+                    "attempt_id":id,"device_id":device,"nonce":assignment.nonce,"fence":7,
+                    "supervisor_pid":42,"supervisor_start":90,"worker_pid":48,"worker_start":100,
+                    "boot_id":Uuid::new_v4(),"sandbox":{"id":"b".repeat(64),"level":level,"destroyed":false}
+                });
+                let mut ready = prepared.clone();
+                ready["type"] = json!("READY");
+                ready["isolation"] = json!(level);
+                if ready_saved {
+                    journal.identity(id, &ready).await?;
+                }
+                journal.quarantine(id).await?;
+                journal.0.close().await;
+                journal.1.close().await;
+                let rt = Runtime {
+                    headless: true,
+                    device,
+                    db: Journal::open(&root).await?,
+                    api: Api::new("https://example.org".into(), "test".into())?,
+                    epoch: String::new(),
+                    supervisor: root.join("must-not-launch"),
+                    root,
+                };
+                let record = rt.db.active().await?.remove(0);
+                let recovered = record.assignment()?;
+                let mut proof = prepared.clone();
+                proof["sandbox"]["destroyed"] = json!(true);
+                proof["scope"] = json!(veriq_platform_native::SCOPE);
+                proof["gate_closed"] = json!(true);
+                proof["drained"] = json!(true);
+                proof["sequence"] = json!(1);
+                let stopped =
+                    json!({"type":"STOPPED","started":false,"proof":proof,"outcome":"INCOMPLETE"});
+                let save =
+                    |file: &str, value: &Value| std::fs::write(dir.join(file), value.to_string());
+                save("stopped.json", &stopped)?;
+                if !ready_saved {
+                    // Legacy files or a separate sandbox manifest cannot bind a guest to this process.
+                    let mut legacy = prepared.clone();
+                    legacy.as_object_mut().unwrap().remove("sandbox");
+                    save("prepared.json", &legacy)?;
+                    save("sandbox.json", &prepared["sandbox"])?;
+                    assert!(recover(&rt, &record, &recovered).await.is_err());
+                    // Matching invalid values in both files still cannot identify a process or a guest.
+                    for (key, value) in [
+                        ("/worker_pid", json!(42)),
+                        ("/worker_start", json!(0)),
+                        ("/boot_id", json!(Uuid::nil())),
+                        ("/sandbox/id", json!("G".repeat(64))),
+                        ("/sandbox/id", json!("a".repeat(63))),
+                        ("/sandbox/destroyed", Value::Null),
+                    ] {
+                        let mut wrong = prepared.clone();
+                        *wrong.pointer_mut(key).unwrap() = value.clone();
+                        save("prepared.json", &wrong)?;
+                        let mut wrong_stop = stopped.clone();
+                        *wrong_stop["proof"].pointer_mut(key).unwrap() = value;
+                        save("stopped.json", &wrong_stop)?;
+                        assert!(
+                            recover(&rt, &record, &recovered).await.is_err(),
+                            "{level} {key}"
+                        );
+                    }
+                    save("stopped.json", &stopped)?;
+                    for (key, value) in [
+                        ("/nonce", json!("wrong")),
+                        ("/device_id", json!(Uuid::new_v4())),
+                        ("/attempt_id", json!(Uuid::new_v4())),
+                        ("/fence", json!(8)),
+                        ("/worker_start", json!(101)),
+                        ("/sandbox/id", json!("c".repeat(64))),
+                        ("/sandbox/level", json!("L1")),
+                        ("/sandbox/destroyed", json!(true)),
+                    ] {
+                        let mut wrong = prepared.clone();
+                        *wrong.pointer_mut(key).unwrap() = value;
+                        save("prepared.json", &wrong)?;
+                        assert!(
+                            recover(&rt, &record, &recovered).await.is_err(),
+                            "{level} {key}"
+                        );
+                    }
+                    save("prepared.json", &prepared)?;
+                }
+                for (key, value) in [
+                    ("/proof/nonce", json!("wrong")),
+                    ("/proof/attempt_id", json!(Uuid::new_v4())),
+                    ("/proof/device_id", json!(Uuid::new_v4())),
+                    ("/proof/fence", json!(8)),
+                    ("/proof/sandbox/id", json!("c".repeat(64))),
+                    ("/proof/sandbox/destroyed", json!(false)),
+                    ("/proof/sandbox/level", json!("L2")),
+                    ("/proof/worker_pid", json!(49)),
+                    ("/proof/gate_closed", json!(false)),
+                    ("/proof/drained", json!(false)),
+                ] {
+                    let mut wrong = stopped.clone();
+                    *wrong.pointer_mut(key).unwrap() = value;
+                    save("stopped.json", &wrong)?;
+                    assert!(
+                        recover(&rt, &record, &recovered).await.is_err(),
+                        "{level} {key}"
+                    );
+                }
+                let held = rt.db.active().await?.remove(0);
+                assert_eq!(held.phase, "QUARANTINED");
+                assert!(held.terminal.is_none() && !held.released);
+                save("stopped.json", &stopped)?;
+                recover(&rt, &record, &recovered).await?;
+                assert!(recover(&rt, &record, &recovered).await.is_err());
+                let settling = rt.db.active().await?.remove(0);
+                assert_eq!(settling.phase, "SETTLING");
+                assert!(!settling.released);
+                assert_eq!(settling.terminal, Some(stopped.to_string()));
+                assert!(!dir.join("activation.json").exists());
+            }
+        }
+        Ok(())
+    }
 }

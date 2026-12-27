@@ -87,7 +87,12 @@ impl Stop {
                     records.iter().all(|r| r.released && r.phase == "SETTLING")
                 });
         let result = if safe {
-            let mut receipt = json!({"user":agent.user,"device":agent.rt.device,"workspace":agent.workspace,"stopped":true});
+            let mut receipt = json!({
+                "user": agent.user,
+                "device": agent.rt.device,
+                "workspace": agent.workspace,
+                "stopped": true
+            });
             if let Some(id) = self.backup {
                 receipt["backupId"] = json!(id);
             }
@@ -290,7 +295,12 @@ pub struct Versions {
 }
 impl Versions {
     pub async fn open(db: &crate::Journal) -> Result<Self> {
-        let boot:i64=sqlx::query_scalar("UPDATE veriq_snapshot_epoch SET generation=generation+1 WHERE singleton=1 AND generation<9223372036854775807 RETURNING generation").fetch_one(&db.0).await?;
+        let boot: i64 = sqlx::query_scalar(
+            "UPDATE veriq_snapshot_epoch SET generation=generation+1 WHERE \
+                singleton=1 AND generation<9223372036854775807 RETURNING generation",
+        )
+        .fetch_one(&db.0)
+        .await?;
         Ok(Self { boot, sequence: 0 })
     }
     fn next(&mut self) -> Result<String> {
@@ -390,11 +400,14 @@ pub async fn register(
         tokio::select! {
             result=&mut registration=>return Ok((result?,commands)),
             command=commands.recv()=>{
-                let Some(Call(req,reply,_))=command.context("IPC unavailable")?.route(db,root,user,workspace,device) else {continue};
+                let Some(Call(req,reply,_))=command.context("IPC unavailable")?
+                    .route(db,root,user,workspace,device) else {continue};
                 let allowed=matches!(req.op,Operation::Status{}) && req.user==user &&
                     req.workspace==workspace.to_string() && req.device==device.to_string();
                 if allowed {snapshot["snapshotVersion"]=json!(snapshots.next()?);}
-                let _=reply.send(if allowed { Ok(snapshot.clone()) } else { Err(anyhow::anyhow!("recovery in progress")) });
+                let _=reply.send(
+                    if allowed { Ok(snapshot.clone()) } else { Err(anyhow::anyhow!("recovery in progress")) }
+                );
             }
         }
     }
@@ -619,9 +632,16 @@ impl Coordinator {
         Ok(
             json!({"user":self.user,"workspace":self.workspace,"device":self.rt.device,
           "local":crate::offline::desktop::local_state(&records, self.workspace)?,
-          "snapshotVersion":self.snapshots.next()?,"inventory":self.inventory,"online":self.online(),"paused":self.paused,"updatedAt":veriq_clock::stamp(time::OffsetDateTime::now_utc()),
+          "snapshotVersion": self.snapshots.next()?,
+          "inventory": self.inventory,
+          "online": self.online(),
+          "paused": self.paused,
+          "updatedAt": veriq_clock::stamp(time::OffsetDateTime::now_utc()),
           "running":count("RUNNING"),"available":available,"quarantined":count("QUARANTINED"),"reason":reason,
-          "cpuPercent":self.metrics.cpu,"memoryMiB":self.metrics.memory,"diskMiB":self.metrics.disk,"uploadBacklog":count("SETTLING"),
+          "cpuPercent": self.metrics.cpu,
+          "memoryMiB": self.metrics.memory,
+          "diskMiB": self.metrics.disk,
+          "uploadBacklog": count("SETTLING"),
           "effective":effective,"quota":self.quota,"settings":self.settings,"slots":slots}),
         )
     }
@@ -634,7 +654,15 @@ mod tests {
     #[tokio::test]
     async fn saturated_queue_replies_to_an_authenticated_request() -> Result<()> {
         let (tx, mut rx) = mpsc::channel(1);
-        let input = json!({"v":1,"id":"queued","nonce":"session","user":"u","workspace":"ws","device":"d","op":"status"});
+        let input = json!({
+            "v": 1,
+            "id": "queued",
+            "nonce": "session",
+            "user": "u",
+            "workspace": "ws",
+            "device": "d",
+            "op": "status"
+        });
         let (reply, rx_reply) = oneshot::channel();
         tx.try_send(Call(serde_json::from_value(input.clone())?, reply, None))
             .map_err(|_| anyhow::anyhow!("queue"))?;
@@ -655,7 +683,15 @@ mod tests {
     }
     #[test]
     fn reject_excess_fields_and_unscoped_commands() {
-        let mut req = json!({"v":1,"id":"req","nonce":"session","user":"u","workspace":"ws","device":"d","op":"status"});
+        let mut req = json!({
+            "v": 1,
+            "id": "req",
+            "nonce": "session",
+            "user": "u",
+            "workspace": "ws",
+            "device": "d",
+            "op": "status"
+        });
         assert!(serde_json::from_value::<Request>(req.clone()).is_ok());
         req["extra"] = json!(1);
         assert!(serde_json::from_value::<Request>(req.clone()).is_err());

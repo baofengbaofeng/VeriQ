@@ -71,6 +71,12 @@ async function prepare(t, script, patch = {}) {
     const ready = await next();
     assert.equal(ready.type, "READY");
     assert.equal(ready.supervisor_pid, child.pid);
+    const prepared = read(join(dir, "prepared.json"));
+    for (const key of ["attempt_id", "device_id", "fence", "nonce", "boot_id", "worker_start", "supervisor_start"])
+        assert.equal(prepared[key], ready[key]);
+    assert.equal(prepared.worker_pid, ready.worker_pid);
+    assert.equal(prepared.supervisor_pid, child.pid);
+    assert.deepEqual(prepared.sandbox, ready.sandbox);
     assert.equal(existsSync(join(dir, "activation.json")), false);
     const finish = async () => {
         const result = await next();
@@ -302,6 +308,67 @@ test(
     },
 );
 
+async function interruptBeforeReady(t, { managed, ...env } = {}) {
+    const attempt = randomUUID();
+    const dir = join(root, attempt);
+    if (!managed) {
+        env.VERIQ_WORKER = join(root, attempt + ".mjs");
+        writeFileSync(env.VERIQ_WORKER, "process.exit(1);");
+    }
+    const child = spawn(binary, [], {
+        env: { ...process.env, ...env },
+        stdio: ["pipe", "pipe", "inherit"],
+    });
+    t.after(() => child.stdin.end());
+    const done = once(child, "close");
+    const output = [];
+    child.stdout.on("data", (chunk) => output.push(chunk));
+    const request = {
+        type: "PREPARE",
+        attempt_id: attempt,
+        device_id: "device",
+        nonce: randomUUID(),
+        fence: 8,
+        dir,
+        script: "export default async function() {}",
+        data: {},
+    };
+    child.stdin.write(`${JSON.stringify(request)}\n`);
+    if (managed) child.stdin.end();
+    assert.deepEqual(await done, [0, null]);
+    const response = JSON.parse(Buffer.concat(output).toString());
+    const prepared = read(join(dir, "prepared.json"));
+    assert.equal(response.type, "STOPPED");
+    assert.equal(response.started, false);
+    assert.equal(response.reason, managed ? "AGENT_DISCONNECTED" : "WORKER_OR_PROTOCOL_FAILURE");
+    assert.deepEqual(response, read(join(dir, "stopped.json")));
+    for (const key of ["attempt_id", "device_id", "nonce", "fence"]) assert.equal(prepared[key], request[key]);
+    if (managed) {
+        const { id, level } = read(join(dir, "sandbox.json"));
+        assert.equal(level, env.VERIQ_ISOLATION);
+        assert.deepEqual(prepared.sandbox, { id, level, destroyed: false });
+        assert.deepEqual(response.proof.sandbox, { id, level, destroyed: true });
+    }
+    for (const [key, value] of Object.entries(prepared)) {
+        if (key !== "sandbox") assert.deepEqual(response.proof[key], value);
+    }
+    assert.equal(response.proof.drained, true);
+    assert.equal(response.proof.gate_closed, true);
+    assert.equal(existsSync(join(dir, "activation.json")), false);
+    gone(prepared.worker_pid);
+}
+
+test("F08 the worker exits before READY with no activation and a bound stop proof", interruptBeforeReady);
+
+test("F08 disconnect between READY and START preserves the prepared identity", async (t) => {
+    const task = await prepare(t, "export default async function() {}");
+    task.child.stdin.end();
+    const stopped = await task.finish();
+    assert.equal(stopped.started, false);
+    assert.equal(stopped.reason, "AGENT_DISCONNECTED");
+    assert.equal(existsSync(join(task.dir, "activation.json")), false);
+});
+
 test("F08 agent disconnect closes the gate and saves a recovery receipt", async (t) => {
     const a = await prepare(t, "export default async()=>new Promise(()=>{})");
     a.start();
@@ -423,29 +490,39 @@ test(
         }
     },
 );
-test(
-    "managed execution requires a matching provider and confirmed destruction",
-    {
-        skip: process.platform !== "linux" || !process.env.VERIQ_TEST_MANAGED_LEVEL,
-        timeout: 60000,
-    },
-    async (t) => {
-        const level = process.env.VERIQ_TEST_MANAGED_LEVEL;
-        assert.ok(["L3", "L4"].includes(level));
-        const task = await prepare(t, "export default async ({page})=>{await page.setContent('<p>guest</p>')}", {
-            VERIQ_ISOLATION: level,
-            VERIQ_EXECUTOR_IMAGE: process.env.VERIQ_TEST_MANAGED_IMAGE,
-            VERIQ_DOCKER_SOCKET: process.env.VERIQ_TEST_MANAGED_SOCKET,
-        });
-        assert.equal(task.ready.isolation, level);
-        assert.equal(task.ready.sandbox.destroyed, false);
-        const metadata = read(join(task.dir, "sandbox.json"));
-        assert.equal(metadata.id, task.ready.sandbox.id);
-        assert.equal(metadata.runtime, level === "L3" ? "runsc" : "io.containerd.kata.v2");
-        task.start();
-        const result = await task.finish();
-        assert.equal(result.outcome, "PASSED");
-        assert.deepEqual(result.proof.sandbox, { ...task.ready.sandbox, destroyed: true });
-        assert.ok(result.artifacts.some((item) => item.name === "trace.zip"));
-    },
+const managedHost = {
+    skip: process.platform !== "linux" || !process.env.VERIQ_TEST_MANAGED_LEVEL,
+    timeout: 60000,
+};
+const provider = {
+    VERIQ_ISOLATION: process.env.VERIQ_TEST_MANAGED_LEVEL,
+    VERIQ_EXECUTOR_IMAGE: process.env.VERIQ_TEST_MANAGED_IMAGE,
+    VERIQ_DOCKER_SOCKET: process.env.VERIQ_TEST_MANAGED_SOCKET,
+};
+test("F08 managed disconnect before READY keeps the guest binding", managedHost, (t) =>
+    interruptBeforeReady(t, { managed: true, ...provider }),
 );
+test("F08 managed disconnect after READY destroys the prepared guest before START", managedHost, async (t) => {
+    const task = await prepare(t, "export default async function() {}", provider);
+    task.child.stdin.end();
+    const stopped = await task.finish();
+    assert.equal(stopped.started, false);
+    assert.equal(stopped.reason, "AGENT_DISCONNECTED");
+    assert.equal(existsSync(join(task.dir, "activation.json")), false);
+    assert.deepEqual(stopped.proof.sandbox, { ...task.ready.sandbox, destroyed: true });
+});
+test("managed execution requires a matching provider and confirmed destruction", managedHost, async (t) => {
+    const level = provider.VERIQ_ISOLATION;
+    assert.ok(["L3", "L4"].includes(level));
+    const task = await prepare(t, "export default async ({page})=>{await page.setContent('<p>guest</p>')}", provider);
+    assert.equal(task.ready.isolation, level);
+    assert.equal(task.ready.sandbox.destroyed, false);
+    const metadata = read(join(task.dir, "sandbox.json"));
+    assert.equal(metadata.id, task.ready.sandbox.id);
+    assert.equal(metadata.runtime, level === "L3" ? "runsc" : "io.containerd.kata.v2");
+    task.start();
+    const result = await task.finish();
+    assert.equal(result.outcome, "PASSED");
+    assert.deepEqual(result.proof.sandbox, { ...task.ready.sandbox, destroyed: true });
+    assert.ok(result.artifacts.some((item) => item.name === "trace.zip"));
+});

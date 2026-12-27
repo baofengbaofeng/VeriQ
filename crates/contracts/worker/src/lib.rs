@@ -174,7 +174,16 @@ mod tests {
 
     #[test]
     fn automatic_retry_requires_verified_read_only_failure() {
-        let mut data = json!({"businessOutcome":"FAILED","cleanupStatus":"SUCCEEDED","steps":[{"durationMs":4,"status":"FAILED","assertions":["FAILED"]}],"truncated":false});
+        let mut data = json!({
+            "businessOutcome": "FAILED",
+            "cleanupStatus": "SUCCEEDED",
+            "steps": [{
+            "durationMs": 4,
+            "status": "FAILED",
+            "assertions": ["FAILED"]
+        }],
+            "truncated": false
+        });
         let permitted =
             |d: &serde_json::Value| from_value::<CaseResult>(d.clone()).unwrap().can_retry();
         assert!(!permitted(&data));
@@ -200,7 +209,16 @@ mod tests {
     }
     #[test]
     fn closed_projection_and_independent_cleanup() {
-        let mut data = json!({"businessOutcome":"PASSED","cleanupStatus":"SUCCEEDED","steps":[{"durationMs":4,"status":"PASSED","assertions":["PASSED","WARN"]}],"truncated":false});
+        let mut data = json!({
+            "businessOutcome": "PASSED",
+            "cleanupStatus": "SUCCEEDED",
+            "steps": [{
+            "durationMs": 4,
+            "status": "PASSED",
+            "assertions": ["PASSED","WARN"]
+        }],
+            "truncated": false
+        });
         assert!(from_value::<CaseResult>(data.clone()).unwrap().passed());
         for status in ["FAILED", "UNKNOWN", "PENDING"] {
             data["cleanupStatus"] = json!(status);
@@ -231,11 +249,28 @@ fn engine_aliases_round_trip_without_fallbacks() {
 #[test]
 fn positions_never_change_outcome_or_retry_classification() {
     use serde_json::{from_value, json};
-    let mut value = json!({"businessOutcome":"FAILED","cleanupStatus":"SUCCEEDED","retrySafety":"READ_ONLY_OBSERVED","truncated":false,
+    let mut value = json!({
+        "businessOutcome": "FAILED",
+        "cleanupStatus": "SUCCEEDED",
+        "retrySafety": "READ_ONLY_OBSERVED",
+        "truncated": false,
         "steps":[{"status":"FAILED","durationMs":1,"assertions":["ERROR","PASSED"]}]});
     let result = |v: &serde_json::Value| from_value::<CaseResult>(v.clone()).unwrap();
     let before = result(&value);
-    value["locations"] = json!({"v":1,"steps":[{"node":2,"refs":[2,1],"children":[{"node":3,"refs":[],"durationMs":0,"status":"ERROR","assertions":[]}]}]});
+    value["locations"] = json!({
+        "v": 1,
+        "steps": [{
+        "node": 2,
+        "refs": [2,1],
+        "children": [{
+        "node": 3,
+        "refs": [],
+        "durationMs": 0,
+        "status": "ERROR",
+        "assertions": []
+    }]
+    }]
+    });
     assert_eq!(before.can_retry(), result(&value).can_retry());
     assert_eq!(before.passed(), result(&value).passed());
     let mut invalid = value.clone();

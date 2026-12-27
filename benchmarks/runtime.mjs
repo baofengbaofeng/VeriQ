@@ -136,7 +136,15 @@ async function withAgent(service, slots, run) {
             socket.setTimeout(1500, () => socket.destroy(new Error("IPC timeout")));
             const id = randomUUID();
             socket.write(
-                `${JSON.stringify({ v: 1, op: "status", nonce, id, user: "local", device: device.runtimeId, workspace: service.workspace })}\n`,
+                `${JSON.stringify({
+                    v: 1,
+                    op: "status",
+                    nonce,
+                    id,
+                    user: "local",
+                    device: device.runtimeId,
+                    workspace: service.workspace,
+                })}\n`,
             );
             let reply = "";
             for await (const chunk of socket) reply += chunk;

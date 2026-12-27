@@ -2,6 +2,9 @@ import type { ManagedSummary } from "@veriq/runner-sdk/managed";
 import { TextDecoder } from "node:util";
 import type { Socket } from "node:net";
 
+/**
+ * Limit the UTF-8 JSON body in both directions, excluding the four-byte length prefix.
+ */
 export const maxFrame = 1 << 20;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -11,7 +14,13 @@ type Command =
     | { type: "DATASET_RESULT"; id: string; result: unknown }
     | { type: "BROWSER_OBSERVED" }
     | { type: "CANCEL" };
+/**
+ * Distinguish a failed case assertion from an error that interrupted its execution.
+ */
 export type Outcome = "FAILED" | "PASSED" | "ERROR";
+/**
+ * Describe a supervisor event without carrying raw browser errors or local filesystem paths.
+ */
 export type Event =
     | { type: "READY"; pid: number; engine: string }
     | { type: "DATASET_REQUEST"; id: string; version: string; parameters: object; filePart?: number }
@@ -30,6 +39,9 @@ export type Event =
           code: "BROWSER_CRASH" | "ENGINE_UNAVAILABLE" | "ENGINE_MISMATCH" | "SCRIPT_ERROR";
       };
 
+/**
+ * Reassemble split frames, rejecting invalid UTF-8 and incomplete messages at stream end.
+ */
 export async function* frames(input: AsyncIterable<Buffer>): AsyncGenerator<unknown> {
     let pending: Buffer = Buffer.alloc(0);
     for await (const bytes of input) {
@@ -55,6 +67,9 @@ function exact(value: unknown, keys: string[]): value is Record<string, unknown>
     );
 }
 
+/**
+ * Bind one command stream and its independently sequenced replies to a single attempt.
+ */
 export class Session {
     private attempt = "";
     private binding = "";
@@ -63,6 +78,9 @@ export class Session {
     private managed = false;
     private cancelled = false;
 
+    /**
+     * Advance the receive sequence only after validating command shape, identity and phase.
+     */
     accept(frame: unknown): Command {
         if (
             !exact(frame, ["v", "seq", "attempt", "binding", "command"]) ||
@@ -125,6 +143,9 @@ export class Session {
         throw Error("command");
     }
 
+    /**
+     * Emit a length-prefixed event with the attempt and binding retained from HELLO.
+     */
     send(channel: Socket, event: Event) {
         const body = Buffer.from(
             JSON.stringify({

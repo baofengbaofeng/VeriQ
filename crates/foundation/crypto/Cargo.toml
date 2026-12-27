@@ -5,7 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+image-approval = ["dep:ring", "dep:serde", "dep:url"]
+
 [dependencies]
+ring = { version = "0.17", optional = true }
+serde = { workspace = true, optional = true }
+url = { version = "2", optional = true }
 serde_json.workspace = true
 
 [dev-dependencies]

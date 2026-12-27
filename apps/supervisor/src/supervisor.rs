@@ -32,6 +32,15 @@ fn persist(dir: &Path, name: &str, value: &Value) -> Result<()> {
     Ok(())
 }
 
+// A Worker can exit before READY or the Agent can lose its first journal write.
+// Persist the guest binding with the process identity before exchanging any frames.
+fn prepare_identity(mut identity: Value, guest: Option<Value>) -> Value {
+    if let Some(sandbox) = guest {
+        identity["sandbox"] = sandbox;
+    }
+    identity
+}
+
 fn capture(input: impl Read + Send + 'static, mut output: File) {
     thread::spawn(move || {
         let mut input = input;
@@ -134,6 +143,7 @@ fn identifier(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
+/// Own one attempt from exclusive preparation through drain and durable stop.
 pub fn run() -> Result<()> {
     #[cfg(target_os = "linux")]
     let mut sandbox = crate::sandbox::Sandbox::configured()?;
@@ -193,12 +203,12 @@ pub fn run() -> Result<()> {
     };
     #[cfg(not(target_os = "linux"))]
     let (mut worker, mut channel, guard) = spawn(&dir)?;
+    #[cfg(target_os = "linux")]
+    let guest = sandbox.as_ref().map(|s| s.record(false));
+    #[cfg(not(target_os = "linux"))]
+    let guest = None;
     let mut state = Attempt {
         guard,
-        #[cfg(target_os = "linux")]
-        guest: sandbox.as_ref().map(|s| s.record(false)),
-        #[cfg(not(target_os = "linux"))]
-        guest: None,
         dir: &dir,
         id: &attempt_id,
         binding: uuid::Uuid::new_v4().to_string(),
@@ -212,11 +222,14 @@ pub fn run() -> Result<()> {
     };
     // Every post-spawn path goes through drain, even a broken pipe or disk error.
     let result = (|| {
-        state.identity = json!({
-            "supervisor_pid":process::id(),"supervisor_start":supervisor_start,
-            "worker_pid":worker.id(),"worker_start":platform::start_ticks(worker.id())?,
-            "boot_id":boot_id.trim(),"device_id":device_id,"attempt_id":attempt_id,"nonce":nonce,"fence":fence
-        });
+        state.identity = prepare_identity(
+            json!({
+                "supervisor_pid":process::id(),"supervisor_start":supervisor_start,
+                "worker_pid":worker.id(),"worker_start":platform::start_ticks(worker.id())?,
+                "boot_id":boot_id.trim(),"device_id":device_id,"attempt_id":attempt_id,"nonce":nonce,"fence":fence
+            }),
+            guest,
+        );
         persist(&dir, "prepared.json", &state.identity)?;
         state.execute(&mut channel, commands, data, managed, fence)
     })();
@@ -265,7 +278,6 @@ pub fn run() -> Result<()> {
 
 struct Attempt<'a> {
     guard: platform::Guard,
-    guest: Option<Value>,
     dir: &'a Path,
     id: &'a str,
     binding: String,
@@ -395,7 +407,7 @@ impl Attempt<'_> {
                 Event::Ready { pid, engine }
                     if !ready
                         && pid > 0
-                        && (pid == self.worker || self.guest.is_some())
+                        && (pid == self.worker || self.identity.get("sandbox").is_some())
                         && engine == veriq_worker_contract::engine::NATIVE.id =>
                 {
                     ready = true;
@@ -409,8 +421,7 @@ impl Attempt<'_> {
                     if self.guard.has_limits() {
                         response["isolation"] = json!("L2");
                     }
-                    if let Some(info) = &self.guest {
-                        response["sandbox"] = info.clone();
+                    if let Some(info) = self.identity.get("sandbox") {
                         response["isolation"] = info["level"].clone();
                         response["guestPid"] = json!(pid);
                     }
@@ -587,6 +598,20 @@ fn fit_result(event: &mut Value, budget: usize) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_preparation_binds_the_guest_before_ready() {
+        let process = json!({"worker_pid":42,"attempt_id":"attempt","fence":7});
+        assert_eq!(prepare_identity(process.clone(), None), process);
+        for level in ["L3", "L4"] {
+            let guest = json!({"level":level,"id":"a".repeat(64),"destroyed":false});
+            let mut prepared = prepare_identity(process.clone(), Some(guest.clone()));
+            assert_eq!(prepared["sandbox"], guest);
+            prepared.as_object_mut().unwrap().remove("sandbox");
+            assert_eq!(prepared, process);
+        }
+    }
+
     #[test]
     fn tight_envelope_omits_only_the_optional_projection() -> Result<()> {
         let original = json!({"seq":3,"type":"CASE_RESULT","result":{

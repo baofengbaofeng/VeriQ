@@ -66,6 +66,7 @@ fn verification_key(
     Ok(key)
 }
 
+/// Reconcile earlier reports before admitting a new, strictly headless package.
 pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     ensure!(
         fs::metadata(&path)?.len() <= 768 * 1024,
@@ -98,7 +99,7 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     let binding = json!([api.server, p.workspace_id, p.runtime_id, p.user]).to_string();
     let (policy, paused) = db.policy(&binding, 1).await?;
     let rt = Runtime {
-        headless: crate::inventory::default_headless(),
+        headless: true,
         api,
         device: p.runtime_id,
         epoch: String::new(),
@@ -133,6 +134,12 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
             cores=metrics.cores);
         anyhow::bail!("admission denied: {reason}");
     }
+    // The CLI never negotiates a visible browser. Probe the actual headless
+    // executable before enqueue consumes the package's single-use grant.
+    ensure!(
+        crate::inventory::verify_headless().await,
+        "admission denied: headless browser unavailable"
+    );
     let (a, deadline) = enqueue(&rt.db, 1, p, hash).await?;
     let id = a.attempt_id;
     let (_cancel, rx) = tokio::sync::watch::channel(false);
@@ -189,6 +196,19 @@ async fn enqueue(db: &Journal, slot: u32, p: Package, hash: String) -> Result<(A
     Ok((a, deadline))
 }
 
+/// A single regular report differs from an otherwise consistent local journal.
+#[derive(Debug)]
+pub(crate) struct ReportConflict;
+
+impl std::fmt::Display for ReportConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("offline report file conflict")
+    }
+}
+
+impl std::error::Error for ReportConflict {}
+
+/// Verify the complete queue and receipt chain before classifying a local conflict.
 pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<bool> {
     let id = a.attempt_id.to_string();
     let Some(package) = record.package.as_ref() else {
@@ -211,8 +231,16 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
     .await?;
     let terminal: Value =
         serde_json::from_str(record.terminal.as_deref().context("missing terminal")?)?;
-    let report=json!({"packageId":a.job_id,"attemptId":id,"proof":terminal["proof"],"outcome":terminal["outcome"],
-        "manifest":{"source":"OFFLINE","packageSha256":hash,"scriptSha256":a.sha256,"reason":terminal["reason"],"artifacts":terminal["artifacts"]}}).to_string();
+    let report = json!({
+        "packageId":a.job_id,"attemptId":id,"proof":terminal["proof"],"outcome":terminal["outcome"],
+        "manifest":{
+            "source":"OFFLINE","packageSha256":hash,"scriptSha256":a.sha256,
+            "reason":terminal["reason"],"artifacts":terminal["artifacts"]
+        }
+    })
+    .to_string();
+    // A local receipt can survive a crash before the upload marker is
+    // committed. The reverse ordering would lose the proof of acceptance.
     ensure!(
         previous.as_ref().is_none_or(|saved| saved == &report)
             && uploaded
@@ -224,27 +252,33 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
         "offline report or receipt mismatch"
     );
     let directory = profile::dir(&rt.root, a.attempt_id);
-    let output = report.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        let file = directory.join("report.json");
-        match file.symlink_metadata() {
-            Ok(meta) => {
-                ensure!(
-                    meta.is_file()
-                        && meta.len() == output.len() as u64
-                        && fs::read_to_string(file)? == output,
-                    "offline file mismatch"
-                );
-                veriq_platform_native::sync_dir(&directory)?;
-                Ok(())
+    let file = directory.join("report.json");
+    let meta = match tokio::fs::symlink_metadata(&file).await {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let output = report.clone();
+            let path = file.clone();
+            let result =
+                tokio::task::spawn_blocking(move || profile::persist_new(&path, &output)).await?;
+            // A concurrent writer can win the create-only publication. Check
+            // its type and exact bytes below before treating it as a replay.
+            if let Err(error) = result
+                && error
+                    .downcast_ref::<std::io::Error>()
+                    .is_none_or(|e| e.kind() != std::io::ErrorKind::AlreadyExists)
+            {
+                return Err(error);
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                profile::persist(&file, &output)
-            }
-            Err(error) => Err(error.into()),
+            tokio::fs::symlink_metadata(&file).await?
         }
-    })
-    .await??;
+        Err(error) => return Err(error.into()),
+    };
+    ensure!(meta.is_file(), "invalid offline report path");
+    let length = report.len() as u64;
+    if meta.len() != length || executor::read(&file, length).await? != report.as_bytes() {
+        return Err(ReportConflict.into());
+    }
+    tokio::task::spawn_blocking(move || veriq_platform_native::sync_dir(&directory)).await??;
     let mut tx = rt.db.0.begin().await?;
     // Existing queue rows may already have server acknowledgments. Only fill missing data.
     if previous.is_none() {

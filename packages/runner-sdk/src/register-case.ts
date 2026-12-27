@@ -112,7 +112,9 @@ export type SdkEvent = { type: "STEP_FINISHED"; step: StepResult } | { type: "CA
  */
 export interface ExecutionOptions {
     datasetProtected?: boolean;
-    /** Trusted worker hook. Authentication and fixture secrets stay outside the recording. */
+    /**
+     * Trusted worker hook. Authentication and fixture secrets stay outside the recording.
+     */
     capture?: {
         start(): Promise<void>;
         stop(): Promise<void>;

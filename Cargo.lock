@@ -4083,7 +4083,10 @@ dependencies = [
 name = "veriq-crypto"
 version = "0.1.0"
 dependencies = [
+ "ring",
+ "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -4277,6 +4280,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "veriq-crypto",
  "veriq-platform-native",
  "veriq-telemetry",
  "veriq-worker-contract",

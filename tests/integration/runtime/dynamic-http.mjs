@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import { once } from "node:events";
+import { createInterface } from "node:readline";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { certificate } from "../assets/loopback-cert.mjs";
 
-export async function liveSource({ call, base, ws, token, entry, accountId, catalogVersionId }) {
+export async function liveSource({ call, update, base, ws, token, entry, accountId, catalogVersionId }) {
     const temp = await mkdtemp(join(tmpdir(), "veriq-live-"));
     let child, source;
     const close = async () => {
@@ -55,13 +56,28 @@ export async function liveSource({ call, base, ws, token, entry, accountId, cata
             routes: { "/expected": ["GET"] },
             authKinds: ["NONE"],
         };
-        const env = { ...process.env, VERIQ_ORIGIN: api, VERIQ_HTTP_DATASETS: JSON.stringify({ [alias]: connection }) };
+        const env = {
+            ...process.env,
+            VERIQ_ORIGIN: api,
+            VERIQ_HTTP_DATASETS: JSON.stringify({ [alias]: connection }),
+        };
         delete env.VERIQ_ADMIN_PASSWORD;
         child = spawn(
             resolve(env.CARGO_TARGET_DIR ?? "target", "debug/veriq-server"),
             ["--listen", new URL(api).host],
-            { env, stdio: "ignore" },
+            { env, stdio: ["ignore", "pipe", "pipe"] },
         );
+        // This API runs separately from the main pair. Record only the
+        // normalized routes and status codes, never a lease or request body.
+        for (const channel of [child.stdout, child.stderr]) {
+            createInterface({ input: channel }).on("line", (line) => {
+                const match = line.match(/event=request.finished\|\|uri=([^|]+)\|\|errno=(\d+)/);
+                if (!match) return;
+                const [, route, status] = match;
+                if (/^\/api\/v1\/runtime\/attempts\/\{id\}\/(?:step-files|datasets|credentials)$/.test(route))
+                    console.log("POST", route, status);
+            });
+        }
         for (let i = 0; i < 100; i++) {
             assert.equal(child.exitCode, null);
             if (
@@ -124,6 +140,29 @@ export async function liveSource({ call, base, ws, token, entry, accountId, cata
             expectedSource: "catalog",
             datasetExpected: { op: "field", alias: "lookup", key: "one", field: "label" },
         };
+        const bytesToUpload = Buffer.from("verified upload\n");
+        const uploadId = randomUUID();
+        await update(
+            api,
+            base + "/attachment-uploads/" + uploadId,
+            "PUT",
+            {
+                purpose: "STEP_FILE",
+                offset: 0,
+                sizeBytes: bytesToUpload.length,
+                dataBase64: bytesToUpload.toString("base64"),
+            },
+            200,
+            token,
+        );
+        const fileVersion = await call(api, base + "/step-files", token, {
+            name: "probe.txt",
+            mediaType: "text/plain",
+            uploadId,
+            sha256: createHash("sha256").update(bytesToUpload).digest("hex"),
+        });
+        assert.equal(fileVersion.sha256, createHash("sha256").update(bytesToUpload).digest("hex"));
+        const slot = "step-files/" + fileVersion.versionId;
         const plan = await publish("CASE", {
             schemaVersion: "1.0",
             title: "Live expected value",
@@ -141,6 +180,23 @@ export async function liveSource({ call, base, ws, token, entry, accountId, cata
                         { id: "two", ...assertion },
                     ],
                 },
+                {
+                    id: "attach",
+                    action: "upload",
+                    target: "file",
+                    value: [slot],
+                    afterAssertions: [
+                        {
+                            id: "attached",
+                            type: "ui",
+                            target: "name",
+                            operator: "textEquals",
+                            expected: "Received",
+                            severity: "BLOCK",
+                            expectedSource: "test page",
+                        },
+                    ],
+                },
             ],
         });
         assert.equal(count, 0);
@@ -154,6 +210,9 @@ export async function liveSource({ call, base, ws, token, entry, accountId, cata
                     requestId: randomUUID(),
                     matrix: [entry],
                 });
+                const versions = await call(api, base + "/runs/" + run.runId + "/step-files", token);
+                assert.deepEqual(versions.files, { [slot]: fileVersion });
+                assert.equal(JSON.stringify(versions).includes("dataBase64"), false);
                 const row = await poll(async () => {
                     const {
                         items: [item],
@@ -179,6 +238,8 @@ export async function liveSource({ call, base, ws, token, entry, accountId, cata
                     "PASSED",
                     "PASSED",
                 ]);
+                const uploadResult = report.events.find((e) => e.type === "CASE_RESULT").result.steps[1];
+                assert.deepEqual(uploadResult.assertions, ["PASSED"]);
                 const history = await call(api, base + "/attempts/" + row.attemptId + "/history?after=0", token);
                 const event = history.items.find((e) => e.payload.sample);
                 assert.equal(event.payload.sample.responseSha256, digest);
@@ -189,7 +250,8 @@ export async function liveSource({ call, base, ws, token, entry, accountId, cata
                         await import("../../e2e/browser/journeys/rust-live-dataset.mjs")
                     ).checkLiveDataset(api, ws, run.runId, row, digest, privateValue);
                 console.log(
-                    "PASS managed Chromium live HTTP assertions share one phase, bounded pooled read, hash and non-replayable redacted timeline",
+                    "PASS managed Chromium live HTTP assertions share one phase, bounded pooled read," +
+                        " hash and non-replayable redacted timeline",
                 );
             },
         };

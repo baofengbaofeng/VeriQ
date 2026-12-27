@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    truncateSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { archiveVideo } from "../src/video.ts";
 
-test("video budget rejects absent, empty, foreign and oversized captures and preserves existing evidence", async (t) => {
+test(
+    "video budget rejects absent, empty, foreign and oversized captures and preserves existing evidence",
+    async (t) => {
     const root = mkdtempSync(join(tmpdir(), "veriq-video-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const folder = join(root, "tmp", "video");

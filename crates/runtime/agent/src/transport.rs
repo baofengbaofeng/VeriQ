@@ -296,7 +296,10 @@ impl Api {
             .fill(&mut random)
             .map_err(|_| anyhow::anyhow!("credential randomness unavailable"))?;
         let next = hex::encode(random);
-        let proposal = json!({"sessionEpoch":epoch,"credentialVersion":state.version,"rotationRevision":state.revision.to_string(),
+        let proposal = json!({
+            "sessionEpoch": epoch,
+            "credentialVersion": state.version,
+            "rotationRevision": state.revision.to_string(),
             "nextTokenHash":hex::encode(Sha256::digest(next.as_bytes()))});
         {
             let _permit = self
@@ -428,7 +431,13 @@ impl Api {
             } else {
                 &execution["environment"]["fixtureIdentity"]["allowedIdentityIds"][0]
             };
-            let body = json!({"version":pin["versionId"],"identity":identity,"leaseToken":a.lease_token,"sessionEpoch":epoch,"fencingToken":a.fencing_token});
+            let body = json!({
+                "version": pin["versionId"],
+                "identity": identity,
+                "leaseToken": a.lease_token,
+                "sessionEpoch": epoch,
+                "fencingToken": a.fencing_token
+            });
             let request = self
                 .control
                 .post(self.path(&format!("attempts/{}/credentials", a.attempt_id)))

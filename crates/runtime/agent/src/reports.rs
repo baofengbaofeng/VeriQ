@@ -10,7 +10,13 @@ use veriq_desktop_contract::{Operation::*, Query, Read};
 
 fn page(q: &Query, items: Vec<Value>, total: i64) -> Value {
     let size = q.size.unwrap_or(25);
-    json!({"page":q.page.unwrap_or(1),"size":size,"total":total,"totalPages":(total+size as i64-1)/size as i64,"items":items})
+    json!({
+        "page": q.page.unwrap_or(1),
+        "size": size,
+        "total": total,
+        "totalPages": (total+size as i64-1)/size as i64,
+        "items": items
+    })
 }
 fn offset(q: &Query) -> i64 {
     i64::from(q.page.unwrap_or(1) - 1) * i64::from(q.size.unwrap_or(25))
@@ -47,10 +53,12 @@ async fn directory(db: &SqlitePool, workspace: Uuid, history: bool, q: &Query) -
     let order = order.join(",");
     let sql=format!("WITH local AS (
         SELECT o.package,j.started,o.digest,j.phase,j.released,
-        CASE WHEN j.phase='QUARANTINED' AND ? THEN 'QUARANTINED' WHEN o.report IS NULL THEN 'RUNNING' ELSE 'FINISHED' END AS state,
+        CASE WHEN j.phase='QUARANTINED' AND ? THEN 'QUARANTINED' WHEN o.report IS NULL THEN 'RUNNING' ELSE \
+            'FINISHED' END AS state,
         CASE WHEN o.receipt IS NULL THEN 'PENDING' ELSE 'COMPLETE' END AS upload,
         json_extract(o.report,'$.outcome') AS outcome
-        FROM veriq_offline_queue o JOIN veriq_attempt_journal j ON o.attempt=j.attempt WHERE o.deleted=0 AND j.deleted=0),
+        FROM veriq_offline_queue o JOIN veriq_attempt_journal j ON o.attempt=j.attempt WHERE o.deleted=0 AND \
+            j.deleted=0),
         matching AS (SELECT * FROM local WHERE
           (?1=0 OR (?2 IS NULL OR state=?2) AND (?3 IS NULL OR upload=?3))
           AND (?4 IS NULL OR instr(','||?4||',',','||state||',')>0)
@@ -58,9 +66,11 @@ async fn directory(db: &SqlitePool, workspace: Uuid, history: bool, q: &Query) -
           AND (?6 IS NULL OR instr(','||?6||',',',OFFLINE_IMPORT,')>0)
           AND (?7 IS NULL OR julianday(started)>=julianday(?7))
           AND (?8 IS NULL OR julianday(started)<=julianday(?8))
-          AND instr(lower(package||' '||state||' '||upload||' '||coalesce(outcome,'')||' OFFLINE_IMPORT '||started),lower(?9))>0),
+          AND instr(lower(package||' '||state||' '||upload||' '||coalesce(outcome,'')||' OFFLINE_IMPORT \
+            '||started),lower(?9))>0),
         selected AS (SELECT * FROM matching ORDER BY {order} LIMIT ?10 OFFSET ?11)
-        SELECT totals.n,x.* FROM (SELECT count(*) n FROM matching) totals LEFT JOIN selected x ON TRUE ORDER BY {order}");
+        SELECT totals.n,x.* FROM (SELECT count(*) n FROM matching) totals LEFT JOIN selected x ON TRUE ORDER BY \
+            {order}");
     let rows = sqlx::query(&sql)
         .bind(history)
         .bind(&q.state)
@@ -168,11 +178,33 @@ pub async fn read(db: &SqlitePool, root: &Path, request: Read, device: Uuid) -> 
             let provenance = json!({"source":"OFFLINE_IMPORT","deviceId":device,"revocationStatus":"UNKNOWN",
                 "packageId":id,"publicationId":publication});
             let finished = outcome.map(|_| row.get::<&str, _>("finished"));
-            let facts = json!({"processStopped":terminal["proof"]["drained"]==true,"processStopScope":terminal["proof"]["scope"],"outcome":outcome});
-            let trial = json!({"id":attempt,"attemptNo":1,"runtimeId":device,"phase":row.try_get::<&str,_>("phase")?,"outcome":outcome,
-                "facts":facts,"createdAt":started,"activatedAt":null,"finishedAt":finished,"lastSequence":0,"provenance":provenance,
+            let facts = json!({
+                "processStopped": terminal["proof"]["drained"]==true,
+                "processStopScope": terminal["proof"]["scope"],
+                "outcome": outcome
+            });
+            let trial = json!({
+                "id": attempt,
+                "attemptNo": 1,
+                "runtimeId": device,
+                "phase": row.try_get::<&str,_>("phase")?,
+                "outcome": outcome,
+                "facts": facts,
+                "createdAt": started,
+                "activatedAt": null,
+                "finishedAt": finished,
+                "lastSequence": 0,
+                "provenance": provenance,
                 "gateAtExecution":blocked(),"gateNow":blocked(),"compensations":[]});
-            let item = json!({"id":attempt,"caseVersionId":version,"state":state,"outcome":outcome,"title":title,"provenance":provenance,"attempts":[trial]});
+            let item = json!({
+                "id": attempt,
+                "caseVersionId": version,
+                "state": state,
+                "outcome": outcome,
+                "title": title,
+                "provenance": provenance,
+                "attempts": [trial]
+            });
             Ok(page(&q, vec![item], 1))
         }
         ReportEvents => {

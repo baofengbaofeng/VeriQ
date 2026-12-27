@@ -31,10 +31,14 @@ export interface ValidationIssue {
     message: string;
 }
 
-/** Only new V2 field names have this shorter server-side write limit. */
+/**
+ * Only new V2 field names have this shorter server-side write limit.
+ */
 export const datasetFieldNameLimit = 100;
 
-/** Keep historical reads and independent row keys on the full Key schema. */
+/**
+ * Keep historical reads and independent row keys on the full Key schema.
+ */
 export function writableDatasetField(name: string): boolean {
     return name.length <= datasetFieldNameLimit && validateSchema("Key", name).length === 0;
 }

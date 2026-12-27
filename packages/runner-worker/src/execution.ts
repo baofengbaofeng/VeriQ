@@ -9,6 +9,11 @@ import { pathToFileURL } from "node:url";
 import type { Browser } from "@playwright/test";
 import type { Event, Outcome } from "./protocol.ts";
 
+/**
+ * Execute one activated attempt and report its outcome through the supervisor's event channel.
+ * Managed jobs pass the artifact and dataset reader to the SDK. Only standalone jobs load workspace code.
+ * The returned promise tracks teardown. The supervisor owns cancellation and process exit verification.
+ */
 export async function execute(
     data: unknown,
     emit: (event: Event) => void,
@@ -41,6 +46,7 @@ export async function execute(
         emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
         return;
     }
+    // A page crash can also disconnect the browser. Only the first signal owns the terminal error.
     let crashed = false;
     const crash = () => {
         if (crashed) return;
@@ -56,7 +62,8 @@ export async function execute(
     if (crashed) return;
     // Only the operator of the Agent can opt in. Never read capture policy from case data.
     const entry = resolve("workspace/test.mjs");
-    // Protected sessions cannot enter ordinary traces, video, downloads or screenshots.
+    // Strip the internal flag before handing the payload to case code. Only a literal false
+    // enables capture for a managed payload, and only the standalone path records video.
     const payload = managed ? (data as { context: unknown }).context : data;
     const flag =
         payload && typeof payload === "object" && "_veriqSensitive" in payload ? payload._veriqSensitive : undefined;
@@ -93,6 +100,7 @@ export async function execute(
                 readHttpDataset,
                 capture,
             );
+            // Full step data stays local for evidence handling. Only the bounded summary crosses IPC.
             result = completed.result;
             emit({ type: "CASE_RESULT", result: completed.summary });
             outcome = completed.outcome;
@@ -111,6 +119,7 @@ export async function execute(
         emit({ type: (await capture.publish(result)) ? "ARTIFACT" : "ARTIFACT_MISSING", name: "trace.zip" });
     }
     if (managed || !collect) {
+        // A deliberate shutdown also emits disconnected. Disarm the crash handler before closing.
         browser.removeListener("disconnected", crash);
         await context.close();
         await browser.close();

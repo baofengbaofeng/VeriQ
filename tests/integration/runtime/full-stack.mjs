@@ -77,7 +77,9 @@ const dataset = await asset("save-version", {
 const fixture = createServer((_req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end(
-        `<button onclick="document.querySelector('p').textContent='ready'">Submit</button><p>pending</p><a download="checkout.txt" href="data:text/plain,order-42">Save</a>`,
+        "<button onclick=\"document.querySelector('p')" +
+            '.textContent=\'ready\'">Submit</button><p>pending</p><a download="checkout.txt" ' +
+            'href="data:text/plain,order-42">Save</a>',
     );
 });
 fixture.listen(0, "127.0.0.1");
@@ -282,7 +284,9 @@ try {
     const defect = await asset("open-defect", { attemptId: failed, title: "Unexpected checkout message" });
     if (env.VERIQ_EVIDENCE_SOURCES) await checkEvidence(asset, defect.id);
     const defectDirectory = root + "test-defects";
-    const eligible = await api(defectDirectory + "/execution-options?source=AUTOMATED&executionId=" + final[2].jobId);
+    const eligible = await api(
+        defectDirectory + "/execution-options?source=AUTOMATED&executionId=" + final[2].jobId,
+    );
     assert.equal(eligible.items[0].outcome, "FAILED");
     const triage = await api(defectDirectory, {
         requestId: randomUUID(),
@@ -368,7 +372,8 @@ try {
     assert.ok(dashboard.totals.defects.CLOSED >= 1);
     assert.ok(dashboard.totals.automated.FAILED >= 1);
     console.log(
-        "PASS requirement anchor, dataset, recorded click, manual observation, failure, automated retest and dashboard history",
+        "PASS requirement anchor, dataset, recorded click, manual observation, failure, automated " +
+            "retest and dashboard history",
     );
     const trace = () => asset("get-trace", { id: requirement.id, historySize: 100 });
     await asset("link-case", {
@@ -449,4 +454,6 @@ try {
     privateBytes(Buffer.concat(diagnostics));
     assert.equal(code, 0, "Agent shutdown failed");
 }
-console.log("PASS publication, cancellation, passed and failed assertions, stop proofs and verified report artifacts");
+console.log(
+    "PASS publication, cancellation, passed and failed assertions, stop proofs and verified report artifacts",
+);

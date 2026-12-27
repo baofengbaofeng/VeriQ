@@ -392,9 +392,13 @@ test(
             await rm(root, { recursive: true, force: true });
         });
         const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-        await writeFile(env.VERIQ_OFFLINE_PUBLIC_KEY, publicKey.export({ format: "der", type: "spki" }).subarray(-32));
+        await writeFile(
+            env.VERIQ_OFFLINE_PUBLIC_KEY,
+            publicKey.export({ format: "der", type: "spki" }).subarray(-32),
+        );
         const script =
-            "export default async ({page,expect,data})=>{await page.setContent('<b>hello</b>');expect(await page.textContent('b')).toBe('hello');await page.waitForTimeout(data.delay)}";
+            "export default async ({page,expect,data})=>{await page.setContent('<b>hello</b>');" +
+            "expect(await page.textContent('b')).toBe('hello');await page.waitForTimeout(data.delay)}";
         const common = { script, sha256: digest(script), timeoutMs: 50000, title: "greeting" };
         const pkg = {
             ...common,
@@ -641,7 +645,11 @@ test(
         for (const item of diagnostics) {
             const records = lines.filter((l) => l.includes("||cspanid=" + item.headers["x-cspanid"] + "||"));
             assert.equal(records.length, 1, item.op);
-            checkControl(records[0], item, item.op === "offline" ? "runtime.offline_upload" : "runtime.control_json");
+            checkControl(
+                records[0],
+                item,
+                item.op === "offline" ? "runtime.offline_upload" : "runtime.control_json",
+            );
         }
     },
 );
@@ -795,7 +803,9 @@ test("supervisor loss leaves an occupied quarantined slot across restart", { tim
         assert.equal(req.headers.authorization, "Bearer " + token);
         const op = req.url.split("/").at(-1);
         for await (const _ of req) {
-            /* consume request */
+            /*
+             * Drain the complete body before answering the simulated Agent.
+             */
         }
         const send = (v) => res.end(JSON.stringify(v));
         if (op === "presence") {
@@ -911,7 +921,9 @@ test("desktop package shares Agent admission, cancellation and proof", { timeout
         let raw = "";
         for await (const chunk of req) raw += chunk;
         if (req.url === "/api/v1/runtime/presence") {
-            return res.end(JSON.stringify({ runtimeId: device, workspaceId: workspace, sessionEpoch: "1", quota: 1 }));
+            return res.end(
+                JSON.stringify({ runtimeId: device, workspaceId: workspace, sessionEpoch: "1", quota: 1 }),
+            );
         }
         if (req.url === "/api/v1/runtime/claims") return res.writeHead(204).end();
         if (req.url === "/api/v1/runtime/offline") {

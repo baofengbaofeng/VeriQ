@@ -128,6 +128,7 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
             ctx.page.on("dialog", dismiss);
         const target = "target" in s ? locator(s.target, ctx) : undefined;
         const timeout = budget(ctx, s.timeoutMs ?? 10000);
+        const actionDeadline = Date.now() + timeout;
         if (target) await interruptible(ctx, () => expect(target).toHaveCount(1, { timeout }));
         for (const observer of s.observers ?? []) {
             if ("kind" in observer && typeof observer.kind === "string") {
@@ -202,17 +203,20 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
                 );
                 break;
             }
-            case "upload":
+            case "upload": {
                 if (!ctx.files) throw new Error("FILE_PROVIDER_REQUIRED");
-                await interruptible(ctx, async () =>
-                    requirePresent(target).setInputFiles(
-                        await requirePresent(ctx.files).call(ctx, s.value, ctx.signal),
-                        {
-                            timeout,
-                        },
-                    ),
+                // A provider may return after the caller has cancelled. Give it a
+                // separate interruptible boundary so its continuation never owns
+                // the page mutation, even when cleanup deliberately keeps it open.
+                budget(ctx, actionDeadline - Date.now());
+                const files = await interruptible(ctx, () => requirePresent(ctx.files).call(ctx, s.value, ctx.signal));
+                await interruptible(ctx, () =>
+                    requirePresent(target).setInputFiles(files, {
+                        timeout: budget(ctx, actionDeadline - Date.now()),
+                    }),
                 );
                 break;
+            }
             case "apiRequest": {
                 const headers = Object.fromEntries(
                     Object.entries(s.headers ?? {}).map(([k, v]) => [k, stringBinding(v, ctx)]),

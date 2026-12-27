@@ -114,6 +114,12 @@ impl Sandbox {
         })
     }
     pub fn probe(&self) -> Result<&str> {
+        // Only new L3/L4 launches require a current image permit. Recovery must still destroy
+        // an already-running container after the permit expires or the keys are rotated.
+        ensure!(
+            veriq_crypto::approved_image("executor", &self.image),
+            "managed executor image approval unavailable"
+        );
         let info = self.call(self.client.get(format!("{API}/info")), StatusCode::OK)?;
         ensure!(
             info["Runtimes"].get(self.driver).is_some(),
@@ -153,10 +159,23 @@ impl Sandbox {
         }
         json!({
             "Image":self.image,"Entrypoint":[BIN], "Cmd":["/opt/veriq/guest.mjs"], "Env":vars,
-            "User":"65532:65532","WorkingDir":"/work","Tty":false,"AttachStdin":true,"AttachStdout":true,"AttachStderr":true,"OpenStdin":true,"StdinOnce":false,
+            "User": "65532:65532",
+            "WorkingDir": "/work",
+            "Tty": false,
+            "AttachStdin": true,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "OpenStdin": true,
+            "StdinOnce": false,
             "NetworkDisabled":true,"Labels":{"veriq.execution":"isolated"},
-            "HostConfig":{"Runtime":self.driver,"NetworkMode":"none","ReadonlyRootfs":true,"CapDrop":["ALL"],"SecurityOpt":["no-new-privileges"],
-             "Tmpfs":{"/work":"rw,nosuid,nodev,noexec,size=768m,uid=65532,gid=65532,mode=0700","/tmp":"rw,nosuid,nodev,noexec,size=128m,mode=1777"},
+            "HostConfig":{
+                "Runtime": self.driver,
+                "NetworkMode": "none",
+                "ReadonlyRootfs": true,
+                "CapDrop": ["ALL"],
+                "SecurityOpt": ["no-new-privileges"],
+             "Tmpfs":{"/work":"rw,nosuid,nodev,noexec,size=768m,uid=65532,gid=65532,\
+                     mode=0700","/tmp":"rw,nosuid,nodev,noexec,size=128m,mode=1777"},
              "Memory":2147483648u64,"NanoCpus":1000000000,"PidsLimit":512,
              "LogConfig":{"Type":"none"},"RestartPolicy":{"Name":"no"}}
         })

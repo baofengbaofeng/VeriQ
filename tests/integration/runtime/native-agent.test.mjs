@@ -14,6 +14,98 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const binary = (name) =>
     resolve(process.env.CARGO_TARGET_DIR ?? "target", "debug", name + (process.platform === "win32" ? ".exe" : ""));
+// Only the temporary profile and the operator's public key cross into the child process.
+async function signedPackage(dir, env, engineId, script) {
+    const { VERIQ_DEVICE: device, VERIQ_WORKSPACE: workspace, VERIQ_SERVER: origin, VERIQ_USER: owner } = env;
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    await writeFile(env.VERIQ_OFFLINE_PUBLIC_KEY, publicKey.export({ format: "der", type: "spki" }).subarray(-32));
+    const payload = JSON.stringify({
+        v: 1,
+        packageId: randomUUID(),
+        runtimeId: device,
+        workspaceId: workspace,
+        user: owner,
+        publicationId: randomUUID(),
+        engineId,
+        server: origin,
+        issuedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 180000).toISOString(),
+        data: {},
+        script,
+        sha256: createHash("sha256").update(script).digest("hex"),
+        timeoutMs: 60000,
+        title: "native",
+    });
+    const file = join(dir, "signed.json");
+    await writeFile(
+        file,
+        JSON.stringify({ payload, signature: sign(null, Buffer.from(payload), privateKey).toString("hex") }),
+    );
+    return { file, payload };
+}
+
+test("offline one-shot rejects a missing shell before admission and ignores the online mode", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "vq-offline-"));
+    t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 4 }));
+    const root = join(dir, "profile");
+    const engineId = `node24-playwright1.65.0-chromium1254-${process.platform}-${process.arch}`;
+    const env = {
+        VERIQ_PROFILE: root,
+        VERIQ_SERVER: "http://127.0.0.1:1",
+        VERIQ_DEVICE: randomUUID(),
+        VERIQ_WORKSPACE: randomUUID(),
+        VERIQ_USER: "local",
+        VERIQ_OFFLINE_PUBLIC_KEY: join(dir, "key"),
+        VERIQ_HEADLESS: "0",
+    };
+    for (const key of [
+        "PATH",
+        "HOME",
+        "SystemRoot",
+        "WINDIR",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "VERIQ_TRUSTED_TESTS",
+        "VERIQ_WORKER",
+        "VERIQ_SUPERVISOR",
+        "PLAYWRIGHT_BROWSERS_PATH",
+    ]) {
+        if (process.env[key]) env[key] = process.env[key];
+    }
+    const script = `
+        export default async function({page, expect}) {
+            expect(process.env.VERIQ_HEADLESS).toBe("1");
+            expect(await page.evaluate(() => navigator.userAgent)).toContain("HeadlessChrome/");
+            await page.setContent("<p>offline</p>");
+            await expect(page.locator("p")).toHaveText("offline");
+        }
+    `;
+    const { file } = await signedPackage(dir, env, engineId, script);
+    const run = (patch) =>
+        exec(binary("veriq-agent"), [], {
+            env: { ...env, ...patch, VERIQ_OFFLINE_PACKAGE: file },
+            timeout: 90000,
+        });
+    const attempts = join(root, "execution", "attempts");
+    await assert.rejects(run({ PLAYWRIGHT_BROWSERS_PATH: join(dir, "missing") }), (e) => e.code > 0 && !e.killed);
+    assert.deepEqual(
+        await readdir(attempts),
+        [],
+        "no worker or activation is allowed when the headless shell is missing",
+    );
+    await run({});
+    const [id, ...others] = await readdir(attempts);
+    assert.deepEqual(others, []);
+    const report = JSON.parse(await readFile(join(attempts, id, "report.json"), "utf8"));
+    assert.equal(report.outcome, "PASSED");
+    assert.ok(report.proof.drained && report.proof.gate_closed);
+    await assert.rejects(run({ VERIQ_HEADLESS: "1" }), (e) => e.code > 0 && !e.killed);
+    assert.deepEqual(await readdir(attempts), [id], "a restarted run must not replay a signed package");
+});
+
 test("signed local browser execution and account-scoped CLI round trip", { timeout: 150000 }, async (t) => {
     const dir = await mkdtemp(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "vq-"));
     const root = join(dir, "p");
@@ -153,32 +245,10 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         server.close();
         await rm(dir, { recursive: true, force: true, maxRetries: 4 });
     });
-    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-    await writeFile(env.VERIQ_OFFLINE_PUBLIC_KEY, publicKey.export({ format: "der", type: "spki" }).subarray(-32));
     const script =
-        "export default async function({page,expect}) { await page.setContent('<p>local</p>'); await expect(page.locator('p')).toHaveText('local'); }";
-    const payload = JSON.stringify({
-        v: 1,
-        packageId: randomUUID(),
-        runtimeId: device,
-        workspaceId: workspace,
-        user: owner,
-        publicationId: randomUUID(),
-        engineId,
-        server: origin,
-        issuedAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + 180000).toISOString(),
-        data: {},
-        script,
-        sha256: createHash("sha256").update(script).digest("hex"),
-        timeoutMs: 60000,
-        title: "native",
-    });
-    const file = join(dir, "signed.json");
-    await writeFile(
-        file,
-        JSON.stringify({ payload, signature: sign(null, Buffer.from(payload), privateKey).toString("hex") }),
-    );
+        "export default async function({page,expect}) { await page.setContent('<p>local</p>'); " +
+        "await expect(page.locator('p')).toHaveText('local'); }";
+    const { file, payload } = await signedPackage(dir, env, engineId, script);
     const agent = binary("veriq-agent");
     await exec(agent, [], { env: { ...env, VERIQ_OFFLINE_PACKAGE: file }, timeout: 90000 });
     const attempts = join(root, "execution", "attempts");
@@ -342,7 +412,10 @@ test("signed local browser execution and account-scoped CLI round trip", { timeo
         );
         assert.ok(!stdout.includes(sample.toString()) && !stderr.includes(sample.toString()));
         console.log(
-            "PASS isolated screenshot and Playwright trace actions with dark theme and logout cleanup, confirmed stop, scope-checked restart and profile unlock, local and cloud evidence save, tampering and revocation, health inventory, bound device, offline Chromium, real Agent status and report socket, Tauri WebView and negative scope reads",
+            "PASS isolated screenshot and Playwright trace actions with dark theme and logout cleanup, " +
+                "confirmed stop, scope-checked restart and profile unlock, local and cloud evidence save, " +
+                "tampering and revocation, health inventory, bound device, offline Chromium, " +
+                "real Agent status and report socket, Tauri WebView and negative scope reads",
         );
     }
 });

@@ -73,7 +73,9 @@ export interface StepContextOptions {
      * standalone cleanup phase can wait for operations to settle and continue using the same page.
      */
     preservePageOnAbort?: boolean;
-    /** Present only in the isolated cleanup context. */
+    /**
+     * Present only in the isolated cleanup context.
+     */
     cleanup?: { blocker?: StepResult };
     deadline?: number;
     downloads?: { directory: string; maxBytes: number };
@@ -150,14 +152,15 @@ export function interruptible<T>(
     if (ctx.signal?.aborted) return Promise.reject(new ExecutionCancelled());
     return new Promise<T>((resolve, reject) => {
         let settled = false;
-        const finish = (value: T | undefined, error?: unknown) => {
+        // Rejections may carry undefined, which is also a valid fulfilled value.
+        // Preserve the channel explicitly and release listeners only once.
+        const finish = (settle: () => void) => {
             if (settled) return;
             settled = true;
             ctx.signal?.removeEventListener("abort", abort);
-            if (error !== undefined) reject(error);
-            else resolve(value as T);
+            settle();
         };
-        const abort = () => finish(undefined, new ExecutionCancelled());
+        const abort = () => finish(() => reject(new ExecutionCancelled()));
         ctx.signal?.addEventListener("abort", abort, { once: true });
         try {
             const pending = operation();
@@ -165,15 +168,15 @@ export function interruptible<T>(
             void pending.then(
                 (value) => {
                     ctx.inFlight?.delete(pending);
-                    finish(value);
+                    finish(() => resolve(value));
                 },
                 (error) => {
                     ctx.inFlight?.delete(pending);
-                    finish(undefined, error);
+                    finish(() => reject(error));
                 },
             );
         } catch (error) {
-            finish(undefined, error);
+            finish(() => reject(error));
         }
     });
 }

@@ -112,7 +112,9 @@ export function resolveInitialVariables(declarations: ParameterTypes | undefined
 export const NAMESPACE_VARIABLE = "veriqNamespace";
 export const TOKEN_VARIABLE = "veriqToken";
 
-/** Derives the stable display suffix without changing a namespace that has no hexadecimal digits. */
+/**
+ * Derives the stable display suffix without changing a namespace that has no hexadecimal digits.
+ */
 export function namespaceToken(namespace: string): string {
     return (
         namespace
@@ -126,7 +128,9 @@ export function isAttemptVariable(name: string): boolean {
     return name === NAMESPACE_VARIABLE || name === TOKEN_VARIABLE;
 }
 
-/** Resolve the same pre-fixture scope during package assembly and execution. */
+/**
+ * Resolve the same pre-fixture scope during package assembly and execution.
+ */
 export function resolveAttemptVariables(
     declarations: ParameterTypes | undefined,
     values: JsonObject,

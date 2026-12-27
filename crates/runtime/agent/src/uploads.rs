@@ -73,11 +73,14 @@ impl Cursor {
         hash: &str,
         receipt: Option<uuid::Uuid>,
     ) -> Result<()> {
-        let written=sqlx::query("INSERT INTO veriq_upload_queue(attempt,sha256,size_bytes,confirmed_bytes,chunks,sealed) VALUES(?,?,?,?,?,?)
-           ON CONFLICT(attempt,sha256) DO UPDATE SET confirmed_bytes=excluded.confirmed_bytes, chunks=excluded.chunks,
+        let written=sqlx::query("INSERT INTO veriq_upload_queue(attempt,sha256,size_bytes,confirmed_bytes,\
+                chunks,sealed) VALUES(?,?,?,?,?,?)
+           ON CONFLICT(attempt,sha256) DO UPDATE SET confirmed_bytes=excluded.confirmed_bytes, \
+                chunks=excluded.chunks,
            sealed=excluded.sealed,updated_at=CURRENT_TIMESTAMP WHERE size_bytes=excluded.size_bytes AND
            sealed<=excluded.sealed AND (confirmed_bytes<=excluded.confirmed_bytes OR
-           (sealed=0 AND EXISTS(SELECT 1 FROM veriq_offline_queue o JOIN veriq_offline_receipts r ON r.attempt=o.attempt
+           (sealed=0 AND EXISTS(SELECT 1 FROM veriq_offline_queue o JOIN veriq_offline_receipts r ON \
+                r.attempt=o.attempt
               WHERE o.attempt=veriq_upload_queue.attempt AND o.receipt IS NULL AND o.deleted=0 AND r.deleted=0
                 AND r.receipt=?)))")
            .bind(attempt.to_string()).bind(hash).bind(self.size as i64).bind(self.offset as i64)

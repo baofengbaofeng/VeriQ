@@ -114,7 +114,8 @@ impl Journal {
              AND json_type(manifest,'$.artifacts')='array'
              AND json_array_length(terminal,'$.artifacts')=json_array_length(manifest,'$.artifacts')
              AND NOT EXISTS (SELECT 1 FROM veriq_offline_queue o WHERE o.attempt=a.attempt)
-             AND NOT EXISTS (SELECT 1 FROM veriq_upload_queue u WHERE u.attempt=a.attempt AND (sealed=0 OR confirmed_bytes!=size_bytes))
+             AND NOT EXISTS (SELECT 1 FROM veriq_upload_queue u WHERE u.attempt=a.attempt AND (sealed=0 OR \
+                    confirmed_bytes!=size_bytes))
              AND NOT EXISTS (SELECT 1 FROM json_each(a.terminal,'$.artifacts') f
                LEFT JOIN veriq_upload_queue u ON u.attempt=a.attempt AND u.sha256=json_extract(f.value,'$.sha256')
                WHERE u.sha256 IS NULL OR u.size_bytes IS NOT json_extract(f.value,'$.size')
@@ -203,8 +204,15 @@ mod tests {
             "artifacts":[{"sha256":hash,"size":3}]})
         .to_string();
         let manifest = json!({"artifacts":[hash]}).to_string();
-        sqlx::query("INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started,terminal,manifest,released)
-            VALUES(1,?,'{}','CLOSED','now',?,?,1)").bind(id.to_string()).bind(&terminal).bind(&manifest).execute(&db.0).await?;
+        sqlx::query("INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started,terminal,manifest,\
+                released)
+            VALUES(1,?,'{}','CLOSED','now',?,?,1)")
+            .bind(id
+                .to_string())
+            .bind(&terminal)
+            .bind(&manifest)
+            .execute(&db
+                .0).await?;
         assert!(db.retire_one(&root, 0).await.is_err());
         sqlx::query("UPDATE veriq_attempt_journal SET updated_at=datetime('now','-2 days')")
             .execute(&db.0)
@@ -215,7 +223,8 @@ mod tests {
             .execute(&db.0)
             .await?;
         assert!(!db.retire_one(&root, 1).await?);
-        sqlx::query("INSERT INTO veriq_upload_queue(attempt,sha256,size_bytes,confirmed_bytes,chunks,sealed) VALUES(?,?,3,3,'[]',0)")
+        sqlx::query("INSERT INTO veriq_upload_queue(attempt,sha256,size_bytes,confirmed_bytes,chunks,sealed) \
+                VALUES(?,?,3,3,'[]',0)")
             .bind(id.to_string()).bind(hash).execute(&db.0).await?;
         assert!(!db.retire_one(&root, 1).await?);
         sqlx::query("UPDATE veriq_upload_queue SET sealed=1")
@@ -253,7 +262,8 @@ mod tests {
         #[cfg(unix)]
         fs::remove_file(dir.join("tmp"))?;
         assert_eq!(fs::read(dir.join("evidence/trace.zip"))?, b"abc");
-        sqlx::query("UPDATE veriq_attempt_journal SET cleanup_state='REMOVING',cleanup_at=datetime('now','-6 minutes')").execute(&db.0).await?;
+        sqlx::query("UPDATE veriq_attempt_journal SET cleanup_state='REMOVING',cleanup_at=datetime('now','-6 \
+                minutes')").execute(&db.0).await?;
         db.0.close().await;
         db.1.close().await;
         let db = Journal::open(&root).await?;

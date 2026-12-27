@@ -141,7 +141,7 @@ impl Read {
         let op = self.operation;
         self.workspace_id.to_string() == workspace
             && !self.workspace_id.is_nil()
-            && self.run_id.is_some() == !matches!(op, HistoryPage | RunPage | AuditPage)
+            && self.run_id.is_some() != matches!(op, HistoryPage | RunPage | AuditPage)
             && self.attempt_id.is_some()
                 == matches!(op, ReportDisplay | ReportEvents | ArtifactPage)
             && self.after_sequence.is_some() == (op == ReportEvents)
@@ -151,6 +151,38 @@ impl Read {
                     HistoryPage | RunPage | CasesPage | ArtifactPage | AuditPage
                 ) && q.valid(op)
             })
+    }
+}
+
+#[test]
+fn local_read_requires_the_exact_scope_for_each_operation() {
+    use Operation::*;
+    let workspace_id = Uuid::from_u128(1);
+    let key = workspace_id.to_string();
+    // Exhaust the three optional identity fields independently. Accepting a
+    // superfluous key is as much a protocol error as accepting a missing one.
+    for (operation, expected) in [
+        (HistoryPage, 0),
+        (RunPage, 0),
+        (AuditPage, 0),
+        (ReportHeader, 1),
+        (CasesPage, 1),
+        (ReportDisplay, 3),
+        (ArtifactPage, 3),
+        (ReportEvents, 7),
+    ] {
+        for mask in 0..8 {
+            let input = Read {
+                workspace_id,
+                operation,
+                run_id: (mask & 1 != 0).then_some(Uuid::from_u128(2)),
+                attempt_id: (mask & 2 != 0).then_some(Uuid::from_u128(3)),
+                after_sequence: (mask & 4 != 0).then_some(0),
+                query: None,
+            };
+            assert_eq!(input.valid(&key), mask == expected, "{operation:?}: {mask}");
+            assert!(!input.valid(&Uuid::nil().to_string()));
+        }
     }
 }
 
