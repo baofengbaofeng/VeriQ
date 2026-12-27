@@ -1,6 +1,6 @@
 # VeriQ 静态源码分析、架构重构方案与执行清单
 
-审查日期为 2026-12-16。基线是 `dev` 分支的 `873c3440ab51fa39d2c0fa9be661b97c14c8cf24`，分析对象包含审查时工作区的修改和新增源码。部分证据来自尚未提交的 0041–0047 迁移及配套实现。下文行号对应这份工作区，复核时也可按函数名定位。
+审查日期为 2026-12-16。基线是 `dev` 分支的 `873c3440ab51fa39d2c0fa9be661b97c14c8cf24`，分析对象包含审查时工作区的修改和新增源码。部分证据来自尚未提交的 0041–0047 迁移及配套实现。下文行号对应这份工作区，复核时也可按函数名定位。已移动文件或超出当前文件范围的链接指向现有文件，标注的原行号供追溯。
 
 ## 先做什么
 
@@ -88,7 +88,7 @@
 
 ### 03 · P2　CLI 在 Windows 读取员工凭据时缺少与设备凭据对等的文件检查
 
-**证据**　[员工凭据读取](apps/cli/src/main.rs#L440) 把所有者和权限校验放在 `cfg(unix)` 内，之后直接读取文件构造请求。[设备凭据读取](apps/cli/src/enroll.rs#L155) 在 Windows 还调用 [private_path](crates/platform/native/src/windows/account.rs#L94)，检查文件类型、重解析点、所有者和访问控制列表。
+**证据**　[员工凭据读取](apps/cli/src/main.rs)（原第 440 行） 把所有者和权限校验放在 `cfg(unix)` 内，之后直接读取文件构造请求。[设备凭据读取](apps/cli/src/enroll.rs#L155) 在 Windows 还调用 [private_path](crates/platform/native/src/windows/account.rs#L94)，检查文件类型、重解析点、所有者和访问控制列表。
 
 **为什么要改**　同一 CLI 对两种凭据文件采用不同的本地保护标准。Windows 用户误将员工凭据放到权限过宽的位置时，该入口不会像设备入口一样拒绝。服务端仍会校验令牌，源码也不能证明现有文件权限已经配置错误。
 
@@ -102,7 +102,7 @@
 
 ### 04 · P1　串行计划重试已通过的前驱后，后继任务可能一直排队
 
-**证据**　[计划创建与串行标志](crates/server/plans/src/lib.rs#L224)、[任务初始化](crates/server/plans/src/lib.rs#L329)、[调度推进](crates/server/plans/src/lib.rs#L410)、[手动重试](crates/server/control/src/jobs.rs#L125)、[领取条件](crates/server/control/src/runtime.rs#L396)。这里限定为 `plan_runs.sequential=1`。[控制台新建计划](crates/server/control/src/console_plans.rs#L205) 当前写入 0，另一个[计划入口](crates/server/control/src/auth.rs#L522)支持串行计划。
+**证据**　[计划创建与串行标志](crates/server/plans/src/lib.rs#L224)、[任务初始化](crates/server/plans/src/lib.rs#L329)、[调度推进](crates/server/plans/src/lib.rs#L410)、[手动重试](crates/server/control/src/jobs.rs#L125)、[领取条件](crates/server/control/src/runtime.rs#L396)。这里限定为 `plan_runs.sequential=1`。[控制台新建计划](crates/server/control/src/console_plans.rs#L205) 当前写入 0，另一个[计划入口](crates/server/control/src/auth.rs)（原第 522 行）支持串行计划。
 
 **为什么要改**　下列单线程操作顺序就能产生矛盾，无需依赖并发时机。
 
@@ -237,9 +237,9 @@
 
 ### 14 · P2　计划页面允许部分用户打开必然无法提交的表单
 
-**证据**　[权限配置](crates/server/control/src/policy.rs#L72) 允许将 edit 和 execute 分开配置。[页面](apps/web/src/features/runs/ExecutionPlansPage.tsx#L576) 分别取值，但[编辑与归档](apps/web/src/features/runs/ExecutionPlansPage.tsx#L766)、[创建及只读提示](apps/web/src/features/runs/ExecutionPlansPage.tsx#L872) 只看 canEdit。[服务端保存](crates/server/control/src/console_plans.rs#L143)和[归档](crates/server/control/src/console_plans.rs#L575)要求两项同时成立，预览和触发只要求 execute。
+**证据**　[权限配置](crates/server/control/src/policy.rs#L72) 允许将 edit 和 execute 分开配置。[页面](apps/web/src/features/runs/ExecutionPlansPage.tsx#L576) 分别取值，但[编辑与归档](apps/web/src/features/runs/ExecutionPlansPage.tsx#L766)、[创建及只读提示](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 872 行） 只看 canEdit。[服务端保存](crates/server/control/src/console_plans.rs#L143)和[归档](crates/server/control/src/console_plans.rs#L575)要求两项同时成立，预览和触发只要求 execute。
 
-**为什么要改**　具备 view、edit 而缺少 execute 的用户可以填写计划，提交时会被拒绝。反过来，[默认 EXECUTOR](database/mysql/migrations/0044_workspace_archives/up.sql#L19) 具有 execute 却没有 edit，可以看到触发操作和只读提示。服务端仍在拒绝未授权写入。同页另有两处无效输入。[浏览器选择](apps/web/src/features/runs/ExecutionPlansPage.tsx#L67)提供三种浏览器，[服务端计划展开](crates/server/assets/src/execution/suite.rs#L87)只接受单项 chromium。[令牌签发](apps/web/src/features/runs/ExecutionPlansPage.tsx#L2012)允许 MAINTENANCE，[服务端](crates/server/control/src/service_accounts.rs#L203)只接收 EXECUTION 或 RUNTIME_ENROLLMENT。
+**为什么要改**　具备 view、edit 而缺少 execute 的用户可以填写计划，提交时会被拒绝。反过来，[默认 EXECUTOR](database/mysql/migrations/0044_workspace_archives/up.sql#L19) 具有 execute 却没有 edit，可以看到触发操作和只读提示。服务端仍在拒绝未授权写入。同页另有两处无效输入。[浏览器选择](apps/web/src/features/runs/ExecutionPlansPage.tsx#L67)提供三种浏览器，[服务端计划展开](crates/server/assets/src/execution/suite.rs#L87)只接受单项 chromium。[令牌签发](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 2012 行）允许 MAINTENANCE，[服务端](crates/server/control/src/service_accounts.rs#L203)只接收 EXECUTION 或 RUNTIME_ENROLLMENT。
 
 **怎么改**　按操作定义能力。创建、编辑和归档要求未归档工作区且同时具备 edit、execute。预览和触发使用 execute，并按目标计划状态继续收紧。按钮、表单入口、深链接和提示复用相同的能力判断。服务账号管理与计划编辑分开，按 [manage_workspace](crates/server/control/src/service_accounts.rs#L127) 展示管理能力，执行令牌另需 [execute](crates/server/control/src/plan_tokens.rs#L29)。服务端仍以提交时的有效权限为准。
 
@@ -277,7 +277,7 @@
 
 **证据**　[计划表单](apps/web/src/features/runs/ExecutionPlansPage.tsx#L608) 打开后调用 [runtimeApi.listAll](apps/web/src/features/runtimes/adapters.ts#L49)，按每页 100 条串行读至最后一页。[设备接口](crates/server/control/src/device_access.rs#L180) 每页分别查询总数和当页数据。[设备表](apps/web/src/features/runs/ExecutionPlansPage.tsx#L389) 主要按忙碌状态和数量限制禁用选择，而[服务端资格判断](crates/server/control/src/console_plans.rs#L124) 还要求已注册、受管理、允许凭据下发、引擎匹配且有访问权。
 
-**为什么要改**　[计划只允许选 1–20 台设备](crates/server/control/src/console_plans.rs#L167)。假设有 1,001 个可见候选，数据稳定、无缓存且无重试，代码需要串行请求 11 页，至少产生 11 次计数和 11 次分页读取，最后才返回整个数组。通用目录中可见但不合格的设备仍可能选中，保存时才失败。相似问题也出现在[令牌的计划选择](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1488)和[已选名称回填](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1410)。
+**为什么要改**　[计划只允许选 1–20 台设备](crates/server/control/src/console_plans.rs#L167)。假设有 1,001 个可见候选，数据稳定、无缓存且无重试，代码需要串行请求 11 页，至少产生 11 次计数和 11 次分页读取，最后才返回整个数组。通用目录中可见但不合格的设备仍可能选中，保存时才失败。相似问题也出现在[令牌的计划选择](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1488 行）和[已选名称回填](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1410 行）。
 
 **怎么改**　提供按当前身份和计划用途筛选的轻量分页查询，服务端先应用资格条件，再搜索、稳定排序和分页。界面按需加载，跨页只持有已选 ID。用有数量上限的批量精确查询补齐已选名称，已失效项可移除且不返回已无权查看的详情。提交时仍在事务内重新核对资格。
 
@@ -301,7 +301,7 @@
 
 ### 19 · P3　Web 转换测试未被本包的分组单测入口发现
 
-**证据**　[Web 单测入口](apps/web/package.json#L69) 使用 `tests/unit/*/*.ts`，因此匹配分组目录里的文件，却遗漏顶层的 [control.test.ts](apps/web/tests/unit/control.test.ts#L5)。后者由[桌面 test:tauri](apps/desktop/package.json#L35) 显式引入。[根 test 和 check](package.json#L13) 没有直接选 Web。桌面 check 调用的 [Web 桌面类型配置](apps/web/tsconfig.desktop.json#L9) 从 `src/desktop.ts` 开始，覆盖范围与[完整 Web 配置](apps/web/tsconfig.json#L15)不同。
+**证据**　[Web 单测入口](apps/web/package.json#L69) 使用 `tests/unit/*/*.ts`，因此匹配分组目录里的文件，却遗漏顶层的 [control.test.ts](apps/web/tests/unit/transport/control.test.ts)（原第 5 行）。后者由[桌面 test:tauri](apps/desktop/package.json#L35) 显式引入。[根 test 和 check](package.json#L13) 没有直接选 Web。桌面 check 调用的 [Web 桌面类型配置](apps/web/tsconfig.desktop.json#L9) 从 `src/desktop.ts` 开始，覆盖范围与[完整 Web 配置](apps/web/tsconfig.json#L15)不同。
 
 **为什么要改**　改动 Web 请求转换后，只执行 Web 自己的单测或根默认测试，可能遗漏与改动最相关的断言。完整 Web 类型检查也不能由桌面导出检查替代。此处指出的是入口覆盖缺口，现有测试仍有其他运行入口。
 
@@ -365,7 +365,7 @@
 
 ### 24 · P2　身份模块同时分派业务路由、决定事务边界并实现设备操作
 
-**证据**　[authorized](crates/server/control/src/auth.rs#L235)开启事务并识别凭据，随后[决定成员变更的加锁次序、读取权限](crates/server/control/src/auth.rs#L388)。同一函数对[临时表和预览](crates/server/control/src/auth.rs#L422)、[资源保存](crates/server/control/src/auth.rs#L496)分别选择沿用事务或先提交再转交。设备浏览器走[单独分支](crates/server/control/src/auth.rs#L412)，其余设备操作又经 [devices](crates/server/control/src/auth.rs#L628)二次分派，部分交给 device_access，部分直接留在 auth 中。普通分支在函数尾部统一提交。
+**证据**　[authorized](crates/server/control/src/auth.rs#L235)开启事务并识别凭据，随后[决定成员变更的加锁次序、读取权限](crates/server/control/src/auth.rs)（原第 388 行）。同一函数对[临时表和预览](crates/server/control/src/auth.rs)（原第 422 行）、[资源保存](crates/server/control/src/auth.rs)（原第 496 行）分别选择沿用事务或先提交再转交。设备浏览器走[单独分支](crates/server/control/src/auth.rs)（原第 412 行），其余设备操作又经 [devices](crates/server/control/src/auth.rs)（原第 628 行）二次分派，部分交给 device_access，部分直接留在 auth 中。普通分支在函数尾部统一提交。
 
 **为什么要改**　增加设备操作时，需要在多个匹配点判断谁接收请求、先检查哪种权限、谁提交事务。普通分支和提前返回分支的差异靠阅读控制流才能识别。仅把代码搬到多个文件，仍会保留这种依赖。
 
@@ -389,7 +389,7 @@
 
 ### 26 · P2　审计和待投递事件的写入协议分散在多个 crate
 
-**证据**　[control](crates/server/control/src/lib.rs#L534)、[plans](crates/server/plans/src/lib.rs#L177)、[identity](crates/server/identity/src/redemption.rs#L253)均先写 `audit_events`，再取插入 ID 写 `outbox`。以 [POST plans/create](crates/server/control/src/auth.rs#L522) 为例，[领域创建](crates/server/plans/src/lib.rs#L224)记录 `plan.create` 和计划 ID，返回后入口又记录 `create` 和工作区 ID。两条记录的 request_key 分别来自计划 ID 和请求 ID。[intelligence](crates/server/intelligence/src/lib.rs#L72)另有只写审计的实现。
+**证据**　[control](crates/server/control/src/lib.rs#L534)、[plans](crates/server/plans/src/lib.rs#L177)、[identity](crates/server/identity/src/redemption.rs#L253)均先写 `audit_events`，再取插入 ID 写 `outbox`。以 [POST plans/create](crates/server/control/src/auth.rs)（原第 522 行） 为例，[领域创建](crates/server/plans/src/lib.rs#L224)记录 `plan.create` 和计划 ID，返回后入口又记录 `create` 和工作区 ID。两条记录的 request_key 分别来自计划 ID 和请求 ID。[intelligence](crates/server/intelligence/src/lib.rs#L72)另有只写审计的实现。
 
 **为什么要改**　一次成功创建包含两种粒度的记录，当前操作名、目标、关联键和是否入队散落在各调用点。修改事件字段或处理投递失败时要逐处核对。两条记录语义不同，[收件箱还会筛选操作](crates/server/control/src/maintenance.rs#L537)，不能把它们当成重复通知直接删掉。
 
@@ -521,7 +521,7 @@
 
 ### 36 · P2　首版迁移跨目录拼接，服务迁移器与灾备测试各自维护版本顺序
 
-**证据**　[迁移器的 DDL](crates/server/control/src/maintenance.rs#L6)用换行拼接 [0001_initial/up.sql](database/mysql/migrations/0001_initial/up.sql#L1) 和上级目录的 assets、intelligence、identity、delivery、plans 五个 SQL 文件，再把整体登记为[第 1 版](crates/server/control/src/maintenance.rs#L98)。[灾备集成测试的建库夹具](tests/integration/distributed/recovery.sh#L40)手工复刻这次拼接，另行列出后续版本、[逐个执行](tests/integration/distributed/recovery.sh#L91)并[逐个登记摘要](tests/integration/distributed/recovery.sh#L139)。[现有检查](tests/contracts/control/configuration.test.mjs#L23)核对迁移目录、数组长度和路径文本是否出现。
+**证据**　[迁移器的 DDL](crates/server/control/src/maintenance.rs#L6)用换行拼接 [0001_initial/up.sql](database/mysql/migrations/0001_initial/up.sql#L1) 和上级目录的 assets、intelligence、identity、delivery、plans 五个 SQL 文件，再把整体登记为[第 1 版](crates/server/control/src/maintenance.rs#L98)。[灾备集成测试的建库夹具](tests/integration/distributed/recovery.sh#L40)手工复刻这次拼接，另行列出后续版本、[逐个执行](tests/integration/distributed/recovery.sh#L91)并[逐个登记摘要](tests/integration/distributed/recovery.sh)（原第 139 行）。[现有检查](tests/contracts/control/configuration.test.mjs#L23)核对迁移目录、数组长度和路径文本是否出现。
 
 **为什么要改**　例如 [assets.sql](database/mysql/assets.sql#L1) 看起来像独立领域的建表文件，实际属于已经登记的历史版本。修改它或改变拼接换行都会影响[升级时校验的摘要](crates/server/control/src/maintenance.rs#L194)。路径全部出现也无法证明执行顺序和摘要对应关系正确。当前两处首版顺序一致，问题在于维护同一事实需要同步修改多段代码。[生产恢复工具](deploy/recovery/veriq-recovery#L60)读取版本与结构清单，不负责按测试脚本重放历史迁移。
 
@@ -533,7 +533,7 @@
 
 ### 37 · P2　助手通过报告页面的查询参数和 JSON 分页结果读取内部诊断数据
 
-**证据**　[助手上下文](crates/server/control/src/providers/context.rs#L96)先取最多 10 次尝试，再逐条等待 [timeline::events](crates/server/control/src/reports/timeline.rs#L11)，传入空查询串。该函数为每次尝试展开步骤、断言、编号和总数，[最多返回 100 条](crates/server/control/src/reports/timeline.rs#L29)并[逐条构造 JSON](crates/server/control/src/reports/timeline.rs#L40)。调用方读取 items 后只保留前 30 条。[诊断授权](crates/server/control/src/providers/assistant/tasks/diagnostics.rs#L37)还通过固定 URL 查询串取得两个 Trace 候选，再按文件查证据策略。对应的[报告查询](crates/server/control/src/reports/timeline.rs#L140)会解析 URL 参数并[构造分页结果](crates/server/control/src/reports/timeline.rs#L200)。
+**证据**　[助手上下文](crates/server/control/src/providers/context.rs#L96)先取最多 10 次尝试，再逐条等待 [timeline::events](crates/server/control/src/reports/timeline.rs#L11)，传入空查询串。该函数为每次尝试展开步骤、断言、编号和总数，[最多返回 100 条](crates/server/control/src/reports/timeline.rs#L29)并[逐条构造 JSON](crates/server/control/src/reports/timeline.rs#L40)。调用方读取 items 后只保留前 30 条。[诊断授权](crates/server/control/src/providers/assistant/tasks/diagnostics.rs#L37)还通过固定 URL 查询串取得两个 Trace 候选，再按文件查证据策略。对应的[报告查询](crates/server/control/src/reports/timeline.rs#L140)会解析 URL 参数并[构造分页结果](crates/server/control/src/reports/timeline.rs)（原第 200 行）。
 
 **为什么要改**　助手依赖页面的参数名、默认排序、单页大小和 JSON 键。单次报告上下文构造中，查询尝试后还会串行执行最多 10 次时间线查询。若 10 次尝试各有至少 100 条记录，最多构造 1,000 个事件对象，最终保留 300 个。这个上界来自源码，不能直接折算为耗时或数据库扫描行数。
 
@@ -553,9 +553,9 @@
 
 ### 38 · P1　同一需求原件经不同入口下载，摘要不符时结果不同
 
-**证据**　[导入](crates/server/assets/src/requirements.rs#L79)把 ID、名称和 SHA-256 存入清单，按位置保存原件。[文档下载](crates/server/control/src/documents.rs#L192)与[助手取材](crates/server/control/src/providers/assistant/files.rs#L179)按位置比较摘要。[资产 get-source](crates/server/assets/src/lib.rs#L236)的[原件查询](crates/server/assets/src/requirements.rs#L115)固定返回 `NULL AS expected`，跳过比较后编码为 Base64。[授权分派](crates/server/control/src/auth.rs#L580)和[调用样例](tests/integration/assets/http.mjs#L43)证实存在该入口。
+**证据**　[导入](crates/server/assets/src/requirements.rs#L79)把 ID、名称和 SHA-256 存入清单，按位置保存原件。[文档下载](crates/server/control/src/documents.rs#L192)与[助手取材](crates/server/control/src/providers/assistant/files.rs#L179)按位置比较摘要。[资产 get-source](crates/server/assets/src/lib.rs#L236)的[原件查询](crates/server/assets/src/requirements.rs#L115)固定返回 `NULL AS expected`，跳过比较后编码为 Base64。[授权分派](crates/server/control/src/auth.rs)（原第 580 行）和[调用样例](tests/integration/assets/http.mjs#L43)证实存在该入口。
 
-**为什么要改**　在[未归档的工作区](crates/server/control/src/auth.rs#L406)，有下载权的用户读取同一版本时，若清单里有摘要但与字节不符，文档接口返回 410，资产接口仍可返回原件。[响应摘要](crates/server/control/src/lib.rs#L137)不能证明内容符合入库清单。缺失字段也可能在数据库解码时失败，不能统一断言现状为 410。未发现能证明存量损坏的证据。
+**为什么要改**　在[未归档的工作区](crates/server/control/src/auth.rs)（原第 406 行），有下载权的用户读取同一版本时，若清单里有摘要但与字节不符，文档接口返回 410，资产接口仍可返回原件。[响应摘要](crates/server/control/src/lib.rs#L137)不能证明内容符合入库清单。缺失字段也可能在数据库解码时失败，不能统一断言现状为 410。未发现能证明存量损坏的证据。
 
 **怎么改**　在 assets 里以工作区、未删除的 REQUIREMENT 版本、原件 ID 查询原件及对应清单项，只有文档入口省略 ID 才按 position_index 取首件。按位置核对 ID、文件名和摘要后才暴露字节。将[缺陷附件回执的额外授权](crates/server/assets/src/requirements.rs#L130)留在原分支，避免让需求下载也依赖缺陷权限。
 
@@ -601,7 +601,7 @@
 
 ### 42 · P2　资产复测后首次只改工单号，控制台可能不再显示原复测关联
 
-**证据**　[资产复测](crates/server/assets/src/quality.rs#L339)允许无详情行时登记，未通过也可能保持 OPEN。参见[手动](tests/integration/server/manual.mjs#L147)和[自动](tests/integration/runtime/full-stack.mjs#L351)场景。[复测关联](crates/server/control/src/defects/query_views.rs#L12)及[列表与详情投影](crates/server/control/src/defects/query_views.rs#L19)只在无详情时取最新有效复测，有详情只读 selected_retest。[Web 仅改工单号](apps/web/src/features/quality/defects/TestDefectsPage.tsx#L891)时，[首次 INSERT](crates/server/control/src/defects.rs#L197)遗漏[可空选择列](database/mysql/migrations/0024_defect_details/up.sql#L13)，随后未指定选择的 UPDATE 会保留空值。
+**证据**　[资产复测](crates/server/assets/src/quality.rs#L339)允许无详情行时登记，未通过也可能保持 OPEN。参见[手动](tests/integration/server/manual.mjs#L147)和[自动](tests/integration/runtime/full-stack.mjs#L351)场景。[复测关联](crates/server/control/src/defects/query_views.rs#L12)及[列表与详情投影](crates/server/control/src/defects/query_views.rs#L19)只在无详情时取最新有效复测，有详情只读 selected_retest。[Web 仅改工单号](apps/web/src/features/quality/defects/TestDefectsPage.tsx)（原第 891 行）时，[首次 INSERT](crates/server/control/src/defects.rs#L197)遗漏[可空选择列](database/mysql/migrations/0024_defect_details/up.sql#L13)，随后未指定选择的 UPDATE 会保留空值。
 
 **为什么要改**　同一缺陷从无详情变成有详情且未选择，状态与复测历史未变，列表和详情响应里的复测关联却消失，[Web 详情](apps/web/src/features/quality/defects/TestDefectsPage.tsx#L759)随之失去链接。重开会主动清空选择，读时一律补最新值又会恢复已清空的关联。
 
@@ -1009,11 +1009,11 @@ runner-sdk、compiler → @veriq/contracts
 | [apps/server/main 入口](apps/server/src/main.rs#L25)、[常驻循环](apps/server/src/lib.rs#L8)、[HTTP 停机](crates/server/control/src/lib.rs#L316) · 09 | HTTP 和三个后台角色不能共用当前仅处理 Ctrl+C 的退出分支 | 在 apps/server/src/shutdown.rs 按平台监听退出信号。每进程创建一个停止通知，通过函数参数传给 HTTP 和角色循环。停止接单，通知[通知流、报告流和任务流](crates/server/control/src/lib.rs#L526)及[助手响应](crates/server/control/src/providers/assistant/turns.rs#L537)分开收尾，等待在途任务至限定时间。[编译器一次性模式](apps/server/src/bin/veriq-compiler.rs#L12)及对象恢复命令仍走独立分支 |
 | [lib.rs 的 App::connect](crates/server/control/src/lib.rs#L204)、[管理命令](apps/server/src/bin/veriq-admin.rs#L29) · 23 | 迁移只用数据库连接，完整诊断还要访问存储 | 连接池与会话参数提到 database.rs。管理入口先匹配 Migrate，调用只需数据库参数的迁移函数。保留 App::connect 给完整服务，保留 [doctor 的列指纹和存储检查](crates/server/control/src/maintenance.rs#L245)。项目内由管理命令切到新的数据库入口。仅在确认另有外部调用者时临时保留原签名 |
 | [auth.rs 的 authorized](crates/server/control/src/auth.rs#L235) 至事务提交 · 24 | 身份、路由和提交逻辑互相夹杂，直接移入多个处理器容易改变先后顺序 | 先整体迁至 auth/authorized.rs 的 dispatch，由 auth.rs 受限重导出供 [lib.rs 末尾分支](crates/server/control/src/lib.rs#L531)调用。保留对子模块可见的私有辅助函数。auth.rs 保留 login、actor、me、Access、access、report_scope、exchange。分别保留计划令牌、CI 授权和普通会话分支。仅放开必要的 crate 内可见性 |
-| [auth.rs 的 browser 路由](crates/server/control/src/auth.rs#L412)、[devices 函数](crates/server/control/src/auth.rs#L628)、[device_access.rs](crates/server/control/src/device_access.rs#L136) · 17、24、27 | 新增一个设备操作要同步多个匹配点 | 将设备路径交给唯一的 device_access::handle。列表、详情、浏览器和授权仍走各自原检查，注册、配额、撤销等管理写入提入 device_access/manage.rs。不要把管理操作的环境权限前移到所有读取之前 |
+| [auth.rs 的 browser 路由](crates/server/control/src/auth.rs)（原第 412 行）、[devices 函数](crates/server/control/src/auth.rs)（原第 628 行）、[device_access.rs](crates/server/control/src/device_access.rs#L136) · 17、24、27 | 新增一个设备操作要同步多个匹配点 | 将设备路径交给唯一的 device_access::handle。列表、详情、浏览器和授权仍走各自原检查，注册、配额、撤销等管理写入提入 device_access/manage.rs。不要把管理操作的环境权限前移到所有读取之前 |
 | [check_operation](crates/server/control/src/lib.rs#L350)、[生成器](tools/contract-generator/generate.mjs#L2696) · 25 | 日志模板变化不应改变现有令牌的权限 | 生成按方法、路径及已知动作匹配的 permission_key，初始输出与原令牌字符串逐项相等。route_label 仅给遥测。工作区限定、未知操作拒绝、当前成员复核继续执行 |
 | [control 的 audit](crates/server/control/src/lib.rs#L534)、[plans 的 audit](crates/server/plans/src/lib.rs#L177)、[identity 的兑换记录](crates/server/identity/src/redemption.rs#L253) · 26 | 同一对表的写入顺序和错误处理重复 | 在 crates/server/audit-write 中提供一个写入函数，借用 MySqlConnection，接收主体、操作、目标及事件 ID 和请求键的生成方式，固定写入对应 outbox。先接 control 与 plans，再接 identity。保留各自生成键的方式、请求级和领域级事件。只写审计且字段不同的路径暂不迁移 |
 
-**事务边界验收**　[成员变更](crates/server/control/src/auth.rs#L388)仍先锁工作区再读成员。普通业务路径由分派方提交一次。[表查询和预览](crates/server/control/src/auth.rs#L422)原先先提交再执行外部工作的路径仍然如此。新事务重新检查身份和资源版本。对拒绝、冲突和写入失败分别核对业务表、审计表、待投递事件和成功回执。保留[特殊路由](crates/server/control/src/lib.rs#L264)、请求大小、来源检查和[按路径选池](crates/server/control/src/pools.rs#L75)，避免在拆分过程中把上传或模型请求改走普通连接池。
+**事务边界验收**　[成员变更](crates/server/control/src/auth.rs)（原第 388 行）仍先锁工作区再读成员。普通业务路径由分派方提交一次。[表查询和预览](crates/server/control/src/auth.rs)（原第 422 行）原先先提交再执行外部工作的路径仍然如此。新事务重新检查身份和资源版本。对拒绝、冲突和写入失败分别核对业务表、审计表、待投递事件和成功回执。保留[特殊路由](crates/server/control/src/lib.rs#L264)、请求大小、来源检查和[按路径选池](crates/server/control/src/pools.rs#L75)，避免在拆分过程中把上传或模型请求改走普通连接池。
 
 ### 13.2 运行生命周期
 
@@ -1087,10 +1087,10 @@ runner-sdk、compiler → @veriq/contracts
 | --- | --- | --- |
 | [ExecutionPlansPage](apps/web/src/features/runs/ExecutionPlansPage.tsx#L93)、[PlanTokenForm](apps/web/src/features/runs/ExecutionPlansPage.tsx#L526)、[PlanWorkspace](apps/web/src/features/runs/ExecutionPlansPage.tsx#L559) | 原文件只保留路由、工作区、标签、能力判断、取消信号和组合 | 保持 [Agent 内嵌入口](apps/web/src/app/agent-forms/InlineFormRouter.tsx#L127)的 executionOnly 范围。按编辑与执行权限的四种组合以及归档状态检查按钮、表单和深链接。服务端再次验证 |
 | [VersionSelector](apps/web/src/features/runs/ExecutionPlansPage.tsx#L127)及编辑草稿、校验和提交 | PlanEditor.tsx | 草稿随编辑对象切换，保留原计划 ID 和 revision。保存冲突仍保留用户输入，关闭编辑器不清除其他未决触发 |
-| [列表查询](apps/web/src/features/runs/ExecutionPlansPage.tsx#L237)、[令牌关联名称](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1410)、[候选加载](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1488) | plan-queries.ts | 集中查询键、分页条件和有上限的按 ID 回填。键包含工作区、用途、筛选和排序。旧 readPlanPages 仅在调用者迁完后移除 |
+| [列表查询](apps/web/src/features/runs/ExecutionPlansPage.tsx#L237)、[令牌关联名称](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1410 行）、[候选加载](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1488 行） | plan-queries.ts | 集中查询键、分页条件和有上限的按 ID 回填。键包含工作区、用途、筛选和排序。旧 readPlanPages 仅在调用者迁完后移除 |
 | [PlanDeviceTable 和 AuthorizedPlanTable](apps/web/src/features/runs/ExecutionPlansPage.tsx#L326) | PlanChoices.tsx | 只持有当前页和完整选中 ID，跨页选择可回显。选项资格由服务端决定，失权项只能移除。保留设备与令牌各自的选择上限 |
 | [triggerKey](apps/web/src/features/runs/ExecutionPlansPage.tsx#L603)及[触发处理](apps/web/src/features/runs/ExecutionPlansPage.tsx#L671) | usePlanTrigger.ts，通用标识逻辑放 src/lib/request-intent.ts | 按账号、工作区和目标保存每次确认的键，版本只作变更提醒。放在比弹窗长寿的所有者中。[工作区创建](apps/web/src/features/workspaces/WorkspaceControls.tsx#L37)和[改名](apps/web/src/features/workspaces/adapters.ts#L35)复用标识生命周期，仍用各自的线上字段。A 丢回执后切到 B 再重试 A，A 仍复用旧键 |
-| [ServiceAccounts](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1453)与[签发界面](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1950) | ServiceAccounts.tsx 与 TokenIssueDialog.tsx | 账号、令牌列表和签发草稿分别管理。保留用途和范围复核。一次性交付的明文只存于当前展示所需的内存中，不能进入请求意图缓存或持久查询缓存 |
+| [ServiceAccounts](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1453 行）与[签发界面](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1950 行） | ServiceAccounts.tsx 与 TokenIssueDialog.tsx | 账号、令牌列表和签发草稿分别管理。保留用途和范围复核。一次性交付的明文只存于当前展示所需的内存中，不能进入请求意图缓存或持久查询缓存 |
 
 **先提供数据，再切换选择器**　将 [console_plans::eligible](crates/server/control/src/console_plans.rs#L124)中与设备资格有关的条件集中到 device_access 的具名查询函数。候选列表接收计划用途、搜索和页码，先按身份、工作区、已注册、管理状态、凭据许可、引擎、所有者未停用及显式访问权过滤，再计数与稳定排序。不可照搬设备目录给环境管理员的可见性例外。已选项通过受限批量查询补齐，令牌关联计划同样按当前权限精确查找。提交仍在事务内锁定并复核资格，不能直接信任候选结果。新查询经控制服务、平台操作及桌面许可核对后才替换 [runtimeApi.listAll](apps/web/src/features/runtimes/adapters.ts#L49)。
 
@@ -1112,7 +1112,7 @@ runner-sdk、compiler → @veriq/contracts
 
 | 起点 → 目标 | 为什么这样划分 | 迁移办法和完成标志 |
 | --- | --- | --- |
-| [CLI 员工凭据](apps/cli/src/main.rs#L440)和[设备凭据](apps/cli/src/enroll.rs#L155) → apps/cli/src/private_file.rs | 适合共享的是文件的可信读取，令牌的格式和用途各自独立 | 由同一入口限长读取普通文件，按平台检查所有者、权限和链接。优先对同一已打开句柄校验和读取，复用 [Windows 原生能力](crates/platform/native/src/windows/account.rs#L94)。必要的句柄检查实现留在 platform/native。读失败不暴露内容，不继续发请求 |
+| [CLI 员工凭据](apps/cli/src/main.rs)（原第 440 行）和[设备凭据](apps/cli/src/enroll.rs#L155) → apps/cli/src/private_file.rs | 适合共享的是文件的可信读取，令牌的格式和用途各自独立 | 由同一入口限长读取普通文件，按平台检查所有者、权限和链接。优先对同一已打开句柄校验和读取，复用 [Windows 原生能力](crates/platform/native/src/windows/account.rs#L94)。必要的句柄检查实现留在 platform/native。读失败不暴露内容，不继续发请求 |
 | [CLI local](apps/cli/src/main.rs#L186) → apps/cli/src/local.rs，和 [Tauri exchange](apps/desktop/src-tauri/src/ipc.rs#L304)共用 crates/contracts/desktop/src/agent_reply.rs | 两端应一致区分拒绝、忙和结果未知，客户端各自管理连接和操作权限 | 只传版本、预期请求 ID、作用域和回执给解码函数。先验信封，再按操作对成功数据核验适用的账号、工作区和设备。错误码与能否安全重试分开判断。CLI、桌面普通操作、报告和清理分别验证专有载荷。保留[发送侧的结果区分](crates/runtime/agent/src/ipc.rs#L208)、帧限制与停止确认。收到未知结果先查状态 |
 | [journal.rs](crates/runtime/agent/src/journal.rs#L75) → 追加 runtime/migrations/0007_active_slots/state.sql | 已释放槽位的 SETTLING 仍是活动任务，原槽位唯一约束不能替代查询索引 | 按当前最高版本 6，计划追加第 7 版，只有隔离对照有净收益才在 slot 上建非唯一部分索引，条件与活动查询的 `phase != 'CLOSED'` 一致。迁移内更新 user_version，同步版本上限和加载分支。保留原唯一索引、完整性检查和录制库。若实施时版本已占用，顺延编号 |
 
@@ -1156,7 +1156,7 @@ runner-sdk、compiler → @veriq/contracts
 
 ### 15.4 让检查入口跟随真实所有者（19、20）
 
-1. 将 [apps/web/tests/unit/control.test.ts](apps/web/tests/unit/control.test.ts#L3)移到已存在的 tests/unit/transport/，同步第 3、32 行相对路径。[Web 的分组入口](apps/web/package.json#L69)即可发现它。保留历史上没有 .test 后缀的分组用例。根 [test 和 check](package.json#L13)分别组合独立的 Web 请求转换用例与 Web 主 tsconfig 的 tsc --noEmit。完整分组中有[浏览器](apps/web/tests/unit/agent/agent-markdown.ts#L66)和[监听端口](apps/web/tests/unit/support/temporary-query-cleanup.ts#L80)依赖，不直接全部并入根单测。[桌面单独调用](apps/desktop/package.json#L35)在过渡期更新路径，确认 Web 确实覆盖后再移除重复调用，保留桌面自己的桥接验证。
+1. 将 [apps/web/tests/unit/control.test.ts](apps/web/tests/unit/transport/control.test.ts)（原第 3 行）移到已存在的 tests/unit/transport/，同步第 3、32 行相对路径。[Web 的分组入口](apps/web/package.json#L69)即可发现它。保留历史上没有 .test 后缀的分组用例。根 [test 和 check](package.json#L13)分别组合独立的 Web 请求转换用例与 Web 主 tsconfig 的 tsc --noEmit。完整分组中有[浏览器](apps/web/tests/unit/agent/agent-markdown.ts#L66)和[监听端口](apps/web/tests/unit/support/temporary-query-cleanup.ts#L80)依赖，不直接全部并入根单测。[桌面单独调用](apps/desktop/package.json#L35)在过渡期更新路径，确认 Web 确实覆盖后再移除重复调用，保留桌面自己的桥接验证。
 2. [TS 边界检查](scripts/check_ts_boundaries.mjs#L11)使用流式 NUL 分隔读取，保留用于成员判断的名称集合，仅对源码和真实引用查文件。此做法仍需与文件名数量相应的内存，不声称内存恒定。对新公开入口显式登记源码映射，同时保留对忽略文件、缺失资源和真实循环的检查。不要通过排除外部资源来消除检查失败。
 3. 迁移前后以测试名称、归属入口和运行平台比对，确认没有遗漏、重复计入或误收夹具。针对[引用源码入口的桌面测试](apps/desktop/tests/renderer-feedback.vite.ts#L10)与[引用页面导出的 Web 测试](apps/web/tests/interaction-fixture.tsx#L7)，分别验证源码和真实构建产物的加载，不能仅以别名测试证明发布包完整。
 
@@ -1264,7 +1264,7 @@ runner-sdk、compiler → @veriq/contracts
 <a id="t19"></a>
 
 - [ ] **T19　将 Web 转换测试归回 Web**　前置 T00。
-  - **文件**　[apps/web/tests/unit/control.test.ts](apps/web/tests/unit/control.test.ts#L3) → apps/web/tests/unit/transport/control.test.ts，根目录、apps/web 和 apps/desktop 的 package.json。
+  - **文件**　[apps/web/tests/unit/control.test.ts](apps/web/tests/unit/transport/control.test.ts)（原第 3 行） → apps/web/tests/unit/transport/control.test.ts，根目录、apps/web 和 apps/desktop 的 package.json。
   - **改动**　先核对分组和历史用例，移动文件，修正第 3、32 行相对导入。保留 Web 分组发现规则。在 Web 包内为迁入的转换用例及完整类型检查分别加独立入口，再串入根 test 与 check。保留原 test:unit 分组，浏览器和原生用例仍按各自环境执行。桌面过渡期更新显式路径，Web 独立覆盖后移除该次重复调用。
   - **风险**　缩窄到仅匹配 *.test.ts 会漏掉现有的普通 .ts 分组用例。
   - **验收**　按名称和平台比对，原用例无损，control 测试由 Web 直接发现一次，桌面桥接验证仍在。仅 Web 主入口的类型错误能被发现。
@@ -1304,7 +1304,7 @@ runner-sdk、compiler → @veriq/contracts
 <a id="t03"></a>
 
 - [ ] **T03　统一 CLI 私有凭据文件读取**　前置 T00。
-  - **文件**　[apps/cli/src/main.rs](apps/cli/src/main.rs#L440)、[enroll.rs](apps/cli/src/enroll.rs#L155)，新增同目录 private_file.rs。复用 [Windows 平台实现](crates/platform/native/src/windows/account.rs#L94)，扩展 tests/integration/server/cli.mjs 和平台测试。
+  - **文件**　[apps/cli/src/main.rs](apps/cli/src/main.rs)（原第 440 行）、[enroll.rs](apps/cli/src/enroll.rs#L155)，新增同目录 private_file.rs。复用 [Windows 平台实现](crates/platform/native/src/windows/account.rs#L94)，扩展 tests/integration/server/cli.mjs 和平台测试。
   - **改动**　按第 03 条统一安全打开及限长读取。员工保留相对路径和 trim，设备保留绝对路径与 64 个小写十六进制字符校验。[登出重读和删除](apps/cli/src/enroll.rs#L200)也要复核原文件身份与内容，无法保证目标未被替换时保留文件并提示处理。CLI 本地命令迁移交给 T29。
   - **风险**　先检查路径后重新打开可能读到不同文件。错误消息可能携带凭据。
   - **验收**　Windows 和 Unix 分别覆盖合法私有文件、错误所有者、过宽权限、链接及超大文件。首次读取被拒不发请求。登出后换文件不能误删或重发，区分远端已撤销和本地清理失败。Windows 使用实际 ACL 夹具，日志与异常不含令牌。
@@ -1404,7 +1404,7 @@ runner-sdk、compiler → @veriq/contracts
 
 ### 17.3 阶段 2 · 统一重试、归档、查询和结算
 
-涉及历史数据的验收先在隔离环境中用合成记录复核。重试接口还需覆盖 [CLI 的实际调用](apps/cli/src/main.rs#L428)。
+涉及历史数据的验收先在隔离环境中用合成记录复核。重试接口还需覆盖 [CLI 的实际调用](apps/cli/src/main.rs)（原第 428 行）。
 
 <a id="t04"></a>
 
@@ -1553,9 +1553,9 @@ runner-sdk、compiler → @veriq/contracts
 
 - [ ] **T24　分离身份解析、授权分派和设备管理**　前置 T00。先接收已合并的 T27 查询逻辑，T04 的重试入口只回归不改造。
   - **文件**　[control/src/auth.rs](crates/server/control/src/auth.rs#L235)、lib.rs、device_access.rs，新增 auth/authorized.rs 和 device_access/manage.rs。对照 pools.rs。扩展 tests/integration/server/{role-policy,members,isolation}.mjs。
-  - **改动**　整体迁出 authorized，再将 browser、devices 和现有设备子分支汇合到同一个 handle。先按 [方法和路径](crates/server/control/src/auth.rs#L628) 联合匹配再转发，避免 POST /devices 命中只按空路径识别的列表。保留 T27 的排序解析和 GET 配额所需的环境权限。按路由列出权限、连接池、事务提交者和外部工作。
+  - **改动**　整体迁出 authorized，再将 browser、devices 和现有设备子分支汇合到同一个 handle。先按 [方法和路径](crates/server/control/src/auth.rs)（原第 628 行） 联合匹配再转发，避免 POST /devices 命中只按空路径识别的列表。保留 T27 的排序解析和 GET 配额所需的环境权限。按路由列出权限、连接池、事务提交者和外部工作。
   - **风险**　误把管理权限施加于普通读取、丢失 CI 的本人范围、重复提交或将外部请求置于事务内。
-  - **验收**　会话、计划令牌、CI 分别验证合法与拒绝路径。成员并发改权、归档工作区、未知设备动作和提交失败均不产生额外业务修改或成功回执。特殊上传与流入口仍走原连接池。覆盖 [assets 提前提交、重建事务与会话更新时间](crates/server/control/src/auth.rs#L580)，以及[撤销授权仅置取消标记](crates/server/control/src/device_access.rs#L245)，不得提前释放槽位。
+  - **验收**　会话、计划令牌、CI 分别验证合法与拒绝路径。成员并发改权、归档工作区、未知设备动作和提交失败均不产生额外业务修改或成功回执。特殊上传与流入口仍走原连接池。覆盖 [assets 提前提交、重建事务与会话更新时间](crates/server/control/src/auth.rs)（原第 580 行），以及[撤销授权仅置取消标记](crates/server/control/src/device_access.rs#L245)，不得提前释放槽位。
   - **回退**　将入口指回旧分派函数，保持同一时间只有一处处理每种请求。保留修复后的排序和重试资格逻辑。
 
 <a id="t25"></a>
@@ -1564,7 +1564,7 @@ runner-sdk、compiler → @veriq/contracts
   - **文件**　[tools/contract-generator/generate.mjs](tools/contract-generator/generate.mjs#L2696)、control/src/lib.rs，重新派生 routes.rs。对照 crates/server/identity/src/oauth.rs，扩展 [oauth.mjs](tests/integration/server/oauth.mjs#L73)与 tests/contracts/control/openapi.test.mjs。
   - **改动**　用相同路径识别结果分别生成 permission_key 与 route_label。前者保持有效旧令牌字符串，后者只提供脱敏模板。对照[动作模板](tools/contract-generator/generate.mjs#L1472)和各域 dispatch 明确有效动作，不能使用[客户端审计动作](tools/contract-generator/generate.mjs#L928)代替。保持 routes.rs 字面路由优先，非法方法或动作最终拒绝。
   - **风险**　占位符归一、动作遗漏或模板优先级变化可能扩大授权或破坏旧令牌。
-  - **验收**　旧令牌在同一工作区的允许和拒绝结果逐项一致。改日志标签不改变权限。替换方法、动作和工作区不能获得额外能力。覆盖 [AI 同路径空对象与配置分派](crates/server/control/src/auth.rs#L564)和[报告续流鉴权](crates/server/control/src/reports.rs#L529)。日志中无真实路径参数。
+  - **验收**　旧令牌在同一工作区的允许和拒绝结果逐项一致。改日志标签不改变权限。替换方法、动作和工作区不能获得额外能力。覆盖 [AI 同路径空对象与配置分派](crates/server/control/src/auth.rs)（原第 564 行）和[报告续流鉴权](crates/server/control/src/reports.rs#L529)。日志中无真实路径参数。
   - **回退**　恢复已比对的旧权限映射及其匹配代码，保留未知操作拒绝和工作区校验。出现未解释的许可差异时停止切换。
 
 <a id="t26"></a>
@@ -1649,7 +1649,7 @@ runner-sdk、compiler → @veriq/contracts
 
 - [ ] **T17　替换全量选择查询并一次拆分计划页**　前置 T13、T14、T24、T27 的已迁移入口。服务查询可先做，桌面接入前需 T28。
   - **文件**　control/src/{device_access,console_plans,plan_tokens}.rs，T24 后的 auth/authorized.rs，tools/contract-generator/generate.mjs、packages/contracts/openapi/platform.yaml、apps/desktop/src-tauri/operations.json，apps/web/src/features/runtimes/adapters.ts、features/runs/ExecutionPlansPage.tsx 和 14.3 的 plan-queries.ts、PlanChoices.tsx、PlanEditor.tsx、ServiceAccounts.tsx、TokenIssueDialog.tsx。扩展 tests/e2e/browser/journeys/{execution-plans,agent-ci-form}.spec.ts 和 tests/integration/server/role-policy.mjs。
-  - **改动**　设备增加按用途查询。计划复用 readPlanPage 与 [现有分页](crates/server/control/src/console_plans.rs#L84)，签发候选须未归档、已启用并满足 plan_tokens.rs 的资格，已有令牌名称另按可见范围分批回填。再登记必要的客户端查询和宿主许可。切换设备、[令牌名称](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1410)与[令牌候选](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1488)三处读取，按 14.3 移动组件。移除[选中项与当前候选取交集](apps/web/src/features/runs/ExecutionPlansPage.tsx#L1501)，提交完整选择。全选仅作用于本页且受总上限约束，排序交给服务端。复用 T13、T14，确认无引用后移除遍历。
+  - **改动**　设备增加按用途查询。计划复用 readPlanPage 与 [现有分页](crates/server/control/src/console_plans.rs#L84)，签发候选须未归档、已启用并满足 plan_tokens.rs 的资格，已有令牌名称另按可见范围分批回填。再登记必要的客户端查询和宿主许可。切换设备、[令牌名称](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1410 行）与[令牌候选](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1488 行）三处读取，按 14.3 移动组件。移除[选中项与当前候选取交集](apps/web/src/features/runs/ExecutionPlansPage.tsx)（原第 1501 行），提交完整选择。全选仅作用于本页且受总上限约束，排序交给服务端。复用 T13、T14，确认无引用后移除遍历。
   - **风险**　分页后过滤造成错误总数。已失权的已选项泄露名称。签发明文混入共享查询或重试缓存。
   - **验收**　多页数据下，打开时只请求当前页和必要回填，跳页不遍历中间页。跨页选择保留完整 ID，失权项可移除且不泄露详情。提交时资格已变化则拒绝。保留 [Web 的设备 20、单令牌计划 50](apps/web/src/features/runs/ExecutionPlansPage.tsx#L72)。[控制服务](crates/server/control/src/plan_tokens.rs#L29)支持至多 100 个计划，历史读取不截断。覆盖多令牌合计超过 50、已停用计划和内嵌表单。
   - **回退**　先撤新界面调用，再收回仅供其使用的新增许可。保留可兼容的服务端查询。无法可靠核验资格时暂停新增选择，已保存配置仍可查看。
@@ -1765,7 +1765,7 @@ T18 和 T22 是同一候选版本的两个工作单元。先完成依赖与加�
   - **文件**　[distribution/products.json](distribution/products.json#L15)、[release.mjs](distribution/release.mjs#L242)、[archive.test.mjs](distribution/archive.test.mjs#L49)、lifecycle.test.mjs。对照 [隔离入口](deploy/linux/isolation/guest.mjs#L72)及 apps/supervisor/src/supervisor.rs。自有包的交付清单由本任务统一维护。
   - **改动**　在 distribution/products.json 为 compiler、runner-worker、runner-sdk、contracts 逐包登记确切相对路径，覆盖 package.json、运行模块、编译所需类型及 [contracts 的动态 schema](packages/contracts/src/validators.ts#L4)。不放行整个 src 目录。保持第三方资源、依赖版本冲突检查、许可证和软件物料清单。三个产品移除 SDK 顶层重复登记，按依赖只铺设一份。把旧路径探测改为从真正 Worker 位置解析。保留编译、编辑器、校验器、浏览器、许可证与签名检查。
   - **风险**　递归去重受访问顺序影响，收窄文件范围可能漏掉动态入口。安装管理工具缺少引擎清单时也会失效。
-  - **验收**　在隔离暂存区比较 server、runtime、desktop 三种产品。按[实际产品平台](distribution/platform.mjs#L85)验收，server 只验 Linux x64，[有界面 Chromium](distribution/release.mjs#L530)只要求 desktop。交换遍历顺序和增加无关测试文件后比较自有运行文件路径和摘要，不能要求整包哈希相等。SDK 仅一个位置，普通与托管分支均可用，CLI 仍无需浏览器。保留篡改拒绝和升级恢复验证。
+  - **验收**　在隔离暂存区比较 server、runtime、desktop 三种产品。按[实际产品平台](distribution/platform.mjs)（原第 85 行）验收，server 只验 Linux x64，[有界面 Chromium](distribution/release.mjs#L530)只要求 desktop。交换遍历顺序和增加无关测试文件后比较自有运行文件路径和摘要，不能要求整包哈希相等。SDK 仅一个位置，普通与托管分支均可用，CLI 仍无需浏览器。保留篡改拒绝和升级恢复验证。
   - **回退**　拒绝不完整候选版本，恢复与当前数据格式兼容的整套已验证产品。不得通过额外复制第二份 SDK、跳过验签或放宽加载目录来恢复。
 
 <a id="t11"></a>
