@@ -7,9 +7,6 @@ mod client_audit;
 mod collection;
 mod component_preview;
 mod configuration;
-mod library;
-mod step_files;
-pub use configuration::import_configuration;
 mod console_plans;
 mod dashboard;
 mod database;
@@ -22,6 +19,7 @@ mod environment_identity;
 mod evidence;
 mod invitations;
 mod jobs;
+mod library;
 mod maintenance;
 mod manual;
 mod migrations;
@@ -37,6 +35,7 @@ mod protocol;
 mod providers;
 #[cfg(feature = "s3")]
 mod recovery;
+mod step_files;
 #[cfg(feature = "s3")]
 pub use recovery::transfer_objects;
 mod reports;
@@ -186,7 +185,12 @@ impl From<sqlx::Error> for Fault {
         {
             return CONFLICT;
         }
-        tracing::error!(target:"veriq",tag="_com_mysql_failure",event="database.error",errno=e.as_database_error().and_then(|d|d.code()).as_deref().unwrap_or("driver"));
+        tracing::error!(
+            target: "veriq",
+            tag="_com_mysql_failure",
+            event="database.error",
+            errno=e.as_database_error().and_then(|d|d.code()).as_deref().unwrap_or("driver")
+        );
         BUSY
     }
 }
@@ -197,7 +201,17 @@ impl From<veriq_assets::AssetError> for Fault {
 }
 impl Fault {
     fn render(self, rid: &str) -> Response {
-        (StatusCode::from_u16(self.0).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),Json(json!({"code":self.1,"message":self.1,"requestId":rid,"details":{},"retryAfterMs":if self.0==503{1000}else{0}}))).into_response()
+        (
+            StatusCode::from_u16(self.0).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            Json(json!({
+                "code": self.1,
+                "message": self.1,
+                "requestId": rid,
+                "details": {},
+                "retryAfterMs": if self.0==503{1000}else{0}
+            })),
+        )
+            .into_response()
     }
 }
 #[derive(Clone)]
@@ -211,7 +225,6 @@ pub struct App {
     origin: String,
     signing: Option<Arc<ring::signature::Ed25519KeyPair>>,
     settings: Arc<configuration::Cache>,
-    oauth: Option<Arc<veriq_identity::oauth::Verifier>>,
     hashers: Arc<tokio::sync::Semaphore>,
 }
 impl App {
@@ -235,11 +248,6 @@ impl App {
             parsed.origin().ascii_serialization() == origin && origin.len() <= 768,
             "invalid origin"
         );
-        let oauth = if std::env::var_os("VERIQ_EMPLOYEE_OAUTH").is_some()
-            && query_scalar::<_,String>("SELECT source_mode FROM veriq_config_groups WHERE group_key='EMPLOYEE_OAUTH' AND deleted=0")
-                .fetch_one(&pool).await?=="deployment" {
-            veriq_identity::oauth::Verifier::configured(origin.starts_with("http://127.0.0.1:"))?.map(Arc::new)
-        } else {None};
         Ok(Self {
             pools: None,
             shutdown: shutdown::Shutdown::default(),
@@ -249,7 +257,6 @@ impl App {
             pool,
             store,
             settings: Default::default(),
-            oauth,
             origin,
             hashers: Arc::new(tokio::sync::Semaphore::new(4)),
         })
@@ -271,7 +278,14 @@ impl App {
             .route(
                 "/ready",
                 get(|State(app): State<App>| async move {
-                    if !app.stopping() && doctor(&app).await.is_ok() && !app.stopping() {
+                    // A healthy store cannot establish that this specific replica
+                    // can open the current settings. Keep the process reachable
+                    // for recovery and stop requests while it is out of rotation.
+                    if !app.stopping()
+                        && doctor(&app).await.is_ok()
+                        && app.settings_context().await.is_ok()
+                        && !app.stopping()
+                    {
                         StatusCode::OK
                     } else {
                         StatusCode::SERVICE_UNAVAILABLE
@@ -349,13 +363,9 @@ struct Request<'a> {
 }
 impl Request<'_> {
     fn verifier(&self) -> Result<Arc<veriq_identity::oauth::Verifier>> {
-        if veriq_settings::managed("VERIQ_EMPLOYEE_OAUTH").is_some() {
-            return self
-                .app
-                .settings
-                .verifier(self.app.origin.starts_with("http://127.0.0.1:"));
-        }
-        self.app.oauth.clone().ok_or(UNAUTH)
+        self.app
+            .settings
+            .verifier(self.app.origin.starts_with("http://127.0.0.1:"))
     }
     async fn verify_employee(&mut self) -> Result<()> {
         checked(
@@ -442,8 +452,12 @@ async fn http(
  if let Some(pools)=&app.pools {app.pool=pools.select(&parts).clone();}
  let label=routes::route_label(&parts);
  tracing::info!(target:"veriq",tag="_com_request_in",event="request.started",uri=label,method=method.as_str());
- let req=Request{employee:None,app:&app,rid:&rid,headers:&headers,body:&body,query:uri.query().unwrap_or_default(),method:method.as_str()};
- let result=if matches!(parts.as_slice(),["admin","config"]|["login"]|["logout"]|["setup"]) && !headers.contains_key("authorization"){
+ let req=Request{employee:None,app:&app,rid:&rid,headers:&headers,body:&body,query:uri
+     .query()
+     .unwrap_or_default(),method:method
+     .as_str()};
+ let result=if matches!(parts.as_slice(),["admin","config"]|["login"]|["logout"]|["setup"]) && !headers
+     .contains_key("authorization"){
     dispatch(req,&parts).await
  }else{
     match app.settings_context().await{
@@ -465,7 +479,14 @@ async fn http(
  h.insert("cache-control","no-store".parse().unwrap());
  if parts==["runtime","claims"] {traffic::claim(res.status().as_u16(),start.elapsed());}
  if let Some(exporter)=&app.exporter { exporter.record(&ctx,label,res.status().as_u16(),start.elapsed()); }
- tracing::info!(target:"veriq",tag="_com_request_out",event="request.finished",uri=label,errno=res.status().as_u16(),proc_time=start.elapsed().as_secs_f64());
+ tracing::info!(
+     target: "veriq",
+     tag="_com_request_out",
+     event="request.finished",
+     uri=label,
+     errno=res.status().as_u16(),
+     proc_time=start.elapsed().as_secs_f64()
+ );
  res
  }.instrument(ctx.span()).await
 }

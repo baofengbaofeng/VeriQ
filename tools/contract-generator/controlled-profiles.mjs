@@ -27,25 +27,22 @@ const transport = obj(
     {
         security: choose("tls", "starttls", "none"),
         caPem: pem,
-        auth: obj({ username: text(128), password: secret, passwordEnv: text(128) }, ["username"]),
+        auth: obj({ username: text(128), password: secret }),
     },
     [],
 );
 const smtp = obj({ host: text(253), port, from: text(254), transport }, ["host", "port", "from"]);
 export const profiles = {
     SMTP: smtp,
-    EMPLOYEE_OAUTH: obj(
-        {
-            issuer: text(),
-            audience: text(),
-            clientId: text(),
-            scope: text(),
-            jwksUrl: text(),
-            introspectionUrl: text(),
-            introspectionClientId: text(),
-            introspectionSecret: secret,
-            subjects: map(id),
-        },
-        ["issuer", "audience", "clientId", "scope", "jwksUrl", "introspectionUrl", "introspectionClientId", "subjects"],
-    ),
+    OAUTH: obj({
+        issuer: text(),
+        audience: text(),
+        clientId: text(),
+        scope: text(),
+        jwksUrl: text(),
+        introspectionUrl: text(),
+        introspectionClientId: text(),
+        introspectionSecret: secret,
+        subjects: map(id),
+    }),
 };

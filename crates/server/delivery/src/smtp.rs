@@ -59,9 +59,6 @@ enum Security {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Auth {
     username: String,
-    #[serde(default)]
-    password_env: String,
-    #[serde(default)]
     password: String,
 }
 
@@ -86,30 +83,15 @@ impl Transport {
         if self.security(host) == Security::None {
             return host == "127.0.0.1" && self.auth.is_none() && self.ca_pem.is_none();
         }
-        if let Some(auth) = &self.auth {
-            let name = &auth.password_env;
-            if auth.username.is_empty()
+        if let Some(auth) = &self.auth
+            && (auth.username.trim().is_empty()
                 || auth.username.len() > 128
                 || auth.username.chars().any(char::is_control)
-                || auth.password.is_empty() == name.is_empty()
-                || (!auth.password.is_empty()
-                    && (auth.password.trim().is_empty()
-                        || auth.password.chars().any(char::is_control)
-                        || auth.username.len() + auth.password.len() > 360))
-                || name.len() > 128
-                || !(name.is_empty()
-                    || name == "VERIQ_SMTP_PASSWORD"
-                    || name
-                        .strip_prefix("VERIQ_SMTP_PASSWORD_")
-                        .is_some_and(|suffix| {
-                            !suffix.is_empty()
-                                && suffix.bytes().all(|b| {
-                                    b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'
-                                })
-                        }))
-            {
-                return false;
-            }
+                || auth.password.trim().is_empty()
+                || auth.password.chars().any(char::is_control)
+                || auth.username.len() + auth.password.len() > 360)
+        {
+            return false;
         }
         self.ca_pem.is_none() || self.roots().is_ok()
     }
@@ -177,15 +159,7 @@ pub(super) async fn send_mail(
     };
     let mut submitted = false;
     let run = async {
-        let password = transport.auth.as_ref().map(password).transpose()?;
-        let key = fingerprint(
-            host,
-            port,
-            from,
-            event,
-            transport,
-            password.as_deref().map(String::as_str),
-        );
+        let key = fingerprint(host, port, from, event, transport);
         let mut session = match checkout(key).await {
             Some(session) => session,
             None => {
@@ -199,8 +173,7 @@ pub(super) async fn send_mail(
                     if !features.plain {
                         return Err(Outcome::Dead);
                     }
-                    authenticate(&mut reader, auth, password.as_deref().ok_or(Outcome::Dead)?)
-                        .await?;
+                    authenticate(&mut reader, auth).await?;
                 }
                 Session {
                     reader,
@@ -246,14 +219,7 @@ impl Session {
 
 static IDLE: Mutex<Vec<Session>> = Mutex::new(Vec::new());
 
-fn fingerprint(
-    host: &str,
-    port: u16,
-    from: &str,
-    event: &Mail<'_>,
-    transport: &Transport,
-    password: Option<&str>,
-) -> Key {
+fn fingerprint(host: &str, port: u16, from: &str, event: &Mail<'_>, transport: &Transport) -> Key {
     let mut h = Sha256::new();
     h.update(port.to_be_bytes());
     h.update([transport.security(host) as u8]);
@@ -270,8 +236,7 @@ fn fingerprint(
         transport
             .auth
             .as_ref()
-            .map_or("", |auth| auth.password_env.as_str()),
-        password.unwrap_or_default(),
+            .map_or("", |auth| auth.password.as_str()),
     ] {
         h.update((value.len() as u64).to_be_bytes());
         h.update(value.as_bytes());
@@ -333,12 +298,16 @@ async fn connect(host: &str, port: u16, transport: &Transport) -> Result<Socket>
     }
     let roots = transport.roots()?;
     let provider = tokio_rustls::rustls::crypto::CryptoProvider::get_default()
-            .cloned()
-            .unwrap_or_else(|| {
-                #[expect(deprecated, reason = "Use the same ring provider as reqwest and sqlx unless the installation selects another provider")]
-                let provider = tokio_rustls::rustls::crypto::ring::default_provider();
-                Arc::new(provider)
-            });
+        .cloned()
+        .unwrap_or_else(|| {
+            #[expect(
+                deprecated,
+                reason = "Use the same ring provider as reqwest and sqlx unless the \
+                        installation selects another provider"
+            )]
+            let provider = tokio_rustls::rustls::crypto::ring::default_provider();
+            Arc::new(provider)
+        });
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|_| Outcome::Dead)?
@@ -439,28 +408,12 @@ async fn hello<S: AsyncRead + AsyncWrite + Unpin>(reader: &mut BufReader<S>) -> 
     reply(reader, 250, Outcome::Retry).await
 }
 
-fn password(auth: &Auth) -> Result<Zeroizing<String>> {
-    let password = Zeroizing::new(if auth.password_env.is_empty() {
-        auth.password.clone()
-    } else {
-        std::env::var(&auth.password_env).map_err(|_| Outcome::Retry)?
-    });
-    if password.is_empty()
-        || password.chars().any(char::is_control)
-        || auth.username.len() + password.len() > 360
-    {
-        return Err(Outcome::Dead);
-    }
-    Ok(password)
-}
-
 async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     reader: &mut BufReader<S>,
     auth: &Auth,
-    password: &str,
 ) -> Result<()> {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let data = Zeroizing::new(format!("\0{}\0{}", auth.username, password));
+    let data = Zeroizing::new(format!("\0{}\0{}", auth.username, auth.password));
     let mut line = Zeroizing::new(String::with_capacity(512));
     line.push_str("AUTH PLAIN ");
     STANDARD.encode_string(data.as_bytes(), &mut line);
@@ -486,7 +439,8 @@ async fn exchange(
         reply(reader, code, Outcome::Retry).await?;
     }
     let message = format!(
-        "From: {from}\r\nTo: {to}\r\nDate: {}\r\nMessage-ID: <{}@veriq.local>\r\nSubject: {}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{}\r\n.\r\n",
+        "From: {from}\r\nTo: {to}\r\nDate: {}\r\nMessage-ID: <{}@veriq.local>\r\nSubject: {}\r\nContent-Type: \
+                text/plain; charset=utf-8\r\n\r\n{}\r\n.\r\n",
         time::OffsetDateTime::now_utc()
             .format(&time::format_description::well_known::Rfc2822)
             .expect("SMTP Date"),

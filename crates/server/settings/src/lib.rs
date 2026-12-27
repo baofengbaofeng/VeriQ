@@ -1,17 +1,12 @@
 //! Explicit per-operation snapshots. No process environment mutation, including during reload.
 use sqlx::{MySqlConnection, MySqlPool};
-use std::{
-    collections::BTreeMap,
-    env::{self, VarError},
-    future::Future,
-    sync::Arc,
-};
+use std::{collections::BTreeMap, future::Future, sync::Arc};
 use zeroize::Zeroizing;
 
 #[derive(Default)]
 pub struct Snapshot {
     pub generation: i64,
-    pub values: BTreeMap<String, Option<Zeroizing<String>>>,
+    pub values: BTreeMap<String, Zeroizing<String>>,
 }
 #[derive(Clone)]
 pub struct Context {
@@ -35,23 +30,12 @@ pub fn inherited<F: Future>(work: F) -> impl Future<Output = F::Output> {
     }
 }
 
-/// A managed disabled value masks the deployment source even when it exists.
-pub fn managed(key: &str) -> Option<Option<String>> {
+/// No snapshot, unpublished and explicitly disabled groups all deny the operation.
+pub fn profile(group: &str) -> Option<Zeroizing<String>> {
     CURRENT
-        .try_with(|ctx| {
-            ctx.snapshot
-                .values
-                .get(key)
-                .map(|s| s.as_ref().map(|x| x.to_string()))
-        })
+        .try_with(|ctx| ctx.snapshot.values.get(group).cloned())
         .ok()
         .flatten()
-}
-pub fn read(key: &str) -> Result<String, VarError> {
-    match managed(key) {
-        Some(v) => v.ok_or(VarError::NotPresent),
-        None => env::var(key),
-    }
 }
 
 pub fn generation() -> Option<i64> {

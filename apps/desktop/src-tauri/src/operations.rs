@@ -49,6 +49,7 @@ const ALLOWED: &[&str] = &[
     "getAgentSession",
     "getAgentSettings",
     "getAgentTurn",
+    "getAgentWorkspaceForm",
     "getAttemptArtifacts",
     "getAttemptHistory",
     "getCIJUnit",
@@ -68,6 +69,7 @@ const ALLOWED: &[&str] = &[
     "getReportDisplay",
     "getRequirementDocument",
     "getResource",
+    "getResourceVersionOption",
     "getRun",
     "getRunDatabaseEvidence",
     "getRunReport",
@@ -111,6 +113,7 @@ const ALLOWED: &[&str] = &[
     "listProviders",
     "listRequirementCaseLinks",
     "listRequirementDocuments",
+    "listResourceVersionOptions",
     "listResources",
     "listRunDiagnostics",
     "listRunReportArtifacts",
@@ -278,6 +281,8 @@ fn rules() -> Option<Rules> {
 }
 static RULES: LazyLock<Option<Rules>> = LazyLock::new(rules);
 
+/// The renderer supplies a named operation and its typed inputs. HTTP methods, route
+/// templates and allowed headers come from host policy. Credentials stay in the host.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Operation {
@@ -290,6 +295,8 @@ pub struct Operation {
     agent_form_turn_id: Option<String>,
     idempotency_key: Option<String>,
 }
+/// Accepts only nonzero UUIDs in canonical form so path and workspace comparisons use
+/// the same spelling as the identifiers returned by the server.
 pub(super) fn uuid(v: &str) -> Result<&str> {
     if Uuid::parse_str(v).is_ok_and(|id| !id.is_nil() && id.to_string() == v) {
         Ok(v)
@@ -322,6 +329,8 @@ fn path_key<'a>(key: &str, v: &'a str) -> Result<&'a str> {
         _ => uuid(v),
     }
 }
+/// Captures one host session for request construction. Snapshot the origin, selected
+/// workspace and token together to avoid mixing identities while the host lock is released.
 pub(super) struct Target {
     origin: String,
     selected: String,
@@ -363,6 +372,8 @@ impl std::io::Write for Body {
 static LARGE_REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 impl Operation {
+    /// Selects the wire format for operations that return a file instead of JSON.
+    /// A published source request without a path still expects its structured manifest.
     pub(super) fn text_type(&self) -> Option<&'static str> {
         match self.operation.as_str() {
             "getPublishedCompiledSource" if self.query.contains_key("path") => Some("text/plain"),
@@ -370,6 +381,7 @@ impl Operation {
             _ => None,
         }
     }
+    /// Identifies successful account mutations that invalidate the current desktop session.
     pub(super) fn ends_session(&self) -> bool {
         matches!(
             self.operation.as_str(),
@@ -404,7 +416,8 @@ impl Operation {
             _ => 1024 * 1024,
         }
     }
-    // Bulk writes share a separate bound so ordinary reads retain capacity.
+    /// Reserves capacity for large encoded bodies without blocking interactive reads.
+    /// Hold the permit through submission. Saturated callers receive a retryable busy error.
     pub(super) fn bulk_slot(&self) -> Result<Option<tokio::sync::SemaphorePermit<'static>>> {
         (self.limit() > 1024 * 1024)
             .then(|| LARGE_REQUESTS.try_acquire().map_err(|_| "HOST_BUSY"))
@@ -462,6 +475,8 @@ impl Operation {
         let mut query = Vec::new();
         for (name, value) in &self.query {
             let field = rule.queries.get(name).ok_or(INVALID)?;
+            // Preserve repeated keys only where the contract declares an exploded array.
+            // An embedded comma in a joined item would silently change the item count.
             if field["type"] == "array" {
                 let entries = value
                     .as_array()
@@ -539,6 +554,8 @@ impl Operation {
             body: encoded,
         })
     }
+    /// Builds an unsent request after validating workspace, channel, schema and body size.
+    /// Bind the bearer token only to the host's configured origin and an admitted API path.
     pub(super) fn request(mut self, host: &Target, stream: bool) -> Result<RequestBuilder> {
         if self
             .params
@@ -621,6 +638,94 @@ mod tests {
             .map_err(|_| INVALID)
     }
     #[test]
+    fn member_batches_keep_query_order_and_the_selected_workspace() {
+        let t = target();
+        let mut ids: Vec<_> = (0..100).map(|_| key()).collect();
+        let batch = |workspace: &str, value: String| {
+            let command = json!({
+                "operation":"listMembers","params":{"workspaceId":workspace},
+                "query":{"userIds":value,"page":1,"size":100,"active":true,"userDisabled":false}
+            });
+            build(&t, command, false)
+        };
+        let request = batch(&t.selected, ids.join(",")).unwrap();
+        let query: BTreeMap<_, _> = request.url().query_pairs().collect();
+        assert_eq!(query["userIds"], ids.join(","));
+        assert_eq!(query["size"], "100");
+        assert!(batch(&key(), ids.join(",")).is_err());
+        ids.push(key());
+        for invalid in [String::new(), "not-an-id".into(), ids.join(",")] {
+            assert!(batch(&t.selected, invalid).is_err());
+        }
+    }
+    #[test]
+    fn version_pickers_scope_exact_and_paged_reads_to_the_current_workspace() {
+        let t = target();
+        let (resource, version) = (key(), key());
+        let list = json!({
+            "operation":"listResourceVersionOptions","params":{"workspaceId":t.selected},
+            "query":{"kind":"ENVIRONMENT","resourceId":resource,"excludeArchived":true,"q":"QA","page":2,"size":10}
+        });
+        let exact = json!({
+            "operation":"getResourceVersionOption","params":{"workspaceId":t.selected,"versionId":version}
+        });
+        let prefix = format!("/api/v1/workspaces/{}/resource-version-options", t.selected);
+        let request = build(&t, list.clone(), false).unwrap();
+        assert_eq!(request.method(), Method::GET);
+        assert_eq!(request.url().path(), prefix);
+        let pairs: std::collections::BTreeMap<_, _> = request.url().query_pairs().collect();
+        for (field, value) in list["query"].as_object().unwrap() {
+            let text = value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned);
+            assert_eq!(pairs[field.as_str()], text);
+        }
+        let request = build(&t, exact.clone(), false).unwrap();
+        assert_eq!(request.method(), Method::GET);
+        assert_eq!(request.url().path(), format!("{prefix}/{version}"));
+        for mut command in [list, exact] {
+            command["params"]["workspaceId"] = json!(key());
+            assert!(build(&t, command, false).is_err());
+        }
+    }
+    #[test]
+    fn workspace_form_uses_only_the_selected_workspace_and_saved_turn() {
+        let mut t = target();
+        let (session, turn) = (key(), key());
+        let cmd = json!({
+            "operation": "getAgentWorkspaceForm",
+            "params": {"workspaceId": t.selected, "sessionId": session, "turnId": turn}
+        });
+        let request = build(&t, cmd.clone(), false).unwrap();
+        assert_eq!(request.method(), Method::GET);
+        assert_eq!(
+            request.url().path(),
+            format!(
+                "/api/v1/workspaces/{}/agent/sessions/{session}/turns/{turn}/workspace-form",
+                t.selected
+            )
+        );
+        assert!(request.url().query().is_none() && request.body().is_none());
+        assert!(build(&t, cmd.clone(), true).is_err());
+        for (field, value) in [
+            ("query", json!({"capability":"LOCAL_RETENTION"})),
+            ("data", json!({})),
+            ("agentFormTurnId", json!(turn)),
+            ("idempotencyKey", json!(key())),
+        ] {
+            let mut request = cmd.clone();
+            request[field] = value;
+            assert!(build(&t, request, false).is_err());
+        }
+        for field in ["sessionId", "turnId"] {
+            let mut request = cmd.clone();
+            request["params"][field] = json!("invalid");
+            assert!(build(&t, request, false).is_err());
+        }
+        t.selected = key();
+        assert_eq!(build(&t, cmd, false).unwrap_err(), "WORKSPACE_DENIED");
+    }
+    #[test]
     fn chunks_are_bound_to_the_selected_workspace() {
         let t = target();
         let mut command = json!({"operation":"putAttachmentChunk","params":{"workspaceId":t.selected,"uploadId":key()},
@@ -639,7 +744,13 @@ mod tests {
         let mut request = json!({
             "operation": "getRunDatabaseEvidence",
             "params": {"workspaceId": t.selected, "runId": key()},
-            "query": {"attemptId": attempt, "page": 3, "size": 10, "sort": "outcome:asc,createdAt:desc", "objects": "orders"}
+            "query": {
+                "attemptId": attempt,
+                "page": 3,
+                "size": 10,
+                "sort": "outcome:asc,createdAt:desc",
+                "objects": "orders"
+            }
         });
         let built = build(&t, request.clone(), false).unwrap();
         let query: BTreeMap<_, _> = built.url().query_pairs().collect();
@@ -690,7 +801,7 @@ mod tests {
         };
         let paths = spec["paths"].as_object().unwrap();
         let rules = RULES.as_ref().unwrap();
-        assert_eq!(rules.catalog.len(), 161);
+        assert_eq!(rules.catalog.len(), 164);
         for (name, rule) in &rules.catalog {
             let path = rule.path.clone();
             assert!(path.starts_with("/api/v1/"));
@@ -715,7 +826,14 @@ mod tests {
     #[test]
     fn compiled_files_and_junit_are_scoped_and_never_open_streams() {
         let t = target();
-        let mut source = json!({"operation":"getPublishedCompiledSource","params":{"workspaceId":t.selected,"resourceId":key(),"versionId":key()}});
+        let mut source = json!({
+            "operation": "getPublishedCompiledSource",
+            "params": {
+                "workspaceId": t.selected,
+                "resourceId": key(),
+                "versionId": key()
+            }
+        });
         assert!(build(&t, source.clone(), false).is_ok());
         for path in ["", "../secret", "a//b", "/outside", "c\\elsewhere"] {
             source["query"] = json!({"path":path});
@@ -752,7 +870,11 @@ mod tests {
             req.url().path(),
             format!("/api/v1/workspaces/{workspace}/devices/{device}")
         );
-        let stream = json!({"operation":"streamRunReport","params":{"workspaceId":workspace,"runId":key()},"data":{"projection":"header"}});
+        let stream = json!({
+            "operation": "streamRunReport",
+            "params": {"workspaceId":workspace,"runId":key()},
+            "data": {"projection":"header"}
+        });
         assert!(build(&t, stream.clone(), true).is_ok());
         assert!(build(&t, stream, false).is_err());
         assert!(
@@ -767,10 +889,18 @@ mod tests {
             json!({"operation":"getRuntime","params":{"workspaceId":key(),"runtimeId":device}}),
             json!({"operation":"getDraft","params":{"workspaceId":workspace,"resourceId":".."}}),
             json!({"operation":"getDraft","params":{"workspaceId":workspace,"resourceId":key()},"data":{}}),
-            json!({"operation":"getDraft","params":{"workspaceId":workspace,"resourceId":key()},"agentFormTurnId":key()}),
+            json!({
+                "operation": "getDraft",
+                "params": {"workspaceId":workspace,"resourceId":key()},
+                "agentFormTurnId": key()
+            }),
             json!({"operation":"listResources","params":{"workspaceId":workspace},"query":{"kind":"UNKNOWN"}}),
             json!({"operation":"listResources","params":{"workspaceId":workspace},"query":{"q":"a\nb"}}),
-            json!({"operation":"listResources","params":{"workspaceId":workspace},"query":{"q":"valid","url":"https://example.test"}}),
+            json!({
+                "operation": "listResources",
+                "params": {"workspaceId":workspace},
+                "query": {"q":"valid","url":"https://example.test"}
+            }),
             json!({"operation":"listResources","params":{"workspaceId":workspace},"idempotencyKey":"key"}),
             json!({"operation":"listResources","params":{"workspaceId":workspace},"headers":{}}),
             json!({"operation":"downloadAttemptArtifact","params":{}}),
@@ -810,16 +940,31 @@ mod tests {
         assert!(build(&t, list.clone(), false).is_ok());
         list["query"]["size"] = json!(101);
         assert!(build(&t, list, false).is_err());
-        let mut drop_file = json!({"operation":"deleteLibraryFile","params":{"workspaceId":t.selected,"versionId":key()}});
+        let mut drop_file = json!({
+            "operation": "deleteLibraryFile",
+            "params": {"workspaceId":t.selected,"versionId":key()}
+        });
         assert!(build(&t, drop_file.clone(), false).is_ok());
         drop_file["params"]["workspaceId"] = json!(key());
         assert!(build(&t, drop_file, false).is_err());
-        assert!(build(&t,json!({"operation":"downloadLibraryFile","params":{"workspaceId":t.selected,"versionId":key()}}),false).is_err());
+        assert!(
+            build(
+                &t,
+                json!({
+                    "operation": "downloadLibraryFile",
+                    "params": {"workspaceId":t.selected,"versionId":key()}
+                }),
+                false
+            )
+            .is_err()
+        );
     }
     #[test]
     fn requirement_locations_and_mixed_attachments_follow_host_validation() {
         let t = target();
-        let mut link = json!({"operation":"createRequirementCaseLink","params":{"workspaceId":t.selected,"documentId":key()},
+        let mut link = json!({
+            "operation": "createRequirementCaseLink",
+            "params": {"workspaceId":t.selected,"documentId":key()},
             "data":{"caseVersionId":key(),"location":{"line":25001}}});
         assert!(build(&t, link.clone(), false).is_ok());
         for n in [json!(0), json!(-1), json!(1.5)] {
@@ -890,7 +1035,13 @@ mod tests {
         assert_eq!(req.method(), Method::DELETE);
         assert_eq!(req.url().path(), format!("/api/v1/account/sessions/{id}"));
         assert!(req.body().is_none());
-        let change = json!({"operation":"changePassword","data":{"currentPassword":"test-current-only","newPassword":"test-replacement-only"}});
+        let change = json!({
+            "operation": "changePassword",
+            "data": {
+                "currentPassword": "test-current-only",
+                "newPassword": "test-replacement-only"
+            }
+        });
         assert_eq!(
             build(&t, change, false).unwrap().url().path(),
             "/api/v1/account/password"
@@ -924,7 +1075,11 @@ mod tests {
         }
         command["data"] = json!({"expectedRevision":1});
         assert_eq!(build(&t, command, false).unwrap().method(), Method::DELETE);
-        let mut run = json!({"operation":"triggerExecutionPlan","params":{"workspaceId":t.selected,"planId":key()},"data":{}});
+        let mut run = json!({
+            "operation": "triggerExecutionPlan",
+            "params": {"workspaceId":t.selected,"planId":key()},
+            "data": {}
+        });
         assert!(build(&t, run.clone(), false).is_err());
         run["idempotencyKey"] = json!("key\r\nx: forged");
         assert!(build(&t, run.clone(), false).is_err());
@@ -937,9 +1092,22 @@ mod tests {
     #[test]
     fn turn_accepts_unicode_scalars_but_not_empty_prompts_or_unknown_steps() {
         let t = target();
-        let mut command = json!({"operation":"streamAgentTurn","params":{"workspaceId":t.selected,"sessionId":key()},"data":{"requestId":key(),"text":"中文 🧪","domain":"AUTO","delegationMode":"AUTO"}});
+        let mut command = json!({
+            "operation": "streamAgentTurn",
+            "params": {"workspaceId":t.selected,"sessionId":key()},
+            "data": {
+                "requestId": key(),
+                "text": "中文 🧪",
+                "domain": "AUTO",
+                "delegationMode": "AUTO"
+            }
+        });
         assert!(build(&t, command.clone(), true).is_ok());
-        command["data"]["attachments"] = json!([{"name":"large.txt","mediaType":"text/plain","dataBase64":"YWJj".repeat(34000)}]);
+        command["data"]["attachments"] = json!([{
+            "name": "large.txt",
+            "mediaType": "text/plain",
+            "dataBase64": "YWJj".repeat(34000)
+        }]);
         assert!(build(&t, command.clone(), true).is_ok());
         command["data"]
             .as_object_mut()

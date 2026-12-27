@@ -15,7 +15,7 @@ pub(super) struct Provider {
 }
 
 pub(super) fn providers() -> Result<BTreeMap<String, Provider>> {
-    let raw = veriq_settings::read("VERIQ_AI_PROVIDERS").unwrap_or_else(|_| "{}".to_owned());
+    let raw = std::env::var("VERIQ_AI_PROVIDERS").unwrap_or_else(|_| "{}".to_owned());
     parse_providers(&raw)
 }
 pub(super) fn parse_providers(raw: &str) -> Result<BTreeMap<String, Provider>> {
@@ -204,9 +204,20 @@ impl Call {
                             out.bytes <= 1024 * 1024 && delta.len() < 65536 && out.cursor <= 32768,
                             MODEL,
                         )?;
-                        let saved=query("INSERT INTO veriq_turn_events(workspace_id,turn_id,ordinal,content,created_by,updated_by)
-                            SELECT workspace_id,id,?,?,?,? FROM veriq_turns WHERE id=? AND state='RUNNING' AND deadline>UTC_TIMESTAMP(6)")
-                            .bind(out.cursor).bind(delta).bind(a.user).bind(a.user).bind(self.turn).execute(pool).await?;
+                        let saved=query("INSERT INTO veriq_turn_events(workspace_id,turn_id,ordinal,content,\
+                                created_by,updated_by)
+                            SELECT workspace_id,id,?,?,?,? FROM veriq_turns WHERE id=? AND state='RUNNING' AND \
+                                deadline>UTC_TIMESTAMP(6)")
+                            .bind(out
+                                .cursor)
+                            .bind(delta)
+                            .bind(a
+                                .user)
+                            .bind(a
+                                .user)
+                            .bind(self
+                                .turn)
+                            .execute(pool).await?;
                         check(saved.rows_affected() == 1, STALE)?;
                     }
                     if let Some(reason) = choice["finish_reason"].as_str() {
@@ -230,7 +241,8 @@ mod tests {
     #[test]
     fn dispatches_only_complete_events_across_utf8_and_crlf_boundaries() {
         let mut stream = Events::default();
-        let wire = "\u{feff}: ping\r\nevent: message\r\ndata: {\r\ndata:  \"key\":\"测试\"}\r\n\r\ndata:last\r\rdata: unfinished\n";
+        let wire = "\u{feff}: ping\r\nevent: message\r\ndata: {\r\ndata:  \
+                \"key\":\"测试\"}\r\n\r\ndata:last\r\rdata: unfinished\n";
         let received: Vec<_> = wire
             .bytes()
             .filter_map(|byte| stream.push(byte).unwrap())

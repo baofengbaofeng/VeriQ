@@ -1000,6 +1000,17 @@
                     { "name": "active", "in": "query", "required": false, "schema": { "type": "boolean" } },
                     { "name": "userDisabled", "in": "query", "required": false, "schema": { "type": "boolean" } },
                     {
+                        "name": "userIds",
+                        "in": "query",
+                        "required": false,
+                        "description": "1 to 100 distinct canonical UUIDs, comma-separated. Lists active, enabled members of the workspace in the requested order before paging. Excludes q, userId, sort and role. Only active=true and userDisabled=false are compatible.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 3699,
+                            "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,99}$"
+                        }
+                    },
+                    {
                         "name": "userId",
                         "in": "query",
                         "required": false,
@@ -2823,11 +2834,11 @@
                         "name": "sort",
                         "in": "query",
                         "required": false,
-                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "description": "Ordered, unique field:direction terms. Default to createdAt descending with a stable identity tie-break. Invalid terms return 422.",
                         "schema": {
                             "type": "string",
                             "maxLength": 256,
-                            "pattern": "^(?:createdAt|status|kind):(?:asc|desc)(?:,(?:createdAt|status|kind):(?:asc|desc))*$"
+                            "pattern": "^(?:createdAt|status|kind|updatedAt|version):(?:asc|desc)(?:,(?:createdAt|status|kind|updatedAt|version):(?:asc|desc)){0,4}$"
                         }
                     },
                     {
@@ -2858,7 +2869,7 @@
                     {
                         "name": "kinds",
                         "in": "query",
-                        "description": "Comma-separated resource kinds. Match any selected kind before paging.",
+                        "description": "Unique comma-separated resource kinds match before paging. Omit kind and excludeKind when supplied. Invalid selections return 422.",
                         "schema": {
                             "type": "string",
                             "pattern": "^(CASE|ELEMENT_CATALOG|ASSERTION|DATASET|FLOW|FIXTURE|SUITE|ENVIRONMENT)(,(CASE|ELEMENT_CATALOG|ASSERTION|DATASET|FLOW|FIXTURE|SUITE|ENVIRONMENT)){0,7}$"
@@ -11665,11 +11676,11 @@
                         "name": "sources",
                         "in": "query",
                         "required": false,
-                        "description": "Comma-separated sources. Mutually exclusive with source.",
+                        "description": "Distinct comma-separated sources. Mutually exclusive with source.",
                         "schema": {
                             "type": "string",
-                            "pattern": "^((domain|anonymous|cookie|oauth|device|service|mcp|desktop|cli|ui)(,(?!$)|$)){1,10}$",
-                            "maxLength": 99
+                            "pattern": "^(domain|ui)(,(domain|ui)){0,1}$",
+                            "maxLength": 13
                         }
                     },
                     {
@@ -11679,8 +11690,8 @@
                         "description": "Comma-separated outcomes. Mutually exclusive with outcome.",
                         "schema": {
                             "type": "string",
-                            "pattern": "^(?:success|failure|denied|aborted)(?:,(?:success|failure|denied|aborted))*$",
-                            "maxLength": 31
+                            "pattern": "^(success|failure|denied|aborted|pending|unknown)(,(success|failure|denied|aborted|pending|unknown))*$",
+                            "maxLength": 799
                         }
                     },
                     {
@@ -11728,25 +11739,14 @@
                         "required": false,
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "domain",
-                                "anonymous",
-                                "cookie",
-                                "oauth",
-                                "device",
-                                "service",
-                                "mcp",
-                                "desktop",
-                                "cli",
-                                "ui"
-                            ]
+                            "enum": ["domain", "ui"]
                         }
                     },
                     {
                         "name": "outcome",
                         "in": "query",
                         "required": false,
-                        "schema": { "type": "string", "enum": ["success", "failure", "denied", "aborted"] }
+                        "schema": { "type": "string", "enum": ["success", "failure", "denied", "aborted", "pending", "unknown"] }
                     },
                     {
                         "name": "from",
@@ -14747,11 +14747,11 @@
                         "name": "sources",
                         "in": "query",
                         "required": false,
-                        "description": "Comma-separated sources. Mutually exclusive with source.",
+                        "description": "Distinct comma-separated sources. Mutually exclusive with source. Desktop events have no workspace and cannot be combined with workspaceId.",
                         "schema": {
                             "type": "string",
-                            "pattern": "^((domain|anonymous|cookie|oauth|device|service|mcp|desktop|cli|ui)(,(?!$)|$)){1,10}$",
-                            "maxLength": 99
+                            "pattern": "^(domain|ui|desktop)(,(domain|ui|desktop)){0,2}$",
+                            "maxLength": 23
                         }
                     },
                     {
@@ -14761,8 +14761,8 @@
                         "description": "Comma-separated outcomes. Mutually exclusive with outcome.",
                         "schema": {
                             "type": "string",
-                            "pattern": "^(?:success|failure|denied|aborted)(?:,(?:success|failure|denied|aborted))*$",
-                            "maxLength": 31
+                            "pattern": "^(success|failure|denied|aborted|pending|unknown)(,(success|failure|denied|aborted|pending|unknown))*$",
+                            "maxLength": 799
                         }
                     },
                     {
@@ -14804,25 +14804,14 @@
                         "required": false,
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "domain",
-                                "anonymous",
-                                "cookie",
-                                "oauth",
-                                "device",
-                                "service",
-                                "mcp",
-                                "desktop",
-                                "cli",
-                                "ui"
-                            ]
+                            "enum": ["domain", "ui", "desktop"]
                         }
                     },
                     {
                         "name": "outcome",
                         "in": "query",
                         "required": false,
-                        "schema": { "type": "string", "enum": ["success", "failure", "denied", "aborted"] }
+                        "schema": { "type": "string", "enum": ["success", "failure", "denied", "aborted", "pending", "unknown"] }
                     },
                     {
                         "name": "from",
@@ -15023,7 +15012,7 @@
                             "type": "string",
                             "enum": [
                                 "SMTP",
-                                "EMPLOYEE_OAUTH"
+                                "OAUTH"
                             ]
                         }
                     },
@@ -15042,17 +15031,6 @@
                             "type": "string",
                             "enum": [
                                 "restricted"
-                            ]
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "source",
-                        "schema": {
-                            "type": "string",
-                            "enum": [
-                                "database",
-                                "deployment"
                             ]
                         }
                     },
@@ -15169,7 +15147,7 @@
                                                         "type": "string",
                                                         "enum": [
                                                             "SMTP",
-                                                            "EMPLOYEE_OAUTH"
+                                                            "OAUTH"
                                                         ]
                                                     },
                                                     "id": {
@@ -15180,9 +15158,6 @@
                                                         "type": "string"
                                                     },
                                                     "risk": {
-                                                        "type": "string"
-                                                    },
-                                                    "source": {
                                                         "type": "string"
                                                     },
                                                     "revision": {
@@ -15284,7 +15259,7 @@
                         "description": "Request rejected"
                     }
                 },
-                "description": "Installation administrators. Current values never include configuration payloads or credentials."
+                "description": "Installation administrators. Settings are stored in the database. Current values are unconfigured, disabled or a protected profile reference. No profile payloads or secrets are returned."
             },
             "post": {
                 "operationId": "changeRuntimeConfiguration",
@@ -15309,7 +15284,7 @@
                                                 "type": "string",
                                                 "enum": [
                                                     "SMTP",
-                                                    "EMPLOYEE_OAUTH"
+                                                    "OAUTH"
                                                 ]
                                             },
                                             "requestId": {
@@ -15324,7 +15299,7 @@
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+                                                "pattern": "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$"
                                             },
                                             "action": {
                                                 "type": "string",
@@ -15354,7 +15329,7 @@
                                                 "type": "string",
                                                 "enum": [
                                                     "SMTP",
-                                                    "EMPLOYEE_OAUTH"
+                                                    "OAUTH"
                                                 ]
                                             },
                                             "requestId": {
@@ -15369,7 +15344,7 @@
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+                                                "pattern": "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$"
                                             },
                                             "action": {
                                                 "type": "string",
@@ -15408,7 +15383,7 @@
                                                 "type": "string",
                                                 "enum": [
                                                     "SMTP",
-                                                    "EMPLOYEE_OAUTH"
+                                                    "OAUTH"
                                                 ]
                                             },
                                             "requestId": {
@@ -15423,7 +15398,7 @@
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+                                                "pattern": "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$"
                                             },
                                             "action": {
                                                 "type": "string",
@@ -15453,7 +15428,7 @@
                                                 "type": "string",
                                                 "enum": [
                                                     "SMTP",
-                                                    "EMPLOYEE_OAUTH"
+                                                    "OAUTH"
                                                 ]
                                             },
                                             "requestId": {
@@ -15468,7 +15443,7 @@
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+                                                "pattern": "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$"
                                             },
                                             "action": {
                                                 "type": "string",
@@ -15493,7 +15468,7 @@
                                                 "type": "string",
                                                 "enum": [
                                                     "SMTP",
-                                                    "EMPLOYEE_OAUTH"
+                                                    "OAUTH"
                                                 ]
                                             },
                                             "expectedRevision": {
@@ -15521,7 +15496,7 @@
                                                 "type": "string",
                                                 "enum": [
                                                     "SMTP",
-                                                    "EMPLOYEE_OAUTH"
+                                                    "OAUTH"
                                                 ]
                                             },
                                             "expectedRevision": {
@@ -15554,7 +15529,7 @@
                                                 "type": "string",
                                                 "enum": [
                                                     "SMTP",
-                                                    "EMPLOYEE_OAUTH"
+                                                    "OAUTH"
                                                 ]
                                             },
                                             "expectedRevision": {
@@ -15585,52 +15560,6 @@
                                         "properties": {
                                             "group": {
                                                 "type": "string",
-                                                "enum": [
-                                                    "SMTP",
-                                                    "EMPLOYEE_OAUTH"
-                                                ]
-                                            },
-                                            "requestId": {
-                                                "type": "string",
-                                                "format": "uuid"
-                                            },
-                                            "expectedRevision": {
-                                                "type": "string",
-                                                "pattern": "^(0|[1-9][0-9]{0,18})$"
-                                            },
-                                            "reason": {
-                                                "type": "string",
-                                                "minLength": 1,
-                                                "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
-                                            },
-                                            "action": {
-                                                "type": "string",
-                                                "enum": [
-                                                    "migrate"
-                                                ]
-                                            },
-                                            "label": {
-                                                "type": "string",
-                                                "maxLength": 80,
-                                                "pattern": "\\S"
-                                            }
-                                        },
-                                        "required": [
-                                            "group",
-                                            "requestId",
-                                            "expectedRevision",
-                                            "reason",
-                                            "action",
-                                            "label"
-                                        ]
-                                    },
-                                    {
-                                        "type": "object",
-                                        "additionalProperties": false,
-                                        "properties": {
-                                            "group": {
-                                                "type": "string",
                                                 "const": "SMTP"
                                             },
                                             "requestId": {
@@ -15645,7 +15574,7 @@
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+                                                "pattern": "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$"
                                             },
                                             "action": {
                                                 "type": "string",
@@ -15692,7 +15621,7 @@
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+                                                "pattern": "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$"
                                             },
                                             "action": {
                                                 "type": "string",
@@ -15719,7 +15648,7 @@
                                         "properties": {
                                             "group": {
                                                 "type": "string",
-                                                "const": "EMPLOYEE_OAUTH"
+                                                "const": "OAUTH"
                                             },
                                             "requestId": {
                                                 "type": "string",
@@ -15733,7 +15662,7 @@
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+                                                "pattern": "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$"
                                             },
                                             "action": {
                                                 "type": "string",
@@ -15742,7 +15671,7 @@
                                                 ]
                                             },
                                             "profile": {
-                                                "$ref": "#/components/schemas/Controlled_EMPLOYEE_OAUTH"
+                                                "$ref": "#/components/schemas/Controlled_OAUTH"
                                             },
                                             "label": {
                                                 "type": "string",
@@ -15766,7 +15695,7 @@
                                         "properties": {
                                             "group": {
                                                 "type": "string",
-                                                "const": "EMPLOYEE_OAUTH"
+                                                "const": "OAUTH"
                                             },
                                             "requestId": {
                                                 "type": "string",
@@ -15780,7 +15709,7 @@
                                                 "type": "string",
                                                 "minLength": 1,
                                                 "maxLength": 320,
-                                                "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+                                                "pattern": "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$"
                                             },
                                             "action": {
                                                 "type": "string",
@@ -15789,7 +15718,7 @@
                                                 ]
                                             },
                                             "profile": {
-                                                "$ref": "#/components/schemas/Controlled_EMPLOYEE_OAUTH"
+                                                "$ref": "#/components/schemas/Controlled_OAUTH"
                                             }
                                         },
                                         "required": [
@@ -15821,7 +15750,7 @@
                                                     "type": "string",
                                                     "enum": [
                                                         "SMTP",
-                                                        "EMPLOYEE_OAUTH"
+                                                        "OAUTH"
                                                     ]
                                                 },
                                                 "proposalId": {
@@ -15898,7 +15827,7 @@
                         "description": "Request rejected"
                     }
                 },
-                "description": "First-party administrators manage employee OAuth and one shared SMTP relay. Changes require independent approval before publication."
+                "description": "First-party administrators only. Draft a shared SMTP relay or employee OAuth profile. Configure creates a sealed profile and draft atomically. Inspect returns redacted fields. Validate writes nothing. Probe checks TCP only on the active target. Submit before approval. Publishing checks generation, grants, expiry and approval. Rollback creates a new draft. Revoke immediately disables a restricted group."
             }
         },
         "/api/v1/admin/users": {
@@ -15942,6 +15871,18 @@
                             "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
                         }
                     },
+                    "422": {
+                        "description": "Invalid directory query.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "503": {
+                        "description": "Service unavailable or export scan capacity exhausted.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
                     "413": {
                         "description": "Request failed",
                         "content": {
@@ -15952,10 +15893,17 @@
                 "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
+                        "name": "export",
+                        "in": "query",
+                        "required": false,
+                        "description": "Use size=100 for export. A workspace filter also requires its download permission.",
+                        "schema": { "type": "boolean", "default": false }
+                    },
+                    {
                         "name": "sort",
                         "in": "query",
                         "required": false,
-                        "description": "Ordered, unique field:direction terms. Fields are restricted by collection. Invalid terms return 400.",
+                        "description": "Unique ordered field:direction terms. Invalid terms return 422.",
                         "schema": {
                             "type": "string",
                             "maxLength": 256,
@@ -16033,7 +15981,7 @@
                     },
                     { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } }
                 ],
-                "description": "Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range pages return empty items and the actual total. Invalid pagination or filter values return 400."
+                "description": "Filter before paging. Default to newest creation time with a stable tie-breaker. An out-of-range page returns no items and the actual total."
             },
             "post": {
                 "operationId": "createGlobalUser",
@@ -20142,8 +20090,8 @@
             }
         },
         "schemas": {
-            "Controlled_SMTP": {"type": "object", "additionalProperties": false, "properties": {"host": {"type": "string", "pattern": "\\S", "maxLength": 253}, "port": {"type": "integer", "minimum": 1, "maximum": 65535}, "from": {"type": "string", "pattern": "\\S", "maxLength": 254}, "transport": {"type": "object", "additionalProperties": false, "properties": {"security": {"type": "string", "enum": ["tls", "starttls", "none"]}, "caPem": {"type": "string", "pattern": "\\S", "maxLength": 65536}, "auth": {"type": "object", "additionalProperties": false, "properties": {"username": {"type": "string", "pattern": "\\S", "maxLength": 128}, "password": {"type": "string", "pattern": "\\S", "maxLength": 8192, "writeOnly": true}, "passwordEnv": {"type": "string", "pattern": "\\S", "maxLength": 128}}, "required": ["username"]}}, "required": []}}, "required": ["host", "port", "from"]},
-            "Controlled_EMPLOYEE_OAUTH": {"type": "object", "additionalProperties": false, "properties": {"issuer": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "audience": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "clientId": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "scope": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "jwksUrl": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "introspectionUrl": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "introspectionClientId": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "introspectionSecret": {"type": "string", "pattern": "\\S", "maxLength": 8192, "writeOnly": true}, "subjects": {"type": "object", "additionalProperties": {"type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "not": {"const": "00000000-0000-0000-0000-000000000000"}}, "propertyNames": {"type": "string", "pattern": "\\S", "maxLength": 256}, "minProperties": 1, "maxProperties": 1024}}, "required": ["issuer", "audience", "clientId", "scope", "jwksUrl", "introspectionUrl", "introspectionClientId", "subjects"]},
+            "Controlled_SMTP": {"type": "object", "additionalProperties": false, "properties": {"host": {"type": "string", "pattern": "\\S", "maxLength": 253}, "port": {"type": "integer", "minimum": 1, "maximum": 65535}, "from": {"type": "string", "pattern": "\\S", "maxLength": 254}, "transport": {"type": "object", "additionalProperties": false, "properties": {"security": {"type": "string", "enum": ["tls", "starttls", "none"]}, "caPem": {"type": "string", "pattern": "\\S", "maxLength": 65536}, "auth": {"type": "object", "additionalProperties": false, "properties": {"username": {"type": "string", "pattern": "\\S", "maxLength": 128}, "password": {"type": "string", "pattern": "\\S", "maxLength": 8192, "writeOnly": true}}, "required": ["username", "password"]}}, "required": []}}, "required": ["host", "port", "from"]},
+            "Controlled_OAUTH": {"type": "object", "additionalProperties": false, "properties": {"issuer": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "audience": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "clientId": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "scope": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "jwksUrl": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "introspectionUrl": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "introspectionClientId": {"type": "string", "pattern": "\\S", "maxLength": 1024}, "introspectionSecret": {"type": "string", "pattern": "\\S", "maxLength": 8192, "writeOnly": true}, "subjects": {"type": "object", "additionalProperties": {"type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "not": {"const": "00000000-0000-0000-0000-000000000000"}}, "propertyNames": {"type": "string", "pattern": "\\S", "maxLength": 256}, "minProperties": 1, "maxProperties": 1024}}, "required": ["issuer", "audience", "clientId", "scope", "jwksUrl", "introspectionUrl", "introspectionClientId", "introspectionSecret", "subjects"]},
             "PreferencePatch": {
                 "type": "object",
                 "additionalProperties": false,
@@ -20795,13 +20743,14 @@
                     },
                     "key": {
                         "$ref": "#/components/schemas/Key",
+                        "pattern": "^[A-Z_][A-Z0-9_.-]*$",
                         "maxLength": 160,
                         "type": "string"
                     },
                     "name": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 160,
+                        "maxLength": 200,
                         "pattern": "\\S"
                     }
                 },
@@ -20822,7 +20771,7 @@
                     "name": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 160
+                        "maxLength": 200
                     },
                     "versionId": {
                         "$ref": "#/components/schemas/Id"
@@ -20906,8 +20855,13 @@
                 "type": "object",
                 "properties": {
                     "kind": { "$ref": "#/components/schemas/ResourceKind" },
-                    "key": { "$ref": "#/components/schemas/Key", "maxLength": 160, "type": "string" },
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
+                    "key": {
+                        "$ref": "#/components/schemas/Key",
+                        "pattern": "^[A-Z_][A-Z0-9_.-]*$",
+                        "maxLength": 160,
+                        "type": "string"
+                    },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S" },
                     "content": { "$ref": "#/components/schemas/ResourceDocumentV1" },
                     "clientDraftId": {
                         "$ref": "#/components/schemas/Id",
@@ -20920,7 +20874,7 @@
             "ResourceUpdate": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S" },
                     "archived": { "type": "boolean" }
                 },
                 "required": ["name"],
@@ -23635,9 +23589,47 @@
             "AdminUsersDTO": {
                 "type": "object",
                 "properties": {
+                    "exportScope": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$",
+                        "description": "Required on each export page. Binds the current administrator, filters, order and batch size."
+                    },
+                    "exportPageDigests": {
+                        "type": "array",
+                        "description": "Page one only. Ordered SHA-256 digests of compact UTF-8 JSON items arrays in response key order.",
+                        "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                    },
                     "items": {
                         "type": "array",
-                        "items": { "$ref": "#/components/schemas/AdminUserDTO" },
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "$ref": "#/components/schemas/Id" },
+                                "email": { "type": "string", "format": "email" },
+                                "displayName": { "type": "string", "minLength": 1 },
+                                "disabled": { "type": "boolean" },
+                                "systemAdmin": { "type": "boolean" },
+                                "createdAt": { "$ref": "#/components/schemas/Timestamp" },
+                                "role": {
+                                    "type": ["string", "null"],
+                                    "enum": ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER", null]
+                                },
+                                "isMember": { "type": "boolean" },
+                                "membershipRevision": { "type": ["integer", "null"], "minimum": 1 }
+                            },
+                            "required": [
+                                "id",
+                                "email",
+                                "displayName",
+                                "disabled",
+                                "systemAdmin",
+                                "createdAt",
+                                "role",
+                                "isMember",
+                                "membershipRevision"
+                            ],
+                            "additionalProperties": false
+                        },
                         "maxItems": 100
                     },
                     "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
@@ -24597,20 +24589,9 @@
                                 "createdAt": { "type": "string" },
                                 "source": {
                                     "type": "string",
-                                    "enum": [
-                                        "domain",
-                                        "anonymous",
-                                        "cookie",
-                                        "oauth",
-                                        "device",
-                                        "service",
-                                        "mcp",
-                                        "desktop",
-                                        "cli",
-                                        "ui"
-                                    ]
+                                    "enum": ["domain", "ui", "desktop"]
                                 },
-                                "outcome": { "type": "string", "enum": ["success", "failure", "denied", "aborted"] },
+                                "outcome": { "type": "string", "enum": ["success", "failure", "denied", "aborted", "pending", "unknown"] },
                                 "workspaceId": { "type": ["string", "null"] },
                                 "workspaceName": { "type": ["string", "null"] }
                             },

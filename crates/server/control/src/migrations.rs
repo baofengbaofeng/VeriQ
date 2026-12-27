@@ -1,7 +1,13 @@
 use super::*;
 use anyhow::{Context, ensure};
+mod database_settings;
+mod oauth;
 include!(concat!(env!("OUT_DIR"), "/versions.rs"));
 
+/// Apply the contiguous migration chain under a connection-scoped lock.
+/// MySQL DDL can implicitly commit, so a retry checks the actual schema
+/// before recording a version. A pooled connection must never carry the
+/// named lock into an unrelated request after cancellation or failure.
 pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
     let mut db = pool.acquire().await?;
     let v: String = query_scalar("SELECT VERSION()").fetch_one(&mut *db).await?;
@@ -45,10 +51,30 @@ pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
             );
             continue;
         }
+        if matches!(version, 56 | 57) {
+            // This data-only change must commit the new encrypted bindings and migration receipt together.
+            use sqlx::Connection;
+            let mut tx = db.begin().await?;
+            if version == 56 {
+                oauth::upgrade(&mut tx).await?;
+            } else {
+                database_settings::upgrade(&mut tx, !installed.is_empty()).await?;
+            }
+            sqlx::raw_sql(sql).execute(&mut *tx).await?;
+            record(&mut tx, version, sql).await?;
+            tx.commit().await?;
+            continue;
+        }
         if version == 55 {
             // A sealed relay is bound to its original group. Do not silently
             // redirect invitation links or reset links to another recipient.
-            let active:i64=query_scalar("SELECT COUNT(*) FROM veriq_config_groups WHERE deleted=0 AND group_key IN ('INVITATION_SMTP','RECOVERY_SMTP') AND revision>0 AND setting<>'disabled'").fetch_one(&mut *db).await?;
+            let active: i64 = query_scalar(
+                "SELECT COUNT(*) FROM veriq_config_groups WHERE deleted=0 AND group_key \
+                    IN ('INVITATION_SMTP','RECOVERY_SMTP') AND revision>0 AND \
+                    setting<>'disabled'",
+            )
+            .fetch_one(&mut *db)
+            .await?;
             ensure!(
                 active == 0,
                 "Reconcile active mail relays and retire legacy SMTP groups before 0055"
@@ -67,20 +93,25 @@ pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
         } else {
             apply(&mut db, version, sql).await?;
         }
-        query(if version < 50 {
-            "INSERT INTO schema_versions(version,digest) VALUES(?,?)"
-        } else {
-            "INSERT INTO veriq_schema_versions(version,digest) VALUES(?,?)"
-        })
-        .bind(version)
-        .bind(digest(sql))
-        .execute(&mut *db)
-        .await?;
+        record(&mut db, version, sql).await?;
     }
     ensure!(
         inventory(&mut db).await? == expected_names(true),
         "Table inventory mismatch"
     );
+    Ok(())
+}
+
+async fn record(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
+    query(if version < 50 {
+        "INSERT INTO schema_versions(version,digest) VALUES(?,?)"
+    } else {
+        "INSERT INTO veriq_schema_versions(version,digest) VALUES(?,?)"
+    })
+    .bind(version)
+    .bind(digest(sql))
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -128,6 +159,9 @@ fn expected_names(prefixed: bool) -> Names {
     names
 }
 
+/// Check a running installation without attempting repairs. The version
+/// receipts establish which SQL ran. Physical tables and unique indexes
+/// separately establish whether that layout survived a backup restore.
 pub(super) async fn verify(pool: &MySqlPool) -> anyhow::Result<()> {
     let mut db = pool.acquire().await?;
     let installed = sqlx::query_as::<_, (i64, Vec<u8>)>(
@@ -143,7 +177,74 @@ pub(super) async fn verify(pool: &MySqlPool) -> anyhow::Result<()> {
         inventory(&mut db).await? == expected_names(true),
         "Table inventory mismatch"
     );
-    verify_layout(&mut db, CURRENT).await
+    verify_layout(&mut db, CURRENT).await?;
+    verify_replay_keys(&mut db).await
+}
+
+// These constraints serialize retries across processes. The migration ledger
+// and column inventory survive a restore that silently drops a unique key.
+// Match the complete ordered column vector, independent of generated names.
+const REPLAY_KEYS: &[(&str, &str)] = &[
+    ("veriq_runs", "workspace_id,created_by,request_key"),
+    ("veriq_jobs", "run_id,matrix_index"),
+    ("veriq_attempts", "job_id,fence"),
+    ("veriq_compilations", "public_id"),
+    (
+        "veriq_publication_reviews",
+        "workspace_id,created_by,request_key",
+    ),
+    (
+        "veriq_publication_reviews",
+        "workspace_id,reviewer_id,decision_key",
+    ),
+    (
+        "veriq_plan_runs",
+        "plan_id,plan_revision,scheduled_at,matrix_hash",
+    ),
+    ("veriq_console_triggers", "workspace_id,request_key"),
+    ("veriq_claim_receipts", "runtime_id,request_key"),
+    ("veriq_config_receipts", "created_by,request_key"),
+    (
+        "veriq_offline_packages",
+        "workspace_id,created_by,request_key",
+    ),
+    (
+        "veriq_source_receipts",
+        "workspace_id,created_by,request_key",
+    ),
+    ("veriq_dataset_reads", "workspace_id,attempt_id,request_key"),
+    ("veriq_account_notifications", "account_id,sequence_no"),
+];
+
+async fn verify_replay_keys(db: &mut Db) -> anyhow::Result<()> {
+    // Read whole keys, including expression and prefix positions. Filtering
+    // individual columns here would make an incompatible longer key look valid.
+    let rows = sqlx::query_as::<_, (String, String, Option<String>)>(
+        "SELECT table_name,index_name,IF(sub_part IS NULL,column_name,NULL)
+         FROM information_schema.statistics
+         WHERE table_schema=DATABASE() AND non_unique=0
+         ORDER BY table_name,index_name,seq_in_index",
+    )
+    .fetch_all(db)
+    .await?;
+    check_replay_keys(&rows)
+}
+
+// Rows arrive ordered by table, index and ordinal position. An expression
+// or a partial column occupies a real slot represented by None. Dropping
+// that slot would allow an incompatible key to satisfy the contract.
+fn check_replay_keys(rows: &[(String, String, Option<String>)]) -> anyhow::Result<()> {
+    for &(table, fields) in REPLAY_KEYS {
+        let present = rows.chunk_by(|a, b| a.0 == b.0 && a.1 == b.1).any(|key| {
+            key[0].0 == table
+                && key
+                    .iter()
+                    .map(|row| row.2.as_deref())
+                    .eq(fields.split(',').map(Some))
+        });
+        ensure!(present, "Missing unique key on {table} ({fields})");
+    }
+    Ok(())
 }
 
 // These two checkpoints belong to the immutable 0050 migration. Future
@@ -164,7 +265,7 @@ const V50: Layout = Layout {
     columns: "d5dc1bd65084bc3a49d7b931dc6dc5b8a6817341819dcc38d82ad9094340a783",
 };
 const CURRENT: &Layout = &Layout {
-    columns: "a5d2b46a55bec7fed2fcd63a1e8a6c43efe2c23a9231ce3120f94a227c9f6386",
+    columns: "effe69ceac9f61d676a4881db1e00ead6b74b223d1261c8545956917b0501d87",
     ..V50
 };
 
@@ -260,12 +361,19 @@ const SKILL_REVIEW: Change = Change {
     after: "da07be85b67eaa7235d3811b3c67b9796eebede08d1e3cb4eeab8392e9106d81",
 };
 
+const DATABASE_SETTINGS: Change = Change {
+    table: "veriq_config_groups",
+    before: "073dc2b990b3b658d3c79b8dcb2362d177715edb83ffeb128c9653675e1df6b3",
+    after: "764d489b1401504aff3d1767a7ec036ac1ba20a27731e3f9757b2af91117170d",
+};
+
 async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
     let changes: &[Change] = match version {
         35 => &[JOBS, ATTEMPTS],
         47 => &[NOTICES],
         48 => &[CLOSED],
         49 => &[SKILL_REVIEW],
+        58 => &[DATABASE_SETTINGS],
         _ => {
             sqlx::raw_sql(sql).execute(db).await?;
             return Ok(());
@@ -299,4 +407,57 @@ async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type IndexColumn = (String, String, Option<String>);
+
+    // Deliberately choose arbitrary names. The database can regenerate
+    // constraint names, but must preserve the unique vector in order.
+    fn index_rows() -> Vec<IndexColumn> {
+        let mut rows = Vec::new();
+        for (number, &(table, fields)) in REPLAY_KEYS.iter().enumerate() {
+            for field in fields.split(',') {
+                rows.push((
+                    table.into(),
+                    format!("renamed_{number}"),
+                    Some(field.into()),
+                ));
+            }
+        }
+        rows
+    }
+
+    #[test]
+    fn every_required_index_must_survive_a_restore() {
+        let rows = index_rows();
+        check_replay_keys(&rows).unwrap();
+        for (number, &(table, fields)) in REPLAY_KEYS.iter().enumerate() {
+            let mut missing = rows.clone();
+            missing.retain(|r| r.1 != format!("renamed_{number}"));
+            let fault = check_replay_keys(&missing).unwrap_err().to_string();
+            assert!(fault.contains(table) && fault.contains(fields));
+        }
+    }
+
+    #[test]
+    fn separate_partial_reordered_and_extended_keys_cannot_prove_uniqueness() {
+        let mut split = index_rows();
+        split[1].1 = "separate".into();
+        assert!(check_replay_keys(&split).is_err());
+        let mut prefix = index_rows();
+        prefix[1].2 = None;
+        assert!(check_replay_keys(&prefix).is_err());
+        let mut reordered = index_rows();
+        reordered.swap(0, 1);
+        assert!(check_replay_keys(&reordered).is_err());
+        let mut extended = index_rows();
+        let mut suffix = extended[0].clone();
+        suffix.2 = Some("extra".into());
+        extended.insert(3, suffix);
+        assert!(check_replay_keys(&extended).is_err());
+    }
 }

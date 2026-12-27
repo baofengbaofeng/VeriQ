@@ -64,7 +64,7 @@ for (const [i, row] of versions.entries()) {
 }
 const manifest = readFileSync(join(root, "crates/server/control/src/migrations.rs"), "utf8");
 assert.ok(
-    manifest.includes("a5d2b46a55bec7fed2fcd63a1e8a6c43efe2c23a9231ce3120f94a227c9f6386") &&
+    manifest.includes("effe69ceac9f61d676a4881db1e00ead6b74b223d1261c8545956917b0501d87") &&
         manifest.includes("d5dc1bd65084bc3a49d7b931dc6dc5b8a6817341819dcc38d82ad9094340a783"),
     "Review the schema fingerprint when upgrading",
 );
@@ -76,8 +76,11 @@ assert.ok(
 const admitted = readFileSync(join(root, "apps/desktop/src-tauri/src/operations.rs"), "utf8")
     .split("const ALLOWED:")[1]
     .split("];")[0];
-assert.equal(admitted.match(/"[A-Za-z0-9]+"/g).length, 161);
+assert.equal(admitted.match(/"[A-Za-z0-9]+"/g).length, 164);
 const names = admitted.match(/"[A-Za-z0-9]+"/g);
 assert.deepEqual(names, [...new Set(names)].sort(), "Host binary search requires a sorted, unique catalog");
 assert.ok(names.includes('"listHttpDatasetConnections"'));
 assert.ok(names.includes('"putAttachmentChunk"'));
+assert.ok(names.includes('"getAgentWorkspaceForm"'));
+assert.ok(names.includes('"listResourceVersionOptions"'));
+assert.ok(names.includes('"getResourceVersionOption"'));

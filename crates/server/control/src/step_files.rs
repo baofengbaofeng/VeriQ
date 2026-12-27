@@ -82,8 +82,21 @@ pub(super) async fn create(
         None
     };
     let id = Uuid::new_v4();
-    let pk=query("INSERT INTO veriq_step_files(workspace_id,public_id,filename,media_type,size_bytes,digest,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(a.w).bind(id.to_string()).bind(input.name).bind(input.media_type).bind(bytes.len() as i32).bind(digest(&bytes)).bind(a.uid).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
+    let pk = query(
+        "INSERT INTO veriq_step_files(workspace_id,public_id,filename,media_type,size_bytes,digest,\
+            created_by,updated_by) VALUES(?,?,?,?,?,?,?,?)",
+    )
+    .bind(a.w)
+    .bind(id.to_string())
+    .bind(input.name)
+    .bind(input.media_type)
+    .bind(bytes.len() as i32)
+    .bind(digest(&bytes))
+    .bind(a.uid)
+    .bind(a.uid)
+    .execute(&mut *db)
+    .await?
+    .last_insert_id() as i64;
     let (root, revision, origin) = parent.unwrap_or_else(|| {
         (
             pk,
@@ -96,11 +109,23 @@ pub(super) async fn create(
             .to_owned(),
         )
     });
-    query("INSERT INTO veriq_file_versions(workspace_id,file_id,root_id,version_no,origin,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
-        .bind(a.w).bind(pk).bind(root).bind(revision.checked_add(1).ok_or(CONFLICT)?).bind(origin).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+    query(
+        "INSERT INTO veriq_file_versions(workspace_id,file_id,root_id,version_no,origin,created_by,\
+            updated_by) VALUES(?,?,?,?,?,?,?)",
+    )
+    .bind(a.w)
+    .bind(pk)
+    .bind(root)
+    .bind(revision.checked_add(1).ok_or(CONFLICT)?)
+    .bind(origin)
+    .bind(a.uid)
+    .bind(a.uid)
+    .execute(&mut *db)
+    .await?;
     for (part, data) in bytes.chunks(PART).enumerate() {
         let sealed = veriq_assets::seal_upload_chunk(a.w, &scope(id, part), data)?;
-        query("INSERT INTO veriq_step_file_chunks(workspace_id,file_id,part,sealed,created_by,updated_by) VALUES(?,?,?,?,?,?)")
+        query("INSERT INTO veriq_step_file_chunks(workspace_id,file_id,part,sealed,created_by,updated_by) \
+                VALUES(?,?,?,?,?,?)")
             .bind(a.w).bind(pk).bind(part as i32).bind(sealed).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     }
     audit(
@@ -126,7 +151,10 @@ pub(super) async fn history(db: &mut Db, w: i64, rid: &str) -> Result<Response> 
     .fetch_optional(&mut *db)
     .await?
     .ok_or(MISSING)?;
-    let records:Vec<Value>=query_scalar("SELECT DISTINCT JSON_EXTRACT(j.payload,'$.stepFiles') FROM veriq_jobs j JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id WHERE j.workspace_id=? AND j.run_id=? AND JSON_CONTAINS_PATH(j.payload,'one','$.stepFiles') AND j.deleted=0 AND b.deleted=0")
+    let records:Vec<Value>=query_scalar("SELECT DISTINCT JSON_EXTRACT(j.payload,'$.stepFiles') FROM veriq_jobs \
+            j JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id WHERE \
+            j.workspace_id=? AND j.run_id=? AND JSON_CONTAINS_PATH(j.payload,'one','$.stepFiles') AND \
+            j.deleted=0 AND b.deleted=0")
         .bind(w).bind(run).fetch_all(db).await?;
     let mut files = serde_json::Map::new();
     for record in records {
@@ -150,7 +178,9 @@ pub(super) async fn read(db: &mut Db, w: i64, job: i64, body: Value) -> Result<R
         part < MAX_BYTES.div_ceil(PART) && !version_id.is_nil(),
         INVALID,
     )?;
-    let row=query("SELECT j.payload,b.context_hash FROM veriq_jobs j JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id WHERE j.workspace_id=? AND j.id=? AND j.deleted=0 AND b.deleted=0 FOR SHARE")
+    let row=query("SELECT j.payload,b.context_hash FROM veriq_jobs j JOIN veriq_execution_bindings b ON \
+            b.workspace_id=j.workspace_id AND b.job_id=j.id WHERE j.workspace_id=? AND j.id=? AND j.deleted=0 \
+            AND b.deleted=0 FOR SHARE")
         .bind(w).bind(job).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
     let context: Value = row.try_get("payload")?;
     checked(
@@ -163,7 +193,9 @@ pub(super) async fn read(db: &mut Db, w: i64, job: i64, body: Value) -> Result<R
         .and_then(|files| files.values().find(|file| file["versionId"] == version))
         .ok_or(FORBIDDEN)?;
     checked(*pinned == metadata(db, w, version_id).await?, CONFLICT)?;
-    let sealed:Vec<u8>=query_scalar("SELECT c.sealed FROM veriq_step_file_chunks c JOIN veriq_step_files f ON f.workspace_id=c.workspace_id AND f.id=c.file_id WHERE f.workspace_id=? AND f.public_id=? AND c.part=? AND c.deleted=0 AND f.deleted=0 FOR SHARE")
+    let sealed:Vec<u8>=query_scalar("SELECT c.sealed FROM veriq_step_file_chunks c JOIN veriq_step_files f ON \
+            f.workspace_id=c.workspace_id AND f.id=c.file_id WHERE f.workspace_id=? AND f.public_id=? AND \
+            c.part=? AND c.deleted=0 AND f.deleted=0 FOR SHARE")
         .bind(w).bind(version).bind(part as i32).fetch_optional(db).await?.ok_or(MISSING)?;
     let bytes = veriq_assets::open_upload_chunk(w, &scope(version_id, part), &sealed)?;
     Ok(response(
@@ -191,15 +223,20 @@ mod tests {
             inbox_signals: Default::default(),
             exporter: None,
             settings: Default::default(),
-            oauth: None,
             pool: f.pool.clone(),
             store: storage::Store::Local(PathBuf::new()),
             origin: String::new(),
             hashers: Arc::new(tokio::sync::Semaphore::new(1)),
         };
         let token = secret();
-        query("INSERT INTO veriq_sessions(account_id,token_hash,expires_at) VALUES(?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)")
-        .bind(f.uid).bind(digest(&token)).execute(&f.pool).await?;
+        query(
+            "INSERT INTO veriq_sessions(account_id,token_hash,expires_at) VALUES(?,?,\
+                UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)",
+        )
+        .bind(f.uid)
+        .bind(digest(&token))
+        .execute(&f.pool)
+        .await?;
         let mut headers = HeaderMap::new();
         headers.insert("authorization", format!("Bearer {token}").parse()?);
         let mut r = Request {
@@ -223,7 +260,12 @@ mod tests {
         r.method = "PUT";
         r.body = &chunk;
         attachment_uploads::put(&r, &wid, &upload).await.unwrap();
-        let input = json!({"name":"sample.txt","mediaType":"text/plain","uploadId":upload,"sha256":hex::encode(digest(&bytes))});
+        let input = json!({
+            "name": "sample.txt",
+            "mediaType": "text/plain",
+            "uploadId": upload,
+            "sha256": hex::encode(digest(&bytes))
+        });
         for (field, invalid) in [
             ("name", "../sample.txt"),
             ("mediaType", ""),
@@ -269,16 +311,49 @@ mod tests {
                 .is_err()
         );
         let (run, job, _) = f.failed(&mut db).await?;
-        let resource=query("INSERT INTO veriq_authoring_resources(workspace_id,public_id,resource_key,name,kind,request_id,request_hash,created_by,updated_by)
-            VALUES(?,UUID(),'INPUT','Sample','CASE',UUID(),UNHEX(SHA2('file',256)),?,?)").bind(f.w).bind(f.uid).bind(f.uid).execute(&mut *db).await?.last_insert_id();
-        let draft=query("INSERT INTO veriq_authoring_drafts(workspace_id,resource_id,revision,content,document_hash,created_by,updated_by) VALUES(?,?,1,JSON_OBJECT(),UNHEX(SHA2('file',256)),?,?)")
+        let resource = query(
+            "INSERT INTO veriq_authoring_resources(workspace_id,public_id,resource_key,name,kind,\
+                request_id,request_hash,created_by,updated_by)
+            VALUES(?,UUID(),'INPUT','Sample','CASE',UUID(),UNHEX(SHA2('file',256)),?,?)",
+        )
+        .bind(f.w)
+        .bind(f.uid)
+        .bind(f.uid)
+        .execute(&mut *db)
+        .await?
+        .last_insert_id();
+        let draft=query("INSERT INTO veriq_authoring_drafts(workspace_id,resource_id,revision,content,\
+                document_hash,created_by,updated_by) VALUES(?,?,1,JSON_OBJECT(),UNHEX(SHA2('file',256)),?,?)")
             .bind(f.w).bind(resource).bind(f.uid).bind(f.uid).execute(&mut *db).await?.last_insert_id();
-        let validation=query("INSERT INTO veriq_draft_validations(workspace_id,resource_id,draft_id,compilation_id,candidate_id,source_hash,created_by,updated_by)
-            SELECT workspace_id,?,?,compilation_id,UUID(),UNHEX(SHA2('file',256)),?,? FROM veriq_publications WHERE id=?")
-            .bind(resource).bind(draft).bind(f.uid).bind(f.uid).bind(f.publication).execute(&mut *db).await?.last_insert_id();
-        let v=query("INSERT INTO veriq_resource_versions(workspace_id,public_id,resource_id,version_no,validation_id,created_by,updated_by)
-            VALUES(?,UUID(),?,1,?,?,?)").bind(f.w).bind(resource).bind(validation).bind(f.uid).bind(f.uid).execute(&mut *db).await?.last_insert_id();
-        let grant=query("INSERT INTO veriq_asset_versions(workspace_id,public_id,asset_key,revision,kind,title,body,digest,created_by,updated_by)
+        let validation=query("INSERT INTO veriq_draft_validations(workspace_id,resource_id,draft_id,\
+                compilation_id,candidate_id,source_hash,created_by,updated_by)
+            SELECT workspace_id,?,?,compilation_id,UUID(),UNHEX(SHA2('file',256)),?,? FROM veriq_publications \
+                WHERE id=?")
+            .bind(resource)
+            .bind(draft)
+            .bind(f
+                .uid)
+            .bind(f
+                .uid)
+            .bind(f
+                .publication)
+            .execute(&mut *db).await?
+            .last_insert_id();
+        let v = query(
+            "INSERT INTO veriq_resource_versions(workspace_id,public_id,resource_id,version_no,\
+                validation_id,created_by,updated_by)
+            VALUES(?,UUID(),?,1,?,?,?)",
+        )
+        .bind(f.w)
+        .bind(resource)
+        .bind(validation)
+        .bind(f.uid)
+        .bind(f.uid)
+        .execute(&mut *db)
+        .await?
+        .last_insert_id();
+        let grant=query("INSERT INTO veriq_asset_versions(workspace_id,public_id,asset_key,revision,kind,title,\
+                body,digest,created_by,updated_by)
             VALUES(?,UUID(),'TEST',1,'AUTH_ADAPTER','test',JSON_OBJECT(),UNHEX(SHA2('file',256)),?,?)")
             .bind(f.w).bind(f.uid).bind(f.uid).execute(&mut *db).await?.last_insert_id();
         let slot = format!("step-files/{}", id());
@@ -288,9 +363,22 @@ mod tests {
             .bind(job)
             .execute(&mut *db)
             .await?;
-        query("INSERT INTO veriq_execution_bindings(workspace_id,job_id,case_version,environment_version,adapter_version,credential_version,identity_hash,context_hash,created_by,updated_by)
+        query("INSERT INTO veriq_execution_bindings(workspace_id,job_id,case_version,environment_version,\
+                adapter_version,credential_version,identity_hash,context_hash,created_by,updated_by)
             VALUES(?,?,?,?,?,?,UNHEX(SHA2('file',256)),?,?,?)")
-            .bind(f.w).bind(job).bind(v).bind(v).bind(grant).bind(grant).bind(veriq_assets::editor_hash(&payload)).bind(f.uid).bind(f.uid).execute(&mut *db).await?;
+            .bind(f
+                .w)
+            .bind(job)
+            .bind(v)
+            .bind(v)
+            .bind(grant)
+            .bind(grant)
+            .bind(veriq_assets::editor_hash(&payload))
+            .bind(f
+                .uid)
+            .bind(f
+                .uid)
+            .execute(&mut *db).await?;
         let rid: String = query_scalar("SELECT public_id FROM veriq_runs WHERE id=?")
             .bind(run)
             .fetch_one(&mut *db)
@@ -383,7 +471,15 @@ mod tests {
             ..r
         };
         assert!(auth::authorized(&delete, &root).await.is_err());
-        let doc = json!({"kind":"CASE","document":{"steps":[{"action":"upload","value":[format!("step-files/{old}")]}]}});
+        let doc = json!({
+            "kind": "CASE",
+            "document": {
+                "steps": [{
+            "action": "upload",
+            "value": [format!("step-files/{old}")]
+        }]
+            }
+        });
         query("UPDATE veriq_authoring_drafts SET content=? WHERE id=?")
             .bind(doc)
             .bind(draft)
@@ -476,7 +572,9 @@ mod tests {
                 .is_err()
             );
         }
-        assert!(parse::<Upload>(br#"{"name":"a","mediaType":"text/plain","dataBase64":"YQ==","workspaceId":"other"}"#).is_err());
+        assert!(parse::<Upload>(
+            br#"{"name":"a","mediaType":"text/plain","dataBase64":"YQ==","workspaceId":"other"}"#
+        ).is_err());
         assert!(parse::<Read>(br#"{"versionId":"a","part":-1}"#).is_err());
     }
 }

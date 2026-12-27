@@ -194,6 +194,14 @@ for (const base of ["admin", "workspaces/{wid}"]) {
         const fields = read.parameters.filter((p) => p.in === "query").map((p) => p.name);
         assert.equal(fields.includes("workspaceId"), base === "admin");
         assert.ok(fields.includes(suffix ? "field" : "period"));
+        if (!suffix) {
+            const expected = base === "admin" ? ["domain", "ui", "desktop"] : ["domain", "ui"];
+            const params = Object.fromEntries(read.parameters.map(({ name, schema }) => [name, schema]));
+            assert.deepEqual(params.source.enum, expected);
+            assert.deepEqual(params.sources.items.enum, expected);
+            assert.equal(params.sources.maxItems, expected.length);
+            assert.equal(params.sources.uniqueItems, true);
+        }
     }
 }
 const notices = "/api/v1/notifications";
@@ -270,18 +278,26 @@ for (const role of ["ADMIN", "EDITOR", "EXECUTOR", "VIEWER"])
     assert.deepEqual(config.post.security, [{ cookie: [], csrf: [] }]);
     const changes = config.post.requestBody.content["application/json"].schema.oneOf;
     const groups = config.get.parameters.find((p) => p.name === "group").schema.enum;
-    assert.deepEqual([...groups].sort(), ["EMPLOYEE_OAUTH", "SMTP"]);
+    assert.deepEqual([...groups].sort(), ["OAUTH", "SMTP"]);
     assert.ok(!config.get.parameters.some((p) => p.name === "days"));
     for (const variant of changes) {
         assert.equal(variant.additionalProperties, false);
         assert.deepEqual(variant.required.sort(), Object.keys(variant.properties).sort());
         const op = variant.properties.action.enum[0];
         const read = ["inspect", "probe"].includes(op);
+        if (!read) {
+            const { pattern, maxLength } = variant.properties.reason;
+            assert.equal(maxLength, 320);
+            const valid = new RegExp(pattern, "u");
+            for (const reason of ["First\nSecond", "First\r\nSecond", "\n理由"]) assert.match(reason, valid);
+            for (const reason of ["\n ", "a\tb", "a\rb", "a\u007f"]) assert.doesNotMatch(reason, valid);
+        }
         for (const key of ["group", "action", "expectedRevision", ...(read ? [] : ["reason", "requestId"])]) {
             assert.ok(variant.required.includes(key));
         }
         const { group, action } = variant.properties;
-        if (read || op === "migrate") {
+        assert.ok(!action.enum.includes("migrate"));
+        if (read) {
             assert.deepEqual(group.enum, groups);
         } else if (op === "configure" || op === "validate") {
             assert.ok(groups.includes(group.const));
@@ -311,9 +327,61 @@ for (const role of ["ADMIN", "EDITOR", "EXECUTOR", "VIEWER"])
     for (const value of ["0", "1", "90", "3650", "01", "3651", "9999", "1.5"]) assert.ok(!pattern.test(value));
     const row = config.get.responses[200].content["application/json"].schema.properties.items.items;
     assert.equal(row.additionalProperties, false);
+    assert.ok(!config.get.parameters.some((p) => p.name === "source"));
+    assert.ok(!Object.hasOwn(row.properties, "source"));
+    const auth = profiles.SMTP.properties.transport.properties.auth;
+    assert.deepEqual(auth.required, ["username", "password"]);
+    assert.ok(!Object.hasOwn(auth.properties, "passwordEnv"));
+    assert.ok(profiles.OAUTH.required.includes("introspectionSecret"));
+    const listing = platform.paths["/api/v1/admin/config"].get;
+    assert.deepEqual(listing.parameters, config.get.parameters);
+    assert.deepEqual(listing.responses[200].content, config.get.responses[200].content);
     for (const key of ["sealed", "fingerprint", "password", "secret"]) assert.ok(!Object.hasOwn(row.properties, key));
 }
 const employeesApi = spec.paths["/api/v1/admin/users"];
+{
+    const platform = JSON.parse(readFileSync(join(root, "packages/contracts/openapi/platform.yaml"), "utf8"));
+    const users = platform.paths["/api/v1/admin/users"].get;
+    assert.equal(users.description, employeesApi.get.description);
+    for (const status of [422, 503]) {
+        assert.equal(users.responses[status].description, employeesApi.get.responses[status].description);
+        assert.equal(
+            employeesApi.get.responses[status].content["application/json"].schema.$ref,
+            "#/components/schemas/Error",
+        );
+        assert.equal(
+            users.responses[status].content["application/json"].schema.$ref,
+            "#/components/schemas/ErrorEnvelope",
+        );
+    }
+    const query = employeesApi.get.parameters.find((p) => p.name === "export");
+    assert.equal(query?.schema.type, "boolean");
+    assert.equal(query?.schema.default, false);
+    assert.deepEqual(
+        users.parameters.find((p) => p.name === "export"),
+        query,
+    );
+    assert.notEqual(query.required, true);
+    const page = employeesApi.get.responses[200].content["application/json"].schema;
+    assert.equal(page.additionalProperties, false);
+    const listing = platform.components.schemas.AdminUsersDTO.properties.items.items;
+    const wire = page.properties.items.items;
+    assert.equal(listing.additionalProperties, false);
+    assert.deepEqual([...listing.required].sort(), [...wire.required].sort());
+    const { membershipRevision, ...person } = listing.properties;
+    assert.deepEqual(membershipRevision, wire.properties.membershipRevision);
+    assert.deepEqual(person, platform.components.schemas.AdminUserDTO.properties);
+    assert.ok(!Object.hasOwn(platform.components.schemas.AdminUserDTO.properties, "membershipRevision"));
+    for (const field of ["exportScope", "exportPageDigests"]) {
+        const contract = platform.components.schemas.AdminUsersDTO;
+        assert.ok(!page.required.includes(field));
+        assert.ok(!contract.required.includes(field));
+        assert.deepEqual(page.properties[field], contract.properties[field]);
+    }
+    assert.equal(page.properties.exportScope.pattern, "^[0-9a-f]{64}$");
+    assert.equal(page.properties.exportPageDigests.type, "array");
+    assert.equal(page.properties.exportPageDigests.items.pattern, page.properties.exportScope.pattern);
+}
 assert.ok(employeesApi.post.responses["201"]);
 assert.equal(employeesApi.post.requestBody.content["application/json"].schema.properties.password.writeOnly, true);
 assert.equal(
@@ -366,6 +434,26 @@ assert.ok(
 );
 const draftSchemaPath = "packages/contracts/schemas/platform-v1.schema.json";
 const resourcePath = "/api/v1/workspaces/{wid}/resources";
+{
+    const platform = JSON.parse(readFileSync(join(root, "packages/contracts/openapi/platform.yaml"), "utf8"));
+    const references = spec.paths[resourcePath + "/{id}/dependents"].get.parameters;
+    const input = platform.paths["/api/v1/workspaces/{workspaceId}/resources/{resourceId}/dependents"].get.parameters;
+    const parameter = (entries, name) => entries.find((item) => item.in === "query" && item.name === name);
+    for (const name of ["sort", "kinds"]) {
+        assert.deepEqual(parameter(references, name), parameter(input, name));
+    }
+    const sort = new RegExp(parameter(references, "sort").schema.pattern);
+    for (const valid of ["kind:asc", "status:asc,kind:desc,createdAt:asc", "updatedAt:asc,version:desc"]) {
+        assert.match(valid, sort);
+    }
+    for (const invalid of ["name:asc", "kind:random", "kind:asc,"]) assert.doesNotMatch(invalid, sort);
+    const kinds = new RegExp(parameter(references, "kinds").schema.pattern);
+    assert.match("CASE,FLOW", kinds);
+    for (const invalid of ["", "CASE,", "FLOW,missing"]) assert.doesNotMatch(invalid, kinds);
+    const directory = spec.paths[resourcePath].get.parameters;
+    assert.equal(parameter(directory, "kinds"), undefined);
+    assert.doesNotMatch("kind:asc", new RegExp(parameter(directory, "sort").schema.pattern));
+}
 const createDraft = spec.paths[resourcePath].post;
 assert.ok(createDraft.responses[201]);
 assert.deepEqual(createDraft.requestBody.content["application/json"].schema.properties.kind.enum, [

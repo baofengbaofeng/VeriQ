@@ -11,7 +11,7 @@ const smtp = {
 };
 const profiles: Record<string, unknown> = {
     SMTP: smtp,
-    EMPLOYEE_OAUTH: {
+    OAUTH: {
         issuer: "https://example.test",
         audience: "api",
         clientId: "test",
@@ -31,13 +31,14 @@ test("controlled form models round trip every group and conditional branch", () 
     }
 });
 test("only the shared SMTP and employee OAuth forms accept edits", () => {
-    assert.deepEqual(Object.keys(schemas).sort(), ["EMPLOYEE_OAUTH", "SMTP"]);
+    assert.deepEqual(Object.keys(schemas).sort(), ["OAUTH", "SMTP"]);
     const items = hydrate("SMTP", smtp);
     assert.throws(() => serialize("SMTP", [...items, ...items]));
+    assert.throws(() => hydrate("EMPLOYEE_OAUTH", profiles.OAUTH));
     assert.throws(() => hydrate("RECOVERY_SMTP", smtp));
     assert.throws(() => hydrate("INVITATION_SMTP", smtp));
     assert.ok(fields("SMTP", items[0].values).some(({ path }) => path === "transport.auth.password"));
-    const auth = hydrate("EMPLOYEE_OAUTH", profiles.EMPLOYEE_OAUTH);
+    const auth = hydrate("OAUTH", profiles.OAUTH);
     auth[0].values.subjects = "invalid";
-    assert.throws(() => serialize("EMPLOYEE_OAUTH", auth));
+    assert.throws(() => serialize("OAUTH", auth));
 });

@@ -12,6 +12,10 @@
     gap: 10px;
 }
 
+.vq-compare-revisions .vq-data-table + .vq-data-table {
+    margin-block: 12px;
+}
+
 table.vq-revision-comparison {
     table-layout: fixed;
     width: 100%;
@@ -31,7 +35,7 @@ table.vq-revision-comparison {
     background-color: var(--vq-brand-soft);
 }
 
-.vq-revision-comparison tbody tr:first-child td {
+.vq-revision-comparison:has(.vq-revision-picker) tbody tr:first-child td {
     font-weight: 600;
 }
 
@@ -45,8 +49,7 @@ table.vq-revision-comparison {
     flex: 1;
     min-width: 160px;
 }
-.vq-profile-fields,
-.vq-profile-review {
+.vq-profile-fields {
     display: grid;
     gap: 12px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -56,15 +59,4 @@ table.vq-revision-comparison {
 }
 .vq-profile-wide {
     grid-column: 1 / -1;
-}
-.vq-profile-review {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-}
-.vq-profile-row {
-    display: contents;
-}
-.vq-profile-row[data-changed] > :last-child {
-    font-weight: 600;
 }

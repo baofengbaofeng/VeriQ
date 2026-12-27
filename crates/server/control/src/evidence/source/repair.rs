@@ -45,7 +45,7 @@ async fn mirrors(db: &mut Db, a: &auth::Access, wid: &str, id: &str) -> Result<M
     if !a.workspace || !a.database_view || !a.download {
         return Ok(result);
     }
-    let Ok(raw) = veriq_settings::read("VERIQ_EVIDENCE_SOURCES") else {
+    let Ok(raw) = std::env::var("VERIQ_EVIDENCE_SOURCES") else {
         return Ok(result);
     };
     let sources: HashMap<String, Source> = serde_json::from_str(&raw).map_err(|_| UNAVAILABLE)?;
@@ -79,7 +79,8 @@ async fn mirrors(db: &mut Db, a: &auth::Access, wid: &str, id: &str) -> Result<M
         JOIN veriq_source_receipts sr ON sr.workspace_id=f.workspace_id AND sr.attachment_id=f.id
         WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0 AND f.deleted=0 AND sr.deleted=0
         AND OCTET_LENGTH(f.content)<=8192 AND UNHEX(SHA2(f.content,256))=sr.content_hash
-        AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(CONVERT(f.content USING utf8mb4)),CONVERT(f.content USING utf8mb4),'{}'),'$.kind'))='GIT'
+        AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(CONVERT(f.content USING utf8mb4)),CONVERT(f.content USING \
+            utf8mb4),'{}'),'$.kind'))='GIT'
         ORDER BY f.id DESC LIMIT 32").bind(a.w).bind(id).fetch_all(db).await?;
     for candidate in candidates {
         if rows

@@ -2501,13 +2501,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Installation administrators. Current values never include configuration payloads or credentials.
+         * @description Installation administrators. Settings are stored in the database. Current values are
+         * unconfigured, disabled or a protected profile reference. No profile payloads or secrets are returned.
          */
         get: operations["listRuntimeConfiguration"];
         put?: never;
         /**
-         * @description First-party administrators manage employee OAuth and one shared SMTP relay. Changes require
-         * independent approval before publication.
+         * @description First-party administrators only. Draft a shared SMTP relay or employee OAuth profile. Configure
+         * creates a sealed profile and draft atomically. Inspect returns redacted fields. Validate writes nothing.
+         * Probe checks TCP only on the active target. Submit before approval. Publishing checks generation, grants,
+         * expiry and approval. Rollback creates a new draft. Revoke immediately disables a restricted group.
          */
         post: operations["changeRuntimeConfiguration"];
         delete?: never;
@@ -2524,8 +2527,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
-         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         * @description Filter before paging. Default to newest creation time with a stable tie-breaker. An out-of-range
+         * page returns no items and the actual total.
          */
         get: operations["listGlobalUsers"];
         put?: never;
@@ -3495,12 +3498,11 @@ export interface components {
                 caPem?: string;
                 auth?: {
                     username: string;
-                    password?: string;
-                    passwordEnv?: string;
+                    password: string;
                 };
             };
         };
-        Controlled_EMPLOYEE_OAUTH: {
+        Controlled_OAUTH: {
             issuer: string;
             audience: string;
             clientId: string;
@@ -3508,7 +3510,7 @@ export interface components {
             jwksUrl: string;
             introspectionUrl: string;
             introspectionClientId: string;
-            introspectionSecret?: string;
+            introspectionSecret: string;
             subjects: {
                 [key: string]: string;
             };
@@ -7812,7 +7814,33 @@ export interface components {
             lastActiveAt?: components["schemas"]["Timestamp"];
         };
         AdminUsersDTO: {
-            items: components["schemas"]["AdminUserDTO"][];
+            /**
+             * @description Required on each export page. Binds the current administrator, filters, order and batch
+             * size.
+             */
+            exportScope?: string;
+            /**
+             * @description Page one only. Ordered SHA-256 digests of compact UTF-8 JSON items arrays in response key
+             * order.
+             */
+            exportPageDigests?: string[];
+            items: {
+                id: components["schemas"]["Id"];
+                /**
+                 * Format: email
+                 */
+                email: string;
+                displayName: string;
+                disabled: boolean;
+                systemAdmin: boolean;
+                createdAt: components["schemas"]["Timestamp"];
+                /**
+                 * @enum {string|null}
+                 */
+                role: "OWNER" | "ADMIN" | "EDITOR" | "EXECUTOR" | "VIEWER" | null;
+                isMember: boolean;
+                membershipRevision: number | null;
+            }[];
             page: number;
             size: number;
             total: number;
@@ -8273,12 +8301,11 @@ export interface components {
                 /**
                  * @enum {string}
                  */
-                source: "domain" | "anonymous" | "cookie" | "oauth" | "device" | "service" | "mcp" | "desktop" | "cli"
-                    | "ui";
+                source: "domain" | "ui" | "desktop";
                 /**
                  * @enum {string}
                  */
-                outcome: "success" | "failure" | "denied" | "aborted";
+                outcome: "success" | "failure" | "denied" | "aborted" | "pending" | "unknown";
                 workspaceId: string | null;
                 workspaceName?: string | null;
             }[];
@@ -11528,6 +11555,12 @@ export interface operations {
                 role?: string;
                 active?: boolean;
                 userDisabled?: boolean;
+                /**
+                 * @description 1 to 100 distinct canonical UUIDs, comma-separated. Lists active, enabled members of the
+                 * workspace in the requested order before paging. Excludes q, userId, sort and role. Only active=true
+                 * and userDisabled=false are compatible.
+                 */
+                userIds?: string;
                 userId?: components["schemas"]["Id"];
             };
             header?: never;
@@ -13770,15 +13803,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
-                 * terms return 400.
+                 * @description Ordered, unique field:direction terms. Default to createdAt descending with a stable
+                 * identity tie-break. Invalid terms return 422.
                  */
                 sort?: string;
                 page?: number;
                 size?: number;
                 q?: string;
                 /**
-                 * @description Comma-separated resource kinds. Match any selected kind before paging.
+                 * @description Unique comma-separated resource kinds match before paging. Omit kind and excludeKind
+                 * when supplied. Invalid selections return 422.
                  */
                 kinds?: string;
                 /**
@@ -22437,7 +22471,7 @@ export interface operations {
                  */
                 actorIds?: string;
                 /**
-                 * @description Comma-separated sources. Mutually exclusive with source.
+                 * @description Distinct comma-separated sources. Mutually exclusive with source.
                  */
                 sources?: string;
                 /**
@@ -22456,9 +22490,8 @@ export interface operations {
                 size?: number;
                 q?: string;
                 actorId?: components["schemas"]["Id"];
-                source?: "domain" | "anonymous" | "cookie" | "oauth" | "device" | "service" | "mcp" | "desktop"
-                    | "cli" | "ui";
-                outcome?: "success" | "failure" | "denied" | "aborted";
+                source?: "domain" | "ui";
+                outcome?: "success" | "failure" | "denied" | "aborted" | "pending" | "unknown";
                 /**
                  * @description Inclusive UTC day.
                  */
@@ -26058,7 +26091,8 @@ export interface operations {
                  */
                 actorIds?: string;
                 /**
-                 * @description Comma-separated sources. Mutually exclusive with source.
+                 * @description Distinct comma-separated sources. Mutually exclusive with source. Desktop events have no
+                 * workspace and cannot be combined with workspaceId.
                  */
                 sources?: string;
                 /**
@@ -26077,9 +26111,8 @@ export interface operations {
                 size?: number;
                 q?: string;
                 actorId?: components["schemas"]["Id"];
-                source?: "domain" | "anonymous" | "cookie" | "oauth" | "device" | "service" | "mcp" | "desktop"
-                    | "cli" | "ui";
-                outcome?: "success" | "failure" | "denied" | "aborted";
+                source?: "domain" | "ui" | "desktop";
+                outcome?: "success" | "failure" | "denied" | "aborted" | "pending" | "unknown";
                 /**
                  * @description Inclusive UTC day.
                  */
@@ -26330,10 +26363,9 @@ export interface operations {
         parameters: {
             query?: {
                 view?: "groups" | "proposals" | "history" | "consumers" | "profiles";
-                group?: "SMTP" | "EMPLOYEE_OAUTH";
+                group?: "SMTP" | "OAUTH";
                 q?: string;
                 risk?: "restricted";
-                source?: "database" | "deployment";
                 sort?: "createdAt:asc" | "createdAt:desc";
                 page?: number;
                 size?: number;
@@ -26381,14 +26413,13 @@ export interface operations {
                             /**
                              * @enum {string}
                              */
-                            group?: "SMTP" | "EMPLOYEE_OAUTH";
+                            group?: "SMTP" | "OAUTH";
                             /**
                              * Format: uuid
                              */
                             id?: string;
                             actor?: string;
                             risk?: string;
-                            source?: string;
                             revision?: string;
                             value?: string;
                             candidate?: string;
@@ -26439,7 +26470,7 @@ export interface operations {
                     /**
                      * @enum {string}
                      */
-                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    group: "SMTP" | "OAUTH";
                     /**
                      * Format: uuid
                      */
@@ -26455,7 +26486,7 @@ export interface operations {
                     /**
                      * @enum {string}
                      */
-                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    group: "SMTP" | "OAUTH";
                     /**
                      * Format: uuid
                      */
@@ -26475,7 +26506,7 @@ export interface operations {
                     /**
                      * @enum {string}
                      */
-                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    group: "SMTP" | "OAUTH";
                     /**
                      * Format: uuid
                      */
@@ -26491,7 +26522,7 @@ export interface operations {
                     /**
                      * @enum {string}
                      */
-                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    group: "SMTP" | "OAUTH";
                     /**
                      * Format: uuid
                      */
@@ -26506,7 +26537,7 @@ export interface operations {
                     /**
                      * @enum {string}
                      */
-                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    group: "SMTP" | "OAUTH";
                     expectedRevision: string;
                     /**
                      * @enum {string}
@@ -26516,7 +26547,7 @@ export interface operations {
                     /**
                      * @enum {string}
                      */
-                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    group: "SMTP" | "OAUTH";
                     expectedRevision: string;
                     /**
                      * @enum {string}
@@ -26530,7 +26561,7 @@ export interface operations {
                     /**
                      * @enum {string}
                      */
-                    group: "SMTP" | "EMPLOYEE_OAUTH";
+                    group: "SMTP" | "OAUTH";
                     expectedRevision: string;
                     /**
                      * @enum {string}
@@ -26542,22 +26573,6 @@ export interface operations {
                     entry: 0;
                 } | {
                     /**
-                     * @enum {string}
-                     */
-                    group: "SMTP" | "EMPLOYEE_OAUTH";
-                    /**
-                     * Format: uuid
-                     */
-                    requestId: string;
-                    expectedRevision: string;
-                    reason: string;
-                    /**
-                     * @enum {string}
-                     */
-                    action: "migrate";
-                    label: string;
-                } | {
-                    /**
                      * @constant
                      */
                     group: "SMTP";
@@ -26593,7 +26608,7 @@ export interface operations {
                     /**
                      * @constant
                      */
-                    group: "EMPLOYEE_OAUTH";
+                    group: "OAUTH";
                     /**
                      * Format: uuid
                      */
@@ -26604,13 +26619,13 @@ export interface operations {
                      * @enum {string}
                      */
                     action: "configure";
-                    profile: components["schemas"]["Controlled_EMPLOYEE_OAUTH"];
+                    profile: components["schemas"]["Controlled_OAUTH"];
                     label: string;
                 } | {
                     /**
                      * @constant
                      */
-                    group: "EMPLOYEE_OAUTH";
+                    group: "OAUTH";
                     /**
                      * Format: uuid
                      */
@@ -26621,7 +26636,7 @@ export interface operations {
                      * @enum {string}
                      */
                     action: "validate";
-                    profile: components["schemas"]["Controlled_EMPLOYEE_OAUTH"];
+                    profile: components["schemas"]["Controlled_OAUTH"];
                 };
             };
         };
@@ -26638,7 +26653,7 @@ export interface operations {
                         /**
                          * @enum {string}
                          */
-                        group: "SMTP" | "EMPLOYEE_OAUTH";
+                        group: "SMTP" | "OAUTH";
                         proposalId: string | null;
                         revision: string;
                         generation: string;
@@ -26667,8 +26682,11 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Ordered, unique field:direction terms. Fields are restricted by collection. Invalid
-                 * terms return 400.
+                 * @description Use size=100 for export. A workspace filter also requires its download permission.
+                 */
+                export?: boolean;
+                /**
+                 * @description Unique ordered field:direction terms. Invalid terms return 422.
                  */
                 sort?: string;
                 /**
@@ -26779,6 +26797,28 @@ export interface operations {
              * @description Request failed
              */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Invalid directory query.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Service unavailable or export scan capacity exhausted.
+             */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

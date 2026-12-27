@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
+import { publishSetting } from "./runtime-settings.mjs";
 const base = process.env.VERIQ_A;
 assert.equal(new URL(base).hostname, "127.0.0.1");
 const email = randomUUID() + "@example.test";
@@ -41,15 +42,13 @@ const server = createServer((socket) => {
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
+const disable = await publishSetting(base, "SMTP", {
+    host: "127.0.0.1",
+    port: server.address().port,
+    from: "support@example.test",
+});
 const worker = spawn(process.argv[2], [], {
-    env: {
-        ...process.env,
-        VERIQ_SMTP: JSON.stringify({
-            host: "127.0.0.1",
-            port: server.address().port,
-            from: "support@example.test",
-        }),
-    },
+    env: { ...process.env, VERIQ_SMTP: "invalid" },
     stdio: ["ignore", "pipe", "pipe"],
 });
 const done = once(worker, "exit");
@@ -101,11 +100,6 @@ try {
     await post("login", { email, password: change.newPassword });
     assert.equal(messages.length, 1);
     assert.ok(!output.includes(secret));
-    process.env.VERIQ_SMTP = JSON.stringify({
-        host: "127.0.0.1",
-        port: server.address().port,
-        from: "support@example.test",
-    });
     const invitationPath = "workspaces/" + workspaces[0].workspaceId + "/invitations";
     let invitationUrl;
     await isolatedApi(
@@ -137,4 +131,5 @@ try {
     await done;
     for (const socket of connections) socket.destroy();
     server.close();
+    await disable();
 }

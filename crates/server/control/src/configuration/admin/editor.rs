@@ -37,19 +37,16 @@ fn redact(key: &str, mut data: Value) -> Value {
     data
 }
 
-fn absent(key: &str, reference: &str) -> bool {
-    reference == "disabled"
-        || (reference == "deployment" && std::env::var_os(format!("VERIQ_{key}")).is_none())
-}
-
 async fn load(db: &mut Db, pk: i64, key: &str, reference: &str) -> Result<Value> {
-    if reference == "deployment" {
-        let raw = profiles::deployment(key).map_err(|_| Fault(422, "CONFIG_DEPLOYMENT_MISSING"))?;
-        profiles::validate(key, &raw)?;
-        return parse(raw.as_bytes());
-    }
-    let sealed:Vec<u8>=query_scalar("SELECT sealed FROM veriq_config_profiles WHERE group_id=? AND public_id=? AND deleted=0 FOR SHARE")
-        .bind(pk).bind(reference).fetch_optional(db).await?.ok_or(PROFILE)?;
+    let sealed: Vec<u8> = query_scalar(
+        "SELECT sealed FROM veriq_config_profiles WHERE group_id=? AND public_id=? \
+            AND deleted=0 FOR SHARE",
+    )
+    .bind(pk)
+    .bind(reference)
+    .fetch_optional(db)
+    .await?
+    .ok_or(PROFILE)?;
     let raw = veriq_assets::open_config(&format!("{key}:{reference}"), &sealed)?;
     profiles::validate(key, &raw)?;
     parse(raw.as_bytes())
@@ -70,68 +67,23 @@ fn restore(key: &str, data: &mut Value, original: Value) -> Result<()> {
                 "/transport/caPem",
                 "/transport/auth/username",
             ],
-            "EMPLOYEE_OAUTH" => &["/introspectionUrl", "/introspectionClientId"],
+            "OAUTH" => &["/introspectionUrl", "/introspectionClientId"],
             _ => return Err(PROFILE),
         };
         checked(same(data, binding), PROFILE)?;
         *data.pointer_mut(path).ok_or(PROFILE)? = original.pointer(path).ok_or(PROFILE)?.clone();
     }
-    if data.pointer("/transport/auth/passwordEnv").is_some() {
-        checked(same(data, &["/host", "/port", "/transport"]), PROFILE)?;
-    }
-    if key == "EMPLOYEE_OAUTH" && data.get("introspectionSecret").is_none() {
-        checked(
-            original.get("introspectionSecret").is_none()
-                && same(data, &["/introspectionUrl", "/introspectionClientId"]),
-            PROFILE,
-        )?;
-    }
     Ok(())
-}
-
-// Resolve legacy environment references only from a validated deployment snapshot.
-// A browser-supplied field must never select an environment variable.
-fn migrate_deployment(
-    key: &str,
-    raw: &str,
-    secret: impl Fn(&str) -> Option<String>,
-) -> Result<String> {
-    profiles::validate(key, raw)?;
-    let mut data: Value = parse(raw.as_bytes())?;
-    if key == "SMTP" {
-        let row = &mut data;
-        if let Some(auth) = row
-            .pointer_mut("/transport/auth")
-            .and_then(Value::as_object_mut)
-            && let Some(name) = auth.remove("passwordEnv")
-        {
-            // SMTP validation above checks the operator-only password variable namespace.
-            let name = name.as_str().ok_or(PROFILE)?;
-            if !name.is_empty() {
-                auth.insert("password".into(), json!(secret(name).ok_or(PROFILE)?));
-            }
-        }
-    } else if key == "EMPLOYEE_OAUTH" && data.get("introspectionSecret").is_none() {
-        data["introspectionSecret"] = json!(secret("VERIQ_INTROSPECTION_SECRET").ok_or(PROFILE)?);
-    }
-    let raw = veriq_crypto::canonical_json(data);
-    profiles::validate(key, &raw)?;
-    Ok(raw)
 }
 
 pub(super) async fn prepare(db: &mut Db, pk: i64, c: &Change, old: &str) -> Result<String> {
     let key = &c.group;
-    if c.action == "migrate" {
-        checked(old == "deployment", STALE)?;
-        let raw = profiles::deployment(key).map_err(|_| Fault(422, "CONFIG_DEPLOYMENT_MISSING"))?;
-        return migrate_deployment(key, &raw, |name| std::env::var(name).ok());
-    }
     let mut data = c.profile.clone().ok_or(INVALID)?;
     checked(
         VALIDATORS.get(key).is_some_and(|s| s.is_valid(&data)),
         PROFILE,
     )?;
-    let prior = if absent(key, old) {
+    let prior = if matches!(old, "disabled" | "unconfigured") {
         Value::Null
     } else {
         load(db, pk, key, old).await?
@@ -176,17 +128,16 @@ pub(super) async fn read(db: &mut Db, input: Read, rights: &[String]) -> Result<
         }),
         FORBIDDEN,
     )?;
-    let (pk,rev,setting):(i64,i64,String)=sqlx::query_as("SELECT id,revision,setting FROM veriq_config_groups WHERE group_key=? AND deleted=0 FOR SHARE")
-        .bind(key).fetch_one(&mut *db).await?;
+    let (pk, rev, setting): (i64, i64, String) = sqlx::query_as(
+        "SELECT id,revision,setting FROM veriq_config_groups \
+            WHERE group_key=? AND deleted=0 FOR SHARE",
+    )
+    .bind(key)
+    .fetch_one(&mut *db)
+    .await?;
     checked(number(&input.expected_revision)? == rev, STALE)?;
-    let reference = input.reference.map(|v| v.to_string()).unwrap_or_else(|| {
-        if rev == 0 {
-            "deployment".into()
-        } else {
-            setting
-        }
-    });
-    if absent(key, &reference) {
+    let reference = input.reference.map(|v| v.to_string()).unwrap_or(setting);
+    if matches!(reference.as_str(), "disabled" | "unconfigured") {
         checked(!probe, Fault(422, "CONFIG_NO_ENDPOINT"))?;
         return Ok(ReadResult::Data(json!({"profile":{}})));
     }
@@ -250,26 +201,6 @@ mod tests {
     }
 
     #[test]
-    fn migration_resolves_only_deployed_mail_passwords() {
-        let mut relay = json!({"host":"relay.example.test","port":587,"from":"sender@example.test","transport":{"security":"starttls","auth":{"username":"mail","passwordEnv":"VERIQ_SMTP_PASSWORD_MAIL"}}});
-        let raw = relay.to_string();
-        let key = "SMTP";
-        let migrated = migrate_deployment(key, &raw, |name| {
-            (name == "VERIQ_SMTP_PASSWORD_MAIL").then(|| "example-secret".to_string())
-        })
-        .unwrap();
-        let value: Value = serde_json::from_str(&migrated).unwrap();
-        assert_eq!(value["transport"]["auth"]["password"], "example-secret");
-        assert!(!migrated.contains("passwordEnv"));
-        assert!(!redact(key, value).to_string().contains("example-secret"));
-        assert!(migrate_deployment(key, &raw, |_| None).is_err());
-        relay["transport"]["auth"]["passwordEnv"] = json!("VERIQ_DATABASE_URL");
-        assert!(
-            migrate_deployment(key, &relay.to_string(), |_| panic!("unapproved lookup")).is_err()
-        );
-    }
-
-    #[test]
     fn masked_credentials_cannot_be_redirected() {
         let old = json!({"host":"a","transport":{"auth":{"password":"test"}}});
         let mut edited = redact("SMTP", old.clone());
@@ -279,8 +210,8 @@ mod tests {
         restore("SMTP", &mut edited, old.clone()).unwrap();
         assert_eq!(edited, old);
         let old = json!({"introspectionUrl":"https://a.test","introspectionSecret":"test"});
-        let mut edited = redact("EMPLOYEE_OAUTH", old.clone());
+        let mut edited = redact("OAUTH", old.clone());
         edited["introspectionUrl"] = json!("https://b.test");
-        assert!(restore("EMPLOYEE_OAUTH", &mut edited, old).is_err());
+        assert!(restore("OAUTH", &mut edited, old).is_err());
     }
 }

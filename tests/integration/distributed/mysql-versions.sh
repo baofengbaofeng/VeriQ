@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Build the installation fixture independently of the Rust reader, checking every input
 # before touching a throwaway database. The argument is the directory for assembly.
 assemble_versions() {

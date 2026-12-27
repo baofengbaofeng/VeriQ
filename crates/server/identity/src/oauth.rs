@@ -27,8 +27,7 @@ struct Config {
     jwks_url: String,
     introspection_url: String,
     introspection_client_id: String,
-    #[serde(default)]
-    introspection_secret: Option<String>,
+    introspection_secret: String,
     subjects: BTreeMap<String, Uuid>,
 }
 
@@ -52,7 +51,6 @@ fn endpoint(s: &str, local: bool) -> bool {
 /// is the issuer's public keys, never its token activity decisions.
 pub struct Verifier {
     cfg: Config,
-    password: String,
     client: reqwest::Client,
     keys: Mutex<Option<(Instant, Vec<Value>)>>,
     permits: tokio::sync::Semaphore,
@@ -124,7 +122,8 @@ impl Employee {
         .await?
         .ok_or(REJECT)?;
         query("INSERT INTO veriq_sessions(account_id,token_hash,expires_at) VALUES(?,?,FROM_UNIXTIME(?))
-          ON DUPLICATE KEY UPDATE expires_at=IF(deleted=0 AND account_id=?,GREATEST(expires_at,FROM_UNIXTIME(?)),expires_at)")
+          ON DUPLICATE KEY UPDATE expires_at=IF(deleted=0 AND account_id=?,GREATEST(expires_at,\
+                FROM_UNIXTIME(?)),expires_at)")
             .bind(uid).bind(digest(&self.key)).bind(self.exp).bind(uid).bind(self.exp)
             .execute(&mut *db).await?;
         Ok(uid)
@@ -190,17 +189,13 @@ async fn request(req: reqwest::RequestBuilder) -> Result<Value> {
 }
 impl Verifier {
     pub fn configured(local: bool) -> Result<Option<Self>> {
-        let Ok(cfg) = veriq_settings::read("VERIQ_EMPLOYEE_OAUTH") else {
+        let Some(cfg) = veriq_settings::profile("OAUTH") else {
             return Ok(None);
         };
         Self::from_settings(&cfg, local)
     }
     pub fn from_settings(cfg: &str, local: bool) -> Result<Option<Self>> {
-        let mut cfg: Config = serde_json::from_str(cfg).map_err(|_| INVALID)?;
-        let password = match cfg.introspection_secret.take() {
-            Some(secret) => secret,
-            None => std::env::var("VERIQ_INTROSPECTION_SECRET").map_err(|_| INVALID)?,
-        };
+        let cfg: Config = serde_json::from_str(cfg).map_err(|_| INVALID)?;
         if ![&cfg.issuer, &cfg.jwks_url, &cfg.introspection_url]
             .iter()
             .all(|s| endpoint(s, local))
@@ -216,7 +211,7 @@ impl Verifier {
             || cfg.introspection_client_id.contains(':')
             || cfg.subjects.is_empty()
             || cfg.subjects.keys().any(|s| !text(s, 256))
-            || !text(&password, 4096)
+            || !text(&cfg.introspection_secret, 4096)
         {
             return Err(INVALID);
         }
@@ -230,7 +225,6 @@ impl Verifier {
             .map_err(|_| DOWN)?;
         Ok(Some(Self {
             cfg,
-            password,
             client,
             keys: Mutex::new(None),
             permits: tokio::sync::Semaphore::new(16),
@@ -238,7 +232,12 @@ impl Verifier {
     }
 
     pub fn public(&self) -> Value {
-        json!({"issuer":self.cfg.issuer,"audience":self.cfg.audience,"clientId":self.cfg.client_id,"scope":self.cfg.scope})
+        json!({
+            "issuer": self.cfg.issuer,
+            "audience": self.cfg.audience,
+            "clientId": self.cfg.client_id,
+            "scope": self.cfg.scope
+        })
     }
     async fn lookup(&self, kid: &str) -> Result<Value> {
         let mut cache = self.keys.lock().await;
@@ -314,7 +313,10 @@ impl Verifier {
         let live = request(
             self.client
                 .post(&cfg.introspection_url)
-                .basic_auth(&cfg.introspection_client_id, Some(&self.password))
+                .basic_auth(
+                    &cfg.introspection_client_id,
+                    Some(&cfg.introspection_secret),
+                )
                 .form(&[("token", token)]),
         )
         .await?;

@@ -308,7 +308,12 @@ pub(super) struct Observation {
 }
 
 pub(super) fn observed(data: Observation) -> Value {
-    let mut result = json!({"kind":data.kind,"sha256":data.sha256,"rowCount":data.row_count,"observedAt":data.observed_at});
+    let mut result = json!({
+        "kind": data.kind,
+        "sha256": data.sha256,
+        "rowCount": data.row_count,
+        "observedAt": data.observed_at
+    });
     if let Some(rows) = data.rows {
         result["rows"] = Value::Array(rows);
     }
@@ -329,10 +334,9 @@ async fn capture(
     {
         return Err(INVALID);
     }
-    let registry: BTreeMap<String, Source> = serde_json::from_str(
-        &veriq_settings::read("VERIQ_ASSET_SOURCES").map_err(|_| SOURCE_ERROR)?,
-    )
-    .map_err(|_| SOURCE_ERROR)?;
+    let registry: BTreeMap<String, Source> =
+        serde_json::from_str(&std::env::var("VERIQ_ASSET_SOURCES").map_err(|_| SOURCE_ERROR)?)
+            .map_err(|_| SOURCE_ERROR)?;
     let source = registry
         .get(alias)
         .filter(|s| s.workspace == workspace)
@@ -385,9 +389,13 @@ pub(super) async fn inspect(workspace: i64, action: &str, input: Value) -> Resul
             .take(limit)
             .collect::<Vec<_>>()
     });
-    Ok(
-        json!({"kind":kind,"sha256":sha256,"row_count":row_count,"rows":page,"observed_at":veriq_clock::stamp(time::OffsetDateTime::now_utc())}),
-    )
+    Ok(json!({
+        "kind": kind,
+        "sha256": sha256,
+        "row_count": row_count,
+        "rows": page,
+        "observed_at": veriq_clock::stamp(time::OffsetDateTime::now_utc())
+    }))
 }
 
 pub(super) async fn external(workspace: i64, input: Value) -> Result<Value> {
@@ -409,9 +417,12 @@ pub(super) async fn external(workspace: i64, input: Value) -> Result<Value> {
         request.expected_sha256.as_deref(),
     )
     .await?;
-    Ok(
-        json!({"request":request,"kind":kind,"rows":rows,"observedAt":veriq_clock::stamp(time::OffsetDateTime::now_utc())}),
-    )
+    Ok(json!({
+        "request": request,
+        "kind": kind,
+        "rows": rows,
+        "observedAt": veriq_clock::stamp(time::OffsetDateTime::now_utc())
+    }))
 }
 
 impl Context<'_> {
@@ -449,8 +460,14 @@ impl Context<'_> {
             .bind(self.actor)
             .fetch_one(&mut *self.tx)
             .await?;
-        sqlx::query("DELETE FROM veriq_table_copies WHERE workspace_id=? AND created_by=? AND expires_at<=UTC_TIMESTAMP(6)")
-            .bind(self.workspace).bind(self.actor).execute(&mut *self.tx).await?;
+        sqlx::query(
+            "DELETE FROM veriq_table_copies WHERE workspace_id=? AND created_by=? AND \
+                expires_at<=UTC_TIMESTAMP(6)",
+        )
+        .bind(self.workspace)
+        .bind(self.actor)
+        .execute(&mut *self.tx)
+        .await?;
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM veriq_table_copies WHERE workspace_id=? AND created_by=?",
         )

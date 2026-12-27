@@ -45,7 +45,8 @@ struct History {
 use collection::{envelope, order, pagination, selection};
 fn summary(where_clause: &str) -> String {
     format!("SELECT r.id,r.public_id,r.created_at,r.digest,w.public_id AS workspace,
-        (SELECT state FROM veriq_run_archives z WHERE z.workspace_id=r.workspace_id AND z.run_id=r.id) AS archive_state,
+        (SELECT state FROM veriq_run_archives z WHERE z.workspace_id=r.workspace_id AND z.run_id=r.id) AS \
+            archive_state,
         'CONNECTED_LOCAL' AS source,{STATE} AS state,
         IF(MAX(j.debug)=1,'DEBUG',IF(MAX(d.id) IS NOT NULL,'HTTP_TRIGGER','MANUAL')) AS trigger_kind,
         COUNT(*) AS total,COUNT(IF(j.state IN ('CLOSED','SKIPPED'),1,NULL)) AS done,
@@ -53,7 +54,8 @@ fn summary(where_clause: &str) -> String {
         COUNT(IF(j.state='CLOSED' AND j.fence>1 AND a.outcome='PASSED',1,NULL)) AS retry_pass,
         COUNT(IF(j.state='CLOSED' AND a.outcome='ERROR',1,NULL)) AS errors,
         {OUTCOME} AS result {FINAL_ATTEMPTS}
-        JOIN veriq_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN veriq_workspaces w ON w.id=r.workspace_id
+        JOIN veriq_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN veriq_workspaces w ON \
+            w.id=r.workspace_id
         LEFT JOIN veriq_execution_delegations d ON d.workspace_id=r.workspace_id AND d.run_id=r.id
         WHERE r.workspace_id=? AND r.deleted=0 AND j.deleted=0 {where_clause}
         GROUP BY w.public_id,r.id,t.cancelled")
@@ -61,7 +63,10 @@ fn summary(where_clause: &str) -> String {
 fn project(row: &MySqlRow) -> Result<Value> {
     let state: &str = row.try_get("state")?;
     let mut v = json!({"id":row.try_get::<&str,_>("public_id")?,"workspaceId":row.try_get::<&str,_>("workspace")?,
-        "source":"CONNECTED_LOCAL","archiveState":row.try_get::<Option<String>,_>("archive_state")?,"state":state,"snapshotHash":hex::encode(row.try_get::<Vec<u8>,_>("digest")?),
+        "source": "CONNECTED_LOCAL",
+        "archiveState": row.try_get::<Option<String>,_>("archive_state")?,
+        "state": state,
+        "snapshotHash": hex::encode(row.try_get::<Vec<u8>,_>("digest")?),
         "createdAt":timestamp(row.try_get("created_at")?),"triggerKind":row.try_get::<&str,_>("trigger_kind")?});
     if state == "FINISHED" {
         v["outcome"] = json!(row.try_get::<&str, _>("result")?);
@@ -122,13 +127,17 @@ async fn history(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
     let to = f.to.map(veriq_clock::plain);
     let sql=format!("WITH snapshots AS ({}), classified AS (
         SELECT *,IF(state='FINISHED',result,'PENDING') AS outcome FROM snapshots),
-        matching AS (SELECT * FROM classified WHERE (? IS NULL OR COALESCE(archive_state='ARCHIVED',0)=?) AND (?='' OR FIND_IN_SET(state,?)) AND (?='' OR FIND_IN_SET(outcome,?))
-            AND (?='' OR FIND_IN_SET(source,?)) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',public_id,state,source,outcome,trigger_kind,
+        matching AS (SELECT * FROM classified WHERE (? IS NULL OR COALESCE(archive_state='ARCHIVED',0)=?) AND \
+            (?='' OR FIND_IN_SET(state,?)) AND (?='' OR FIND_IN_SET(outcome,?))
+            AND (?='' OR FIND_IN_SET(source,?)) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',public_id,state,source,\
+            outcome,trigger_kind,
                 CASE source WHEN 'CONNECTED_LOCAL' THEN 'Connected local 联网本地'
                             WHEN 'MANAGED_CLOUD' THEN 'Managed cloud 受管云端'
                             WHEN 'OFFLINE_IMPORT' THEN 'Offline import 离线导入' END)))>0),
-        selected AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {sort}) AS pos FROM matching ORDER BY {sort} LIMIT ? OFFSET ?)
-        SELECT totals.found,s.* FROM (SELECT COUNT(*) AS found FROM matching) totals LEFT JOIN selected s ON TRUE ORDER BY s.pos",summary(times));
+        selected AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {sort}) AS pos FROM matching ORDER BY {sort} LIMIT ? \
+            OFFSET ?)
+        SELECT totals.found,s.* FROM (SELECT COUNT(*) AS found FROM matching) totals LEFT JOIN selected s ON \
+            TRUE ORDER BY s.pos",summary(times));
     let rows = query(&sql)
         .bind(w)
         .bind(from)
@@ -229,12 +238,16 @@ impl Case {
 // Only public identifiers and ordinal dimensions from the frozen selection
 // are report metadata. Never copy row values, overrides or credential handles.
 async fn overview(db: &mut Db, w: i64, run: i64) -> Result<Vec<Case>> {
-    let rows=query(&format!("SELECT j.id,j.public_id,j.created_at,j.fence,j.matrix_index,COALESCE(p.public_id,tr.public_id) AS version,COALESCE(p.title,tr.title) AS title,
+    let rows=query(&format!("SELECT j.id,j.public_id,j.created_at,j.fence,j.matrix_index,COALESCE(p.public_id,\
+            tr.public_id) AS version,COALESCE(p.title,tr.title) AS title,
         {STATE} AS state,{OUTCOME} AS result,
         (SELECT x.outcome FROM veriq_attempts x WHERE x.job_id=j.id AND x.fence=1) AS first_result,
-        (SELECT GROUP_CONCAT(DISTINCT x.outcome ORDER BY x.outcome) FROM veriq_attempts x WHERE x.job_id=j.id AND x.outcome IN ('FAILED','ERROR','INCOMPLETE')) AS codes,
-        JSON_OBJECT('matrixIndex',j.matrix_index,'debug',j.debug,'suiteEntryIndex',IF(b.id IS NULL,NULL,CAST(j.payload->>'$.execution.suiteEntryIndex' AS SIGNED)),
-        'rowKey',IF(b.id IS NULL,NULL,j.payload->>'$.execution.dataRow.key'),'roleKey',IF(b.id IS NULL,NULL,j.payload->>'$.execution.roleKey'),
+        (SELECT GROUP_CONCAT(DISTINCT x.outcome ORDER BY x.outcome) FROM veriq_attempts x WHERE x.job_id=j.id \
+            AND x.outcome IN ('FAILED','ERROR','INCOMPLETE')) AS codes,
+        JSON_OBJECT('matrixIndex',j.matrix_index,'debug',j.debug,'suiteEntryIndex',IF(b.id IS NULL,NULL,\
+            CAST(j.payload->>'$.execution.suiteEntryIndex' AS SIGNED)),
+        'rowKey',IF(b.id IS NULL,NULL,j.payload->>'$.execution.dataRow.key'),'roleKey',IF(b.id IS NULL,NULL,\
+            j.payload->>'$.execution.roleKey'),
         'browser',IF(b.id IS NULL,NULL,j.payload->>'$.execution.browser')) AS provenance
         {FINAL_ATTEMPTS} LEFT JOIN veriq_publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id
         LEFT JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
@@ -277,16 +290,22 @@ async fn attempts(db: &mut Db, w: i64, ids: Vec<i64>) -> Result<BTreeMap<i64, Ve
     if ids.is_empty() {
         return Ok(history);
     }
-    let rows=query("SELECT a.public_id,a.job_id,a.fence,a.phase,a.outcome,a.capacity,a.evidence,a.created_at,a.closed_at,
+    let rows=query("SELECT a.public_id,a.job_id,a.fence,a.phase,a.outcome,a.capacity,a.evidence,a.created_at,\
+            a.closed_at,
         CAST(a.sequence_no+COALESCE((SELECT SUM(1+JSON_LENGTH(detail.assertions)) FROM veriq_execution_events result
             JOIN JSON_TABLE(result.payload,'$.result.steps[*]' COLUMNS(assertions JSON PATH '$.assertions')) detail
             WHERE result.attempt_id=a.id AND result.deleted=0 AND result.payload->>'$.type'='CASE_RESULT'),0)
             +COALESCE((SELECT SUM(1+JSON_LENGTH(detail.assertions)) FROM veriq_execution_events result
-            JOIN JSON_TABLE(result.payload,'$.result.locations.steps[*].children[*]' COLUMNS(assertions JSON PATH '$.assertions')) detail
-            WHERE result.attempt_id=a.id AND result.deleted=0 AND result.payload->>'$.type'='CASE_RESULT'),0) AS SIGNED) AS sequence_no,d.public_id AS device,
-        (SELECT MIN(e.created_at) FROM veriq_audit_events e WHERE e.workspace_id=a.workspace_id AND e.operation='activate' AND e.target=a.public_id) AS activated,
-        (SELECT JSON_OBJECT('business',e.payload->>'$.result.businessOutcome','cleanup',e.payload->>'$.result.cleanupStatus')
-            FROM veriq_execution_events e WHERE e.attempt_id=a.id AND e.payload->>'$.type'='CASE_RESULT' ORDER BY e.sequence_no DESC LIMIT 1) AS summary
+            JOIN JSON_TABLE(result.payload,'$.result.locations.steps[*].children[*]' COLUMNS(assertions JSON \
+            PATH '$.assertions')) detail
+            WHERE result.attempt_id=a.id AND result.deleted=0 AND result.payload->>'$.type'='CASE_RESULT'),0) \
+            AS SIGNED) AS sequence_no,d.public_id AS device,
+        (SELECT MIN(e.created_at) FROM veriq_audit_events e WHERE e.workspace_id=a.workspace_id AND \
+            e.operation='activate' AND e.target=a.public_id) AS activated,
+        (SELECT JSON_OBJECT('business',e.payload->>'$.result.businessOutcome','cleanup',\
+            e.payload->>'$.result.cleanupStatus')
+            FROM veriq_execution_events e WHERE e.attempt_id=a.id AND e.payload->>'$.type'='CASE_RESULT' ORDER \
+            BY e.sequence_no DESC LIMIT 1) AS summary
         FROM veriq_attempts a JOIN veriq_runtimes d ON d.workspace_id=a.workspace_id AND d.id=a.runtime_id
         JOIN JSON_TABLE(?,'$[*]' COLUMNS(job BIGINT PATH '$')) selected ON selected.job=a.job_id
         WHERE a.workspace_id=? AND a.deleted=0 ORDER BY a.job_id,a.fence LIMIT 4097")
@@ -301,7 +320,9 @@ async fn attempts(db: &mut Db, w: i64, ids: Vec<i64>) -> Result<BTreeMap<i64, Ve
         let evidence: &str = row.try_get("evidence")?;
         let proof = gate(outcome);
         let mut facts = json!({"business":summary["business"].as_str().or(outcome),"cleanup":summary["cleanup"],
-            "evidence":if evidence=="ACKNOWLEDGED"{"COMPLETE"}else{evidence},"capacity":row.try_get::<&str,_>("capacity")?});
+            "evidence": if evidence=="ACKNOWLEDGED"{"COMPLETE"}else{evidence},
+            "capacity": row.try_get::<&str,_>("capacity")?
+        });
         if let Some(c) = outcome.and_then(code) {
             facts["errorCode"] = json!(c)
         }
@@ -312,7 +333,14 @@ async fn attempts(db: &mut Db, w: i64, ids: Vec<i64>) -> Result<BTreeMap<i64, Ve
         } else {
             None
         };
-        history.entry(row.try_get("job_id")?).or_default().push(json!({"id":row.try_get::<&str,_>("public_id")?,"attemptNo":fence,"runtimeId":row.try_get::<&str,_>("device")?,
+        history
+            .entry(row
+            .try_get("job_id")?)
+            .or_default()
+            .push(json!({
+            "id": row.try_get::<&str,_>("public_id")?,
+            "attemptNo": fence,
+            "runtimeId": row.try_get::<&str,_>("device")?,
             "phase":phase,"outcome":outcome,"facts":facts,"createdAt":timestamp(row.try_get("created_at")?),
             "activatedAt":row.try_get::<Option<PlainDateTime>,_>("activated")?.map(timestamp),"finishedAt":finished,
             "lastSequence":row.try_get::<i64,_>("sequence_no")?,"provenance":{"fence":fence.to_string()},
@@ -376,7 +404,14 @@ async fn cases(db: &mut Db, w: i64, run: i64, raw: &str, full: bool) -> Result<V
     let mut items = Vec::with_capacity(selected.len());
     for case in selected {
         let history = attempts.remove(&case.id).unwrap_or_default();
-        let mut item = json!({"id":case.public,"caseVersionId":case.version,"state":case.state,"outcome":case.outcome,"provenance":case.provenance,"attempts":history});
+        let mut item = json!({
+            "id": case.public,
+            "caseVersionId": case.version,
+            "state": case.state,
+            "outcome": case.outcome,
+            "provenance": case.provenance,
+            "attempts": history
+        });
         if full || f.include_case_titles || f.include_diagnostics {
             item["title"] = json!(case.title);
         }
@@ -411,7 +446,12 @@ async fn diagnostics(db: &mut Db, w: i64, run: i64, raw: &str) -> Result<Value> 
     let mut recovered = vec![];
     for case in overview(db, w, run).await? {
         if case.recovered() && matches!(case.first.as_deref(), Some("FAILED" | "ERROR")) {
-            recovered.push(json!({"kind":"RETRY_RECOVERY","caseExecutionId":case.public,"firstOutcome":case.first,"attemptCount":case.count}));
+            recovered.push(json!({
+                "kind": "RETRY_RECOVERY",
+                "caseExecutionId": case.public,
+                "firstOutcome": case.first,
+                "attemptCount": case.count
+            }));
         }
         for code in case.codes {
             *failures.entry(code).or_default() += 1;
@@ -526,13 +566,16 @@ pub(super) async fn stream(r: &Request<'_>, wid: &str, rid: &str) -> Result<Resp
             // before backpressure, sleep or a potentially remote OAuth recheck.
             tokio::select! { _=app.shutdown.wait()=>break, _=tokio::time::sleep(std::time::Duration::from_secs(2))=>{} }
             let mut req=Request{employee:None,app:&app,headers:&headers,rid:"report",method:"POST",query:"",body:b"{}"};
-            let result:Result<_>=async{
+            // SSE bodies run after dispatch. Bind each authorization to the latest database generation.
+            let Ok(ctx)=app.settings_context().await else{break};
+            let result:Result<_>=ctx.run(async{
                 req.verify_employee().await?;
                 req.check_operation(&["workspaces",&wid,"runs",&rid,"events","stream"])?;
                 let (uid,next)=snapshot(&req,&wid,&rid,small).await?;
                 checked(uid==owner,FORBIDDEN)?;
                 Ok(next)
-            }.await;
+            }).await;
+            drop(ctx);
             match result{
                 Ok(next)=>current=next,
                 Err(Fault(status,_))=>{

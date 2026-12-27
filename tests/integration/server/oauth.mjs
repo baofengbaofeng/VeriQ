@@ -7,6 +7,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { publishSetting } from "./runtime-settings.mjs";
+
 const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const curve = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const keys = [pair, curve].map(({ publicKey }, i) => ({
@@ -100,7 +102,7 @@ const child = spawn(process.argv[3], ["--listen", "127.0.0.1:" + port], {
     env: {
         ...process.env,
         VERIQ_ORIGIN: origin,
-        VERIQ_EMPLOYEE_OAUTH: JSON.stringify(config),
+        VERIQ_OAUTH: JSON.stringify({ ...config, clientId: "ignored" }),
         VERIQ_INTROSPECTION_SECRET: password,
     },
     stdio: ["ignore", "ignore", "pipe"],
@@ -118,6 +120,7 @@ const api = async (path, token, status = 200, body, method = "POST") => {
     assert.equal(r.status, status, path + " status " + r.status);
     return r.json();
 };
+let disable;
 try {
     for (let n = 0; n < 100; n++) {
         if (child.exitCode !== null) throw Error("test API terminated");
@@ -130,6 +133,8 @@ try {
             break;
         await sleep(100);
     }
+    assert.equal((await fetch(origin + "/api/v1/auth/oauth/config")).status, 404);
+    disable = await publishSetting(origin, "OAUTH", { ...config, introspectionSecret: password });
     const { issuer: iss, scope, audience, clientId } = config;
     assert.deepEqual(await api("auth/oauth/config"), { issuer: iss, scope, audience, clientId });
     const good = issue();
@@ -217,13 +222,27 @@ try {
         email: "admin@example.test",
         password: process.env.VERIQ_ADMIN_PASSWORD,
     });
+    const observed = await api("admin/audit?source=desktop&q=recordingOpen&actorId=" + me.accountId, local.token);
+    assert.ok(
+        observed.items.some(
+            (row) =>
+                row.source === "desktop" &&
+                row.workspaceId === null &&
+                row.action === "desktop.200.recordingOpen" &&
+                Date.parse(row.createdAt) === Date.parse(event.occurredAt),
+        ),
+    );
     const unseen = issue({ grant_id: randomUUID() });
     await api("account/sessions/revoke", local.token, 200, {});
     await api("me", unseen, 401);
     assert.ok(!output.includes(good) && !output.includes(password));
     console.log("Employee OAuth signatures, live revocation, stream closure and grant family logout passed");
 } finally {
-    child.kill("SIGTERM");
-    await exited;
-    issuer.close();
+    try {
+        await disable?.();
+    } finally {
+        child.kill("SIGTERM");
+        await exited;
+        issuer.close();
+    }
 }

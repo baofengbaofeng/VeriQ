@@ -30,12 +30,15 @@ INSERT INTO veriq_device_permissions(workspace_id,runtime_id,owner_id,member_ids
 INSERT INTO veriq_compilations(workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
     VALUES(@w,UUID(),'test','',JSON_ARRAY(),30000,'PUBLISHED','fixture',@owner);
 INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,
-    timeout_ms,engine) VALUES(@w,UUID(),LAST_INSERT_ID(),1,'test','',@sha,JSON_ARRAY(),JSON_ARRAY(),30000,'fixture');
+    timeout_ms,engine) VALUES(@w,UUID(),LAST_INSERT_ID(),1,'test','',@sha,JSON_ARRAY(),JSON_ARRAY(),30000,\
+        'fixture');
 SET @pub=LAST_INSERT_ID(),@package=UUID();
-INSERT INTO veriq_offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,proof,outcome,digest)
+INSERT INTO veriq_offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,proof,\
+        outcome,digest)
     VALUES(@w,@receipt,@d,@package,UUID(),JSON_OBJECT(),JSON_OBJECT(),'PASSED',@sha);
 SET @report=LAST_INSERT_ID();
-INSERT INTO veriq_offline_packages(workspace_id,public_id,runtime_id,publication_id,request_key,request_hash,payload_hash,
+INSERT INTO veriq_offline_packages(workspace_id,public_id,runtime_id,publication_id,request_key,request_hash,\
+        payload_hash,
     script_hash,envelope,expires_at,report_id,created_by,updated_by)
     VALUES(@w,@package,@d,@pub,UUID(),@sha,@sha,@sha,JSON_OBJECT(),UTC_TIMESTAMP(6),@report,@owner,@owner);
 INSERT INTO veriq_offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,chunks,created_by,updated_by)
@@ -78,7 +81,6 @@ async fn offline_upload_quarantine_resume_generation_and_cleanup() {
         inbox_signals: Default::default(),
         exporter: None,
         settings: Default::default(),
-        oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(root.clone()),
         origin: String::new(),

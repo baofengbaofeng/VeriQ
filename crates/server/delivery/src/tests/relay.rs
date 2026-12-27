@@ -20,17 +20,21 @@ fn target(port: u16, transport: serde_json::Value) -> Target {
     .unwrap()
 }
 
-fn auth() -> serde_json::Value {
-    json!({"username":"fixture","passwordEnv":"VERIQ_SMTP_PASSWORD_TEST"})
+fn auth(password: &str) -> serde_json::Value {
+    json!({"username":"fixture","password":password})
 }
 
 #[test]
 fn reject_cleartext_and_unrelated_secret_references() {
+    for name in ["VERIQ_SMTP_PASSWORD_TEST", "VERIQ_DATABASE_URL"] {
+        let retired = json!({"security":"starttls","auth":{"username":"user","passwordEnv":name}});
+        assert!(serde_json::from_value::<smtp::Transport>(retired).is_err());
+    }
     for transport in [
-        json!({"security":"none","auth":auth()}),
+        json!({"security":"none","auth":auth("example")}),
         json!({"security":"none","caPem":"invalid"}),
-        json!({"security":"starttls","auth":{"username":"user","passwordEnv":"VERIQ_DATABASE_URL"}}),
-        json!({"security":"tls","auth":{"username":"x\n","passwordEnv":"VERIQ_SMTP_PASSWORD_TEST"}}),
+        json!({"security":"starttls","auth":auth(" ")}),
+        json!({"security":"tls","auth":{"username":"x\n","password":"example"}}),
         json!({"security":"tls","caPem":"invalid"}),
     ] {
         assert!(target(25, transport).route().is_err());
@@ -40,7 +44,7 @@ fn reject_cleartext_and_unrelated_secret_references() {
             .is_err()
     );
     assert!(
-        target(587, json!({"security":"starttls","auth":auth()}))
+        target(587, json!({"security":"starttls","auth":auth("example")}))
             .route()
             .is_ok()
     );
@@ -59,7 +63,8 @@ fn openssl(dir: &Path, args: &str) {
 fn certificates(dir: &Path) -> (TlsAcceptor, String) {
     openssl(
         dir,
-        "req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=TestCA -addext basicConstraints=critical,CA:TRUE -keyout ca.key -out ca.pem",
+        "req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=TestCA -addext \
+                basicConstraints=critical,CA:TRUE -keyout ca.key -out ca.pem",
     );
     openssl(
         dir,
@@ -99,24 +104,7 @@ async fn line<T: tokio::io::AsyncRead + Unpin>(reader: &mut BufReader<T>) -> Str
 
 #[tokio::test]
 async fn encrypted_relay() {
-    // Isolate the fixture's credential environment from other tests and from real configuration.
-    if env::var_os("VERIQ_RELAY_CHILD").is_none() {
-        let output = Command::new(env::current_exe().unwrap())
-            .env_clear()
-            .env("PATH", env::var_os("PATH").unwrap())
-            .env("VERIQ_RELAY_CHILD", "1")
-            .env("VERIQ_SMTP_PASSWORD_TEST", Uuid::new_v4().to_string())
-            .args(["--exact", "tests::relay::encrypted_relay", "--nocapture"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
-        return;
-    }
+    let password = Uuid::new_v4().to_string();
     let temp = tempfile::tempdir().unwrap();
     let (acceptor, ca) = certificates(temp.path());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -131,7 +119,7 @@ async fn encrypted_relay() {
         ("tls", "accepted", Outcome::Sent),
         ("tls", "lost-ack", Outcome::Unknown),
     ] {
-        let mut options = json!({"security":security,"auth":auth()});
+        let mut options = json!({"security":security,"auth":auth(&password)});
         if scenario != "untrusted" {
             options["caPem"] = json!(ca);
         }
@@ -188,10 +176,7 @@ async fn encrypted_relay() {
                 .write_all(b"250-relay\r\n250 Auth Plain\r\n")
                 .await
                 .unwrap();
-            let expected = STANDARD.encode(format!(
-                "\0fixture\0{}",
-                env::var("VERIQ_SMTP_PASSWORD_TEST").unwrap()
-            ));
+            let expected = STANDARD.encode(format!("\0fixture\0{}", password));
             assert!(line(&mut reader).await == format!("AUTH PLAIN {expected}\r\n"));
             if matches!(scenario, "temporary" | "denied") {
                 let response = if scenario == "denied" {

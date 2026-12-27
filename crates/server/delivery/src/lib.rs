@@ -290,18 +290,27 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
         .bind(veriq_clock::plain(route.since)).fetch_optional(pool).await? else {return Ok(None)};
     let mut tx = pool.begin().await?;
     let Some(event)=query("SELECT e.id,e.workspace_id,e.operation,e.public_id FROM veriq_outbox o
-        JOIN veriq_workspaces w ON w.id=o.workspace_id JOIN veriq_audit_events e ON e.workspace_id=w.id AND e.id=o.event_id
+        JOIN veriq_workspaces w ON w.id=o.workspace_id JOIN veriq_audit_events e ON e.workspace_id=w.id AND \
+            e.id=o.event_id
         WHERE o.id=? AND w.public_id=? AND w.deleted=0 AND e.deleted=0 AND o.deleted=0 AND o.topic='workspace'
         AND o.state='SENT' AND o.created_at>=? FOR UPDATE SKIP LOCKED")
         .bind(candidate.get::<i64,_>("id")).bind(route.workspace.to_string()).bind(veriq_clock::plain(route.since))
         .fetch_optional(&mut *tx).await? else{return Ok(None)};
     let key: i64 = event.get("id");
     let workspace: i64 = event.get("workspace_id");
-    let prior=query("SELECT id,attempts FROM veriq_deliveries WHERE event_id=? AND channel=? AND recipient_hash=? FOR UPDATE")
-        .bind(key).bind(route.channel).bind(&route.fingerprint).fetch_optional(&mut *tx).await?;
+    let prior = query(
+        "SELECT id,attempts FROM veriq_deliveries WHERE event_id=? AND channel=? AND \
+            recipient_hash=? FOR UPDATE",
+    )
+    .bind(key)
+    .bind(route.channel)
+    .bind(&route.fingerprint)
+    .fetch_optional(&mut *tx)
+    .await?;
     let (id, attempt) = if let Some(row) = prior {
         let id: i64 = row.get("id");
-        let count=query("UPDATE veriq_deliveries SET attempts=attempts+1,state='SENDING',next_at=UTC_TIMESTAMP(6)+INTERVAL 45 SECOND
+        let count=query("UPDATE veriq_deliveries SET attempts=attempts+1,state='SENDING',\
+                next_at=UTC_TIMESTAMP(6)+INTERVAL 45 SECOND
             WHERE id=? AND deleted=0 AND state='RETRY' AND attempts<5 AND next_at<=UTC_TIMESTAMP(6)")
             .bind(id).execute(&mut *tx).await?.rows_affected();
         if count != 1 {
@@ -311,7 +320,14 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
     } else {
         let id=query("INSERT INTO veriq_deliveries(workspace_id,event_id,channel,recipient_hash,state,attempts,next_at)
             VALUES(?,?,?,?,'SENDING',1,UTC_TIMESTAMP(6)+INTERVAL 45 SECOND)")
-            .bind(workspace).bind(key).bind(route.channel).bind(&route.fingerprint).execute(&mut *tx).await?.last_insert_id();
+            .bind(workspace)
+            .bind(key)
+            .bind(route
+                .channel)
+            .bind(&route
+                .fingerprint)
+            .execute(&mut *tx).await?
+            .last_insert_id();
         (id as i64, 1)
     };
     let event_id = Uuid::parse_str(event.get::<&str, _>("public_id"))?.to_string();
@@ -362,7 +378,7 @@ async fn finish(pool: &MySqlPool, n: &Notice, outcome: Outcome) -> Result<()> {
 /// Drain at most one committed event/recipient pair or mark a lost attempt uncertain.
 /// No network operation runs inside a database transaction.
 pub async fn deliver(pool: &MySqlPool) -> Result<bool> {
-    let raw = veriq_settings::read("VERIQ_DELIVERY_TARGETS").unwrap_or_else(|_| "[]".to_owned());
+    let raw = std::env::var("VERIQ_DELIVERY_TARGETS").unwrap_or_else(|_| "[]".to_owned());
     let targets: Vec<Target> =
         serde_json::from_str(&raw).map_err(|_| anyhow!("Invalid notification configuration"))?;
     process(pool, &targets).await
@@ -405,7 +421,7 @@ pub struct IdentityRelay {
 }
 impl IdentityRelay {
     pub fn configured() -> Result<Option<Self>> {
-        let Ok(raw) = veriq_settings::read("VERIQ_SMTP") else {
+        let Some(raw) = veriq_settings::profile("SMTP") else {
             return Ok(None);
         };
         Self::from_settings(&raw)
@@ -478,7 +494,15 @@ impl IdentityRelay {
         .await;
         let proc_time = started.elapsed().as_secs_f64();
         if outcome != Outcome::Sent {
-            tracing::error!(target:"veriq",tag="_com_smtp_failure",event="identity.delivery_failed",uri,proc_time,errno=outcome.name(),errmsg="Identity delivery was not acknowledged");
+            tracing::error!(
+                target: "veriq",
+                tag="_com_smtp_failure",
+                event="identity.delivery_failed",
+                uri,
+                proc_time,
+                errno=outcome.name(),
+                errmsg="Identity delivery was not acknowledged"
+            );
             return Err(anyhow!("Identity delivery was not acknowledged"));
         }
         tracing::info!(target:"veriq",tag="_com_smtp_success",event="identity.sent",uri,proc_time);

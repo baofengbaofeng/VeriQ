@@ -37,7 +37,8 @@ function emit(s) {
         // Omission means standalone scripts only. Reject explicit null.
         if (optional)
             fields.push(
-                '#[serde(default,skip_serializing_if="Option::is_none",deserialize_with="super::required_when_present")]',
+                '#[serde(default,skip_serializing_if="Option::is_none",' +
+                    'deserialize_with="super::required_when_present")]',
             );
         fields.push(
             "pub " +
@@ -153,10 +154,13 @@ paths[api + "me"].get.parameters.push({
 }
 {
     const route = ws + "attachment-uploads/{uploadId}";
-    const schema = (type) => ({ $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/" + type });
+    const schema = (type) => ({
+        $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/" + type,
+    });
     path("put", route, "session", schema("AttachmentChunk"));
     paths[route].put.description =
-        "Upload original bytes in order, up to 512 KiB per chunk. Retry the same offset with identical bytes. References expire 30 minutes after the first chunk.";
+        "Upload original bytes in order, up to 512 KiB per chunk. Retry the same offset with " +
+        "identical bytes. References expire 30 minutes after the first chunk.";
     paths[route].put.responses[200].content = { "application/json": { schema: schema("AttachmentChunkReceipt") } };
 }
 const report = paths[api + "reports/{id}"].get;
@@ -165,7 +169,8 @@ report.parameters.push(
     { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 100 } },
 );
 report.description =
-    "Read events after a committed sequence. Continue with nextCursor while hasMore is true. Large events may shorten a page.";
+    "Read events after a committed sequence. Continue with nextCursor while hasMore is true. Large " +
+    "events may shorten a page.";
 report.responses["200"].content = {
     "application/json": {
         schema: {
@@ -198,7 +203,8 @@ report.responses["200"].content = {
                                 type: ["string", "null"],
                                 pattern: "^[a-f0-9]{64}$",
                                 description:
-                                    "SHA-256 over each raw page prefixed by its 8-byte big-endian length. Null if completion is unconfirmed.",
+                                    "SHA-256 over each raw page prefixed by its 8-byte big-endian " +
+                                    "length. Null if completion is unconfirmed.",
                             },
                             rowCount: { type: ["integer", "null"], minimum: 0 },
                             pageCount: { type: ["integer", "null"], minimum: 1 },
@@ -230,7 +236,9 @@ report.responses["200"].content = {
 };
 path("get", "/metrics", "bearer");
 paths["/metrics"].get.description =
-    "Installation administrators only. Process-local MySQL pool limits, size and idle connections for API, runtime, transfers and AI, source reads, server lock counters and queue gauges. Deadlock counts are omitted when unavailable.";
+    "Installation administrators only. Process-local MySQL pool limits, size and idle connections " +
+    "for API, runtime, transfers and AI, source reads, server lock counters and queue gauges. " +
+    "Deadlock counts are omitted when unavailable.";
 paths["/metrics"].get.responses["200"].content = { "text/plain": { schema: { type: "string" } } };
 path("patch", api + "account/profile", "session", {
     type: "object",
@@ -305,6 +313,12 @@ for (const [name, properties] of Object.entries({
         additionalProperties: false,
         properties,
     });
+const platform = JSON.parse(readFileSync("packages/contracts/openapi/platform.yaml", "utf8"));
+function auditSources(path) {
+    return platform.paths[path].get.parameters.find((parameter) => parameter.name === "source").schema.enum;
+}
+const workspaceAuditSources = auditSources("/api/v1/workspaces/{workspaceId}/audit");
+const systemAuditSources = auditSources("/api/v1/admin/audit");
 for (const base of [api + "admin/audit", ws + "audit"]) {
     for (const options of [false, true]) {
         const endpoint = base + (options ? "/options" : "");
@@ -341,9 +355,9 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
             sort: { type: "string", enum: ["", "createdAt:asc", "createdAt:desc"] },
             source: {
                 type: "string",
-                enum: ["domain", "anonymous", "cookie", "oauth", "device", "service", "mcp", "desktop", "cli", "ui"],
+                enum: base.startsWith(ws) ? workspaceAuditSources : systemAuditSources,
             },
-            outcome: { type: "string", enum: ["success", "failure", "denied", "aborted"] },
+            outcome: { type: "string", enum: ["success", "failure", "denied", "aborted", "pending", "unknown"] },
             period: { type: "string", enum: ["ALL", "24H", "7D", "30D", "12M"] },
             from: { type: "string", format: "date" },
             to: { type: "string", format: "date" },
@@ -352,6 +366,8 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         };
         for (const name of ["actorId", "source", "outcome"])
             auditParams[name + "s"] = { type: "array", items: auditParams[name], minItems: 1, maxItems: 100 };
+        auditParams.sources.maxItems = auditParams.source.enum.length;
+        auditParams.sources.uniqueItems = true;
         for (const name of names)
             paths[endpoint].get.parameters.push({
                 name,
@@ -466,7 +482,12 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         group,
         requestId: id,
         expectedRevision: counter,
-        reason: { type: "string", minLength: 1, maxLength: 320, pattern: "^(?=.*\\S)[^\\p{Cc}]+$" },
+        reason: {
+            type: "string",
+            minLength: 1,
+            maxLength: 320,
+            pattern: "^(?=[\\s\\S]*\\S)(?:[^\\p{Cc}]|\\r?\\n)+$",
+        },
     };
     const schema = (properties) => ({
         type: "object",
@@ -499,7 +520,6 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         schema({ ...inspect, action: inspectAction }),
         schema({ ...inspect, action: inspectAction, reference: id }),
         schema({ ...inspect, action: { type: "string", enum: ["probe"] }, entry: { type: "integer", const: 0 } }),
-        action(["migrate"], { group: restricted, label }),
     );
     for (const [key, profile] of Object.entries(profiles)) {
         const data = { group: { type: "string", const: key }, profile: { ...profile, writeOnly: true } };
@@ -512,15 +532,19 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
     entry.get.security = [{ cookie: [] }];
     entry.post.security = [{ cookie: [], csrf: [] }];
     entry.get.description =
-        "Installation administrators. Current values never include configuration payloads or credentials.";
+        "Installation administrators. Settings are stored in the database. Current values are " +
+        "unconfigured, disabled or a protected profile reference. No profile payloads or secrets are returned.";
     entry.post.description =
-        "First-party administrators only. Draft a shared SMTP relay or employee OAuth profile. Configure creates a sealed profile and draft atomically. Migrate uses deployment settings. Inspect returns redacted fields. Validate writes nothing. Probe checks TCP only on the active target. Submit before approval. Publishing checks generation, grants, expiry and approval. Rollback creates a new draft. Revoke immediately disables a restricted group.";
+        "First-party administrators only. Draft a shared SMTP relay or employee OAuth profile. " +
+        "Configure creates a sealed profile and draft atomically. " +
+        "Inspect returns redacted fields. Validate writes nothing. Probe checks TCP only on the " +
+        "active target. Submit before approval. Publishing checks generation, grants, expiry and " +
+        "approval. Rollback creates a new draft. Revoke immediately disables a restricted group.";
     for (const [name, schema] of Object.entries({
         view: { type: "string", enum: ["groups", "proposals", "history", "consumers", "profiles"] },
         group,
         q: { type: "string", maxLength: 512 },
         risk: { type: "string", enum: ["restricted"] },
-        source: { type: "string", enum: ["database", "deployment"] },
         sort: { type: "string", enum: ["createdAt:asc", "createdAt:desc"] },
         page: { type: "integer", minimum: 1, maximum: 1000000, default: 1 },
         size: { type: "integer", minimum: 1, maximum: 100, default: 25 },
@@ -558,7 +582,6 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
             id,
             actor: str,
             risk: str,
-            source: str,
             revision: counter,
             value: str,
             candidate: str,
@@ -626,7 +649,14 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         properties,
         required: Object.keys(properties),
     });
-    const person = object({ id: identifier, email, displayName, systemAdmin: bool, disabled: bool, createdAt: date });
+    const person = object({
+        id: identifier,
+        email,
+        displayName,
+        systemAdmin: bool,
+        disabled: bool,
+        createdAt: date,
+    });
     const setup = api + "setup";
     const installationSecret = { type: "string", pattern: "^[!-~]{32,256}$", writeOnly: true };
     path("post", setup, "public", object({ installationSecret, email, password, displayName }), "201");
@@ -634,7 +664,8 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
     paths[setup].get.description =
         "When uninitialized, issue a short-lived SameSite=Strict veriq_csrf cookie for the installation form.";
     paths[setup].post.description =
-        "Requires the configured Origin, matching cookie and header, and the operator secret. The initial administrator can be created once across all API nodes and the maintenance CLI.";
+        "Requires the configured Origin, matching cookie and header, and the operator secret. The " +
+        "initial administrator can be created once across all API nodes and the maintenance CLI.";
     paths[setup].post.parameters.push({
         in: "header",
         name: "Origin",
@@ -660,6 +691,18 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
             }),
         },
     });
+    // The legacy directory response remains closed. Only an explicit export
+    // carries the scope, and only its first page carries the ordered manifest.
+    const pageHash = { type: "string", pattern: "^[0-9a-f]{64}$" };
+    page.properties.exportScope = {
+        ...pageHash,
+        description: "Required on each export page. Binds the current administrator, filters, order and batch size.",
+    };
+    page.properties.exportPageDigests = {
+        type: "array",
+        description: "Page one only. Ordered SHA-256 digests of compact UTF-8 JSON items arrays in response key order.",
+        items: pageHash,
+    };
     const services = ws + "service-accounts";
     const tokens = services + "/{id}/tokens";
     const disabled = services + "/{id}/disable";
@@ -676,7 +719,10 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
             page: { type: "integer", minimum: 1, maximum: 10000000, default: 1 },
             size: { type: "integer", minimum: 1, maximum: 100, default: 25 },
             q: { type: "string", maxLength: 512 },
-            sort: { type: "string", pattern: "^(createdAt|disabled):(asc|desc)(,(createdAt|disabled):(asc|desc))?$" },
+            sort: {
+                type: "string",
+                pattern: "^(createdAt|disabled):(asc|desc)(,(createdAt|disabled):(asc|desc))?$",
+            },
         }).map(([name, schema]) => ({ in: "query", name, schema })),
     );
     paths[services].get.responses["200"].content = {
@@ -751,7 +797,9 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         "post",
         tokens,
         "session",
-        { oneOf: [object({ purpose: enrollmentPurpose }), object({ purpose: executionPurpose, operations, planIds })] },
+        {
+            oneOf: [object({ purpose: enrollmentPurpose }), object({ purpose: executionPurpose, operations, planIds })],
+        },
         "201",
     );
     const issuedSecret = { type: "string", pattern: "^[a-f0-9]{64}$", readOnly: true };
@@ -771,7 +819,10 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         },
     };
     paths[tokens].post.description =
-        "Requires manage_workspace. Single-use enrollment expires in ten minutes. Execution requires execute, expires in 24 hours and permits selected operations and plans for runs owned by this service. Each secret is displayed once. Revocation or loss of issuer authority invalidates the grant.";
+        "Requires manage_workspace. Single-use enrollment expires in ten minutes. Execution requires " +
+        "execute, expires in 24 hours and permits selected operations and plans for runs owned by " +
+        "this service. Each secret is displayed once. Revocation or loss of issuer authority " +
+        "invalidates the grant.";
     path("post", revoke, "session", object({}));
     path(
         "post",
@@ -795,9 +846,13 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         description: "Start with quota four for a server node. No trust or credential delivery is implied.",
     };
     paths[exchange].post.description =
-        "One device per token. The engine version must match the installation release or the pinned engine ID for a supported OS and architecture. The device credential expires in 90 days or upon revocation.";
+        "One device per token. The engine version must match the installation release or the pinned " +
+        "engine ID for a supported OS and architecture. The device credential expires in 90 days or " +
+        "upon revocation.";
     paths[exchange].post.responses["201"].content = {
-        "application/json": { schema: object({ runnerId: identifier, deviceToken: issuedSecret, expiresAt: date }) },
+        "application/json": {
+            schema: object({ runnerId: identifier, deviceToken: issuedSecret, expiresAt: date }),
+        },
     };
     const login = rt + "enrollments";
     const userCode = { type: "string", pattern: "^[A-Z2-7]{12}$" };
@@ -912,7 +967,8 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         };
     }
     paths[policy].put.description =
-        "Only an active owner may replace the full policy at the observed version. Changed grants advance membership revisions. Stale revisions return POLICY_VERSION_CONFLICT.";
+        "Only an active owner may replace the full policy at the observed version. Changed grants " +
+        "advance membership revisions. Stale revisions return POLICY_VERSION_CONFLICT.";
     const members = ws + "members";
     const memberPath = members + "/{id}";
     const expectedRevision = { type: "integer", minimum: 1 };
@@ -943,6 +999,7 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         size: { type: "integer", minimum: 1, maximum: 100 },
         q: { type: "string", maxLength: 512 },
         userId: identifier,
+        userIds: choiceIds(100),
         active: bool,
         userDisabled: bool,
         sort: {
@@ -951,6 +1008,10 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         },
     }))
         paths[members].get.parameters.push({ name, in: "query", schema });
+    paths[members].get.description =
+        "With userIds, return active, enabled workspace members in the requested UUID order before paging. " +
+        "Use 1 to 100 distinct canonical IDs. Omit q, userId and sort. Only active=true and userDisabled=false " +
+        "are compatible. The first page defaults to 25 rows. An out-of-range page retains the filtered count.";
     path("put", memberPath, "session", object({ role, status, expectedRevision }));
     path("delete", memberPath, "session", object({ expectedRevision }));
     for (const [method, output] of [
@@ -988,7 +1049,9 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
     const token = { type: "string", pattern: "^vq_link_[0-9a-f]{64}$", writeOnly: true };
     path("post", accept, "public", { oneOf: [object({ token }), object({ token, password, displayName })] });
     paths[accept].post.description =
-        "Token alone requires the invited employee's live session with normal CSRF checks. Anonymous requests must supply both a display name and a new password and cannot modify an existing account.";
+        "Token alone requires the invited employee's live session with normal CSRF checks. Anonymous " +
+        "requests must supply both a display name and a new password and cannot modify an existing " +
+        "account.";
     paths[accept].post.responses["200"].content = { "application/json": { schema: person } };
     paths[invitations].get.responses["200"].content = {
         "application/json": {
@@ -1054,9 +1117,25 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         items: { type: "string", enum: values },
     });
     const groups = multi(["administrator", "standard"]);
+    const listUsers = paths[directory].get;
+    listUsers.description =
+        "Filter before paging. Default to newest creation time with a stable tie-breaker. " +
+        "An out-of-range page returns no items and the actual total.";
+    listUsers.responses[422] = { ...listUsers.responses.default, description: "Invalid directory query." };
+    listUsers.responses[503] = {
+        ...listUsers.responses.default,
+        description: "Service unavailable or export scan capacity exhausted.",
+    };
+    paths[directory].get.parameters.push({
+        name: "export",
+        in: "query",
+        required: false,
+        description: "Use size=100 for export. A workspace filter also requires its download permission.",
+        schema: { type: "boolean", default: false },
+    });
     for (const [name, schema] of Object.entries({
-        page: { type: "integer", minimum: 1, maximum: 10000000 },
-        size: { type: "integer", minimum: 1, maximum: 100 },
+        page: { type: "integer", minimum: 1, maximum: 10000000, default: 1 },
+        size: { type: "integer", minimum: 1, maximum: 100, default: 25 },
         q: { type: "string", maxLength: 512 },
         disabled: bool,
         systemAdmin: bool,
@@ -1068,7 +1147,8 @@ for (const base of [api + "admin/audit", ws + "audit"]) {
         sort: {
             type: "string",
             pattern:
-                "^(?:(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc)(?:,(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc))*)?$",
+                "^(?:(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc)(?:," +
+                "(?:createdAt|disabled|systemAdmin|role|membership):(?:asc|desc))*)?$",
         },
     })) {
         paths[directory].get.parameters.push({
@@ -1187,7 +1267,8 @@ paths[sessions].get.parameters.push(
         schema: {
             type: "string",
             pattern:
-                "^(?:(?:lastActiveAt|createdAt|expiresAt):(?:asc|desc)(?:,(?:lastActiveAt|createdAt|expiresAt):(?:asc|desc))*)?$",
+                "^(?:(?:lastActiveAt|createdAt|expiresAt):(?:asc|desc)(?:," +
+                "(?:lastActiveAt|createdAt|expiresAt):(?:asc|desc))*)?$",
         },
     },
 );
@@ -1281,7 +1362,11 @@ function attachmentInput(object, fields) {
             }),
             object({
                 ...fields,
-                uploadId: { type: "string", format: "uuid", not: { const: "00000000-0000-0000-0000-000000000000" } },
+                uploadId: {
+                    type: "string",
+                    format: "uuid",
+                    not: { const: "00000000-0000-0000-0000-000000000000" },
+                },
                 sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
             }),
         ],
@@ -1364,15 +1449,22 @@ function attachmentInput(object, fields) {
         ...directory,
         sort: { type: "string", pattern: "^(createdAt|version):(asc|desc)(,(createdAt|version):(asc|desc))?$" },
     });
-    get(versions, { ...directory, resourceId: uuid, kind: { const: "CASE" }, excludeArchived: { type: "boolean" } });
+    get(versions, {
+        ...directory,
+        resourceId: uuid,
+        kind: { const: "CASE" },
+        excludeArchived: { type: "boolean" },
+    });
     get(versions + "/{id}");
     paths[detail + "/original"].get.responses[200].content = {
         "application/octet-stream": { schema: { type: "string", format: "binary" } },
     };
     paths[docs].post.description =
-        "One immutable revision per import request and submitting account. Parse synchronously with bounded workers. Replays return the same document, conflicting reuse is rejected.";
+        "One immutable revision per import request and submitting account. Parse synchronously with " +
+        "bounded workers. Replays return the same document, conflicting reuse is rejected.";
     paths[detail].patch.description =
-        "Save a display correction using editRevision as expectedRevision. Original bytes, hashes and cited positions remain unchanged.";
+        "Save a display correction using editRevision as expectedRevision. Original bytes, hashes " +
+        "and cited positions remain unchanged.";
 }
 {
     const route = ws + "resources",
@@ -1386,7 +1478,9 @@ function attachmentInput(object, fields) {
     };
     const status = { type: "string", enum: ["DRAFT", "PUBLISHED", "ARCHIVED"] };
     const revision = { type: "integer", minimum: 1 };
-    const content = { $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/ResourceDocumentV1" };
+    const content = {
+        $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/ResourceDocumentV1",
+    };
     const object = (properties, required = Object.keys(properties)) => ({
         type: "object",
         additionalProperties: false,
@@ -1406,18 +1500,20 @@ function attachmentInput(object, fields) {
         sort: {
             type: "string",
             pattern:
-                "^(updatedAt|createdAt|version|status):(asc|desc)(,(updatedAt|createdAt|version|status):(asc|desc)){0,3}$",
+                "^(updatedAt|createdAt|version|status):(asc|desc)(," +
+                "(updatedAt|createdAt|version|status):(asc|desc)){0,3}$",
         },
     }))
         paths[route].get.parameters.push({ name: field, in: "query", required: false, schema });
     // Both API descriptions share the same comma-separated, unique resource filters.
-    const platform = JSON.parse(readFileSync("packages/contracts/openapi/platform.yaml", "utf8"));
     const directory = platform.paths["/api/v1/workspaces/{workspaceId}/resources"].get;
     paths[route].get.parameters.push(
         ...directory.parameters.filter(({ name }) => ["datasetFormats", "assertionTypes", "severities"].includes(name)),
     );
     paths[route].get.description =
-        "With kind DATASET, match any selected draft format. With kind ASSERTION, match any selected type and any selected severity in the same draft before paging. Omit empty filters. Invalid filters return 422.";
+        "With kind DATASET, match any selected draft format. With kind ASSERTION, match any selected " +
+        "type and any selected severity in the same draft before paging. Omit empty filters. Invalid " +
+        "filters return 422.";
     path("get", item);
     path("get", draft);
     path(
@@ -1435,9 +1531,11 @@ function attachmentInput(object, fields) {
     path("patch", item, "session", object({ name, archived: { type: "boolean" } }, ["name"]));
     path("put", draft, "session", object({ revision, content }));
     paths[draft].put.description =
-        "Append a validated revision under an exclusive resource lock. Reject stale revisions, archived resources, kind changes and unauthorized actors.";
+        "Append a validated revision under an exclusive resource lock. Reject stale revisions, " +
+        "archived resources, kind changes and unauthorized actors.";
     paths[route].post.description =
-        "Create a typed resource with draft revision one. Repeated clientDraftId from the same workspace and author requires identical input.";
+        "Create a typed resource with draft revision one. Repeated clientDraftId from the same " +
+        "workspace and author requires identical input.";
     const output = {
         "application/json": {
             schema: object({
@@ -1492,7 +1590,15 @@ function attachmentInput(object, fields) {
     path("get", job);
     path("get", receipt);
     paths[history].get.parameters.push(...paths[route].get.parameters.filter((p) => ["page", "size"].includes(p.name)));
-    paths[item + "/dependents"].get.parameters.push(...paths[route].get.parameters.filter((p) => p.in === "query"));
+    // Reference queries span resource kinds. Keep the directory's draft-specific
+    // filters and sort whitelist separate from the published dependents contract.
+    const references = platform.paths["/api/v1/workspaces/{workspaceId}/resources/{resourceId}/dependents"].get;
+    paths[item + "/dependents"].get.parameters.push(
+        ...paths[route].get.parameters.filter(
+            (p) => p.in === "query" && !["sort", "datasetFormats", "assertionTypes", "severities"].includes(p.name),
+        ),
+        ...references.parameters.filter((p) => ["sort", "kinds"].includes(p.name)),
+    );
     paths[ws + "resource-version-options"].get.parameters.find((p) => p.name === "kind").schema = kind;
     const version = object({
         id: uuid,
@@ -1661,7 +1767,8 @@ path("post", ws + "ai/save-generated-case", "session", {
     properties: generatedCase,
 });
 paths[ws + "ai/save-generated-case"].post.description =
-    "Confirm the SHA-256 of the completed visible answer, save only its TypeScript source as a shared draft, and keep conversation provenance private.";
+    "Confirm the SHA-256 of the completed visible answer, save only its TypeScript source as a " +
+    "shared draft, and keep conversation provenance private.";
 for (const name of [
     "assets/{action}",
     "ai/{action}",
@@ -1691,7 +1798,12 @@ path(
                 enum: [null, ...engineIds],
             },
             timeoutMs: { type: ["integer", "null"], minimum: 1000, maximum: 3600000 },
-            resourceKey: { type: ["string", "null"], minLength: 1, maxLength: 200, pattern: "^\\S(?:[\\s\\S]*\\S)?$" },
+            resourceKey: {
+                type: ["string", "null"],
+                minLength: 1,
+                maxLength: 200,
+                pattern: "^\\S(?:[\\s\\S]*\\S)?$",
+            },
             dependencies: {
                 type: "array",
                 maxItems: 128,
@@ -1815,7 +1927,10 @@ function choiceIds(limit) {
         "session",
         object({
             name: { ...stepFile.properties.name, pattern: "^[^/\\\\:\\x00-\\x1f]+$" },
-            mediaType: { ...stepFile.properties.mediaType, pattern: "^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$" },
+            mediaType: {
+                ...stepFile.properties.mediaType,
+                pattern: "^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$",
+            },
             uploadId: uuid,
             sha256: stepFile.properties.sha256,
         }),
@@ -1963,7 +2078,12 @@ function choiceIds(limit) {
             Object.keys(axes),
         ),
     );
-    paths[trial].post.parameters.push({ name: "Idempotency-Key", in: "header", schema: identifier, required: true });
+    paths[trial].post.parameters.push({
+        name: "Idempotency-Key",
+        in: "header",
+        schema: identifier,
+        required: true,
+    });
     paths[trial].post.responses["200"].content = {
         "application/json": {
             schema: object({ id: identifier, workspaceId: identifier, triggerKind: { const: "DEBUG" } }),
@@ -1985,7 +2105,8 @@ path("post", ws + "runs", "session", {
             minItems: 1,
             maxItems: 100,
             description:
-                "Published editor cases require the selection schema on every row. Reviewed standalone scripts receive arbitrary JSON objects.",
+                "Published editor cases require the selection schema on every row. Reviewed " +
+                "standalone scripts receive arbitrary JSON objects.",
             items: {
                 type: "object",
                 "x-suite-selection": {
@@ -2082,10 +2203,13 @@ for (const op of [
     read("runs/{id}/report/header");
     const ciSummary = read("runs/{id}/ci-report");
     ciSummary.description =
-        "Sanitized run and case results. Requires a workspace session, a service poll grant for an owned run, or a read grant for the service and plan.";
+        "Sanitized run and case results. Requires a workspace session, a service poll grant for an " +
+        "owned run, or a read grant for the service and plan.";
     ciSummary.responses[200].content = {
         "application/json": {
-            schema: { $ref: "../../../packages/contracts/openapi/platform.yaml#/components/schemas/CIReportEnvelope" },
+            schema: {
+                $ref: "../../../packages/contracts/openapi/platform.yaml#/components/schemas/CIReportEnvelope",
+            },
         },
     };
     const junit = read("runs/{id}/junit");
@@ -2251,13 +2375,15 @@ for (const op of [
         minProperties: 2,
         not: { required: ["retestExecutionId", "retestCaseExecutionId"] },
         description:
-            "Closing from READY_FOR_RETEST requires a linked passing retest. Reopening retains all previous retest records.",
+            "Closing from READY_FOR_RETEST requires a linked passing retest. Reopening retains all " +
+            "previous retest records.",
     });
     read("quality/dashboard", {
         days: { type: "integer", enum: [7, 30, 90] },
         period: { type: "string", enum: ["24H", "7D", "30D", "12M", "ALL"] },
     }).description =
-        "Use either days for UTC calendar days or period for rolling intervals. Formal runs are counted once. Requirements count current revisions across the workspace.";
+        "Use either days for UTC calendar days or period for rolling intervals. Formal runs are " +
+        "counted once. Requirements count current revisions across the workspace.";
 
     const evidenceRef = (name) => ({
         $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/" + name,
@@ -2309,7 +2435,9 @@ for (const op of [
         all: {
             ...flag,
             description:
-                "Return all matching versions visible to the caller without page or size. By default only usable skills are returned. The management view still requires workspace management permission.",
+                "Return all matching versions visible to the caller without page or size. By default " +
+                "only usable skills are returned. The management view still requires workspace " +
+                "management permission.",
         },
     });
     read(skillVersion, {
@@ -2324,7 +2452,9 @@ for (const op of [
         "post",
         ws + skillVersion + "/access",
         "session",
-        closed({ action: { type: "string", enum: ["SHARE", "UNSHARE", "APPROVE", "DISABLE", "ENABLE", "REQUEST"] } }),
+        closed({
+            action: { type: "string", enum: ["SHARE", "UNSHARE", "APPROVE", "DISABLE", "ENABLE", "REQUEST"] },
+        }),
     );
     path(
         "post",
@@ -2356,8 +2486,13 @@ for (const op of [
         }),
     );
     paths[personal].post.description =
-        "Upload one Markdown or ZIP skill, or create 2–32 private document skills atomically from [wrapper/]skills/<slug>/SKILL.md at revision zero. Collection names and codes use the supplied prefixes. Scripts and repository files are excluded.";
-    const skillReceipt = { versionId: { type: "string", format: "uuid" }, revision: { type: "integer", minimum: 1 } };
+        "Upload one Markdown or ZIP skill, or create 2–32 private document skills atomically from " +
+        "[wrapper/]skills/<slug>/SKILL.md at revision zero. Collection names and codes use the " +
+        "supplied prefixes. Scripts and repository files are excluded.";
+    const skillReceipt = {
+        versionId: { type: "string", format: "uuid" },
+        revision: { type: "integer", minimum: 1 },
+    };
     paths[personal].post.responses[200].content = {
         "application/json": {
             schema: {
@@ -2383,14 +2518,18 @@ for (const op of [
         closed({ action: { type: "string", enum: ["ENABLE", "DISABLE", "DELETE"] }, revision }),
     );
     const evidencePolicy = "quality/evidence-policy";
-    const settings = closed({ sensitive: flag, revision: { type: "integer", minimum: 0, maximum: 9007199254740990 } });
+    const settings = closed({
+        sensitive: flag,
+        revision: { type: "integer", minimum: 0, maximum: 9007199254740990 },
+    });
     read(evidencePolicy, {});
     path("put", ws + evidencePolicy, "session", settings);
     for (const method of ["get", "put"]) {
         const operation = paths[ws + evidencePolicy][method];
         operation.responses[200].content = { "application/json": { schema: settings } };
         operation.description =
-            "Requires manage_workspace. Test evidence defaults to non-sensitive. Changes apply to new attempts and offline packages.";
+            "Requires manage_workspace. Test evidence defaults to non-sensitive. Changes apply to " +
+            "new attempts and offline packages.";
     }
     const connections = "quality/evidence-connections";
     read(connections, {
@@ -2407,7 +2546,8 @@ for (const op of [
         const operation = paths[ws + connections + suffix][method];
         operation.responses[code].content = evidenceJson("EvidenceConnectionDTO");
         operation.description =
-            "Requires workspace management and a registered read-only target. Existing credentials can only be retained for the same destination and principal.";
+            "Requires workspace management and a registered read-only target. Existing credentials " +
+            "can only be retained for the same destination and principal.";
     }
     const logs = "runs/{id}/system-logs";
     read(logs, {
@@ -2422,9 +2562,13 @@ for (const op of [
     }).responses[200].content = evidenceJson("SystemLogPageDTO");
     path("post", ws + logs + "/collect", "session", closed({}));
     paths[ws + logs + "/collect"].post.responses[200].content = evidenceJson("SystemLogCollectionDTO");
-    const sources = read("attempts/{id}/source-evidence", { page: paging.page, size: { ...paging.size, default: 25 } });
+    const sources = read("attempts/{id}/source-evidence", {
+        page: paging.page,
+        size: { ...paging.size, default: 25 },
+    });
     sources.description =
-        "Download permission required. Returns current authorized source snapshots in capture order, newest first. Invalid pages return 422 and pages beyond the end are empty.";
+        "Download permission required. Returns current authorized source snapshots in capture order, " +
+        "newest first. Invalid pages return 422 and pages beyond the end are empty.";
     sources.responses[200].content = {
         "application/json": {
             schema: closed({
@@ -2460,17 +2604,23 @@ for (const op of [
         outcomes: {
             type: "string",
             pattern:
-                "^(SUPPORTED|INCONSISTENT|UNVERIFIABLE|OBSERVATION)(,(SUPPORTED|INCONSISTENT|UNVERIFIABLE|OBSERVATION)){0,3}$",
+                "^(SUPPORTED|INCONSISTENT|UNVERIFIABLE|OBSERVATION)(," +
+                "(SUPPORTED|INCONSISTENT|UNVERIFIABLE|OBSERVATION)){0,3}$",
         },
     });
     databaseHistory.description =
-        "Filter authorized history by unique comma-separated objects and outcomes before sorting and paging. Default to newest observation first, using request time when unavailable. Out-of-range pages retain totals and return no items. Include labels for connection names and unfiltered object options.";
+        "Filter authorized history by unique comma-separated objects and outcomes before sorting and " +
+        "paging. Default to newest observation first, using request time when unavailable. " +
+        "Out-of-range pages retain totals and return no items. Include labels for connection names " +
+        "and unfiltered object options.";
     databaseHistory.responses[200].content = evidenceJson("DatabaseEvidencePage");
     const verifyDatabase = ws + evidenceRoute + "/verify-v2";
     path("post", verifyDatabase, "session", evidenceRef("DatabaseEvidenceVerifyV2"));
     paths[verifyDatabase].post.responses[200].content = evidenceJson("DatabaseEvidenceSnapshot");
     paths[verifyDatabase].post.description =
-        "Correlate the frozen execution with the approved equality lookup. Requires both database evidence grants. Reuse requestId for retries. A revision change invalidates earlier observations.";
+        "Correlate the frozen execution with the approved equality lookup. Requires both database " +
+        "evidence grants. Reuse requestId for retries. A revision change invalidates earlier " +
+        "observations.";
     const aiRef = (name) => ({
         $ref: "../../../packages/contracts/openapi/platform.yaml#/components/schemas/" + name,
     });
@@ -2483,7 +2633,8 @@ for (const op of [
     paths[decision].post.security = [{ cookie: [], csrf: [] }];
     paths[decision].post.responses[200].content = aiJson("McpOperationStateEnvelope");
     paths[decision].post.description =
-        "Confirm the exact digest in the originating employee Web session. Applying the change requires the original MCP grant.";
+        "Confirm the exact digest in the originating employee Web session. Applying the change " +
+        "requires the original MCP grant.";
     const providers = "ai/providers";
     read(providers, {
         ...table("enabled|createdAt"),
@@ -2496,7 +2647,9 @@ for (const op of [
     createProvider.responses[200] = { description: "Legacy alias lookup with an empty object" };
     createProvider.responses[201].content = aiJson("ProviderDTO");
     createProvider.description =
-        "Requires manage_workspace to create a provider. Any correctly formatted HTTP(S) base URL can be saved. Secure transport is checked before sending credentials. The write-only key is required on creation and when switching endpoints.";
+        "Requires manage_workspace to create a provider. Any correctly formatted HTTP(S) base URL " +
+        "can be saved. Secure transport is checked before sending credentials. The write-only key is " +
+        "required on creation and when switching endpoints.";
     path("put", ws + providers + "/{id}", "session", aiRef("ProviderWrite"));
     paths[ws + providers + "/{id}"].put.responses[200].content = aiJson("ProviderDTO");
     path("delete", ws + providers + "/{id}");
@@ -2504,7 +2657,8 @@ for (const op of [
     path("post", connectionTest, "session", aiRef("AiConnectionRequest"));
     paths[connectionTest].post.responses[200].content = aiJson("GenerationDTO");
     paths[connectionTest].post.description =
-        "Requires manage_workspace. Repeat with the same requestId to recover the existing receipt. Ambiguous delivery retains a reservation and is never automatically retried.";
+        "Requires manage_workspace. Repeat with the same requestId to recover the existing receipt. " +
+        "Ambiguous delivery retains a reservation and is never automatically retried.";
     const generations = "ai/generations";
     const statesAi = ["RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "REVIEWED", "REJECTED"];
     const periods = ["ALL", "24H", "7D", "30D", "12M"];
@@ -2546,7 +2700,8 @@ for (const op of [
     );
     paths[ws + generations].post.responses[201].content = aiJson("GenerationDTO");
     paths[ws + generations].post.description =
-        "Use the hash from the reviewed preview. Only the requester may accept or reject a generation. An approved case is saved as a draft.";
+        "Use the hash from the reviewed preview. Only the requester may accept or reject a " +
+        "generation. An approved case is saved as a draft.";
     for (const action of ["review", "cancel"]) {
         const route = ws + generations + "/{id}/" + action;
         path("post", route, "session", action === "review" ? aiRef("GenerationReview") : undefined);
@@ -2586,7 +2741,9 @@ for (const op of [
     path("post", agentStream, "session", aiRef("AgentTurnSubmit"));
     paths[agentStream].post.responses[200].content = { "text/event-stream": { schema: { type: "string" } } };
     paths[agentStream].post.description =
-        "Private SSE. Start identifies the committed turn. Only settled visible text is emitted as delta events. Resume through the turn detail or replay with the same requestId. A replay never invokes the model again.";
+        "Private SSE. Start identifies the committed turn. Only settled visible text is emitted as " +
+        "delta events. Resume through the turn detail or replay with the same requestId. A replay " +
+        "never invokes the model again.";
     const httpPreview = ws + "resources/{id}/http-preview";
     const probe = closed({
         at: { type: "string", format: "date-time" },
@@ -2623,7 +2780,9 @@ for (const op of [
     });
     const count = { type: "integer", minimum: 0, maximum: 10000 };
     paths[httpPreview].post.description =
-        "Use an operator-approved connection and credential version. Signature verification never contacts the source. An empty samplePage creates a private context bound to the resource, declaration and arguments. Samples contain field names only.";
+        "Use an operator-approved connection and credential version. Signature verification never " +
+        "contacts the source. An empty samplePage creates a private context bound to the resource, " +
+        "declaration and arguments. Samples contain field names only.";
     paths[httpPreview].post.responses[200].content = {
         "application/json": {
             schema: {
@@ -2654,7 +2813,8 @@ for (const op of [
         q: { type: "string", maxLength: 512, description: "Connection UUID fragment, maximum 512 UTF-8 bytes." },
     });
     httpConnections.description =
-        "Current editor's authorized HTTP connection IDs and environment bindings only. Sorted by ID. Out-of-range pages are empty.";
+        "Current editor's authorized HTTP connection IDs and environment bindings only. Sorted by " +
+        "ID. Out-of-range pages are empty.";
     const countConnections = { type: "integer", minimum: 0 };
     httpConnections.responses[200].content = {
         "application/json": {
@@ -2689,7 +2849,8 @@ for (const op of [
         "201",
     );
     paths[ws + copies].post.description =
-        "Copy a published version into a new draft and detach all workspace connection, environment and credential references.";
+        "Copy a published version into a new draft and detach all workspace connection, environment " +
+        "and credential references.";
     const contexts = "table-queries";
     const context = contexts + "/{id}";
     const entries = {
@@ -2713,7 +2874,8 @@ for (const op of [
         ...closed({ kind: projection, rows: entries, draft: closed({ resourceId: uuid, revision }) }, ["kind"]),
         oneOf: [{ required: ["rows"] }, { required: ["draft"], properties: { kind: { const: "DATASET_ROWS" } } }],
         description:
-            "Private to the editor for 30 minutes after last use. Use either rows or a pinned static dataset draft. Maximum 32 active queries and 128 MiB per account.",
+            "Private to the editor for 30 minutes after last use. Use either rows or a pinned static " +
+            "dataset draft. Maximum 32 active queries and 128 MiB per account.",
     });
     path("put", ws + context, "session", closed({ revision, rows: entries }));
     path("delete", ws + context, "session", undefined, "204");
@@ -2740,7 +2902,8 @@ for (const op of [
     });
     query.parameters.find((p) => p.name === "revision").required = true;
     query.description =
-        "Row type is restricted to forms. Editor choices require a selector and a zero-based step index except for global bindings, parameters and checkpoints.";
+        "Row type is restricted to forms. Editor choices require a selector and a zero-based step " +
+        "index except for global bindings, parameters and checkpoints.";
     path(
         "post",
         ws + contexts + "/import-preview",
@@ -2752,7 +2915,10 @@ for (const op of [
                     schemaVersion: { const: "2.0" },
                     shape: { enum: ["TREE", "TABLE"] },
                     fields: { type: "object" },
-                    source: closed({ kind: { const: "STATIC" }, rows: { type: "array", items: { type: "object" } } }),
+                    source: closed({
+                        kind: { const: "STATIC" },
+                        rows: { type: "array", items: { type: "object" } },
+                    }),
                 },
                 required: ["schemaVersion", "shape", "fields", "source"],
             },
@@ -2889,7 +3055,12 @@ path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.sc
         const route = rt + operation;
         path("post", route, "device", object(input));
         paths[route].post.description = description;
-        paths[route].post.parameters.push({ in: "header", name: "x-veriq-instance", required: true, schema: identity });
+        paths[route].post.parameters.push({
+            in: "header",
+            name: "x-veriq-instance",
+            required: true,
+            schema: identity,
+        });
         paths[route].post.responses[200].content = { "application/json": { schema: object(output) } };
     };
     exchange(
@@ -2904,7 +3075,8 @@ path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.sc
             browserReady: { type: "boolean" },
             rotationDue: { type: "boolean" },
         },
-        "Acquire or refresh the device owner lease. Presenting the staged credential here atomically retires the old credential without changing the session epoch.",
+        "Acquire or refresh the device owner lease. Presenting the staged credential here atomically " +
+            "retires the old credential without changing the session epoch.",
     );
     paths[rt + "presence"].post.requestBody.content["application/json"].schema = {
         ...object({
@@ -2920,7 +3092,9 @@ path("post", rt + "claims", "device", { $ref: "../../schemas/runtime/v1/claim.sc
         "session/renew",
         { ...state, nextTokenHash: { type: "string", pattern: "^[0-9a-f]{64}$", writeOnly: true } },
         { ...device, pending: { type: "boolean", const: true } },
-        "Stage the SHA-256 digest of a fresh random 64-character lowercase hex token. Persist the token privately after the acknowledgement, then confirm it at presence. A new proposal requires the latest rotation revision.",
+        "Stage the SHA-256 digest of a fresh random 64-character lowercase hex token. Persist the " +
+            "token privately after the acknowledgement, then confirm it at presence. A new proposal " +
+            "requires the latest rotation revision.",
     );
 }
 for (const name of ["activate", "heartbeat", "events", "stop", "complete", "reconcile", "credentials"])
@@ -2965,7 +3139,8 @@ path("post", at + "datasets", "device", {
     },
 });
 paths[at + "datasets"].post.description =
-    "One live request per assertion phase, parameters and assigned version. Never replay on uncertain dispatch. A duplicate request ID fails closed.";
+    "One live request per assertion phase, parameters and assigned version. Never replay on " +
+    "uncertain dispatch. A duplicate request ID fails closed.";
 paths[at + "datasets"].post.responses[200].content = {
     "application/json": {
         schema: { $ref: "../../../packages/contracts/schemas/platform-v1.schema.json#/$defs/HttpDatasetResponse" },
@@ -3038,7 +3213,13 @@ const securitySchemes = {
         type: "http",
         scheme: "bearer",
         description:
-            "First-party session or an enabled employee resource JWT signed with RS256 or ES256. Employee tokens require iss, aud, sub, iat, exp, client_id, scope, auth_time, grant_id, workspace_id and operations. Each operation is an HTTP method, a space and the route with UUID parameters normalized to {id}, artifact digest to {value} and the action kept literal. The configured introspection service must confirm the same grant, subject, audience, client, expiry, authorization time, workspace and ordered operations on each request.",
+            "First-party session or an enabled employee resource JWT signed with RS256 or ES256. " +
+            "Employee tokens require iss, aud, sub, iat, exp, client_id, scope, auth_time, grant_id, " +
+            "workspace_id and operations. Each operation is an HTTP method, a space and the route " +
+            "with UUID parameters normalized to {id}, artifact digest to {value} and the action kept " +
+            "literal. The configured introspection service must confirm the same grant, subject, " +
+            "audience, client, expiry, authorization time, workspace and ordered operations on each " +
+            "request.",
     },
     execution: {
         type: "http",
@@ -3249,6 +3430,8 @@ for (const p of Object.keys(paths)
 }
 const routes =
     generated +
+    `pub(super) const SYSTEM_AUDIT_SOURCES: &[&str]=&${JSON.stringify(systemAuditSources)};\n` +
+    `pub(super) const WORKSPACE_AUDIT_SOURCES: &[&str]=&${JSON.stringify(workspaceAuditSources)};\n` +
     Object.entries(clientActions)
         .map(
             ([source, actions]) =>

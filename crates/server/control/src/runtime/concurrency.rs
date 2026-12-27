@@ -33,7 +33,6 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
         inbox_signals: Default::default(),
         exporter: None,
         settings: Default::default(),
-        oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
         origin: String::new(),
@@ -48,7 +47,8 @@ async fn unrelated_devices_can_renew_while_ownership_and_workspace_are_fenced() 
         .last_insert_id() as i64;
     let keys = [secret(), secret()];
     for key in &keys {
-        query("INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,'fixture',?,?,1)").bind(w).bind(id()).bind(digest(key)).bind(ENGINE).execute(&mut *seed).await.unwrap();
+        query("INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,\
+                'fixture',?,?,1)").bind(w).bind(id()).bind(digest(key)).bind(ENGINE).execute(&mut *seed).await.unwrap();
     }
     seed.commit().await.unwrap();
     let mut first = pool.begin().await.unwrap();
@@ -222,7 +222,6 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
         inbox_signals: Default::default(),
         exporter: None,
         settings: Default::default(),
-        oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
         origin: String::new(),
@@ -236,9 +235,11 @@ async fn rotated_credentials_use_database_time_and_expire_with_their_pending_exc
         .unwrap()
         .last_insert_id() as i64;
     let (key, next) = (secret(), secret());
-    let pk=query("INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,'fixture',?,?,1)")
+    let pk=query("INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine,enrolled) VALUES(?,?,\
+            'fixture',?,?,1)")
         .bind(w).bind(id()).bind(digest(&key)).bind(ENGINE).execute(&mut *tx).await.unwrap().last_insert_id() as i64;
-    query("INSERT INTO veriq_runtime_credentials(workspace_id,runtime_id,current_version,rotation_revision,pending_hash,issued_at) VALUES (?,?,2,2,?,UTC_TIMESTAMP(6)-INTERVAL 60 DAY)")
+    query("INSERT INTO veriq_runtime_credentials(workspace_id,runtime_id,current_version,rotation_revision,\
+            pending_hash,issued_at) VALUES (?,?,2,2,?,UTC_TIMESTAMP(6)-INTERVAL 60 DAY)")
         .bind(w).bind(pk).bind(digest(&next)).execute(&mut *tx).await.unwrap();
     let device = presence(&app, &mut tx, &key).await.unwrap();
     let result = credentials::presence(&mut tx, &device, b"{}")
@@ -299,7 +300,6 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
         inbox_signals: Default::default(),
         exporter: None,
         settings: Default::default(),
-        oauth: None,
         pool: pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
         origin: String::new(),
@@ -332,7 +332,8 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     .execute(&mut *seed)
     .await?
     .last_insert_id() as i64;
-    query("INSERT INTO veriq_device_permissions(workspace_id,runtime_id,owner_id,member_ids) VALUES(?,?,?,JSON_ARRAY())")
+    query("INSERT INTO veriq_device_permissions(workspace_id,runtime_id,owner_id,member_ids) VALUES(?,?,?,\
+            JSON_ARRAY())")
         .bind(w).bind(runtime).bind(owner).execute(&mut *seed).await?;
     let busy = id();
     let busy_pool = format!("4:{busy}");
@@ -380,7 +381,8 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
         .await?
         .last_insert_id();
         let mut jobs = sqlx::QueryBuilder::<sqlx::MySql>::new(
-            "INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,created_by) ",
+            "INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,\
+                    created_by) ",
         );
         jobs.push_values(0..count, |mut row, index| {
             row.push_bind(w)
@@ -477,7 +479,8 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     assert_eq!(old["jobId"], ids[0].1);
     assert!(poll_claim(&app, &mut tx, &device, &id()).await?.is_none());
     let counts: (i64,i64) = sqlx::query_as(
-        "SELECT COUNT(DISTINCT attempt_id),COUNT(*) FROM veriq_capacity_reservations WHERE workspace_id=? AND state='HELD'",
+        "SELECT COUNT(DISTINCT attempt_id),COUNT(*) FROM veriq_capacity_reservations WHERE workspace_id=? AND \
+                state='HELD'",
     ).bind(w).fetch_one(&mut *tx).await?;
     assert_eq!(counts, (2, 9));
     tx.rollback().await?;

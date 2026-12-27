@@ -26,7 +26,6 @@ export function fields(group: string, values: Entry["values"]): Field[] {
         for (const [key, spec] of Object.entries(obj.properties ?? {})) {
             if (!spec) continue;
             const path = prefix + key;
-            if (key === "passwordEnv" && !values[path]) continue;
             const needed = required && Boolean(obj.required?.includes(key));
             if (spec.properties) {
                 visit(
@@ -92,8 +91,6 @@ export function hydrate(group: string, profile: unknown): Entry[] {
     return [profile].map((raw) => {
         const data = raw as Record<string, unknown>;
         const values: Entry["values"] = {};
-        const env = (data.transport as { auth?: { passwordEnv?: string } })?.auth?.passwordEnv;
-        if (env) values["transport.auth.passwordEnv"] = env;
         for (const { path, spec } of fields(group, values)) {
             const value = path.split(".").reduce<unknown>((node, k) => (node as Record<string, unknown>)?.[k], data);
             if (value == null) continue;

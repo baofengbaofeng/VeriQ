@@ -49,7 +49,8 @@ impl Cache {
             return Ok(s.clone());
         }
         // One consistent read bounds recovery even if the consumer missed several publications.
-        let rows=query("SELECT c.generation,g.group_key,g.source_mode,g.setting,g.revision,r.schema_version,r.setting published,r.digest,p.sealed
+        let rows=query("SELECT c.generation,g.group_key,g.setting,g.revision,r.schema_version,\
+                r.setting published,r.digest,p.sealed
       FROM veriq_config_clock c CROSS JOIN veriq_config_groups g
       LEFT JOIN veriq_config_revisions r ON r.group_id=g.id AND r.revision=g.revision AND r.deleted=0
       LEFT JOIN veriq_config_profiles p ON p.group_id=g.id AND p.public_id=g.setting AND p.deleted=0
@@ -62,26 +63,23 @@ impl Cache {
         for row in rows {
             let key: String = row.try_get("group_key")?;
             checked(GROUPS.contains(&key.as_str()), BUSY)?;
-            if row.try_get::<String, _>("source_mode")? == "deployment" {
-                checked(row.try_get::<i64, _>("revision")? == 0, BUSY)?;
+            let setting: String = row.try_get("setting")?;
+            if row.try_get::<i64, _>("revision")? == 0 {
+                checked(setting == "unconfigured", BUSY)?;
                 continue;
             }
-            let setting: String = row.try_get("setting")?;
             checked(
                 row.try_get::<i32, _>("schema_version")? == 1
                     && row.try_get::<String, _>("published")? == setting
                     && row.try_get::<Vec<u8>, _>("digest")? == digest(&setting),
                 BUSY,
             )?;
-            let value = if setting == "disabled" {
-                None
-            } else {
+            if setting != "disabled" {
                 let bytes: Vec<u8> = row.try_get("sealed")?;
                 let plain = veriq_assets::open_config(&format!("{key}:{setting}"), &bytes)?;
                 profiles::validate(&key, &plain)?;
-                Some(plain)
-            };
-            snapshot.values.insert(format!("VERIQ_{key}"), value);
+                snapshot.values.insert(key, plain);
+            }
         }
         *self.oauth.lock().map_err(|_| BUSY)? = None;
         let s = Arc::new(snapshot);
@@ -91,16 +89,12 @@ impl Cache {
 }
 
 impl App {
-    // Allow only recovery paths with all deployment grants masked and a non-publishable generation.
+    // Recovery allows no configured endpoints and cannot publish under this generation.
     pub(crate) fn recovery_context(&self) -> Context {
-        let values = GROUPS
-            .iter()
-            .map(|group| (format!("VERIQ_{group}"), None))
-            .collect();
         Context {
             snapshot: Arc::new(Snapshot {
                 generation: -1,
-                values,
+                values: Default::default(),
             }),
             pool: self.pool.clone(),
         }
@@ -143,10 +137,18 @@ impl App {
                 };
                 let status = (checked, applied, ok);
                 if (last!=Some(status)||heartbeat.elapsed()>=Duration::from_secs(30)) &&
-                query("INSERT INTO veriq_config_consumers(public_id,instance_name,role_name,checked_generation,applied_generation,schema_version,error_code,heartbeat)
-                    VALUES(?,?,?,?,?,1,?,UTC_TIMESTAMP(6)) AS incoming ON DUPLICATE KEY UPDATE checked_generation=incoming.checked_generation,
-                    applied_generation=incoming.applied_generation,error_code=incoming.error_code,heartbeat=incoming.heartbeat")
-                    .bind(&boot).bind(&instance).bind(role).bind(checked).bind(applied).bind(if ok{""}else{"CONFIG_RELOAD_FAILED"})
+                query("INSERT INTO veriq_config_consumers(public_id,instance_name,role_name,checked_generation,\
+                        applied_generation,schema_version,error_code,heartbeat)
+                    VALUES(?,?,?,?,?,1,?,UTC_TIMESTAMP(6)) AS incoming ON DUPLICATE KEY UPDATE \
+                        checked_generation=incoming.checked_generation,
+                    applied_generation=incoming.applied_generation,error_code=incoming.error_code,\
+                        heartbeat=incoming.heartbeat")
+                    .bind(&boot)
+                    .bind(&instance)
+                    .bind(role)
+                    .bind(checked)
+                    .bind(applied)
+                    .bind(if ok{""}else{"CONFIG_RELOAD_FAILED"})
                     .execute(&app.pool).await.is_ok(){
                 heartbeat=std::time::Instant::now();last=Some(status);
             }

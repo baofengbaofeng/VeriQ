@@ -19,7 +19,6 @@ async fn skill_access_scopes_and_removed_defaults() -> anyhow::Result<()> {
         inbox_signals: Default::default(),
         exporter: None,
         settings: Default::default(),
-        oauth: None,
         pool: f.pool.clone(),
         store: storage::Store::Local(PathBuf::new()),
         origin: String::new(),

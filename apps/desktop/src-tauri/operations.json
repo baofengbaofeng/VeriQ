@@ -147,6 +147,9 @@
     "getAgentTurn": {
         "channel": "cloud"
     },
+    "getAgentWorkspaceForm": {
+        "channel": "cloud"
+    },
     "getAttemptArtifacts": {
         "channel": "cloud"
     },
@@ -205,8 +208,7 @@
         "channel": "cloud"
     },
     "getResourceVersionOption": {
-        "channel": "local",
-        "handler": "recording"
+        "channel": "cloud"
     },
     "getRun": {
         "channel": "cloud"
@@ -343,8 +345,7 @@
         "channel": "cloud"
     },
     "listResourceVersionOptions": {
-        "channel": "local",
-        "handler": "recording"
+        "channel": "cloud"
     },
     "listResources": {
         "channel": "cloud"

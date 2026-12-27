@@ -7766,7 +7766,7 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 200
                 },
                 "status": {
                     "type": "string",
@@ -12383,14 +12383,9 @@
                                     "pattern": "\\S",
                                     "maxLength": 8192,
                                     "writeOnly": true
-                                },
-                                "passwordEnv": {
-                                    "type": "string",
-                                    "pattern": "\\S",
-                                    "maxLength": 128
                                 }
                             },
-                            "required": ["username"]
+                            "required": ["username", "password"]
                         }
                     },
                     "required": []
@@ -12398,7 +12393,7 @@
             },
             "required": ["host", "port", "from"]
         },
-        "api_Controlled_EMPLOYEE_OAUTH": {
+        "api_Controlled_OAUTH": {
             "type": "object",
             "additionalProperties": false,
             "properties": {
@@ -12470,6 +12465,7 @@
                 "jwksUrl",
                 "introspectionUrl",
                 "introspectionClientId",
+                "introspectionSecret",
                 "subjects"
             ]
         },
@@ -13549,13 +13545,14 @@
                 },
                 "key": {
                     "$ref": "#/$defs/api_Key",
+                    "pattern": "^[A-Z_][A-Z0-9_.-]*$",
                     "maxLength": 160,
                     "type": "string"
                 },
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160,
+                    "maxLength": 200,
                     "pattern": "\\S"
                 }
             },
@@ -13576,7 +13573,7 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 200
                 },
                 "versionId": {
                     "$ref": "#/$defs/api_Id"
@@ -13703,13 +13700,14 @@
                 },
                 "key": {
                     "$ref": "#/$defs/api_Key",
+                    "pattern": "^[A-Z_][A-Z0-9_.-]*$",
                     "maxLength": 160,
                     "type": "string"
                 },
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160,
+                    "maxLength": 200,
                     "pattern": "\\S"
                 },
                 "content": {
@@ -13729,7 +13727,7 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160,
+                    "maxLength": 200,
                     "pattern": "\\S"
                 },
                 "archived": {
@@ -17865,10 +17863,68 @@
         "api_AdminUsersDTO": {
             "type": "object",
             "properties": {
+                "exportScope": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Required on each export page. Binds the current administrator, filters, order and batch size."
+                },
+                "exportPageDigests": {
+                    "type": "array",
+                    "description": "Page one only. Ordered SHA-256 digests of compact UTF-8 JSON items arrays in response key order.",
+                    "items": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                    }
+                },
                 "items": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/$defs/api_AdminUserDTO"
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "$ref": "#/$defs/api_Id"
+                            },
+                            "email": {
+                                "type": "string",
+                                "format": "email"
+                            },
+                            "displayName": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "disabled": {
+                                "type": "boolean"
+                            },
+                            "systemAdmin": {
+                                "type": "boolean"
+                            },
+                            "createdAt": {
+                                "$ref": "#/$defs/api_Timestamp"
+                            },
+                            "role": {
+                                "type": ["string", "null"],
+                                "enum": ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER", null]
+                            },
+                            "isMember": {
+                                "type": "boolean"
+                            },
+                            "membershipRevision": {
+                                "type": ["integer", "null"],
+                                "minimum": 1
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "email",
+                            "displayName",
+                            "disabled",
+                            "systemAdmin",
+                            "createdAt",
+                            "role",
+                            "isMember",
+                            "membershipRevision"
+                        ],
+                        "additionalProperties": false
                     },
                     "maxItems": 100
                 },
@@ -19364,22 +19420,11 @@
                             },
                             "source": {
                                 "type": "string",
-                                "enum": [
-                                    "domain",
-                                    "anonymous",
-                                    "cookie",
-                                    "oauth",
-                                    "device",
-                                    "service",
-                                    "mcp",
-                                    "desktop",
-                                    "cli",
-                                    "ui"
-                                ]
+                                "enum": ["domain", "ui", "desktop"]
                             },
                             "outcome": {
                                 "type": "string",
-                                "enum": ["success", "failure", "denied", "aborted"]
+                                "enum": ["success", "failure", "denied", "aborted", "pending", "unknown"]
                             },
                             "workspaceId": {
                                 "type": ["string", "null"]

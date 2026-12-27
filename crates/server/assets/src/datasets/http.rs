@@ -69,7 +69,7 @@ fn allowed_header(name: &str) -> bool {
 impl Preview {
     /// Only disclose the two public identifiers. Preview and publication still check all grants.
     pub fn connection_bindings(wid: &str, account: &str) -> Result<Vec<(String, Option<Uuid>)>> {
-        let raw = match veriq_settings::read("VERIQ_HTTP_DATASETS") {
+        let raw = match std::env::var("VERIQ_HTTP_DATASETS") {
             Ok(raw) => raw,
             Err(std::env::VarError::NotPresent) => return Ok(Vec::new()),
             Err(_) => return Err(DENIED),
@@ -252,11 +252,15 @@ impl Preview {
         let account = Uuid::parse_str(&account).map_err(|_| DENIED)?;
         let env = &self.doc["source"]["environmentVersionId"];
         let api: Option<Value> = if let Some(id) = env.as_str() {
-            Some(query_scalar("SELECT JSON_EXTRACT(d.content, '$.document.apiBaseURL') FROM veriq_resource_versions v
+            Some(query_scalar("SELECT JSON_EXTRACT(d.content, '$.document.apiBaseURL') FROM \
+                    veriq_resource_versions v
                 JOIN veriq_authoring_resources r ON r.id=v.resource_id AND r.workspace_id=v.workspace_id
-                JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.resource_id=v.resource_id AND q.id=v.validation_id
-                JOIN veriq_authoring_drafts d ON d.workspace_id=v.workspace_id AND d.resource_id=v.resource_id AND d.id=q.draft_id
-                WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND q.deleted=0 AND d.deleted=0 AND r.kind='ENVIRONMENT' AND r.deleted=0 AND r.archived=0 FOR SHARE")
+                JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.resource_id=v.resource_id \
+                    AND q.id=v.validation_id
+                JOIN veriq_authoring_drafts d ON d.workspace_id=v.workspace_id AND d.resource_id=v.resource_id \
+                    AND d.id=q.draft_id
+                WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND q.deleted=0 AND d.deleted=0 AND \
+                    r.kind='ENVIRONMENT' AND r.deleted=0 AND r.archived=0 FOR SHARE")
                 .bind(self.workspace).bind(id).fetch_optional(&mut *db).await?.ok_or(DENIED)?)
         } else {
             None
@@ -283,8 +287,16 @@ impl Preview {
         if auth["kind"] != "NONE" {
             let version = text(&auth["secretVersionId"])?;
             let identity = format!("dataset:{}", self.alias);
-            sqlx::query("SELECT id FROM veriq_asset_versions WHERE workspace_id=? AND asset_key=? AND public_id=? AND kind='CREDENTIAL' AND deleted=0 AND JSON_CONTAINS(body,JSON_QUOTE(?),'$.allowedIdentities') FOR SHARE")
-                .bind(self.workspace).bind(text(&auth["secretRef"])?).bind(version).bind(&identity).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+            sqlx::query("SELECT id FROM veriq_asset_versions WHERE workspace_id=? AND asset_key=? AND \
+                    public_id=? AND kind='CREDENTIAL' AND deleted=0 AND JSON_CONTAINS(body,JSON_QUOTE(?),\
+                    '$.allowedIdentities') FOR SHARE")
+                .bind(self
+                    .workspace)
+                .bind(text(&auth["secretRef"])?)
+                .bind(version)
+                .bind(&identity)
+                .fetch_optional(&mut *db).await?
+                .ok_or(DENIED)?;
         }
         serde_json::from_value(source).map_err(|_| DENIED)
     }

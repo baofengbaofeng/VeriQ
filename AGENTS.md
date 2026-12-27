@@ -12,6 +12,11 @@ Every code change must preserve the server submission validation required by the
 
 Model context preview and generation both reject blank prompts before model calls and budget reservations. Credential creation and rotation use the same validation for a nonempty JSON value, standard credential fields, and nonblank allowed identities. Preserve custom login JSON and verify invalid input does not create a credential reference or version.
 
+Before MVP release, upgrade all renamed or replaced configuration items in a one-time migration.
+Keep only the current keys and formats in runtime readers, writers, UI, CLI, contracts and deployment examples.
+Remove aliases, fallback reads and dual writes. Verify upgrades with existing data, fresh installation,
+rejection of retired inputs and rollback on failure. Preserve the original bytes of released migrations.
+
 The delivery description or associated PR should list the corresponding changes in both repositories, the verification actually performed, and the items still to be verified, clearly distinguishing decided goals, current implementation, and measured results. Verify business semantics against the affected source code and contract tests, then run the cross-repository check from the knowledge base root according to its `.agents/skills/kb-consistency-check/SKILL.md`. If specification conflicts related to this change remain, keep that item pending.
 
 Every code change must remove files, dead code, deprecated dependencies, and temporary artifacts introduced or made obsolete by this change, and must correspondingly fix registrations, builds, tests, release manifests, and knowledge base references. Before deletion, check dynamic loading, public entry points, migration chains, and operational uses; after deletion, recheck the changes and untracked files and verify the affected real entry points. If confirmed residue remains, keep that item pending.

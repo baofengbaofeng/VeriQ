@@ -46,7 +46,7 @@ fn object_id(s: &str) -> bool {
 
 pub(super) fn registered(workspace: Uuid, selection: &Selection) -> Result<Source> {
     checked(label(&selection.source), INVALID)?;
-    let config = veriq_settings::read("VERIQ_EVIDENCE_SOURCES").map_err(|_| FORBIDDEN)?;
+    let config = std::env::var("VERIQ_EVIDENCE_SOURCES").map_err(|_| FORBIDDEN)?;
     let mut sources: HashMap<String, Source> =
         serde_json::from_str(&config).map_err(|_| UNAVAILABLE)?;
     let source = sources
@@ -184,9 +184,13 @@ fn logs(
             json!({"timestamp":veriq_clock::stamp(r.timestamp),"level":r.level,"event":r.event,"status":r.status}),
         );
     }
-    Ok(
-        json!({"kind":"LOG","target":target,"start":veriq_clock::stamp(start),"end":veriq_clock::stamp(end),"records":records}),
-    )
+    Ok(json!({
+        "kind": "LOG",
+        "target": target,
+        "start": veriq_clock::stamp(start),
+        "end": veriq_clock::stamp(end),
+        "records": records
+    }))
 }
 
 pub(super) async fn git(dir: &std::path::Path, commit: &str, target: &str) -> Result<Value> {
@@ -296,7 +300,13 @@ mod tests {
         let start = end - time::Duration::minutes(5);
         let input = format!(
             "{}\n",
-            json!({"workspaceId":workspace,"timestamp":veriq_clock::stamp(start),"level":"ERROR","event":"example","target":"local"})
+            json!({
+                "workspaceId": workspace,
+                "timestamp": veriq_clock::stamp(start),
+                "level": "ERROR",
+                "event": "example",
+                "target": "local"
+            })
         );
         let select =
             |bytes: &[u8]| logs(bytes, workspace, "local", &["example".into()], start, end);
