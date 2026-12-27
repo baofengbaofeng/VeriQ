@@ -24,10 +24,21 @@
                 failure or error. Check the outcome and evidence status separately before adopting a repair suggestion.
             </p>
             <p>
+                Use the arrow keys to focus a chapter and press Enter to jump to it.
                 Open Report actions (···) at the right of the chapter bar. Choose Older or Newer to switch versions, or
-                Print / Save PDF for the displayed version. With the appropriate permissions, you can regenerate after
-                evidence changes or archive the run. Archive only after investigation. Confirming the archive removes
-                the run’s repository snapshots and prevents further source searches.
+                Print / Save PDF for the displayed version. Once the run finishes, members with execution permission
+                can choose
+                <strong>Generate report</strong> or <strong>Regenerate</strong> after evidence changes.
+                Regeneration creates another version. If another version appeared first, refresh and review the
+                latest report before trying again.
+            </p>
+            <p>
+                Workspace managers can archive runs after investigation. Wait for execution, evidence collection
+                and Agent analysis to finish. Closing the confirmation leaves the run unchanged. Confirming queues
+                cleanup. Check <strong>Report actions</strong> for each run until it shows <strong>Archived</strong>.
+                If a batch stops partway through, check which runs were accepted before retrying. Cleanup removes
+                repository snapshots and indexes, preventing further source searches. Reports and historical
+                evidence remain subject to retention policies.
             </p>
             <p>
                 VQ-1 combines linked requirement coverage, execution completion, evidence completeness, agreement with
@@ -46,7 +57,9 @@
                 <dd>
                     Lists Run ID, creation time, source, status, and outcome. You can search for a Run ID, open
                     <strong>Filter</strong> to combine multiple sources, statuses, and outcomes with a creation time
-                    range. Times use the selected console time zone. The start is inclusive and the end is exclusive.
+                    range. Use <strong>Archive status</strong> to narrow the results to archived or unarchived runs.
+                    Times use the selected console time zone. The start is inclusive and the end is exclusive.
+                    <strong>Apply filters</strong> updates the query. Cancel discards pending changes.
                     <strong>All</strong> restores the complete history. If you can archive runs, use the checkbox next
                     to <strong>Run ID</strong> to select or clear the current page. Selections on other pages stay
                     unchanged.
@@ -61,8 +74,10 @@
                     code. The Filter menu includes status, diagnostic type, and failure code. Counts beside failure
                     codes cover the whole run. Selecting a failure keeps every retry of the matching case in its row.
                     Click a numbered label to select that attempt in a new browser tab, or use the row’s view icon to
-                    open the case. Each attempt has its own vertical tab and an ordered table of retained events. Event
-                    types appear in your selected language. Open Technical details to see the original event codes.
+                    open the case. Use the horizontal tabs to switch attempts. The first batch of retained events
+                    appears while the remaining events load in sequence. If the order is interrupted, select
+                    <strong>Retry</strong> to continue after the last displayed event.
+                    Event types use your selected language. Open Technical details to see the original event codes.
                     Severity appears as a badge, and duration uses a split capsule for the value and unit. Scroll to the
                     <strong>Request correlation</strong> column and select its view icon to open a popover with the
                     observer’s match rule, match count, and observation window in a borderless detail table. Each
@@ -73,8 +88,10 @@
                     <strong>Data evidence</strong>, depending on access and run source.
                     <strong>System logs</strong> appears last when the workspace has a configured log source. Select
                     levels under <strong>Filter → Level</strong>. Scroll horizontally or hover to read a long message,
-                    or select the cell text to copy the original message. Select <strong>Recollect</strong> to collect
-                    again.
+                    or select the cell text to copy the original message. In an unarchived workspace, members with
+                    execution permission can use
+                    <strong>Recollect</strong> for online runs. Check the matched and saved log counts and any
+                    failed sources.
                 </dd>
                 <dt>Cases, Attempts, and evidence</dt>
                 <dd>
@@ -94,10 +111,12 @@
                 </dd>
                 <dt>Analyze a report with Agent</dt>
                 <dd>
-                    Open a new private conversation with the Run ID, outcome, gates, case counts, and a sample of failed
-                    cases in an editable draft. Authorized, available failure logs and PNG screenshots can be added as
+                    With edit and execution permissions in an unarchived workspace, open a private conversation
+                    with the run ID, outcome, gates, case counts and a sample of failed cases in an editable draft.
+                    Authorized, available failure logs and PNG screenshots can be added as
                     removable attachments. The draft shows the first two files. Select
-                    the attachment count button (for example, <strong>Show all 3 attachments</strong>) to view or remove the others. Sending PNG screenshots requires
+                    the attachment count button (for example, <strong>Show all 3 attachments</strong>) to view or
+                    remove the others. Sending PNG screenshots requires
                     a model with image input enabled. You can also remove the screenshots before selecting
                     <strong>Send</strong>.
                 </dd>
@@ -105,7 +124,9 @@
                 <dd>
                     Expand <strong>View context</strong> above the conversation for the run ID and gates. Use
                     <strong>History</strong> to search recent and archived conversations. The draft is kept when you
-                    switch conversations. Open the menu next to <strong>New</strong> for rename, refresh, background
+                    switch conversations. Press Escape or click outside the window to keep your draft and attachments.
+                    The close button discards the draft. Open the menu next to <strong>New</strong> for rename,
+                    refresh, background
                     tasks, and archive. The window remembers whether it is open when you reload the current browser tab.
                     If an AI Provider is unconfigured, the window shows a setup message and the settings gear. The
                     conversation, history, new-session controls, and composer appear after configuration. Hover over or
@@ -117,15 +138,21 @@
                 </dd>
                 <dt>Run evidence</dt>
                 <dd>
-                    The All evidence tab lists attachments from all case executions and retries of the run in execution
-                    order, across pages. The evidence name shows the original filename when available. Otherwise it
+                    On the <strong>File evidence</strong> tab, check <strong>Execution input files</strong> when
+                    present. Compare each version and SHA-256 with the expected file. A replacement shows the
+                    default version ID and <strong>Replaced for this run</strong>. Previewing an input requires
+                    download permission plus edit or execution permission. The <strong>Run evidence</strong> table
+                    lists attachments from all case executions and retries in execution order, across pages. The
+                    evidence name shows the original filename when available. Otherwise it
                     shows the last 12 characters of the evidence ID. Hover over the name or focus it to see the full ID.
                     Search by case name or execution ID. The dropdown lists 100 cases at a time. Each option shows the
                     final group of its execution UUID and the case name in separate columns. Hover to see the full UUID
                     and case name. A centered spinner appears while the picker reads cases. Search cases, Filter, and
                     All share one row. Filter supports multiple evidence statuses and types. All clears the case and
-                    evidence filters. Each row shows its source case execution and attempt. With access to restricted
-                    evidence, use the Preview or Download icon at the right of the row. Preview opens within the current
+                    evidence filters. Each row shows its source case execution and attempt. Previewing or
+                    downloading raw evidence requires both environment management and download
+                    permissions. If opening a file fails, check its availability and your current access before
+                    retrying. Preview opens within the current
                     report. Available files with a supported preview format show both icons.
                 </dd>
             </dl>
@@ -134,7 +161,9 @@
                 object and verification result. You can select several values in each category. Both tables in the
                 evidence drawer start at 10 rows per page. You can page through data and files independently. Changing
                 filters, sort order or page size returns that table to the first page. All clears both filters without
-                changing the selected attempt. If you have database verification access, select
+                changing the selected attempt. The tab requires permission to view database evidence.
+                If a verification plan is available and you have permission to query database evidence in an
+                unarchived workspace, select
                 <strong>Verify database state</strong>. Choose a target and a rule, then select
                 <strong>Execute</strong>. The result appears in a dialog and the table refreshes with the current
                 filters. Cancel closes the form without running a check. Select <strong>View</strong> to read the
@@ -151,28 +180,29 @@
                     matching row.
                 </li>
                 <li>
-                    Find the failure code in <strong>Execution attempts</strong>. In
-                    <strong>Execution attempts</strong>, find <code>Cart subtotal after changing quantity</code> and
-                    open the failed <strong>Attempt</strong>.
+                    In <strong>Execution attempts</strong>, filter by failure code, find
+                    <code>Cart subtotal after changing quantity</code> and open the failed attempt.
                 </li>
                 <li>
                     Compare the assertion’s expected <code>$24.00</code> with the observed <code>$12.00</code>. If a
-                    retained Trace is available to you, choose <strong>Open Trace</strong> to examine the browser steps
+                    retained Trace is available to you, open <strong>Evidence</strong> and choose <strong>Preview
+                    Trace</strong> to examine the browser steps
                     around the mismatch.
                 </li>
             </ol>
             <h2>Result and follow-up</h2>
             <p>
-                Use the case and Attempt to correlate the failure with its execution context. When
-                <strong>Report defect</strong> is available on the case, it opens a drawer on the report with the source
-                execution filled in. Cancel or acknowledge a successful submission to return to the same report.
+                For a case with a failed or error outcome, editors in an unarchived workspace can choose
+                <strong>Report defect</strong> to open a drawer with the source execution filled in. Cancel or
+                acknowledge a successful submission to return to the same report.
             </p>
         </article>
         <article lang="zh-CN">
             <h1>报告</h1>
             <h2>阅读和归档报告</h2>
             <p>
-                如果报告链接指定了工作区，系统会先核对你的访问权限，再打开该工作区的报告，即使它位于工作区列表的后续页面。
+                如果报告链接指定了工作区，系统会先核对你的访问权限，再打开该工作区的报告，即使它位于工作区列表的后<wbr
+                />续页面。
                 如果工作区不可用，请核对链接或联系工作区所有者。要查看其他工作区的报告，请手动切换工作区。
             </p>
             <p>
@@ -181,15 +211,28 @@
             </p>
             <p>
                 按尝试 ID
-                对照“测试范围”和“证据索引”，逐次核对重试记录。绿色圆勾表示成功，红色圆叉表示失败或错误。请分别核对执行结果和证据状态后再采用修复建议。
+                对照“测试范围”和“证据索引”，逐次核对重试记录。绿色圆勾表示成功，红色圆叉表示失败或错误。<wbr
+                />请分别核对执行结果和证据状态后再采用修复建议。
             </p>
             <p>
-                点击章节栏右侧的“报告操作”（···），可切换到上一版或下一版，或选择“打印 / 保存
-                PDF”导出当前版本。有相应权限时，还可以在补充证据后重新生成报告，或在排查完成后归档。确认归档会清理该任务的仓库快照，此后无法继续检索源码。
+                用方向键移动到目标章节，按回车跳转。点击章节栏右侧的“报告操作”（···），可切换到上一版或下一版，<wbr
+                />或选择“打印 / 保存
+                PDF”导出当前版本。运行结束后，有执行权限的成员可选择「生成报告」，或在补充证据后选择「重新生成」来<wbr
+                />创建新版本。
+                若已有其他成员生成新版，请刷新并核对最新报告后再操作。
+            </p>
+            <p>
+                排查结束后，具有工作区管理权限的成员可归档运行。请先等待执行、证据采集和 Agent 分析结束。
+                关闭确认弹窗会保留原状态。确认后清理任务进入队列，请在各运行的「报告操作」中核对状态，<wbr
+                />直到显示「已归档」。
+                批量归档中途失败时，先核对哪些运行已受理，再重试其余运行。清理会删除仓库快照和索引，<wbr
+                />此后无法继续检索源码。
+                报告和历史证据仍按保留策略保存。
             </p>
             <p>
                 VQ-1 依次按 20%、20%、20%、15%、15%、10%
-                衡量已关联需求覆盖、执行完整性、证据完整性、结果一致性、可复现性和可追溯性。缺少分母的维度不参与加权。有效权重低于
+                衡量已关联需求覆盖、执行完整性、证据完整性、结果一致性、可复现性和可追溯性。<wbr
+                />缺少分母的维度不参与加权。有效权重低于
                 50% 或无有效执行时不评分。证据或追溯为零时上限为 59.99，有效权重不足 85% 时上限为
                 79.99。分数不能用作发布成功概率。
             </p>
@@ -199,7 +242,8 @@
                 <dt>运行历史</dt>
                 <dd>
                     可按运行 ID 搜索。点击「筛选」，可多选来源、状态和结果，并按创建时间过滤。
-                    时间使用控制台选定的时区，包含起点，不含终点。「查看全部」重置搜索与筛选。
+                    可按「归档状态」选择已归档或未归档的运行。时间使用控制台选定的时区，包含起点，不含终点。<wbr
+                    />点击「应用筛选」更新查询，取消会放弃未应用的改动。「查看全部」重置搜索与筛选。
                     有归档权限时，可勾选「运行 ID」前的复选框全选本页，再次点击取消本页选择。其他页的选择保持不变。
                 </dd>
                 <dt>运行概况与执行尝试</dt>
@@ -207,18 +251,23 @@
                     点击行末查看图标进入独立报告页。运行摘要直接显示在页面上，结果、来源和状态各用一个徽章展示。
                     执行时门禁、当前门禁、用例数、首次通过数、重试通过数和基础设施错误数分别展示在独立卡片内。
                     两项门禁的原因分别显示在各自的卡片内。
-                    默认打开「报告」页签。切换至「执行尝试」，每行展示一个用例执行、关联诊断和完整的尝试链。可搜索用例执行
+                    默认打开「报告」页签。切换至「执行尝试」，每行展示一个用例执行、关联诊断和完整的尝试链。<wbr
+                    />可搜索用例执行
                     ID 或失败代码。 筛选支持状态、诊断类型和失败代码。失败代码旁的次数按整次运行统计，
                     筛选后仍保留该用例的全部尝试。
-                    点击尝试标签或行末查看图标，在新的浏览器标签页打开详情。点击标签会选中对应尝试， 可用纵向页签切换。
-                    表格按顺序展示所选尝试的全部保留事件，事件类型按界面语言显示。点击「技术详情」可在右推窗中查看含原始事件编码的只读
+                    点击尝试标签或行末查看图标，在新的浏览器标签页打开详情。用横向页签切换尝试。
+                    表格先显示首批记录，再按顺序补齐其余事件。遇到顺序异常时，点击「重试」从已显示的记录后继续加载。
+                    事件类型按界面语言显示。点击「技术详情」可在右推窗中查看<wbr
+                    />含原始事件编码的只读
                     JSON，编辑器会随右推窗内容区高度伸缩。点击「证据」查看该尝试的附件表。
                     严重程度以徽章展示。耗时胶囊分别显示数值和单位。预期依据、预期、实际和错误代码各占一列。
                     横向滚动到「请求关联」列，点击「查看关联请求」图标，可在浮窗的无边框详情表中查看观察器的匹配规则、
                     匹配数和观察窗口。各匹配请求分字段展示请求方法、状态码、请求路径和请求 ID。
-                    页签依次为「报告」「执行尝试」「文件证据」「数据证据」，可见范围取决于权限和运行来源。配置日志源后，末尾还会显示「系统日志」。
+                    页签依次为「报告」「执行尝试」「文件证据」「数据证据」，可见范围取决于权限和运行来源。<wbr
+                    />配置日志源后，末尾还会显示「系统日志」。
                     「筛选 → 级别」支持多选。长消息可在表格中横向滚动或悬停查看，选中文字可复制原文。
-                    点击「重新采集」可再次采集日志。
+                    在未归档的工作区，有执行权限的成员可对在线运行点击「重新采集」。请核对匹配数、<wbr
+                    />保存数及采集失败的来源数。
                 </dd>
                 <dt>用例、Attempt 与证据</dt>
                 <dd>
@@ -236,16 +285,19 @@
                 </dd>
                 <dt>与 Agent 分析报告</dt>
                 <dd>
-                    打开新的私有会话，输入框会填入运行 ID、结果、门禁、用例统计和失败用例样例。
-                    可用且有权限读取的失败日志和 PNG 截图可作为附件加入草稿。默认显示前两个附件，点击显示附件总数的按钮（例如<strong>显示全部 3 个附件</strong>）
+                    在未归档的工作区中，有编辑和执行权限时可打开新的私有会话，输入框会填入运行
+                    ID、结果、门禁、用例统计和失败用例样例。
+                    可用且有权限读取的失败日志和 PNG 截图可作为附件加入草稿。默认显示前两个附件，<wbr
+                    />点击显示附件总数的按钮（例如<strong>显示全部 3 个附件</strong>）
                     可查看或移除其他文件。发送 PNG 截图需要启用图片输入的模型，也可在点击<strong>发送</strong>
                     前移除截图。
                 </dd>
                 <dt>Agent 窗口</dt>
                 <dd>
                     在对话上方展开<strong>查看上下文</strong>可核对运行 ID 和门禁。点击<strong>历史</strong>
-                    可搜索最近及已归档会话，
-                    切换会话时保留各自草稿。<strong>新建</strong>右侧的更多菜单提供重命名、刷新、后台任务和归档。
+                    可搜索最近及已归档会话，切换会话时保留各自草稿。按 Esc 或点击窗口外部会暂时收起窗口，
+                    保留草稿和附件。点击关闭按钮会丢弃草稿。<strong>新建</strong>右侧的更多菜单提供重命名、刷新、<wbr
+                    />后台任务和归档。
                     当前浏览器标签页刷新后保留窗口的打开或关闭状态。未配置 AI Provider 时，窗口显示配置提示和设置齿轮。
                     配置后显示会话、历史、新建和输入框。悬停或聚焦附件按钮可查看上传限制。
                     运行状态由「VeriQ」在左侧展示，跟在首次关联该运行的对话轮次之后。后续状态变化会更新原消息。 Agent
@@ -254,12 +306,16 @@
                 </dd>
                 <dt>运行证据</dt>
                 <dd>
-                    「全部证据」页签按执行顺序分页展示整次运行的附件，包含各个用例执行及其重试。
+                    在「文件证据」页签中，如显示「执行输入文件」，可对照预期文件核对版本和
+                    SHA-256。替换项会显示默认版本 ID 和「仅本次替换」。
+                    预览输入文件需有下载权限，并有编辑或执行权限。「运行证据」表格按执行顺序分页展示整次运行的附<wbr
+                    />件，包含各个用例执行及其重试。
                     证据名称优先显示原始文件名，缺失时显示证据 ID 的末 12 位。悬停或聚焦名称可查看完整 ID。
                     搜索用例下拉框每批读取 100 条，可按名称或执行 ID 查找。下拉选项将执行 UUID
                     末组和用例名称分两列对齐，悬停可查看完整 UUID 和名称。读取期间在下拉框中央显示加载图标。搜索用例、
                     「筛选」和「查看全部」在同一行。 「筛选」支持状态和类型多选，「查看全部」清除用例与证据筛选。
-                    每条证据标明所属用例执行和尝试。有受限证据访问权限时，可直接使用行末的预览或下载图标。
+                    每条证据标明所属用例执行和尝试。预览或下载原始证据同时需要环境管理和下载权限。文件打开失败时，<wbr
+                    />请先检查证据可用状态与当前权限再重试。
                     预览在当前报告内打开，支持预览的可用文件才会显示预览图标。
                 </dd>
             </dl>
@@ -268,7 +324,8 @@
                 按证据对象和验证结果筛选时，每类可多选，表格显示同时满足两类条件的记录。
                 证据抽屉中的数据证据和文件证据默认每页各显示 10 条，可独立翻页。
                 调整筛选、排序或每页条数后，当前表格回到第一页。 点击「查看全部」可清除这两项筛选，保留当前尝试范围。
-                有数据库核验权限时，点击「核验数据库状态」，在弹窗中选择核验目标和核验规则。
+                查看本页签需有查看数据库证据权限。未归档的工作区中，有可用核验计划且具备查询数据库证据权限时，<wbr
+                />点击「核验数据库状态」，在弹窗中选择核验目标和核验规则。
                 点击「执行」后，弹窗显示核验结果，列表按当前筛选条件自动刷新。点击「取消」不会发起核验。
                 点击行末的「查看」，可在固定的快照 ID 下方滚动阅读证据行。
                 若连接已变更，请重新选择计划再核验。观测时间表示实际读取数据库的时刻。
@@ -281,18 +338,17 @@
                     <code>c846a36b-c511-4df2-a615-5e43175f9890</code>。在匹配的行中选择「查看运行报告」。
                 </li>
                 <li>
-                    查看「失败分组」以定位错误，再在「执行尝试」中找到 <code>修改数量后的购物车小计</code>，打开失败的
-                    Attempt。
+                    在「执行尝试」中按失败代码筛选，找到 <code>修改数量后的购物车小计</code>，打开失败的尝试。
                 </li>
                 <li>
                     对照断言的预期值 <code>24.00 元</code> 和实际值 <code>12.00 元</code>。如果 Trace
-                    仍保留且有权访问，选择「打开 Trace」，检查出现差异前后的浏览器步骤。
+                    仍保留且有权访问，打开「证据」并选择「预览 Trace」，检查出现差异前后的浏览器步骤。
                 </li>
             </ol>
             <h2>操作结果与后续处理</h2>
             <p>
-                通过用例和 Attempt
-                将失败与当时的执行条件关联起来。点击用例的「报告缺陷」，在报告右侧打开登记抽屉，自动带入原始执行。取消或确认提交成功后，仍停留在当前报告。
+                在未归档的工作区，有编辑权限的成员可对结果为失败或错误的用例点击「报告缺陷」，<wbr
+                />在报告右侧打开登记抽屉，自动带入原始执行。取消或确认提交成功后，仍停留在当前报告。
             </p>
         </article>
     </body>

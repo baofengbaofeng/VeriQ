@@ -11,8 +11,9 @@
         <article lang="en">
             <h1>Cloud resources</h1>
             <p>
-                Browse and edit the resources in your selected VeriQ workspace. A published version can be pinned by
-                another resource or used in an execution.
+                Sign in and select a workspace in <strong>Desktop tools</strong> → <strong>Overview</strong>.
+                Open <strong>Cloud resources</strong> to work on the shared drafts in that workspace.
+                A published version can be pinned by another resource or used in an execution.
             </p>
             <h2>What you see</h2>
             <dl>
@@ -31,16 +32,40 @@
                 </dd>
                 <dt>Workspace permissions</dt>
                 <dd>
-                    View access lets you inspect resources. Editing requires the relevant workspace permission,
-                    including environment management for execution environments. Publishing additionally requires
-                    publish permission. An archived resource opens read-only until restored by an authorized employee.
+                    View access lets you inspect resources. Changes require edit permission, or environment
+                    management permission for environments. Publishing also requires publish permission.
+                    Archived workspaces are read-only. An archived resource keeps its key and published versions.
+                    An authorized employee can restore it in an active workspace.
                 </dd>
             </dl>
+            <h2>Create a draft or copy a dataset</h2>
+            <p>
+                Under <strong>Create resource</strong>, select the kind for the new draft. Enter a key of up to
+                160 characters starting with an uppercase letter or underscore. Subsequent characters may also
+                include digits, periods and hyphens. Use a nonblank name of up to 200 characters. Renaming changes
+                the display name and keeps the key.
+            </p>
+            <p>
+                To reuse a published dataset, choose <strong>Copy dataset</strong>. Select a source workspace
+                where you have download permission and a published version. Enter the new key and name, then choose
+                <strong>Create draft</strong>. This creates an independent draft in the current workspace, where
+                you need edit permission. For an HTTP source, reselect its connection, environment version and
+                any credential references in the target workspace.
+            </p>
             <h2>Editing from the recording workspace</h2>
             <p>
-                When signed in, open Resources in Browser test design and select a resource kind. The editor takes over
-                the recording area. Return to Case to see the recording browser and resume the current
-                draft. Save changes in the resource editor before leaving it.
+                When signed in, pause any active recording before opening <strong>Resources</strong> in
+                <strong>Browser test design</strong>. Select a resource kind to use the full design area.
+                The Chromium window is separate. Save your changes and return to <strong>Case</strong> to resume
+                the current draft. The same selector also opens
+                <strong>Authentication and credentials</strong> and <strong>AI assistance</strong>.
+            </p>
+            <p>
+                In an active workspace, Editors and Admins with view and edit access can open this selector.
+                Viewing, creating, rotating or revoking versions also requires environment management permission.
+                If you lose edit access, local drafts become read-only. Use workspace settings on the Web to review
+                versions while you still have environment management access.
+                Download permission controls the export of version summaries. Secret values stay out of the workbook.
             </p>
             <h2>Update a sample case</h2>
             <p>
@@ -56,11 +81,14 @@
                 <li>
                     In <strong>Visual form</strong>, set Title to <strong>Employee directory form smoke check</strong>.
                     Verify that the pinned Catalog version still provides <code>employee.form.name</code>. If editing in
-                    <strong>JSON source</strong>, choose <strong>Apply JSON</strong> before saving.
+                    <strong>JSON source</strong>, choose <strong>Apply JSON</strong> before saving. An invalid
+                    document leaves the form intact. Correct it or choose <strong>Discard JSON changes</strong>.
                 </li>
                 <li>
                     Choose <strong>Save draft</strong>, then <strong>Compile and validate</strong>. Wait for the server
-                    compiler to finish. Correct any reported issue, save again and validate the new revision.
+                    compiler to finish and the receipt to be verified. If reading the receipt fails, use
+                    <strong>Retry</strong>. For a compilation error, correct the reported issue, save again
+                    and validate the new revision.
                 </li>
                 <li>
                     With a successful validation for the current revision, choose <strong>Publish version</strong> and
@@ -68,6 +96,13 @@
                     it.
                 </li>
             </ol>
+            <h2>Resolve a draft conflict</h2>
+            <p>
+                Compare the remote draft with your local edits. Confirm <strong>Reload remote draft</strong>
+                to replace the local content. To keep editing, choose <strong>Keep local content with remote
+                revision</strong>. Merge any changes you want from the other draft before saving.
+                Validate the saved revision again before publishing.
+            </p>
             <h2>Result and impact</h2>
             <p>
                 Saving persists a draft in the selected workspace, where other authorized clients can read it.
@@ -77,7 +112,10 @@
         </article>
         <article lang="zh-CN">
             <h1>云端资源</h1>
-            <p>浏览和编辑当前工作区的 VeriQ 资源。已发布版本可以被其他资源固定引用，也可用于测试执行。</p>
+            <p>
+                登录后在「本机工具」→「工作台」选择工作区，再打开「云端资源」编辑该工作区的共享草稿。
+                已发布版本可以被其他资源固定引用，也可用于测试执行。
+            </p>
             <h2>页面信息</h2>
             <dl>
                 <dt>资源列表</dt>
@@ -90,12 +128,32 @@
                 </dd>
                 <dt>工作区权限</dt>
                 <dd>
-                    有查看权限时可检查资源。编辑需要相应工作区权限，执行环境需要环境管理权限。发布还需要发布权限。
-                    资源归档后以只读方式打开，具备权限的员工可恢复。
+                    查看资源需要查看权限。修改一般资源需要编辑权限，修改环境需要环境管理权限，发布还需要发布权限。
+                    工作区归档后只读。资源归档后保留标识和已发布版本，获授权的员工可在未归档工作区中恢复资源。
                 </dd>
             </dl>
+            <h2>创建草稿或复制数据集</h2>
+            <p>
+                在「创建资源」中选择新草稿的类型。标识最长 160 个字符，以大写英文字母或下划线开头，
+                后续还可包含数字、英文句点和连字符。名称不能为空白，最多 200 个字符。更新名称时标识保持不变。
+            </p>
+            <p>
+                复用已发布数据集时，点击「复制数据集」，选择具备下载权限的源工作区和已发布版本。
+                填写新标识和名称后点击「创建草稿」，在当前工作区生成独立草稿。当前工作区需要编辑权限。
+                复制 HTTP 数据源后，请在目标工作区重新选择连接、环境版本及所需的凭据引用。
+            </p>
             <h2>在录制过程中编辑资源</h2>
-            <p>登录后，在「浏览器测试设计」中打开「资源」，选择设计资源类型。编辑区展开时，录制浏览器暂时隐藏。先保存资源修改，再切回「用例」查看录制浏览器，继续原来的录制草稿。</p>
+            <p>
+                登录后，若正在录制，请先暂停。在「浏览器测试设计」中打开「资源」，选择资源类型后可使用整个设计区编辑。
+                Chromium 录制窗口独立于设计区。
+                先保存资源修改，再切回「用例」继续原来的录制草稿。该下拉框还可打开「鉴权与凭证」和「AI 辅助设计」。
+            </p>
+            <p>
+                在未归档的工作区中，具备查看和编辑权限的编辑者或管理员可打开此下拉框。
+                查看、创建、轮换或撤销版本还需要环境管理权限。失去编辑权限后，本机草稿变为只读。
+                如仍有环境管理权限，可在网页端的工作区设置中查看版本。
+                导出版本摘要另需下载权限，工作簿不含凭证的秘密值。
+            </p>
             <h2>更新一条演示用例</h2>
             <p>
                 使用已准备
@@ -111,19 +169,24 @@
                 <li>
                     在<strong>图形表单</strong>中，将标题改为<strong>员工目录表单冒烟检查</strong
                     >。核对固定的元素目录版本仍提供
-                    <code>employee.form.name</code>。若在 <strong>JSON 源码</strong>中修改，先点击<strong
-                        >应用 JSON</strong
-                    >。
+                    <code>employee.form.name</code>。若修改了「JSON 源码」，保存前先点击「应用 JSON」。
+                    文档无效时表单内容保持原样，可修正源码或选择「放弃 JSON 更改」。
                 </li>
                 <li>
-                    点击<strong>保存草稿</strong>，再点<strong>编译校验</strong
-                    >并等待服务端完成编译。有问题时先修正，再保存并校验新的修订。
+                    点击<strong>保存草稿</strong>，再点<strong>编译校验</strong>，等待服务端完成编译并核对回执。
+                    若读取回执失败，可点击「重试」。若编译失败，请按提示修正，再保存并校验新的修订。
                 </li>
                 <li>
                     当前修订校验通过后，点击<strong>发布版本</strong
                     >，在版本记录中确认结果。使用方准备切换版本前可先检查引用影响。
                 </li>
             </ol>
+            <h2>处理草稿冲突</h2>
+            <p>
+                对照远端草稿和本地修改。确认「重新加载远端草稿」会替换本地内容。
+                若要保留当前编辑，选择「保留本地并采用远端修订号」，把需要保留的远端变更合并后再保存。
+                发布前请重新校验已保存的修订。
+            </p>
             <h2>结果与影响</h2>
             <p>
                 保存后，当前工作区的其他授权客户端可以读取草稿。发布会从已校验草稿创建不可变版本。

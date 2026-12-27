@@ -11,8 +11,8 @@
         <article lang="en">
             <h1>Assertions</h1>
             <p>
-                Find and publish reusable checks for cases or flows. A shared assertion can capture a UI or network
-                expectation that multiple tests depend on.
+                Find reusable checks for cases or flows. Open the details to publish a version. A shared assertion can
+                capture a UI or network expectation that multiple tests depend on.
             </p>
             <h2>What you see</h2>
             <dl>
@@ -30,7 +30,27 @@
                 assertion and parameter counts before opening the draft. The latest version and
                 reference count help you identify published checks already in use.
             </p>
+            <h2>Check the draft before reusing a template</h2>
+            <p>
+                To find checks that can stop a case, select <strong>Block</strong> under <strong>Severity</strong>.
+                Clear the other filters with <strong>All</strong> if you cannot find the check. Sort by <strong>Last
+                saved</strong> to review recent edits.
+            </p>
+            <p>
+                If the row shows <strong>Unpublished changes</strong>, compare the draft with the version you want to
+                use. Creating or changing a template requires edit permission in an active workspace. Publishing also
+                requires publish permission.
+            </p>
+            <p>
+                With download permission, use <strong>Download</strong> to export the matching rows across all pages
+                as XLSX, including the assertion types and severities.
+            </p>
             <h2>Example and steps</h2>
+            <p>
+                Use a nonblank name of up to 200 characters without control characters. The form capitalizes the Key.
+                Start with A–Z or an underscore, then use A–Z, digits, underscores, dots or hyphens. The Key can be
+                up to 160 characters.
+            </p>
             <p>
                 Use Name <strong>Employee name is visible</strong> and Key <code>EMPLOYEE_NAME_VISIBLE</code> for a
                 shared check of the employee form.
@@ -54,7 +74,7 @@
         </article>
         <article lang="zh-CN">
             <h1>断言</h1>
-            <p>查找和发布可供用例或流程复用的检查。多个测试可以共用同一条界面或网络预期。</p>
+            <p>查找可供用例或流程复用的检查，进入详情发布版本。多个测试可以共用同一条界面或网络预期。</p>
             <h2>页面信息</h2>
             <dl>
                 <dt>名称、标识和状态</dt>
@@ -63,8 +83,19 @@
                 <dd>按名称或标识搜索，需要时筛选状态，再从对应行打开详情，检查预期结果及其依据。</dd>
             </dl>
             <h2>筛选可复用的检查</h2>
-            <p>在「筛选」中选择断言类型和严重性，两组均可多选。通过断言数量、参数数量了解草稿规模，再结合最新版本和被引用数判断已有调用情况。</p>
+            <p>在「筛选」中选择断言类型和严重性，两组均可多选。通过断言数量、参数数量了解草稿规模，<wbr
+                />再结合最新版本和被引用数判断已有调用情况。</p>
+            <h2>复用模板前核对草稿</h2>
+            <p>要查找可阻断用例的检查，在「严重性」中选「阻断」。找不到时，点击「查看全部」清除筛选，<wbr
+                />再按「最近保存时间」排序查看近期改动。</p>
+            <p>标有「有待发布变更」时，请把草稿与准备引用的版本逐项比较。新建或修改模板需要未归档工作区的编辑权<wbr
+                />限，发布还需发布权限。</p>
+            <p>有下载权限时，点击「下载」可将所有匹配页的结果导出为 XLSX，其中包含断言类型和严重性。</p>
             <h2>填写示例与操作步骤</h2>
+            <p>
+                名称不能全为空白，最多 200 个字符，不能含控制字符。标识会自动转为大写，最多 160 个字符。
+                首字符用 A–Z 或下划线，后续还可用数字、点或连字符。
+            </p>
             <p>
                 为员工表单的共用检查填写名称<strong>员工姓名输入框可见</strong>，Key 填
                 <code>EMPLOYEE_NAME_VISIBLE</code>。

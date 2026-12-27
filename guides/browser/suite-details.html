@@ -52,14 +52,19 @@
                 <li>
                     Open <strong>Content (Form)</strong> and choose <strong>Add case</strong>. In the dialog, choose a
                     case and its published version. If you choose a dataset, select its published version before
-                    applying. Version menus show the version number and UUID. Role keys and browsers are optional.
+                    applying. Version menus identify the version by number and UUID. Leaving the dataset blank retains
+                    any dataset pinned by the case. Leave roles blank for the case role and browsers blank for
+                    the run’s browsers. To specify multiple roles, separate keys with commas and press Enter.
+                    Only roles also selected for the run are used.
                     Make sure the environment includes the selected role and the device supports Chromium.
                 </li>
                 <li>
                     Hover over a pinned version to reveal its UUID. Drag a node by its handle or focus the handle and
-                    press the up or down arrow key to reorder it. Use the edit dialog to change a node and confirm
-                    removal when prompted. Connections update automatically as the case order changes. These changes
-                    update the local draft.
+                    press the up or down arrow key to reorder it. Choose <strong>Apply changes</strong> to update an
+                    edited card or <strong>Cancel</strong> to
+                    keep its previous settings. Confirm removal to drop the card from the suite. The published
+                    case remains available. Connections update as you reorder cards. These edits stay local
+                    until you save the draft.
                 </li>
                 <li>
                     Choose <strong>Save draft</strong>, then choose <strong>Publish version</strong>. VeriQ compiles and
@@ -67,6 +72,12 @@
                     <strong>Versions</strong>.
                 </li>
             </ol>
+            <p>
+                Editing requires edit permission in an unarchived workspace. Publishing also requires publish
+                permission. If compilation fails, check the reported path and error code, correct the draft,
+                save and publish again. If the draft revision changed, compare the current saved content before
+                reapplying your edits. Check <strong>Versions</strong> first if publication was interrupted.
+            </p>
             <h2>Result and impact</h2>
             <p>
                 An execution plan can pin the resulting suite version alongside an environment. Later runs of this suite
@@ -90,8 +101,10 @@
                 <dd>在版本中核对已发布的套件。调整用例前，可在设置与引用下打开引用影响，按类型和状态筛选引用方。</dd>
             </dl>
             <h2>从源码修改到版本核对</h2>
-            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
-            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
+            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。<wbr
+                />需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的
+                JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
             <h2>填写示例与操作步骤</h2>
             <p>
                 为只包含一条用例的冒烟套件选择已发布的 <code>EMPLOYEE_FORM_SMOKE</code> 用例版本，角色填
@@ -100,18 +113,29 @@
             <ol>
                 <li>
                     打开<strong>内容（表单）</strong>，点击<strong>新增用例</strong>。在弹窗中先选择用例和固定版本，
-                    如选择了数据集，应用前须选定对应的已发布版本。版本菜单显示版本号和 UUID。角色 Key 和浏览器可留空。
+                    如选择了数据集，应用前须选定对应的已发布版本。版本菜单显示版本号和
+                    UUID。不另选数据集时仍使用用例自身固定的数据集（如有）。
+                    角色留空时使用用例角色，浏览器留空时使用运行指定的浏览器。指定多个角色时，用逗号分隔角色
+                    Key，按回车确认。
+                    只有本次运行也选中的角色才会参与执行。
                     确认以后选用的环境包含该角色，所用设备支持 Chromium。
                 </li>
                 <li>
                     悬停固定版本可查看 UUID。拖动节点右侧的手柄排序，也可聚焦手柄后按上、下方向键。
-                    点击编辑图标在弹窗中修改，移除卡片时需要确认。顺序变化后连线自动更新，这些改动先进入当前草稿。
+                    编辑卡片时，点击「应用更改」更新条目，点击「取消」保留原设置。确认移除只会从套件中移除该卡片，<wbr
+                    />已发布的用例仍保留。
+                    顺序变化后连线自动更新。以上改动在「保存草稿」前只保留在本地。
                 </li>
                 <li>
                     点击<strong>保存草稿</strong>，再点击<strong>发布版本</strong>。VeriQ 自动编译校验，校验通过后发布。
                     在<strong>版本</strong>中核对新发布的套件版本。
                 </li>
             </ol>
+            <p>
+                编辑需要未归档工作区的编辑权限，发布还需要发布权限。编译失败时，按提示的路径和错误代码修正草稿，<wbr
+                />保存后再发布。
+                如果草稿版本已变化，请先对照当前已保存的内容再合并修改。若发布中断，请先在「版本」中确认发布结果。
+            </p>
             <h2>结果与影响</h2>
             <p>执行计划可以同时固定选择套件和环境版本。该套件发布时固定的用例版本会继续保留，供后续重复执行。</p>
         </article>

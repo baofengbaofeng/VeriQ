@@ -18,8 +18,9 @@
             <dl>
                 <dt>Test title and Assignee</dt>
                 <dd>
-                    Give the check a searchable title and choose an active workspace member, or use
-                    <strong>Assign to me</strong>.
+                    Assignment requires edit permission in an unarchived workspace. Enter a title of up to 200
+                    characters. Choose an active member with execution permission. If you have that permission,
+                    you can select <strong>Assign to me</strong>.
                 </dd>
                 <dt>Requirement revision and Published case version</dt>
                 <dd>
@@ -28,11 +29,13 @@
                 </dd>
                 <dt>Test steps</dt>
                 <dd>
-                    Every step needs an <strong>Instruction</strong> and an <strong>Expected result</strong>. The
+                    In the web form, add 1 to 100 steps. Each requires an <strong>Instruction</strong> and an
+                    <strong>Expected result</strong> of up to 2,000 characters each. The
                     assignee later records the <strong>Step result</strong> and an <strong>Observation</strong>. Failed
                     and blocked steps require an observation. Use the three-dot menu above the steps to add or clear
                     them. Drag a step handle or use the arrow keys while it is focused to change the order before
-                    assigning.
+                    assigning. Removing a step moves focus to a neighboring instruction or, when no steps remain,
+                    to <strong>Step actions</strong>.
                 </dd>
             </dl>
             <h2>Verify a quantity change in the shopping cart</h2>
@@ -60,13 +63,21 @@
             <h2>Result and follow-up</h2>
             <p>
                 Use <strong>Filter</strong> to select multiple assignees and statuses in separate rows. You can also set
-                an assignment date range in your selected time zone. Both dates are included. Results match any
+                an assignment date range in your selected time zone. Choose <strong>Apply filters</strong>. Both
+                dates are included. Results match any
                 selected assignee, any selected status and the dates you enter.
             </p>
             <p>
-                The saved observations determine the final result. The completed record is read-only. For a failed or
-                blocked test, authorized users can report a defect or assign a retest that carries forward the original
-                steps and linked sources.
+                Only the assigned tester with execution permission can record results and complete the test.
+                Until completion, choose <strong>Edit result</strong> to revise a saved step. Cancelling leaves the
+                saved result unchanged. If a conflict occurs, check the refreshed results before trying again.
+            </p>
+            <p>
+                On completion, a failed step takes precedence over a blocked one. If no step failed, a blocked
+                step makes the test blocked. Otherwise all steps must pass. The completed test is read-only.
+                An editor can report a defect or use <strong>Assign retest</strong> for a failed or blocked test.
+                The retest has its own results and reuses the steps and sources. Open <strong>Retest of</strong>
+                to compare the original test.
             </p>
         </article>
         <article lang="zh-CN">
@@ -75,13 +86,16 @@
             <h2>分派与结果字段</h2>
             <dl>
                 <dt>测试标题与执行人</dt>
-                <dd>填写便于搜索的标题，选择工作区的有效成员，也可以选择「分派给自己」。</dd>
+                <dd>分派需要未归档工作区的编辑权限。标题最多 200 个字符。选择具有执行权限的有效成员。<wbr
+                    />自己也有执行权限时，可选择「分派给自己」。</dd>
                 <dt>需求修订与已发布用例版本</dt>
                 <dd>均为可选。可搜索当前工作区，选择已解析的需求修订或已发布用例版本。</dd>
                 <dt>测试步骤</dt>
                 <dd>
-                    每步都填写「操作说明」和「预期结果」。执行人随后填写「步骤结果」和「观察记录」。
-                    失败或受阻的步骤必须填写观察记录。打开灰色步骤区上方的三点菜单可添加或清理步骤。
+                    网页表单可添加 1 至 100 步。每步都填写「操作说明」和「预期结果」，每项最多 2,000
+                    个字符。执行人随后填写「步骤结果」和「观察记录」。
+                    失败或受阻的步骤必须填写观察记录。打开「测试步骤」右侧的三点菜单可添加或清理步骤。
+                    移除步骤后，焦点移到相邻步骤的操作说明。移除最后一步后，焦点回到「步骤操作」。
                     分派前可拖动步骤把手，或聚焦把手后按方向键排序。
                 </dd>
             </dl>
@@ -107,8 +121,13 @@
                 结果同时符合各组已填条件，每组内匹配任意选中项。
             </p>
             <p>
-                系统根据已保存的步骤结果确定最终结果。完成后的记录仅可查看。
-                测试失败或受阻时，有权限的成员可以报告缺陷，或分派沿用原步骤和关联来源的重测。
+                只有被分派且仍有执行权限的成员能记录结果和完成测试。完成前，点击「编辑结果」可更正已保存的步骤结果。
+                取消编辑会保留原结果。若出现版本冲突，请先核对刷新后的结果再操作。
+            </p>
+            <p>
+                完成时只要有一步失败，测试即为失败。没有失败但有受阻步骤时，结果为受阻。全部步骤通过才算通过。
+                完成后的记录仅可查看。测试失败或受阻时，有编辑权限的成员可报告缺陷或点击「分派重测」。
+                重测沿用原步骤和关联来源，单独记录结果。点击「原测试」对应的链接可回看原记录。
             </p>
         </article>
     </body>

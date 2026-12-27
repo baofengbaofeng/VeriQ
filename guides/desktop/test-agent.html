@@ -12,67 +12,84 @@
             <h1>Agent</h1>
             <h2>Workspaces and subagents</h2>
             <p>
-                Check the workspace on the left before sending a message. The window title shows VeriQ and the sign-in
-                tagline in your interface language. Switching workspaces leaves the title unchanged.
+                Sign in and select a workspace on the left. Check its name before sending a message because switching
+                workspaces leaves the window title unchanged. Sending a regular message requires an active workspace,
+                an unarchived conversation, edit and execute permissions and a configured model.
             </p>
             <p>
-                Choose a workspace on the left. Search recent or archived conversations by title. Use the plus button to
-                start a conversation. If no model is configured, open Workspace settings to select a provider.
+                In Agent mode, search recent or archived conversations by title. Use Load more
+                or Load less to change the number of sessions shown. Focus a shortened title to read its full text.
+                Use the plus button to start a conversation. If no model is configured, a member with workspace
+                management permission can open <strong>Agent settings</strong> in workspace settings. Set a default
+                provider or a conversation provider, then choose <strong>Save model settings</strong>.
             </p>
             <p>
                 Subagents shows live progress for test design, execution reports and defect repair in the latest turn,
                 plus run follow-ups for this conversation. Routed means the service selected a specialist but no live
-                status is available. Turn failed refers to the whole turn. Open a report from the list. Use More
-                conversation actions to review details or stop following a run. Stopping a follow-up leaves the run
-                active.
+                status is available. Turn failed refers to the whole turn. Open a report from the list or choose
+                <strong>More conversation actions</strong> → <strong>Background tasks</strong> for details.
+                <strong>Stop following</strong> ends the follow-up and leaves the run active.
             </p>
             <p>
                 Open a resource link or a verified action beside the chat. Review the workspace and save in the page.
                 Use Expand page for wide tables and Split view to bring the chat back. Close page returns to the same
-                draft. Open Agent mode in the account menu. Choose Turn off for the full console and Enable to return. Clear sensitive drafts before leaving
-                the workspace.
+                draft. Open Agent mode in the account menu. Choose Turn off for the full console and Enable to
+                return. Clear sensitive drafts before leaving the workspace.
             </p>
             <p>
                 Use Help by your account for this guide, or the question mark on an open page for its instructions. View
                 all guides opens the offline directory.
             </p>
             <p>
-                Use a private workspace conversation to investigate test results, prepare changes, and open related
-                desktop forms. Connect to the platform, sign in, and select a workspace with a model configured for
-                conversations.
+                <strong>Desktop tools</strong> → <strong>Agent</strong> also opens your private workspace
+                conversations. Use <strong>Choose a conversation</strong> to search. A task form opens next to or
+                below the thread. Save changes before selecting <strong>Close form</strong> to return to the card.
+                To manage local retention from a card, switch to the account and workspace bound to this device.
             </p>
             <h2>Conversation, inputs, and actions</h2>
             <dl>
                 <dt>Choose a conversation and New conversation</dt>
                 <dd>
-                    Search your conversations by title in the selected workspace or start a new conversation. History
-                    follows the platform, signed-in employee, and workspace.
+                    History follows the server, signed-in employee and workspace. Rename a conversation to make it
+                    easier to find. Confirming <strong>Archive conversation</strong> hides it from the active list
+                    and preserves the history. Use the archived list in Agent mode to read it.
                 </dd>
                 <dt>Message toolbar</dt>
                 <dd>
-                    Select the puzzle icon to the left of the paperclip to choose skills. Use the session defaults,
-                    choose no skills or select up to eight versions. All clears the search and keeps your selections. On
-                    the right, use the icon next to Send to change the follow-up mode. Hover over an icon or focus it to
-                    see its description.
+                    Select the puzzle icon or type <code>/</code> in an empty message to choose skills. Use the
+                    session defaults, choose no skills or select up to eight versions. All clears the search and
+                    keeps your selections. <strong>Run follow-up</strong> next to Send offers Auto follow-up,
+                    Delegate follow-up or Main conversation only. Hover over an icon or focus it for help.
                 </dd>
                 <dt>Reply progress</dt>
                 <dd>
-                    For streaming providers, replies appear as they arrive. Expand Reasoning summary for a public summary
-                    when the model supplies one. Tool activity shows actual lookups, including failures. Reopen a conversation
+                    For streaming providers, replies appear as they arrive. Expand Reasoning summary for a public
+                    summary
+                    when the model supplies one. Tool activity shows actual lookups, including failures. Reopen a
+                    conversation
                     to review these records. If a request fails, check its error code and guidance before retrying.
                 </dd>
                 <dt>Message and attachments</dt>
                 <dd>
-                    Include the exact Run ID or resource Key when you want to target a specific record. You can send up
-                    to ten TXT, Markdown, CSV, PNG, or JPEG files of up to 10 MiB each. Sending shares up to 24 KiB of
-                    text excerpts and any images with the selected model provider. Choose a provider that accepts images
-                    before attaching them.
+                    Include the full run ID or resource key. Attach up to ten nonempty TXT, Markdown, CSV, PNG or
+                    JPEG files of up to 10 MiB each. Use UTF-8 text. Images require an image-capable provider and
+                    must be at most 4,096 pixels on either side and 8 million pixels in total. Sending shares up to
+                    24 KiB of text excerpts in total and the images with the selected provider.
+                </dd>
+                <dt>Check an attachment</dt>
+                <dd>
+                    Use <strong>Attachment preview</strong> before sending. Maximize the preview, then use Restore
+                    or close it. Remove any file you did not intend to share. Saved messages offer
+                    <strong>Download original</strong> when the file is available. If a preview fails, check access
+                    and select Retry. Editing, retrying or regenerating a message with files requires you to attach
+                    them again.
                 </dd>
                 <dt>Proposals and workspace forms</dt>
                 <dd>
-                    A proposal presents a specific change for you to review and confirm. A workspace action can open a
-                    form alongside the desktop conversation. The open form uses the current employee’s permissions, and
-                    a supported save shows a receipt on the originating turn.
+                    Review the latest proposal before confirming. Saving or validating requires edit permission,
+                    publishing requires publish permission and run actions require execute permission. Remove any
+                    attachments before confirming by text. If a revision changed, open the latest version and request
+                    a new proposal. Supported form saves show a receipt on the originating turn.
                 </dd>
             </dl>
             <h2>Investigate checkout results and review a run proposal</h2>
@@ -87,14 +104,15 @@
                     Replace the sample ID with your actual Run ID.
                 </li>
                 <li>
-                    Read the reply and verify the evidence it cites. When the reply shows a run card, use
-                    <strong>Open full report</strong> on the right to inspect the Run in <strong>Cloud reports</strong>.
+                    Read the reply and verify the evidence it cites. Use <strong>Open full report</strong> on a run
+                    card. In Agent mode the report opens beside the conversation. In Desktop tools the same action
+                    opens <strong>Cloud reports</strong>.
                 </li>
                 <li>
                     If you request a rerun and receive a <strong>Rerun from snapshot</strong> proposal, check the
                     original Run ID and snapshot before choosing <strong>Confirm rerun</strong>. If you open a workspace
                     form from a reply, review the target and submit any changes from the form itself.
-                    <strong>Close page</strong> returns you to the conversation and keeps its unsent draft.
+                    Check the receipt before repeating an action if the reply was interrupted.
                 </li>
             </ol>
             <h2>Result and approval scope</h2>
@@ -109,36 +127,44 @@
             <h1>Agent</h1>
             <h2>工作区与子 Agent</h2>
             <p>
-                发送消息前，请在左侧核对工作区。窗口标题显示 VeriQ 和当前界面语言的登录页标语。
-                切换工作区时，窗口标题保持不变。
+                登录后在左侧选择工作区。切换工作区时窗口标题保持不变，发送消息前请核对工作区名称。
+                发送普通消息需具备编辑和执行权限，已配置对话模型，且工作区和会话均未归档。
             </p>
             <p>
-                在左侧选择工作区，按标题搜索最近或已归档的会话。点击加号新建会话。未配置模型时，
-                在工作区设置中选择供应商。
+                在 Agent 模式中按标题搜索最近或已归档的会话。使用「加载更多」或「减少加载」调整会话列表的显示范围。
+                聚焦截断的标题可查看完整内容。点击加号新建会话。未配置模型时，请具备工作区管理权限的成员
+                在工作区设置中打开「Agent 设置」，选择默认供应商或对话供应商，再点击「保存模型设置」。
             </p>
             <p>
                 「子 Agent」显示最新一轮测试设计、执行报告和缺陷修复的实时进度，以及当前会话委托的运行跟进任务。
                 「已分派」表示已选中该领域，尚未收到实时状态。「该轮失败」指整轮结果。可直接打开报告，
-                也可在会话的更多操作中查看详情或停止跟进。停止跟进后，运行本身仍会继续。
+                也可通过「更多会话操作」→「后台任务」查看详情。点击「停止跟进」后，运行本身仍会继续。
             </p>
             <p>
                 点击资源链接或已核验的操作入口，在对话右侧查看页面。核对工作区后在页面内保存。
                 宽表格可用「展开页面」查看，「恢复分栏」重新显示对话。点击「关闭页面」继续编辑草稿。
-                打开账号菜单的「Agent 模式」，选择「关闭」打开完整管理台，选择「启用」返回。离开工作区前请处理未发送的草稿。
+                打开账号菜单的「Agent 模式」，选择「关闭」打开完整管理台，选择「启用」返回。<wbr
+                />离开工作区前请处理未发送的草稿。
             </p>
             <p>账号旁的问号打开本指南，右侧页面的问号打开该页说明。「查看全部指南」可浏览离线目录。</p>
             <p>
-                在工作区的私有会话中分析测试结果、准备变更并打开相关桌面表单。
-                先连接平台、登录，再选择已为对话配置模型的工作区。
+                也可在「本机工具」→「Agent」中打开工作区私有会话，通过「选择会话」搜索。
+                任务表单会在对话旁或下方打开。请先保存变更，再点击「关闭表单」回到原卡片。
+                从卡片管理本机保留期时，需使用本机设备绑定的账号和工作区。
             </p>
             <h2>会话、输入与操作</h2>
             <dl>
                 <dt>选择或新建会话</dt>
-                <dd>在当前工作区按标题搜索自己的会话，或选择「新建会话」。历史按平台、当前员工和工作区组织。</dd>
+                <dd>
+                    历史按服务端、登录员工和工作区区分。可重命名会话以便查找。
+                    确认「归档会话」后，该会话将从活动列表隐藏，历史仍保留。可在 Agent 模式的已归档列表中查阅。
+                </dd>
                 <dt>输入框工具栏</dt>
                 <dd>
-                    点击回形针左侧的拼图图标选择技能。可继承会话默认值、不使用技能或手动选择最多 8 个版本。
-                    点击「查看全部」清空搜索并保留已选版本。点击发送按钮左侧的图标切换跟进方式。
+                    点击拼图图标或在空白消息中输入 <code>/</code> 选择技能。可继承会话默认值、<wbr
+                    />不使用技能或手动选择最多 8 个版本。
+                    点击「查看全部」清空搜索并保留已选版本。通过发送按钮旁的「本轮运行跟进方式」选择
+                    「自动选择」「委托子 Agent」或「仅主对话」。
                     悬停或用键盘聚焦图标可查看说明。
                 </dd>
                 <dt>回答进度</dt>
@@ -149,14 +175,22 @@
                 </dd>
                 <dt>消息与附件</dt>
                 <dd>
-                    定位具体记录时，填写准确的 Run ID 或资源 Key。每条消息最多附带 10 个 TXT、Markdown、CSV、PNG 或 JPEG
-                    文件，每个不超过 10 MiB。发送时会将合计最多 24 KiB 的文本摘录和图片提交给选定的模型提供方。图片需要
-                    Provider 支持。
+                    定位具体记录时，填写完整的运行 ID 或资源标识。每条消息最多附带 10 个非空 TXT、Markdown、CSV、
+                    PNG 或 JPEG 文件，每个不超过 10 MiB。文本使用 UTF-8 编码。图片需提供方支持，
+                    每边最多 4,096 像素，总像素不超过 800 万。发送时会将合计最多 24 KiB
+                    的文本摘录和图片提交给选定的提供方。
+                </dd>
+                <dt>核对附件</dt>
+                <dd>
+                    发送前点击「附件预览」，可最大化、还原或关闭预览，移除不应分享的文件。
+                    历史消息中有可用文件时可选择「下载原件」。预览失败时先检查访问权限，再点击「重试」。
+                    编辑、重试或重新生成带附件的消息时，需重新选择文件。
                 </dd>
                 <dt>提议与工作区表单</dt>
                 <dd>
-                    提议会展示具体的变更内容，供核对后确认。工作区操作可在桌面会话旁打开表单。
-                    表单遵循当前员工的权限，支持的保存操作会在发起轮次显示回执。
+                    确认前请核对最新提议。保存或校验需要编辑权限，发布需要发布权限，运行操作需要执行权限。
+                    使用文字确认前请移除附件。若修订已变化，请打开最新版本并重新请求提议。
+                    支持回执的表单会在发起轮次显示保存结果。
                 </dd>
             </dl>
             <h2>排查结账结果并审核运行提议</h2>
@@ -170,13 +204,13 @@
                     将示例 ID 换成实际运行 ID。
                 </li>
                 <li>
-                    阅读回复，核对引用的证据。如果回复中有运行卡片，可选择右侧的「打开完整报告」，在「云端报告」中查看该
-                    Run。
+                    阅读回复，核对引用的证据。在运行卡片上点击「打开完整报告」。
+                    在 Agent 模式下，报告会在会话旁打开。在本机工具中，页面会切换到「云端报告」。
                 </li>
                 <li>
                     请求重跑后，如果收到「按快照重新运行」提议，核对原运行 ID
                     与快照，再选择「确认重新运行」。如果从回复打开工作区表单，先核对操作目标，再在表单内提交变更。
-                    选择「关闭页面」可返回会话，并保留未发送的草稿。
+                    若回复中断，先核对回执再决定是否重复操作。
                 </li>
             </ol>
             <h2>操作结果与审批范围</h2>

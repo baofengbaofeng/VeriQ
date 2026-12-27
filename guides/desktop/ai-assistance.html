@@ -11,8 +11,9 @@
         <article lang="en">
             <h1>AI assistance</h1>
             <p>
-                Preview a model request, generate a case draft or analysis, and inspect call history in the desktop
-                workbench. Sign in to the platform and choose a workspace with an enabled provider.
+                Sign in, select a workspace and open <strong>Desktop tools</strong> → <strong>AI assistance</strong>.
+                To preview a request or generate output, you need edit permission in an active workspace and an
+                enabled provider. Archived workspaces still allow you to read authorized call history.
             </p>
             <h2>Request and history fields</h2>
             <dl>
@@ -20,17 +21,20 @@
                 <dd>
                     Choose an enabled provider and select <strong>Case draft</strong>,
                     <strong>Boundary suggestions</strong>, or <strong>Failure analysis</strong>. Describe the test and
-                    expected behavior.
+                    expected behavior in up to 16,000 characters. A blank request cannot be previewed or generated.
                 </dd>
                 <dt>Reference material</dt>
                 <dd>
-                    Select relevant published reference versions or an existing case. A run report is required for
-                    <strong>Failure analysis</strong>. You can add relevant OpenAPI JSON or nonsecret test data JSON.
+                    Select up to 20 distinct published versions, including any brought in by an existing case. Remove
+                    unrelated references if the total exceeds this limit. <strong>Failure analysis</strong> requires
+                    a run report. Check which attempts and events appear in the sanitized preview. Optionally provide
+                    an OpenAPI JSON object or nonsecret test data as JSON.
                 </dd>
                 <dt>Call history</dt>
                 <dd>
                     Below the request, find the caller, time, status, estimated cost, and input and output tokens.
-                    Filter by status or purpose, including Agent chat and background analysis. Private messages and tool
+                    Filter by caller, dates, cost, status or purpose, including Agent chat and background analysis.
+                    Private messages and tool
                     results stay in the conversation. Use <strong>Refresh</strong> to read the latest records.
                 </dd>
             </dl>
@@ -56,40 +60,62 @@
                 </li>
                 <li>
                     Choose <strong>View generation result</strong> and review the proposed output. To keep a valid
-                    draft, enter the Key <code>checkout.cart-quantity</code> and name
-                    <code>Cart subtotal after changing quantity</code>, then choose <strong>Accept as DRAFT</strong>.
+                    draft, enter <code>CHECKOUT.CART-QUANTITY</code> as the new resource key and
+                    <code>Cart subtotal after changing quantity</code> as its name, then choose
+                    <strong>Accept as DRAFT</strong>.
                 </li>
             </ol>
             <h2>Result and provider settings</h2>
             <p>
-                The accepted case is saved as a draft. Use
-                <strong>Open draft editor: validate, debug, publish</strong> to continue in the workbench. The
-                generation form uses settings already configured for the workspace. Authorized members can open
-                <strong>Manage model providers and budgets</strong> when Agent offers it to set the provider’s adapter,
-                Base URL, model, write-only API key, rates, and limits.
+                Review the proposed output against the original when updating an existing case. If its revision
+                changed, check the latest draft and preview again. <strong>Accept as DRAFT</strong> applies only to
+                successful case drafts. Choose <strong>Reject</strong> to record a rejection. Validation, debugging
+                and publication are separate actions.
+            </p>
+            <p>
+                For an accepted case, use
+                <strong>Open draft editor: validate, debug, publish</strong> in the result or call history drawer. The
+                editor opens in the same drawer. If loading fails, choose <strong>Retry</strong>. Save your changes
+                before pressing Escape to return to the original entry.
+            </p>
+            <p>
+                In the full console, open the workspace settings and choose <strong>AI providers</strong>. Agent
+                can also offer <strong>Manage model providers and budgets</strong>. Editing requires workspace
+                management permission in an active workspace. Check the adapter, Base URL, model, rates and budget
+                limits. Leave the write-only API key blank when editing to keep the current key.
+            </p>
+            <h2>Check a pending or failed request</h2>
+            <p>
+                Closing the drawer leaves generation running. Refresh call history and choose <strong>View</strong>.
+                Editors can select <strong>Cancel local result</strong> on eligible running calls. Agent calls and
+                background tasks have no cancellation action here. After a timeout or local cancellation, check
+                provider usage before retrying because the provider may already have processed the request.
             </p>
         </article>
         <article lang="zh-CN">
             <h1>AI 辅助</h1>
             <p>
-                在桌面工作台预览模型请求，生成用例草稿或分析内容，并查看调用历史。先登录平台，再选择已启用 Provider
-                的工作区。
+                登录并选择工作区，在「本机工具」中打开「AI 辅助」。预览请求或生成结果需要未归档工作区的编辑权限
+                和已启用的提供方。工作区归档后，仍可查看有权访问的调用历史。
             </p>
             <h2>请求与历史字段</h2>
             <dl>
                 <dt>Provider、用途与需求 / 预期结果依据</dt>
                 <dd>
-                    选择已启用的 Provider，再选择「用例草稿」「边界建议」或「失败分析」。说明要测试的行为和预期结果。
+                    选择已启用的 Provider，再选择「用例草稿」「边界建议」或「失败分析」。
+                    用不超过 16,000 个字符说明要测试的行为和预期结果。只填空白无法预览或生成。
                 </dd>
                 <dt>参考资料</dt>
                 <dd>
-                    可选择相关的已发布参考版本或需要编辑的现有用例。选择「失败分析」时须选中一份运行报告。还可填写相关的
-                    OpenAPI JSON 或非敏感测试数据 JSON。
+                    最多引用 20 个不同的已发布版本，包含现有用例自动带入的版本。超出限制时请移除无关引用。
+                    「失败分析」须选择一份运行报告，预览时请核对脱敏后包含哪些尝试和事件。
+                    也可填写 OpenAPI JSON 对象或非敏感测试数据 JSON。
                 </dd>
                 <dt>调用历史</dt>
                 <dd>
-                    在请求区域下方查看调用人、时间、状态、估算费用以及输入和输出 Token。可按状态或用途筛选，包括「Agent
-                    对话」和「Agent 后台分析」。对话内容和工具结果保留在私有会话中。 选择「刷新」读取最新记录。
+                    在请求区域下方查看调用人、时间、状态、估算费用以及输入和输出 Token。可按调用人、日期、费用、
+                    状态或用途筛选，包括「Agent 对话」和「Agent 后台分析」。对话内容和工具结果保留在私有会话中。
+                    选择「刷新」读取最新记录。
                 </dd>
             </dl>
             <h2>生成结账用例草稿</h2>
@@ -109,16 +135,29 @@
                 </li>
                 <li>
                     选择「查看生成结果」并审核建议输出。保留符合预期的草稿时，填写新资源 Key
-                    <code>checkout.cart-quantity</code> 和名称
+                    <code>CHECKOUT.CART-QUANTITY</code> 和名称
                     <code>修改数量后的购物车小计</code>，再选择「接受为草稿」。
                 </li>
             </ol>
             <h2>操作结果与提供方设置</h2>
             <p>
-                接受的用例会保存为草稿。可选择「打开草稿编辑器：校验、调试、发布」在工作台继续操作。
-                生成表单使用工作区中已配置的设置。测试 Agent
-                提供「管理模型供应商和预算」操作时，有权限的成员可打开配置表单，设置适配器、Base URL、模型、只写 API
-                Key、费率和限额。
+                修改现有用例时，请对照原草稿审核建议输出。修订已变化时先检查最新草稿，再重新预览。
+                仅成功生成的用例草稿支持「接受为草稿」。选择「拒绝」可记录拒绝决定。校验、调试和发布需要另行操作。
+            </p>
+            <p>
+                接受用例后，在生成结果或调用历史详情中选择「打开草稿编辑器：校验、调试、发布」，
+                就能在当前抽屉中编辑。加载失败时可选择「重试」。保存修改后，按 Esc 返回原入口。
+            </p>
+            <p>
+                在完整管理台的工作区设置中打开「AI 提供方」，或使用 Agent 给出的「管理模型供应商和预算」入口。
+                工作区未归档且具备工作区管理权限时，可修改适配器、Base URL、模型、费率和预算限额。
+                编辑时将只写 API Key 留空可保留原密钥。
+            </p>
+            <h2>核对进行中或失败的请求</h2>
+            <p>
+                关闭抽屉后，生成任务继续运行。请刷新调用历史，再点击「查看」。具备编辑权限时，
+                可对支持取消的进行中调用选择「取消本地结果」。Agent 调用和后台任务在此处没有取消入口。
+                超时或本地取消后，提供方可能已经处理请求，请先核对用量再重试。
             </p>
         </article>
     </body>

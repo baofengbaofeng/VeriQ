@@ -11,44 +11,46 @@
         <article lang="en">
             <h1>Local reports</h1>
             <p>
-                Open <strong>Sort</strong> to order local history by status, upload state or creation time. Select
-                fields in priority order. The desktop queries local records before paging. When signed in, only the
-                sorting choices are synced to your account for this feature.
-            </p>
-            <p>
-                Review retained local execution records and evidence from the installed workbench. The list uses the
-                local Agent’s selected workspace and the same private profile, so retained history can be read while
-                disconnected from the platform.
+                In <strong>Desktop tools</strong>, open <strong>Reports &amp; history</strong> and choose
+                <strong>Local reports</strong> to review runs from signed offline packages. This requires the
+                installed Runtime. The records stay on this device, but the desktop contacts the platform to
+                verify your identity and workspace membership before reading them.
             </p>
             <h2>Switching workspaces</h2>
             <p>
-                If no local workspace is connected, check the device binding. Changing the platform workspace alone
-                does not bind the local device. In Filter, set the run state and upload state
-                separately. All clears both filters and the search.
+                If you see <strong>No local workspace connected</strong>, sign in with the account bound to the
+                device and select its workspace in Overview. Check the local Agent and connection. Switching
+                workspaces keeps the original device binding. For a platform job that ran on this computer, open
+                <strong>Cloud reports</strong>.
             </p>
             <h2>History and report information</h2>
             <dl>
-                <dt>Historical runs and Search history</dt>
+                <dt>Local runs and uploads</dt>
                 <dd>
-                    Find a Run by its ID. The table shows its Run state and Upload state and surfaces an upload error
-                    when one was recorded.
+                    Search by the full Run ID. Hover over the last 12 characters or focus them with the keyboard
+                    to check the full ID. Compare the creation time, Run state and Upload state. If an upload error
+                    appears, check its details. If the list fails to load, select <strong>Retry</strong> to repeat
+                    the same query.
                 </dd>
                 <dt>Run state and Upload state</dt>
                 <dd>
                     Filter by running, finished, or quarantined, and by pending or complete upload. These are separate
-                    states. A finished result can remain pending upload.
+                    states. A finished result can remain pending until the upload receipt arrives.
+                    <strong>All</strong> clears both filters and the search. In <strong>Sort</strong>, select
+                    fields in priority order and choose a direction for each. Local records are sorted before paging.
                 </dd>
                 <dt>Run report and evidence</dt>
                 <dd>
-                    Open a stored report to inspect cases, Attempts, and retained events. A local offline result carries
-                    no online gate approval. Raw evidence is checked against the local workspace and Run and requires
-                    native confirmation.
+                    Select the Run ID and open its attempt under <strong>Execution attempts</strong>. Inspect the
+                    retained events and evidence. An offline result does not qualify for the online gate, even when
+                    the upload is complete.
                 </dd>
             </dl>
             <p>
-                During a retry the case remains in progress. Earlier attempts keep their outcomes. You can open two
-                local Trace viewers at once. Close one before opening another. Closing the viewer removes its private
-                copy and keeps the original evidence.
+                Raw evidence may contain sensitive data. The desktop checks for both download and environment
+                management permissions, then asks for native confirmation. Available screenshots and Traces can be
+                previewed. A new preview replaces the previous window of the same kind. Expired files may still
+                have metadata even though their contents are unavailable.
             </p>
             <h2>Find a finished local result still pending upload</h2>
             <ol>
@@ -62,48 +64,62 @@
                     <code>f4f3f960-670e-46fa-883b-279792796c97</code>. Select the ID in the matching row.
                 </li>
                 <li>
-                    Inspect the saved Attempt for <code>Cart subtotal after changing quantity</code>. If an available
-                    Trace is listed, choose <strong>Open Trace</strong> and confirm to view it in a private viewer
-                    window.
+                    Inspect the attempt for your case, for example <code>Cart subtotal after changing quantity</code>.
+                    For an available Trace, choose <strong>Preview Trace</strong> and confirm to open the viewer.
                 </li>
             </ol>
             <h2>Result and cancellation</h2>
             <p>
-                Opening a report reads the local record. For a row still marked <strong>Running</strong>,
-                <strong>Cancel run</strong> requests cancellation of that specific local Run. Check the row again for
-                the recorded result and any recovery requirement. For cloud Runs, use the platform’s cancellation
-                action.
+                The bound account needs execute and download permissions to cancel a local run. During preparation
+                or execution, select <strong>Cancel run</strong> when available,
+                check the full Run ID and choose <strong>Confirm cancellation</strong> to send the request.
+                Choose <strong>Keep running</strong> or press Escape to return without sending it. Check the row
+                again for
+                the final result. Once stopping or reconciliation starts, the cancel action disappears.
+                For a quarantined run, preserve its files and check <strong>Desktop settings</strong> →
+                <strong>Diagnostics</strong> before proceeding.
+            </p>
+            <p>
+                Expand <strong>Local operation audit</strong> to search actions for your signed-in account. Refresh
+                the table to compare each action’s outcome with its audit delivery status. Use the run’s Upload state
+                above to check whether the execution result was received.
             </p>
         </article>
         <article lang="zh-CN">
             <h1>本机报告</h1>
             <p>
-                打开<strong>排序</strong>，按优先级选择状态、上传状态或创建时间及各自方向。桌面端在本机排序后分页。
-                登录后，此功能仅向账号同步排序选择。
-            </p>
-            <p>
-                在已安装的桌面工作台中回看保留的本机执行记录和证据。列表使用本机 Agent
-                所选工作区和同一私有配置，断开平台连接后仍可读取已保留的历史。
+                在「本机工具」中打开「报告与历史」，选择「本机报告」查看签名离线包的执行记录。
+                此功能需要安装版 Runtime。记录保存在设备上，读取时桌面端仍需连接平台核验身份和工作区成员资格。
             </p>
             <h2>切换工作区</h2>
-            <p>若提示未连接本机工作区，请检查设备绑定。切换平台工作区不会完成本机设备绑定。在「筛选」中分别设置运行状态和回传状态。「查看全部」会同时清除搜索和这两项筛选。</p>
+            <p>
+                若提示「尚未连接本机工作区」，请使用设备绑定时的账号登录，在「工作台」中选择绑定的工作区，
+                并检查设备后台和连接。切换平台工作区会保留原有绑定。本机承接的平台任务请在「云端报告」中查看。
+            </p>
             <h2>历史与报告信息</h2>
             <dl>
-                <dt>历史记录与搜索历史记录</dt>
-                <dd>按 Run ID 定位记录。表格显示运行状态、回传状态，以及已记录的回传错误。</dd>
+                <dt>本机执行与回传</dt>
+                <dd>
+                    输入完整的 Run ID 搜索。将指针悬停在末尾 12 位字符上，或用键盘聚焦该按钮，可核对完整 ID。
+                    核对创建时间、运行状态和回传状态。如有回传错误，请查看提示。读取失败时，<wbr
+                    />点击「重试」可按原条件再次查询。
+                </dd>
                 <dt>运行状态与回传状态</dt>
                 <dd>
-                    可筛选运行中、已结束或隔离的记录，以及等待处理或已完成的回传。运行结束后，回传可能仍在等待处理。
+                    可分别筛选执行中、执行结束或隔离的记录，以及等待处理或已完成的回传。
+                    运行结束后，收到回传回执前仍会显示「等待处理」。「查看全部」清除这两项筛选和搜索。
+                    打开「排序」，按优先级选择字段及各自方向，桌面端在本机排序后分页。
                 </dd>
                 <dt>运行报告与证据</dt>
                 <dd>
-                    打开已保存的报告，可查看用例、Attempt
-                    和保留的事件。本机离线结果没有在线门禁批准。读取原始证据要核对本机工作区和 Run，并通过原生确认。
+                    点击运行 ID，在「执行尝试」中打开对应的尝试，查看保留的事件和证据。
+                    即使已完成回传，离线结果也无法通过在线门禁。
                 </dd>
             </dl>
             <p>
-                重试期间，用例显示为执行中，之前各次尝试的结果仍可查看。同时最多打开两个本地 Trace
-                查看器。需要打开第三个时，请先关闭一个。关闭会清理该窗口的私有副本，保留原始证据。
+                原始证据可能包含敏感数据。桌面端会核验下载和环境管理两项权限，再请你在原生窗口确认。
+                可预览仍然可用的截图和 Trace。新预览会替换上一个同类型窗口。
+                文件过期后，列表可能仍保留文件信息，但内容已不可用。
             </p>
             <h2>查找已结束但仍待回传的本机结果</h2>
             <ol>
@@ -116,14 +132,21 @@
                     <code>f4f3f960-670e-46fa-883b-279792796c97</code>，再选择匹配行中的 ID。
                 </li>
                 <li>
-                    查看 <code>修改数量后的购物车小计</code> 的已保存 Attempt。如有可用 Trace，选择「打开
-                    Trace」并确认，在私有查看器中查看。
+                    查看目标用例的执行尝试，例如 <code>修改数量后的购物车小计</code>。
+                    如有可用 Trace，点击「预览Trace」并确认，即可打开查看器。
                 </li>
             </ol>
             <h2>操作结果与取消执行</h2>
             <p>
-                打开报告会读取本机记录。对仍显示「执行中」的行，选择「取消执行」会向本机 Agent 请求取消该
-                Run。随后查看该行的实际结果，以及是否需要恢复。云端 Run 使用平台的取消操作。
+                取消本机运行需要绑定账号具备执行和下载权限。准备或执行阶段若提供「取消执行」，点击后先核对完整的运行
+                ID，
+                再选择「确认取消」向本机 Agent 提交请求。选择「继续执行」或按 Esc 可直接返回，不发送请求。
+                随后查看该行的最终结果。进入停止或对账阶段后，取消入口消失。
+                若运行被隔离，请保留文件，先在「客户端设置」的「诊断」中核对状态。
+            </p>
+            <p>
+                展开「本机操作审计」，可搜索当前登录账号的操作。刷新表格后，分别核对操作结果和审计投递状态。
+                要确认执行结果是否已送达，请查看上方运行记录的「回传状态」。
             </p>
         </article>
     </body>

@@ -27,13 +27,19 @@
                 <dd>
                     Search by email or display name and filter by <strong>Account status</strong>,
                     <strong>Role</strong>, and <strong>Permission</strong>. Role and permission allow multiple
-                    selections. The table starts at 10 users per page.
+                    selections. The table starts at 10 users per page and shows the newest accounts first by default.
+                </dd>
+                <dt>Download</dt>
+                <dd>
+                    Save all matching users in the current sort order. The workbook contains display names, email
+                    addresses and access status. If the directory changes and the checks fail, no file is saved. Refresh
+                    the list and try again.
                 </dd>
                 <dt>Row actions</dt>
                 <dd>
                     The switches control sign-in and system administration. <strong>Reset link</strong> issues a
-                    one-time link for an enabled user. <strong>Revoke sessions</strong> ends the user's current
-                    sessions.
+                    one-time link for an enabled user. Select <strong>Revoke sessions</strong> and check the name in the
+                    dialog. Confirm to sign the user out on all devices, or cancel to keep the sessions.
                 </dd>
             </dl>
             <h2>Create a standard user and find their account</h2>
@@ -48,8 +54,9 @@
                 </li>
                 <li>
                     Select <strong>Reset link</strong> for an enabled user. Check the expiry in the dialog and select
-                    <strong>Copy link</strong> at the end of the field. Share the link privately with that user.
-                    Closing the dialog hides the link. Issuing another link invalidates the previous one.
+                    <strong>Copy link</strong> at the end of the field. Share the link privately with that user. Closing
+                    the dialog hides the link. The link expires 15 minutes after issue. Issuing another link invalidates
+                    the previous one.
                 </li>
             </ol>
             <h2>What changes</h2>
@@ -57,6 +64,12 @@
                 Disabling a user ends their sessions and blocks further sign-ins. Revoking sessions on an enabled
                 account allows the user to sign in again. System administrator permission applies to platform
                 administration. Manage project access separately through workspace memberships.
+            </p>
+            <h2>Your own account</h2>
+            <p>
+                The controls to disable an account, change system administrator access, issue a reset link and revoke
+                sessions are unavailable on your own row. Use your account page to change your password or end your
+                sessions.
             </p>
         </article>
         <article lang="zh-CN">
@@ -66,21 +79,26 @@
             <dl>
                 <dt>创建用户</dt>
                 <dd>
-                    填写<strong>邮箱</strong>、<strong>显示名称</strong>和<strong>初始密码</strong>。
-                    密码至少 12 个字符。<strong>平台角色</strong>默认为<strong>普通用户</strong>。
+                    填写<strong>邮箱</strong>、<strong>显示名称</strong>和<strong>初始密码</strong>。 密码至少 12
+                    个字符。<strong>平台角色</strong>默认为<strong>普通用户</strong>。
                     需要管理账号、会话和密码重置时，选择<strong>系统管理员</strong>。
                 </dd>
                 <dt>用户列表</dt>
                 <dd>
                     可搜索邮箱或显示名称。
                     按<strong>账号状态</strong>、<strong>角色</strong>和<strong>权限</strong>筛选。
-                    角色与权限支持多选。表格默认每页显示 10 位用户。
+                    角色与权限支持多选。默认每页显示 10 位用户，按账号创建时间从新到旧排列。
+                </dd>
+                <dt>下载</dt>
+                <dd>
+                    按当前排序导出全部匹配用户的显示名称、邮箱和访问状态。
+                    如果用户目录变化导致校验失败，系统不会保存文件。请刷新列表后重试。
                 </dd>
                 <dt>行操作</dt>
                 <dd>
-                    开关分别控制登录和系统管理权限。
-                    使用<strong>重置链接</strong>可以为已启用的用户签发一次性链接。
-                    <strong>吊销会话</strong>会结束该用户当前的会话。
+                    开关分别控制登录和系统管理权限。 使用<strong>重置链接</strong>可以为已启用的用户签发一次性链接。
+                    点击<strong>吊销会话</strong>后核对弹窗中的姓名。确认后该用户将在所有设备上退出登录，<wbr
+                    />取消则保留原有会话。
                 </dd>
             </dl>
             <h2>创建并查找普通用户</h2>
@@ -92,13 +110,19 @@
                 <li>提交后，通过私密渠道交付初始密码。搜索 <code>lin.qa</code>，确认该账号已启用且为普通用户。</li>
                 <li>
                     点击已启用用户所在行的<strong>重置链接</strong>。在弹窗中核对过期时间，点击输入框右侧的
-                    <strong>复制链接</strong>，通过私密渠道发送给本人。弹窗关闭后不再显示链接，重新签发会使旧链接失效。
+                    <strong>复制链接</strong>，通过私密渠道发送给本人。弹窗关闭后不再显示链接。链接自签发起 15
+                    分钟后过期，重新签发会使旧链接失效。
                 </li>
             </ol>
             <h2>操作影响</h2>
             <p>
                 禁用用户会结束其会话并阻止后续登录。对已启用账号吊销会话后，该用户仍可重新登录。
                 系统管理员权限用于平台管理，项目访问由工作区成员身份单独管理。
+            </p>
+            <h2>管理自己的账号</h2>
+            <p>
+                在本人所在行，禁用账号、调整系统管理员权限、签发重置链接和吊销会话的控件均不可用。<wbr
+                />修改自己的密码或结束会话时，请打开个人账号页面。
             </p>
         </article>
     </body>

@@ -29,15 +29,39 @@
                 </dd>
                 <dt>Versions and Settings &amp; references</dt>
                 <dd>
-                    Inspect published versions. Open Reference impact to filter consumers by kind and status. Use
-                    Resource settings to rename, archive, or restore the catalog when permitted.
+                    Inspect published versions. In Reference impact, select one or more kinds and a status to narrow
+                    the list. Sort the matching resources by kind, status or creation time. Use Resource settings to
+                    rename, archive, or restore the catalog when permitted.
                 </dd>
             </dl>
             <h2>Edit a locator</h2>
             <p>
-                Add and edit open a drawer. Select Text, Label or Placeholder to reveal Exact match. Leave Parent scope
+                Add and edit open a drawer. Text, Label and Placeholder start with Exact selected. Leave Parent scope
                 blank to start at the page, or enter the parent element key. Apply returns to the
                 table. Cancel discards the changes in the drawer.
+            </p>
+            <h2>Find a locator and correct a conflict</h2>
+            <p>
+                Search for a key, locator value, parent scope or record key. Filter by locator to narrow the list.
+                Choose <strong>All</strong> to clear the filter and search. In read-only mode you can still search
+                and page through elements.
+            </p>
+            <p>
+                For <strong>Role</strong>, search for an ARIA role and supply an accessible name to enable
+                <strong>Exact</strong>. If an older draft shows an unsupported role, select a supported value. Use
+                <strong>VeriQ-ID</strong> for the element’s <code>veriq-id</code> attribute. CSS and XPath require
+                fixed native selectors without variable bindings.
+            </p>
+            <p>
+                A duplicate Key focuses the Key field. Use a unique value across all pages of this catalog. A parent
+                must exist in the catalog and its chain must never lead back to the child. Before choosing
+                <strong>Remove element</strong>, check dependent scopes. Verify the Key in the dialog or cancel to
+                keep the row.
+            </p>
+            <p>
+                You need edit permission to apply changes to an active catalog and publish permission as well to
+                release the saved draft. If the version already exists, check it under <strong>Versions</strong>
+                before retrying.
             </p>
             <h2>From source edits to a published version</h2>
             <p>
@@ -94,15 +118,34 @@
                 </dd>
                 <dt>版本和设置与引用</dt>
                 <dd>
-                    查看已发布版本，在引用影响中按类型和状态筛选引用方。有权限时可在资源设置中更新名称、
-                    归档或恢复目录。
+                    在「引用影响」中选择一种或多种类型，还可按状态筛选，按类型、状态或创建时间排序。
+                    有权限时可在「资源设置」中更新名称、归档或恢复目录。
                 </dd>
             </dl>
             <h2>编辑定位规则</h2>
-            <p>点击表格工具栏中的加号或行末的编辑图标，打开右侧抽屉。定位方式选文本、标签或占位符时，可以设置精确匹配。父作用域留空时从页面开始查找。点击「应用」返回表格，点击「取消」放弃抽屉内的修改。</p>
+            <p>点击表格工具栏中的加号或行末的编辑图标，打开右侧抽屉。定位方式选文本、标签或占位文本时，<wbr
+                />默认勾选「精确匹配」。父作用域留空时从页面开始查找。点击「应用」返回表格，<wbr
+                />点击「取消」放弃抽屉内的修改。</p>
+            <h2>查找定位规则和修正冲突</h2>
+            <p>可搜索元素 Key、定位内容、父作用域或记录 Key，按定位方式筛选。点击「查看全部」清除筛选和搜索。<wbr
+                />只读时仍可搜索并翻页查看元素。</p>
+            <p>
+                使用「角色（ROLE）」时，搜索并选择 ARIA 角色，填写可访问名称后才能设置「精确匹配」。<wbr
+                />若旧草稿中的角色不受支持，请重新选择。
+                VeriQ-ID 对应元素的 <code>veriq-id</code> 属性。CSS 和 XPath 需使用固定的原生选择器，不支持变量绑定。
+            </p>
+            <p>
+                标识重复时，焦点会回到元素 Key。请确保该值在整个目录中唯一，包括其他页。父元素须在同一目录中，<wbr
+                />沿父作用域逐级查找不能回到当前元素。
+                点击「移除元素」前请核对依赖该元素的作用域，再在弹窗确认 Key。点击「取消」会保留原行。
+            </p>
+            <p>修改未归档的目录需有编辑权限，发布已保存的草稿还需发布权限。若提示版本已存在，<wbr
+                />请先在「版本」中核对记录。</p>
             <h2>从源码修改到版本核对</h2>
-            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
-            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
+            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。<wbr
+                />需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的
+                JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
             <h2>填写示例与操作步骤</h2>
             <p>
                 演示员工目录应用为表单设置了 VeriQ-ID <code>employee.form</code>，为表单内的姓名输入框设置了
@@ -119,7 +162,8 @@
                     <code>employee.form</code>。应用修改，并检查是否还保留着初始示例行。
                 </li>
                 <li>
-                    点击<strong>保存草稿</strong>，再点击<strong>发布版本</strong>。编译校验通过并核对回执后，系统才会发布。若校验失败，请按提示修改并保存后重试。可在<strong>版本</strong>中确认新记录。
+                    点击<strong>保存草稿</strong>，再点击<strong>发布版本</strong>。编译校验通过并核对回执后，<wbr
+                    />系统才会发布。若校验失败，请按提示修改并保存后重试。可在<strong>版本</strong>中确认新记录。
                 </li>
             </ol>
             <h2>结果与影响</h2>

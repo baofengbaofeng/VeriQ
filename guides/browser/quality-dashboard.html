@@ -23,8 +23,10 @@
                 </dd>
                 <dt>Automated runs</dt>
                 <dd>
-                    Shows totals, finished runs, and the passed, failed, and unstable outcomes. Failed includes
-                    execution errors. The area chart groups online runs by hour, day, or month for the selected period
+                    Shows totals, finished runs, and the passed, failed, and unstable outcomes. Runs are grouped by
+                    creation time. Failed includes errors and incomplete results.
+                    Finished includes cancelled and skipped runs, which do not count as passed, failed, or unstable.
+                    The area chart groups online runs by hour, day, or month for the selected period
                     and includes empty intervals. A message in the plot indicates an empty period. Each of the four
                     cards shows a pie on the left and category counts and percentages on the right. Debug runs and
                     offline imports are excluded.
@@ -36,8 +38,10 @@
                 </dd>
                 <dt>Requirement documents</dt>
                 <dd>
-                    Counts each requirement’s latest revision, including pending and failed parses. Only case links
-                    on that revision count toward coverage. This card covers the workspace regardless of the period.
+                    Counts each requirement’s latest revision, including pending and failed parses. Only direct case
+                    links on that revision count toward coverage.
+                    A link inherited from an earlier revision alone does not count. This card covers the workspace
+                    regardless of the period.
                 </dd>
             </dl>
             <h2>Review the Checkout QA workspace</h2>
@@ -56,8 +60,11 @@
             </ol>
             <h2>Result</h2>
             <p>
-                Changing the period updates the counts and trend. The links open each area in the same workspace, where
-                you can use its own search and filters to find individual records.
+                Changing the period updates the trend and counts for runs, manual tests, and defects.
+                <strong>View reports</strong> and the manual test, defect, and requirement headings open
+                the corresponding page in the same workspace. Set that page’s filters separately. If the query
+                fails, choose <strong>Retry</strong> to keep the selected period. If access is denied, check that
+                you are signed in and have view permission for this workspace.
             </p>
         </article>
         <article lang="zh-CN">
@@ -72,7 +79,8 @@
                 <dt>自动化运行</dt>
                 <dd>
                     显示总计、已结束、通过、失败和不稳定。
-                    失败包含执行错误。面积图按周期选择小时、日或月汇总在线运行，无运行的时间段计为
+                    按运行创建时间统计，失败包含错误和结果不完整的运行。取消和跳过的已结束运行不计入通过、<wbr
+                    />失败或不稳定。面积图按周期选择小时、日或月汇总在线运行，无运行的时间段计为
                     0。所选周期没有运行时，绘图区会显示提示。
                     四张卡片每行两张，左侧饼图显示分类占比，右侧显示数量和百分比。调试运行和离线导入不计入。
                 </dd>
@@ -81,7 +89,8 @@
                 <dt>需求文档</dt>
                 <dd>
                     每份需求只计入最新修订，包括待解析和解析失败的修订。
-                    只有最新修订直接关联了用例，才算已覆盖。这张卡片统计整个工作区，不受周期限制。
+                    只有最新修订直接关联了用例才算已覆盖。仅继承旧修订的关联不会计入。这张卡片统计整个工作区，<wbr
+                    />不受周期限制。
                 </dd>
             </dl>
             <h2>Checkout QA 工作区检查示例</h2>
@@ -94,7 +103,10 @@
                 <li>选择「查看报告」定位失败的运行，或选择「测试缺陷」查看待复测的记录。</li>
             </ol>
             <h2>操作结果</h2>
-            <p>切换周期会更新统计和趋势。链接会打开同一工作区内的对应页面，可使用该页面的搜索和筛选定位具体记录。</p>
+            <p>切换周期会更新运行趋势，以及运行、人工测试和缺陷的统计。点击「查看报告」或人工测试、缺陷、<wbr
+                />需求卡片的标题会打开同一工作区内的对应页面。
+                目标页的筛选条件需单独设置。查询失败时点击「重试」会保留当前周期。若提示访问受限，<wbr
+                />请核对登录状态及当前工作区的查看权限。</p>
         </article>
     </body>
 </html>

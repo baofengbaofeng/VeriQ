@@ -16,7 +16,8 @@
                 <dt>Case settings and dependencies</dt>
                 <dd>
                     Set Case key, Title, Case kind and Business role. Pin a Catalog version and, when needed, a Fixture
-                    version or Dataset version. Under Named datasets, enter a new alias, select a dataset version and choose Add alias. When you
+                    version or Dataset version. Under Named datasets, enter a new alias, select a dataset version
+                    and choose Add alias. When you
                     change a named dataset version in a case, wait for its details to load before saving, validating or
                     publishing the draft.
                 </dd>
@@ -48,8 +49,48 @@
                 versions.
             </p>
             <p>
+                Choose <strong>Select from library</strong> to reuse a file. Open <strong>Version history</strong>
+                and choose <strong>Use this version</strong> on the version you need. Links under
+                <strong>References</strong> open in a new tab. Press Esc in either view to return to the filtered list.
+            </p>
+            <p>
                 Save each assertion, observer or extraction in its dialog. Check the before and after assertion lists
                 separately, save the step in the drawer, then save the draft.
+            </p>
+            <h2>Bind data and check a write</h2>
+            <p>
+                For a primary dataset or a suite override used to generate runs, choose a nonempty static version. To
+                query an HTTP dataset in an assertion, add it under <strong>Named datasets</strong>. Use a unique
+                alias of up to 160 characters, starting with an ASCII letter or underscore. Digits, dots and hyphens
+                are also allowed after the first character.
+            </p>
+            <p>
+                Changing an alias to a static version clears its HTTP arguments in this case’s own before and after
+                assertions. Check pinned templates and flows separately. If version details fail to load, select the
+                version again and check the binding before saving. Removing an alias cancels its pending lookup.
+            </p>
+            <p>
+                In a <code>WRITE</code> case, mark critical writes and give each one a non-warning
+                <code>responseField</code> after assertion using <code>equals</code>, <code>in</code> or
+                <code>contains</code>. Configure a network observer on that step so the assertion can read the
+                business result.
+            </p>
+            <p>
+                Choose a top-level checkpoint after the last critical write, including writes in called flows. Verify
+                persistence with a UI assertion after Navigate or Reload, a response field from a GET action, or an
+                <code>eventually</code> check. The check must be more than a warning. To use the last write itself as
+                the checkpoint, include the <code>eventually</code> check on that step.
+            </p>
+            <p>
+                To preview a step file, you need download permission plus edit or execute permission. If an upload
+                fails, check the combined number of selected and new files, each file’s size and its name. Check the
+                current selection before retrying.
+            </p>
+            <p>
+                You need edit permission to change the case and publish permission to release it. If compilation
+                reports a missing checkpoint, recheck the order after moving or deleting steps. Save changes before
+                publishing again. If reading the receipt fails during publication, check <strong>Versions</strong>
+                and retry publication for the saved draft.
             </p>
             <h2>From source edits to a published version</h2>
             <p>
@@ -61,6 +102,11 @@
                 Under Versions, use Immutable versions and diff to compare content. To inspect generated code, choose
                 Actual generated JavaScript (read only), select the base version and open a file with
                 View source. Close the drawer to return to the file list.
+            </p>
+            <p>
+                A new case starts with a <code>reader</code> role and an <code>open</code> step. Replace the role
+                with one in your environment, pin a published catalog and edit the initial step instead of adding a
+                second step with the same ID.
             </p>
             <h2>Example and steps</h2>
             <p>
@@ -74,7 +120,8 @@
                     <strong>Catalog version</strong>.
                 </li>
                 <li>
-                    Set Step ID <code>open</code>, Action <strong>Navigate</strong> and Origin-relative path <code>/</code>. Add
+                    Set Step ID <code>open</code>, Action <strong>Navigate</strong> and Origin-relative path
+                    <code>/</code>. Add
                     an after assertion of type <code>ui</code> with Target <code>employee.form.name</code>, Operator
                     <code>visible</code>, Expected checked, Severity <code>BLOCK</code> and Expected source
                     <code>EMP-DIR-01</code>.
@@ -118,16 +165,56 @@
             </p>
             <h2>按动作填写参数</h2>
             <p>
-                在「步骤配置」中选择「打开页面」后填写相对路径，选择「发送请求」后配置请求，选择「上传文件」后指定目标和文件。
+                在「步骤配置」中选择「打开页面」后填写相对路径，选择「发送请求」后配置请求，<wbr
+                />选择「上传文件」后指定目标和文件。
                 最多选 10 个非空文件，每个不超过 10 MiB，文件名不超过 200 个字符。
                 等待上传完成，预览或移除文件后再保存步骤。
                 移除只会取消本步骤的引用。
                 一个用例及其调用的流程合计最多使用 10 个不同文件版本。
             </p>
+            <p>
+                选择「从附件库选择」可复用已有文件。打开「版本历史」，在所需版本上选择「使用此版本」。
+                「引用关系」中的链接在新标签页打开。在版本历史或引用关系中按 Esc，可返回筛选后的附件列表。
+            </p>
             <p>在各自的弹窗内保存断言、监听器或提取配置。分别核对前置和后置断言，在抽屉中保存步骤，再保存草稿。</p>
+            <h2>绑定数据与验证写入</h2>
+            <p>
+                用主数据集或套件覆盖版本生成执行组合时，选择有数据的静态版本。断言如需查询 HTTP
+                数据集，可在「命名数据集」中添加。
+                别名须在当前用例内唯一，最多 160 个字符。以英文字母或下划线开头，之后还可用数字、点和连字符。
+            </p>
+            <p>
+                将别名改绑到静态版本时，会清除本用例直接编写的前置、后置断言中该别名的 HTTP
+                实参。请另外核对引用的模板和流程。
+                若版本详情加载失败，请重新选择版本，核对绑定后再保存。删除别名会取消它尚未完成的版本查询。
+            </p>
+            <p>
+                在 <code>WRITE</code> 用例中标记关键写入，并为每个关键步骤配置网络监听器。添加严重性高于警告的
+                <code>responseField</code> 后置断言，
+                使用 <code>equals</code>、<code>in</code> 或 <code>contains</code> 核对业务结果。
+            </p>
+            <p>
+                在最后一次关键写入之后选择一个用例顶层步骤作为检查点，调用流程内的关键写入也要计入。<wbr
+                />可在「打开页面」或「重新加载」后做界面断言，
+                检查 GET 请求的响应字段，或使用 <code>eventually</code> 轮询。用于检查的断言不能仅为警告。<wbr
+                />若用最后一次关键写入所在步骤作为检查点，该步骤必须包含上述轮询检查。
+            </p>
+            <p>预览步骤文件需有下载权限，并具备编辑或执行权限之一。上传失败时，核对已选文件和新增文件的总数、<wbr
+                />每个文件的大小及文件名，查看当前选择后重试。</p>
+            <p>
+                修改用例需有编辑权限，发布还需发布权限。若编译提示缺少检查点，请核对移动或删除步骤后的顺序，<wbr
+                />保存修改后重新发布。
+                发布时若读取回执失败，请先核对「版本」，再重新发布已保存的草稿。
+            </p>
             <h2>从源码修改到版本核对</h2>
-            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
-            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
+            <p>在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。发布前先保存草稿。<wbr
+                />需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。</p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的
+                JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
+            <p>
+                新用例预填 <code>reader</code> 角色和 <code>open</code> 步骤。请改用环境中已有的业务角色，<wbr
+                />选择已发布的元素目录，再编辑初始步骤，避免重复添加同名 ID。
+            </p>
             <h2>填写示例与操作步骤</h2>
             <p>
                 以 <code>EMPLOYEE_FORM_SMOKE</code> 为例。标题填<strong>员工表单冒烟检查</strong>，读写类型选

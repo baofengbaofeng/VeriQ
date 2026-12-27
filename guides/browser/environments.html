@@ -28,7 +28,27 @@
                     settings.
                 </dd>
             </dl>
+            <h2>Check access and the target</h2>
+            <p>
+                Creating or editing an environment requires permission to manage environments in an active workspace.
+                Publishing also requires publish permission. If you can edit cases but cannot create an environment,
+                check your environment permissions for this workspace.
+            </p>
+            <p>
+                Filter by <strong>Published</strong> to look for a target for a plan. Check the URL and role bindings
+                in the chosen version. If the environment is missing, choose <strong>All</strong>, verify the
+                workspace and search again by Key.
+            </p>
+            <p>
+                With download permission, <strong>Download</strong> exports all matching environment names, Keys and
+                statuses to XLSX. Open the selected environment to review its identities.
+            </p>
             <h2>Example and steps</h2>
+            <p>
+                Use a nonblank name of up to 200 characters without control characters. The form capitalizes the Key.
+                Start with A–Z or an underscore, then use A–Z, digits, underscores, dots or hyphens. The Key can be
+                up to 160 characters.
+            </p>
             <p>
                 Use Name <strong>Employee demo local</strong> and Key <code>EMPLOYEE_DEMO_LOCAL</code> for an
                 environment that targets the VeriQ demo application on a local test device.
@@ -59,7 +79,17 @@
                 <dt>搜索与详情</dt>
                 <dd>可以按名称或标识搜索、按状态筛选，再打开详情核对具体地址和业务身份设置。</dd>
             </dl>
+            <h2>核对权限和执行目标</h2>
+            <p>新建或修改环境需要未归档工作区的环境管理权限，发布还需发布权限。若可以编辑用例却无法新建环境，<wbr
+                />请核对在当前工作区的环境管理权限。</p>
+            <p>在状态筛选中选择「已发布」，查找执行计划可用的环境，再核对所选版本的地址与角色绑定。找不到时，<wbr
+                />点击「查看全部」，核对工作区，再按标识搜索。</p>
+            <p>有下载权限时，点击「下载」可将全部匹配环境的名称、标识和状态导出为 XLSX。身份配置请进入所选环境查看。</p>
             <h2>填写示例与操作步骤</h2>
+            <p>
+                名称不能全为空白，最多 200 个字符，不能含控制字符。标识会自动转为大写，最多 160 个字符。
+                首字符用 A–Z 或下划线，后续还可用数字、点或连字符。
+            </p>
             <p>
                 为在本机测试设备上运行的 VeriQ 员工演示应用填写名称<strong>本机员工演示环境</strong>，Key 填
                 <code>EMPLOYEE_DEMO_LOCAL</code>。

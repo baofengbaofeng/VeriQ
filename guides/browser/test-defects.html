@@ -26,13 +26,19 @@
                 </dd>
                 <dt>Defect attachments</dt>
                 <dd>
-                    Attach up to ten files, each up to 10 MiB. Check the filenames shown below the file picker before
-                    registering the defect. Workspace viewers can download saved files from the details.
+                    Attach up to ten files, each up to 10 MiB. Use distinct filenames. Previewing a selected file
+                    preserves the unsaved form.
+                    Close the preview to return to that file. If a file is rejected, select valid files or choose
+                    <strong>Continue without attachments</strong>. Workspace viewers can preview supported files or
+                    download them from the details.
+                    If a preview fails, choose <strong>Retry</strong> to read the same file again.
                 </dd>
                 <dt>Defect title, Defect description, and External issue Key</dt>
                 <dd>
-                    Describe the observed failure and its expected behavior. The external issue Key is optional and
-                    helps correlate a ticket tracked elsewhere.
+                    Registration and editing require edit permission in an unarchived workspace. Enter a title
+                    (up to 200 characters) and a description (up to 8,000). The optional external issue Key
+                    accepts up to 100 characters. Check the title, description, files, and source before submitting.
+                    Later edits cover the external key, status, and retest.
                 </dd>
                 <dt>Source execution type and Source execution ID</dt>
                 <dd>
@@ -41,8 +47,10 @@
                 </dd>
                 <dt>Status and Retest execution ID</dt>
                 <dd>
-                    Edit the workflow state in the detail drawer. Closing requires a passing manual retest linked to the
-                    original test, or a later passing automated execution of the same published case version.
+                    Close a defect from <strong>Ready for retest</strong>. Select a passing manual retest of
+                    the original test, or a later automated execution of the same published case version that passed
+                    on its first attempt. Debug executions and attempts whose evidence is retiring or retired
+                    are excluded.
                 </dd>
             </dl>
             <h2>Register and verify a subtotal defect</h2>
@@ -62,17 +70,27 @@
                 </li>
                 <li>
                     Open <strong>View test defect</strong>, then <strong>Edit</strong>. Set the status to
-                    <strong>Ready for retest</strong> when the fix is ready. After the linked retest passes, set
+                    <strong>Ready for retest</strong> when the fix is ready and save. After a passing retest, reopen
+                    <strong>Edit</strong>, set
                     <strong>Closed</strong>, select the passing retest, and save.
                 </li>
             </ol>
             <h2>Result and evidence</h2>
             <p>
+                <strong>Cancel</strong> returns to the saved details. After a version conflict, reopen the record
+                to check the latest status. A failed retest can move the defect back to <strong>In progress</strong>.
+                To reopen a closed defect, select <strong>Open</strong> and save.
+            </p>
+            <p>
                 The defect retains links to the original execution and the verification execution. When available and
-                authorized, the <strong>Context</strong> ribbon marks repair evidence. The details drawer also offers
-                system logs or analysis with Agent. The analysis action creates a private conversation with an editable
+                authorized, the <strong>Context</strong> ribbon marks repair evidence. A linked run provides a
+                shortcut to its system logs.
+                Agent analysis requires edit and execution permissions. Including repository code also requires
+                a configured repository and workspace management permission. The analysis action creates a private
+                conversation with an editable
                 prompt and the defect attachments. The draft shows the first two files. Select
-                the attachment count button (for example, <strong>Show all 3 attachments</strong>) to view or remove the others. Files are read when you send the
+                the attachment count button (for example, <strong>Show all 3 attachments</strong>) to view or remove
+                the others. Files are read when you send the
                 draft.
             </p>
         </article>
@@ -87,18 +105,24 @@
                     日期范围包含起止两天。点击「应用筛选」提交，选择「查看全部」可重置搜索和筛选。
                 </dd>
                 <dt>缺陷标题、缺陷描述与外部工单 Key</dt>
-                <dd>写清实际现象和预期行为。外部工单 Key 可选，用于关联其他系统中的工单。</dd>
+                <dd>登记和编辑需要未归档工作区的编辑权限。标题最多 200 个字符，描述最多 8,000 个字符。外部工单 Key
+                    可选，最多 100 个字符。
+                    提交前核对标题、描述、附件和原始执行。后续可编辑外部工单 Key、状态和复测记录。</dd>
                 <dt>缺陷附件</dt>
                 <dd>
-                    最多可添加 10 个文件，每个不超过 10 MiB。登记前，在文件选择框下核对已选文件。
-                    具有工作区查看权限的成员可在详情下载已保存的附件。
+                    最多可添加 10 个文件，每个不超过 10 MiB。文件名不能重复。预览所选文件会保留未提交的表单。<wbr
+                    />关闭预览可回到该文件。
+                    文件校验失败时，可以重新选择文件，或点击「不添加附件」继续填写。
+                    具有工作区查看权限的成员可在详情预览支持的文件或下载附件。预览失败时，点击「重试」会重新读取同<wbr
+                    />一份文件。
                 </dd>
                 <dt>原始执行类型与原始执行 ID</dt>
                 <dd>按标题或 ID 查找失败或受阻的手工测试执行，或已发布用例的失败执行。切换类型会清空已选执行。</dd>
                 <dt>状态与复测执行 ID</dt>
                 <dd>
-                    在详情抽屉中编辑状态。
-                    关闭时须选中原测试关联的通过手工复测，或同一已发布用例版本中后续通过的自动化执行。
+                    从「待复测」状态才能关闭缺陷。请选择原测试关联的通过手工复测，或同一已发布用例版本后续首次尝试<wbr
+                    />即通过的自动化执行。
+                    调试执行、证据正在清理或已清理的尝试不在候选范围内。
                 </dd>
             </dl>
             <h2>小计缺陷登记与验证示例</h2>
@@ -110,15 +134,22 @@
                 </li>
                 <li>选择「手工测试执行」，找到失败的 <code>结账 — 修改购物车数量</code> 记录，提交登记。</li>
                 <li>
-                    打开「查看测试缺陷」，选择「编辑」。修复可验证时将状态改为「待复测」。
-                    关联复测通过后，将状态改为「已关闭」，选择通过的复测并保存。
+                    打开「查看测试缺陷」，选择「编辑」。修复可验证时将状态改为「待复测」并保存。复测通过后，<wbr
+                    />再次点击「编辑」，将状态改为「已关闭」，选择通过的复测并保存。
                 </li>
             </ol>
             <h2>操作结果与证据</h2>
             <p>
+                取消编辑会返回已保存的详情。发生版本冲突后，请重新打开记录核对最新状态。复测失败可将「待复测」改<wbr
+                />回「处理中」。
+                需要重开已关闭的缺陷时，选择「待处理」并保存。
+            </p>
+            <p>
                 缺陷保留原始执行和复测执行的关联。详情右推窗中标有 Context
-                的区域提供修复证据。有权限时还可查看系统日志或通过 Agent
-                分析缺陷。分析操作新建私有会话，带入可编辑的提示词和缺陷附件。草稿默认显示前两个文件，点击显示附件总数的按钮（例如<strong>显示全部 3 个附件</strong>）
+                的区域提供修复证据。有关联运行时可跳转到系统日志。使用 Agent 分析缺陷需要编辑和执行权限。
+                如要同时分析仓库代码，还需配置仓库并具备工作区管理权限。分析操作新建私有会话，<wbr
+                />带入可编辑的提示词和缺陷附件。草稿默认显示前两个文件，点击显示附件总数的按钮（例如<strong>显示全部
+                3 个附件</strong>）
                 可查看或移除其他文件。主动发送草稿时才读取附件。
             </p>
         </article>

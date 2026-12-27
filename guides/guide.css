@@ -139,7 +139,9 @@ html[lang="zh-CN"] article:not([lang="zh-CN"]) {
     margin: 20px;
 }
 
-/* The Web directory and its reading pane share typography with the console. */
+/*
+ * The Web directory and its reading pane share typography with the console.
+ */
 .guide-web,
 [data-guide-view="full"] .guide-article {
     font-family: "Outfit", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;

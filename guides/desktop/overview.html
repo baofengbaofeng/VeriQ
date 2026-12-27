@@ -15,32 +15,32 @@
                 modes omit the workspace name.
             </p>
             <p>
-                Select <strong>Sign in with browser</strong> and authorize the desktop in your system browser.
-                Use the top-right gear for Desktop settings. After sign-in, open Desktop settings from your account
-                menu in the lower left. The top-right controls also change the theme or language and open Help. Select
-                <strong>Desktop tools</strong> for offline reports and settings. Choose <strong>Back to sign in</strong>
-                to return here.
+                Select <strong>Sign in with browser</strong> and finish authorization in your system browser within
+                three minutes. Press Escape in the waiting dialog to cancel. If a request is active, complete or
+                cancel it before starting another. The server issues a 12-hour desktop session. Sign in again after
+                expiry or revocation, or if prompted when you restart the app.
             </p>
             <p>
-                The desktop starts in Agent mode unless you previously turned it off for this account. In the account menu, open Agent mode and choose Turn off for the full console. Choose Enable to return to Agent mode. The selection persists after reload.
-                Choose Desktop tools in either mode for this overview, recording, local reports and diagnostics. Back to
-                workspace returns to the online view.
+                The gear opens <strong>Desktop settings</strong>. After sign-in, you can also open settings from the
+                account menu in the lower left. Before signing in, you can open <strong>Desktop tools</strong> to
+                check the connection or read the bundled Help. Choose <strong>View all guides</strong> for the
+                directory. <strong>Back to sign in</strong> returns to the login screen.
             </p>
             <p>
-                The installed client renews access for up to 90 days from sign-in by default. Your administrator or
-                identity provider can shorten this period. Sign in again after revocation or expiry. The development
-                build keeps authorization only until it exits.
-            </p>
-            <p>
-                Connect the desktop workbench to VeriQ, select a workspace, and prepare an installed device to claim
-                online work.
+                The desktop starts in Agent mode by default. Open <strong>Agent mode</strong> in the account menu
+                and choose <strong>Turn off</strong> for the full console or <strong>Enable</strong> for conversations.
+                This app remembers the choice for your account on this server. Both modes have a
+                <strong>Desktop tools</strong> entry for recording, reports and diagnostics. Choose
+                <strong>Back to workspace</strong> to return. Switching modes leaves the device worker running.
             </p>
             <h2>What you see</h2>
             <dl>
-                <dt>Control platform</dt>
+                <dt>Workspace connection</dt>
                 <dd>
                     The header shows your sign-in state. The workspace picker shows each available workspace and your
-                    role. Your employee sign-in determines which cloud resources you can see and edit.
+                    role. Your employee sign-in determines which cloud resources you can see and edit. Switching
+                    workspaces clears the selected report. To see this device again, use its bound account and
+                    workspace.
                 </dd>
                 <dt>Device &amp; Agent</dt>
                 <dd>
@@ -48,7 +48,7 @@
                     enrollment grants the Agent its own authorization to download work and send results.
                     <strong>Inspect device</strong> shows its name, current status and trust status.
                 </dd>
-                <dt>Durable history</dt>
+                <dt>Local runs</dt>
                 <dd>
                     The counter shows locally retained runs. The Agent status in the sidebar indicates whether it is
                     idle, preparing, claiming online work or handling a run.
@@ -68,14 +68,16 @@
                 </li>
                 <li>
                     In <strong>Overview</strong>, choose <strong>Sign in with browser</strong>. Complete employee
-                    authorization in your system browser and return to the workbench. Open <strong>Desktop tools</strong>.
+                    authorization in your system browser and return to the workbench. Open <strong>Desktop
+                    tools</strong>.
                     Search <strong>Platform workspace</strong> for the example workspace, select it and check your role.
                 </li>
                 <li>
-                    For the installed Runtime, first set <strong>Share with workspace</strong>. Leave it clear for a
+                    To enroll an unbound installation, you must be a workspace owner or administrator with environment
+                    management permission. First set <strong>Share with workspace</strong>. Leave it clear for a
                     private device. Then choose <strong>Enroll device</strong>, enter the example Device name and choose
                     <strong>Enroll</strong>. Check the device, displayed verification code and selected workspace, then
-                    choose <strong>Approve binding</strong>.
+                    choose <strong>Approve binding</strong> within five minutes.
                 </li>
                 <li>
                     Confirm the bound device and workspace on the page. Choose <strong>Start online worker</strong> when
@@ -84,52 +86,75 @@
             </ol>
             <h2>Result and impact</h2>
             <p>
-                The employee session gives you workspace access, while the bound Agent can claim jobs authorized for the
-                device. A source workbench can connect and sign in with its preset Origin. Enrollment and local
-                execution require the installed Runtime. Closing or quitting the UI leaves the Agent running. Use the
-                separate online-worker and Agent stop controls when needed.
+                A source workbench can sign in using a preset server address. Enrollment and local execution require
+                the installed Runtime. Closing the window or choosing <strong>Quit UI</strong> leaves the device
+                worker running. <strong>Stop online worker</strong> pauses new work and lets active tasks finish.
+                <strong>Stop Agent</strong> asks for confirmation and cancels active work.
+            </p>
+            <p>
+                Before selecting <strong>Save sharing</strong>, check existing grants with the device owner. Only
+                the owner with edit permission can save. This replaces individual grants with workspace-wide or
+                private access and resets managed trust and credential delivery. Tasks that lose access receive a
+                cancellation request. To <strong>Unbind</strong>, first pause intake, drain work and complete pending
+                uploads. Check both IDs in the confirmation. Unbinding revokes device credentials and retains the
+                original reports on disk.
             </p>
             <h2>Monitor a task without stopping its neighbours</h2>
-            <p>Open Concurrency in device management. Check the workspace, device, last refresh and admission reason before taking action. A stale or offline view cannot confirm a stop.</p>
-            <p>Find the slot by number. Open View details to check the attempt and generation. Cancel task targets this attempt only. If the slot changed, reload and check its new owner before confirming.</p>
-            <p>A stopping, reconciling or quarantined slot may still own processes. Keep its directory intact. If the heartbeat stays stale, collect diagnostics before recovery.</p>
+            <p>
+                Open <strong>Concurrency</strong> under <strong>Device &amp; Agent</strong>. Check Last refresh,
+                Effective limit and Limit reason. If the data is missing or out of date, check the bound account,
+                workspace and connection before acting. Members without an owner or administrator role have read-only
+                access. Starting, resuming or stopping the Agent also requires environment management permission.
+            </p>
+            <p>
+                Expand <strong>View details</strong> to check the full attempt ID and generation. Use
+                <strong>Original report</strong> when available. For a preparing or running task, select
+                <strong>Cancel task</strong>, verify the name and ID and choose <strong>Confirm cancellation</strong>.
+                If the slot changed, close the dialog and select the task again. Other tasks continue.
+            </p>
+            <p>
+                Stopping, reconciling or quarantined slots may still own processes. Keep their directories intact.
+                If a heartbeat stays stale, run diagnostics before attempting recovery.
+            </p>
             <h2>If registration fails</h2>
             <p>
                 After dismissing the error, check the device name that remains in the binding form. Confirm the
-                workspace and registration status before trying again. A successful browser sign-in
-                does not register the device.
+                workspace and registration status before trying again. If the code expired, request a new one.
+                If credentials are unreadable, follow the displayed recovery advice before attempting another binding.
             </p>
         </article>
         <article lang="zh-CN">
             <h1>工作台</h1>
             <p>窗口标题显示 VeriQ 和当前语言的登录页标语。Agent 模式和网页模式都不显示工作区名称。</p>
             <p>
-                点击<strong>使用浏览器登录</strong>，在系统浏览器中完成员工授权。右上角的齿轮打开「客户端设置」，
-                旁边可切换主题、语言或查看帮助。登录后从左下角用户菜单打开「客户端设置」。
-                离线时点击<strong>本机工具</strong>查看本机报告或设置，再点击<strong>返回登录</strong>回到登录页。
+                点击<strong>使用浏览器登录</strong>，在三分钟内通过系统浏览器完成员工授权。在等待窗口按 Esc 可取消登录。
+                已有登录请求时，请先完成或取消该请求。服务端签发的桌面会话有效期为 12 小时。
+                授权过期、撤销或重启应用后提示登录时，请重新授权。
             </p>
             <p>
-                首次登录默认进入 Agent 模式。打开左下角账号菜单，在「Agent 模式」中选择「关闭」即可查看完整管理台，选择「启用」可返回 Agent 模式。重新加载后会保留该账号的选择。两种模式都可通过「本机工具」进入此工作台，使用录制、本机报告和诊断。
-                点击「返回工作区」回到在线界面。
+                点击齿轮可打开「客户端设置」。登录后也可从左下角账号菜单进入。
+                登录前可进入<strong>本机工具</strong>检查连接或阅读内置帮助。点击「查看全部指南」可打开目录，
+                点击<strong>返回登录</strong>可回到登录页。
             </p>
             <p>
-                安装版从登录起默认最多自动续期 90
-                天，管理员或身份服务可缩短期限。授权过期或撤销后需要重新登录。源码开发版只在本次运行期间保留授权。
+                首次登录默认进入 Agent 模式。在账号菜单的「Agent 模式」中选择「关闭」可进入完整管理台，
+                选择「启用」可返回会话。本机会记住该账号在当前服务端的选择。两种模式均可进入「本机工具」
+                使用录制、报告和诊断。点击「返回工作区」回到在线界面。切换模式时，设备后台继续运行。
             </p>
-            <p>连接 VeriQ 平台、选择工作区，并让装有 Runtime 的测试设备具备领取在线任务的条件。</p>
             <h2>页面信息</h2>
             <dl>
-                <dt>控制平台</dt>
+                <dt>工作区连接</dt>
                 <dd>
                     页面顶部显示登录状态。工作区选择器展示有权访问的工作区及当前角色。
-                    员工账号决定可查看和编辑哪些云端资源。
+                    员工账号决定可查看和编辑哪些云端资源。切换工作区会清除已选报告。
+                    要重新查看本机设备，请使用绑定时的账号和工作区。
                 </dd>
                 <dt>设备与独立后台</dt>
                 <dd>
                     安装版展示设备编号、绑定的工作区和本机后台状态。设备绑定为后台另行授予领取任务和回传结果的权限。
                     点击<strong>检查设备权限</strong>可查看设备名称、当前状态和信任状态。
                 </dd>
-                <dt>本机持久历史</dt>
+                <dt>本机运行</dt>
                 <dd>计数显示本机保留的执行记录。侧栏显示后台处于就绪、准备中、在线领取或执行状态等。</dd>
             </dl>
             <h2>连接一台演示测试设备</h2>
@@ -145,13 +170,14 @@
                 </li>
                 <li>
                     回到<strong>工作台</strong>，点击<strong>使用浏览器登录</strong>，在系统浏览器完成员工授权，
-                    再回到工作台。进入<strong>本机工具</strong>，在<strong>平台工作区</strong>中搜索并选择示例工作区，核对角色。
+                    再回到工作台。进入<strong>本机工具</strong>，在<strong>平台工作区</strong>中搜索并选择示例工作<wbr
+                    />区，核对角色。
                 </li>
                 <li>
-                    安装了 Runtime
-                    后，先设置<strong>共享给工作区</strong>，私有设备保持未勾选。点击<strong>绑定设备</strong>，
-                    填写设备名称，再点<strong>发起绑定</strong>。核对设备、显示的验证码和当前工作区，然后点击<strong>
-                    批准并完成绑定</strong>。
+                    在尚未绑定的安装版中，拥有环境管理权限的工作区所有者或管理员可绑定设备。
+                    先设置<strong>共享给工作区</strong>，私有设备保持未勾选。点击<strong>绑定设备</strong>，
+                    填写设备名称，再点<strong>发起绑定</strong>。核对设备、验证码和当前工作区，
+                    在五分钟内点击<strong>批准并完成绑定</strong>。
                 </li>
                 <li>
                     在工作台确认绑定设备及工作区。需要该设备领取在线任务时点击<strong>启动在线领取</strong>，
@@ -160,16 +186,33 @@
             </ol>
             <h2>结果与影响</h2>
             <p>
-                员工会话提供工作区访问权限，绑定的后台可领取获准在该设备上执行的任务。源码工作台可通过预设 Origin
-                连接和登录。设备注册和本机执行需要安装版
-                Runtime。关闭窗口或退出界面时后台继续运行，需要时使用单独的停止在线领取或停止后台入口。
+                源码工作台可通过预设的服务端地址登录。设备注册和本机执行需要安装版 Runtime。
+                关闭窗口或点击「退出界面」后，设备后台继续运行。「停止在线领取」暂停接收新任务，在途任务继续执行。
+                「停止后台」需再次确认，并会取消正在执行的任务。
+            </p>
+            <p>
+                点击「更新共享授权」前，先与设备所有者核对已有授权。仅具备编辑权限的设备所有者可保存。
+                此操作会将按成员授权替换为工作区共享或私有，并重置托管信任和凭据下发设置。
+                失去访问权限的在途任务会收到取消请求。如需「解绑设备」，先暂停接单、排空任务并完成待回传项，
+                再在确认框中核对工作区和设备 ID。解绑会撤销设备凭据，磁盘上保留原始报告。
             </p>
             <h2>在并发面板查看单个任务</h2>
-            <p>在设备管理中打开「并发」，先核对工作区、设备、最近刷新时间和接单受限原因。数据过期或设备离线时，无法据此确认任务已停止。</p>
-            <p>按槽号找到任务，展开「查看详情」核对尝试和代次。「取消任务」只针对当前尝试。如果提示槽位已变化，刷新并重新核对后再操作。</p>
-            <p>停止中、对账中或隔离的槽位可能仍有进程，保留其目录。心跳持续过期时先导出诊断，再执行恢复。</p>
+            <p>
+                在「设备与独立后台」中打开「并发」，核对最近刷新时间、实际生效的上限和限制原因。
+                数据缺失或过期时，先检查绑定账号、工作区和连接。只有工作区所有者或管理员可以更改并发状态，
+                启动、恢复接单或停止后台还需要环境管理权限。
+            </p>
+            <p>
+                展开「查看详情」核对完整的尝试 ID 和代次。有「原报告」时可打开核对。
+                任务处于准备或执行阶段时，可点击「取消任务」，核对名称和 ID 后点击「确认取消」。
+                若提示槽位已变化，请关闭弹窗并重新选择。其他任务继续执行。
+            </p>
+            <p>停止中、对账中或隔离的槽位可能仍有进程，请保留其目录。心跳持续过期时先运行自检，再考虑恢复。</p>
             <h2>绑定失败时</h2>
-            <p>关闭错误提示后，检查表单中保留的设备名称。再次发起绑定前，核对当前工作区和登记状态。浏览器登录成功后仍需单独完成设备绑定。</p>
+            <p>
+                关闭错误提示后，检查表单中保留的设备名称。再次发起绑定前，核对当前工作区和登记状态。
+                若验证码过期，请重新申请。若凭据不可读，请先按提示处理，再考虑重新绑定。
+            </p>
         </article>
     </body>
 </html>

@@ -18,32 +18,38 @@
             <dl>
                 <dt>Workspace, Actor, and Target</dt>
                 <dd>
-                    The table identifies the workspace when recorded, the actor, and the target. Hover over names backed
-                    by UUIDs to get the identifiers for correlation.
+                    The table identifies the workspace when recorded, the actor, and the target. Hover over or focus
+                    a name with a UUID to read the full identifier.
                 </dd>
                 <dt>Operation, Source, Outcome, and Time</dt>
                 <dd>
                     Check what was recorded, the reporting channel, the outcome, and the timestamp in your selected time
-                    zone. A browser-interface observation and a business operation have different sources.
+                    zone. Business operation covers server-side changes, including runs created by the CLI. Browser
+                    interface covers events reported by the web app. Desktop local covers events reported by the desktop
+                    app and is available only when no workspace is selected. Selecting a workspace removes Desktop local
+                    from the filter and keeps the other selected sources.
                 </dd>
                 <dt>Filters and audit activity</dt>
                 <dd>
-                    Combine a workspace and date range with one or more actors, sources, and outcomes. Available
-                    workspaces and actors follow audit visibility. The chart has five periods from
-                    <strong>All</strong> to <strong>24 hours</strong>. Its selected period also updates the list and
-                    filter dialog dates.
+                    The chart and table show the last <strong>7 days</strong> by default. Combine a workspace and date
+                    range with one or more actors, sources, and outcomes. Available workspaces and actors follow audit
+                    visibility. The chart has five periods from <strong>All</strong> to <strong>24 hours</strong>. Its
+                    selected period also updates the list and filter dialog dates.
                 </dd>
             </dl>
             <p>
-                The count above the chart includes all matching pages. Clear dates immediately restores All in the chart
-                and returns the matching table to page one. Other filter edits take effect when you apply them.
+                The count above the chart covers all matching pages. Custom dates include both days in your selected
+                time zone. If you enter both dates, the start must precede the end. <strong>Clear dates</strong>
+                immediately returns the chart to All and the table to page one. <strong>Cancel</strong> discards
+                other pending filter edits and leaves the dates cleared.
             </p>
             <h2>Investigate an account operation</h2>
             <ol>
                 <li>
                     As a system administrator, open <strong>Administration</strong> → <strong>Operation audit</strong>.
-                    Search for the account operation, for example the text <code>reset.requested</code> for a password
-                    reset request.
+                    Search for <code>reset.issued</code> to find an administrator creating a password reset link.
+                    To check whether a password was reset, search for <code>password.reset</code> and compare
+                    the target ID and time. You can also search by actor or target ID.
                 </li>
                 <li>
                     Choose <strong>Filter</strong> and set a date range such as <code>2026-12-01</code> to
@@ -51,14 +57,18 @@
                     operation, or select <code>Checkout QA</code> for a review specific to that workspace.
                 </li>
                 <li>
-                    Choose <strong>Apply</strong>. Inspect the source and outcome before interpreting the event. Add an
+                    Choose <strong>Apply filters</strong>. Inspect the source and outcome before interpreting the
+                    event. Add an
                     actor or outcome filter if the query returns too many rows.
                 </li>
             </ol>
             <h2>Result</h2>
             <p>
                 The list starts at the first matching page. <strong>All</strong> clears the search and filters. The
-                audit includes recorded failures, denials, and interruptions alongside successful operations.
+                audit includes recorded failures, denials and interruptions alongside successes.
+                Use <strong>Delivery pending</strong> to find deliveries in progress or waiting for a retry.
+                For <strong>Delivery unconfirmed</strong>, check the destination before sending again.
+                If the query fails, choose <strong>Retry</strong> to keep the current search and filters.
             </p>
         </article>
         <article lang="zh-CN">
@@ -67,40 +77,47 @@
             <h2>记录与筛选字段</h2>
             <dl>
                 <dt>工作区、操作人与目标</dt>
-                <dd>表格显示已记录的工作区、操作人和目标。将指针停在有 UUID 的名称上，可取得标识符用于关联记录。</dd>
+                <dd>表格显示已记录的工作区、操作人和目标。悬停或聚焦带 UUID 的名称可查看完整标识符。</dd>
                 <dt>操作、来源、结果与时间</dt>
                 <dd>
-                    核对记录的操作、事件来源、处理结果和所选时区下的时间。网页界面观察和业务操作通过不同的来源标识。
+                    核对记录的操作、事件来源、处理结果和所选时区下的时间。「业务操作」包括服务端记录的变更，例如通过 CLI
+                    创建运行。「网页界面」和「桌面本地」分别表示浏览器和桌面应用上报的事件。选择具体工作区时，<wbr
+                    />筛选器会移除「桌面本地」，保留已选的其他来源。
                 </dd>
                 <dt>筛选与审计活动</dt>
                 <dd>
-                    可组合工作区、日期以及多位操作者、多种来源和结果。
-                    可选工作区和操作者取决于审计可见范围。
-                    图表提供「全部」「12 个月」「30 天」「7 天」和「24
+                    图表和表格默认显示最近 7 天的记录。可组合工作区、日期以及多位操作者、多种来源和结果。
+                    可选工作区和操作者取决于审计可见范围。 图表提供「全部」「12 个月」「30 天」「7 天」和「24
                     小时」，选中后同步更新表格和筛选弹窗中的日期范围。
                 </dd>
             </dl>
             <p>
-                图表左上角显示所有匹配页的记录总数。「清除日期」立即将图表切回「全部」，并显示匹配记录的第一页。
-                其他筛选改动在点击「应用」后生效。
+                图表左上角显示所有匹配页的记录总数。自定义日期按所选时区计算，包含起止两天。两项都填写时，<wbr
+                />开始日期须早于结束日期。
+                「清除日期」立即将图表切回「全部」，表格回到第一页。点击「取消」会放弃其他尚未应用的筛选改动，<wbr
+                />已清除的日期不会恢复。
             </p>
             <h2>账号操作调查示例</h2>
             <ol>
                 <li>
-                    以系统管理员身份打开「系统管理」中的「操作审计」。搜索要调查的操作，例如用
-                    <code>reset.requested</code> 查找密码重置请求。
+                    以系统管理员身份打开「系统管理」中的「操作审计」。搜索 <code>reset.issued</code>
+                    查找管理员创建重置链接的记录。
+                    要确认密码是否已重置，搜索 <code>password.reset</code> 并核对目标 ID 和时间。也可按操作人或目标
+                    ID 搜索。
                 </li>
                 <li>
                     选择「筛选」，设置日期范围，例如 <code>2026-12-01</code> 至
                     <code>2026-12-04</code>。调查安装级操作时可保留工作区「全部」，只检查某个工作区时可选择
                     <code>Checkout QA</code>。
                 </li>
-                <li>选择「应用」，结合来源和结果解读事件。如果匹配行太多，可进一步筛选操作者或结果。</li>
+                <li>选择「应用筛选」，结合来源和结果解读事件。如果匹配行太多，可进一步筛选操作者或结果。</li>
             </ol>
             <h2>操作结果</h2>
             <p>
                 列表从匹配结果的第一页开始显示。选择「查看全部」可清空搜索和筛选。
-                审计涵盖已记录的成功、失败、拒绝和中止操作。
+                审计涵盖已记录的成功、失败、拒绝和中止操作。筛选<strong>投递中</strong>可查看正在发送或<wbr
+                />等待重试的记录。遇到<strong>待核对</strong>时，再次发送前请核对接收方记录。若查询失败，<wbr
+                />点击「重试」可保留当前搜索与筛选条件。
             </p>
         </article>
     </body>

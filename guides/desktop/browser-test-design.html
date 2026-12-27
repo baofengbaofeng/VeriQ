@@ -11,20 +11,38 @@
         <article lang="en">
             <h1>Browser test design</h1>
             <p>
-                Use an embedded test browser to capture or annotate interactions, then review them as steps before
-                saving a cloud case, running a trial or publishing.
+                Sign in, select a workspace and open <strong>Desktop tools</strong> → <strong>Browser test
+                design</strong>.
+                The installed app checks for the workspace role <code>EDITOR</code> or <code>ADMIN</code> when
+                opening the recorder and accessing local recording drafts. Keep the connection active.
+            </p>
+            <h2>Before opening Chromium</h2>
+            <p>
+                The recorder opens one separate Chromium window. The desktop host must be configured with
+                <code>VERIQ_RECORDING_VERSION</code> and <code>VERIQ_RECORDING_ORIGIN</code> for the published
+                environment. Its origin must differ from the VeriQ server. Enter a path such as <code>/employees</code>
+                starting with a single slash. Use up to 512 characters from ASCII letters, digits,
+                <code>/</code>, <code>_</code>, <code>-</code> and <code>.</code>. Omit query strings, fragments
+                and path segments consisting of <code>.</code> or <code>..</code>.
+            </p>
+            <p>
+                The host checks the environment resource and its published version separately, including when you
+                restore a draft. The resource must be active, the version must match the configured version and
+                its <code>baseURL</code> must match the approved origin. If the browser cannot open, keep your draft
+                and ask an administrator to check these settings.
             </p>
             <h2>What you see</h2>
             <dl>
                 <dt>Case and Recording browser</dt>
                 <dd>
-                    Choose a published Environment version, a Business role and a Target path. The browser displays the
-                    current address and offers Annotate, Record and Pause. Navigation stays within the approved
-                    environment.
+                    Choose a published Environment version, a Business role and a Target path. Use the recording
+                    panel to check the address, switch between Annotate, Record and Pause, navigate with
+                    <strong>Go</strong> within the approved environment or select <strong>Close browser</strong>.
                 </dd>
                 <dt>Version selection and case type</dt>
                 <dd>
-                    Search for a local draft in <strong>Case</strong> or a Runtime in <strong>Run</strong>. Search published versions by name. Use <strong>Load more</strong> to extend the list or
+                    Search for a local draft in <strong>Case</strong> or a Runtime in <strong>Run</strong>. Search
+                    published versions by name. Use <strong>Load more</strong> to extend the list or
                     <strong>Load less</strong> to shorten it without clearing the selected version.
                     Choosing a fixture version reveals its JSON input bindings. For a <strong>Write case</strong>,
                     also select a <strong>Persistence checkpoint</strong>.
@@ -32,7 +50,17 @@
                 <dt>Resources</dt>
                 <dd>
                     When available, this panel uses the full design area. Select the resource kind to open its editor.
-                    Return to Case or another design panel to see the recording browser again. The recording draft stays open.
+                    Pause recording before switching. Return to Case to resume the current draft.
+                </dd>
+                <dt>Export authentication and credential versions</dt>
+                <dd>
+                    In <strong>Resources</strong>, select <strong>Authentication and credentials</strong>.
+                    Viewing version summaries requires environment management access. To export, you also need
+                    download permission. Choose the adapter or credential tab, set your search and sort order, then
+                    select <strong>Download</strong>. Choose a new <code>.xlsx</code> filename in the system dialog.
+                    The app saves all matching summaries as text, excluding passwords and tokens. It never overwrites
+                    a file. If the list or permissions change, refresh before retrying. For exports over the 32 MiB
+                    limit, narrow your search. Cancelling the dialog discards the export.
                 </dd>
                 <dt>Element tools, Catalog, Steps and Data</dt>
                 <dd>
@@ -40,15 +68,17 @@
                     attached catalog keys and recorded steps. Native select controls offer option capture and binding to
                     a text column in a published static dataset. Simple tables and lists can be previewed and saved as
                     dataset drafts.
-                    In <strong>Steps</strong>, select <strong>Add step</strong> next to the phase where it should run.
+                    In <strong>Steps</strong>, select <strong>Add step</strong> next to Prepare, Actions, or
+                    the cleanup phase for success, failure or cancellation.
                     Expand a step to edit its action, observers, extractions and assertions.
                     For a network observer, enter a field name under <strong>Query match</strong> or
-                    <strong>Body match</strong> and select <strong>+</strong>. Choose the field type and enter its value.
+                    <strong>Body match</strong> and select <strong>+</strong>. Choose the field type and enter its
+                    value.
                 </dd>
                 <dt>Run</dt>
                 <dd>
-                    Save the assembled cloud draft, choose Browser and Runtime for a trial, or publish the case and
-                    suite. The panel shows diagnostics and any trial result.
+                    Save the assembled cloud draft, run a trial, publish the case and suite, or launch a plan.
+                    Check diagnostics here before continuing.
                 </dd>
             </dl>
             <h2>Confirm a data column</h2>
@@ -101,48 +131,94 @@
                     Use configured credential references for authentication. Passwords, PINs, passcodes, verification
                     codes and authentication forms are excluded from automatic value capture. Once the draft is
                     complete, open <strong>Run</strong> and choose <strong>Save cloud draft</strong>. To verify actual
-                    behavior, select an authorized Runtime and compatible browser and choose <strong>Run trial</strong>.
+                    behavior, select an authorized Runtime and Chromium and choose <strong>Run trial</strong>.
                 </li>
             </ol>
-            <h2>Result and impact</h2>
+            <h2>Check the trial and launch a plan</h2>
             <p>
-                The local recording draft stays in the desktop profile for this employee and workspace. Cloud saving
-                persists the reviewed case draft. A trial submits it for online execution and reports the outcome.
-                <strong>Publish case and suite</strong> makes fixed versions available to an execution plan.
+                Local drafts are scoped to the server, employee and workspace. A trial requires edit and execution
+                permissions. Enter initial variables as a JSON object or leave the field blank. For a static dataset,
+                selecting no rows uses all rows. A trial accepts up to 100 distinct row keys. Check the selection
+                again if the dataset changes.
+            </p>
+            <p>
+                <strong>Run trial</strong> saves the cloud draft, requests validation and submits an online run.
+                Check whether it is waiting for compilation or a Runtime. Use <strong>Open trial report</strong>
+                to inspect the result. After choosing <strong>Cancel trial</strong>, wait for the final status.
+            </p>
+            <p>
+                With publish permission, choose <strong>Publish case and suite</strong>. The case is published
+                first. If suite publication fails, check the saved case version before retrying.
+                To create a plan you need edit and execution permissions. Check the published versions,
+                environment, role, Chromium, Runtime and variables. Trial row selections do not carry over.
+                Set the overlap policy and zero or one retry, then choose <strong>Create and launch plan</strong>.
+                On success the recorder closes and the report opens. With unchanged settings,
+                <strong>Launch plan again</strong> starts another run of the same plan.
             </p>
         </article>
         <article lang="zh-CN">
             <h1>浏览器测试设计</h1>
-            <p>在内嵌测试浏览器中标注元素或录制交互，审核生成的步骤后再保存云端用例、试跑或发布。</p>
+            <p>
+                登录并选择工作区后，进入「本机工具」→「浏览器测试设计」。安装版在打开录制浏览器和读写本机录制草稿时，
+                会核对工作区角色是否为 <code>EDITOR</code> 或 <code>ADMIN</code> 以及当前权限。请保持在线。
+                工作区已归档或失去编辑权限时，仍有查看权限的编辑者或管理员可选择本机草稿，查看只读内容。
+                此时无法启动录制、保存或迁移草稿。已打开的录制窗口在宿主下次核对权限时关闭。
+            </p>
+            <h2>打开 Chromium 前的准备</h2>
+            <p>
+                录制使用独立的 Chromium 窗口，一次只能打开一个。桌面宿主须为已发布环境预先配置
+                <code>VERIQ_RECORDING_VERSION</code> 和 <code>VERIQ_RECORDING_ORIGIN</code>，目标环境与 VeriQ
+                服务端须不同源。
+                目标路径以单个斜杠开头，例如 <code>/employees</code>，最多 512 个字符。只能使用英文字母、数字、
+                <code>/</code>、<code>_</code>、<code>-</code> 和 <code>.</code>，请勿包含查询参数、片段或单独的
+                <code>.</code>、<code>..</code> 路径段。
+            </p>
+            <p>
+                宿主会分别核对当前工作区中的环境资源和已发布版本。资源未归档、版本与预设值相同且
+                <code>baseURL</code> 与批准来源一致时才能打开。恢复草稿后也会重新核对。
+                如果无法打开，请保留草稿并联系管理员核对版本和来源。
+            </p>
             <h2>页面信息</h2>
             <dl>
                 <dt>用例与录制浏览器</dt>
                 <dd>
                     选择已发布的环境版本和业务角色，填写目标路径。
-                    浏览器显示当前地址，提供标注、录制和暂停三种模式。导航遵循环境批准的范围。
+                    在录制面板中查看当前地址，切换标注、录制和暂停模式，点击「前往」在已批准的环境内导航，
+                    或点击「关闭浏览器」结束录制。
                 </dd>
                 <dt>版本选择与用例类型</dt>
                 <dd>
-                    在「用例」中搜索本机草稿，在「执行」中搜索 Runtime。版本下拉框支持按名称搜索。点击「加载更多」展开更多选项，收起列表后仍会保留已选版本。
+                    在「用例」中搜索本机草稿，在「执行」中搜索 Runtime。版本下拉框支持按名称搜索。<wbr
+                    />点击「加载更多」展开更多选项，收起列表后仍会保留已选版本。
                     选择夹具版本后可填写夹具输入绑定（JSON）。选择「写入用例」后，还需指定「持久化检查点」。
                 </dd>
                 <dt>资源</dt>
                 <dd>
-                    如果有「资源」面板，打开后可在整个设计区选择资源类型并编辑。切回「用例」等面板后，
-                    录制浏览器会重新显示，之前的录制草稿仍会保留。
+                    如果有「资源」面板，请先暂停录制，再打开面板，使用整个设计区选择资源类型并编辑。
+                    切回「用例」可继续原来的录制草稿。
+                </dd>
+                <dt>导出认证适配器和凭证版本</dt>
+                <dd>
+                    在「资源」中选择「鉴权与凭证」。查看版本摘要需要环境管理权限，导出还需下载权限。
+                    进入相应的版本页签，设置搜索条件和排序后点击「下载」。
+                    在系统保存窗口选择新的 <code>.xlsx</code> 文件名。取消后不会保存，也不会覆盖已有文件。
+                    工作簿以文本形式保存全部匹配的版本摘要，不含密码和令牌。
+                    列表或权限变化时请刷新后重试。导出超过 32 MiB 限制时，请缩小搜索范围。
                 </dd>
                 <dt>元素工具、元素目录、步骤和数据</dt>
                 <dd>
                     标注模式下点选元素，可以查看定位候选及该元素支持的动作。可以审核目录 Key
                     和录制步骤。原生下拉框支持采集选项，或绑定已发布静态数据集的字符串列。
                     简单表格和列表可预览并保存为数据集草稿。
-                    在「步骤」中，点击目标阶段右侧的「添加步骤」。展开步骤可编辑动作、监听器、变量提取和断言。
-                    添加网络监听器后，在「查询匹配」或「请求体匹配」中填写字段名，点击右侧的「+」，再选择字段类型并填写字段值。
+                    在「步骤」中，点击「准备」「操作」或对应清理阶段右侧的「添加步骤」。成功、<wbr
+                    />失败和取消各有独立的清理阶段。
+                    展开步骤可编辑动作、监听器、变量提取和断言。
+                    添加网络监听器后，在「查询匹配」或「请求体匹配」中填写字段名，点击右侧的「+」，<wbr
+                    />再选择字段类型并填写字段值。
                 </dd>
                 <dt>执行</dt>
                 <dd>
-                    保存组合好的云端草稿，选择浏览器和 Runtime
-                    进行试跑，或发布用例及套件。该面板展示诊断和已有的试跑结果。
+                    保存组合好的云端草稿，试跑、发布用例及套件或启动计划。继续前先核对面板中的诊断信息。
                 </dd>
             </dl>
             <h2>确认数据列</h2>
@@ -153,11 +229,15 @@
             </p>
             <h2>恢复草稿与复用版本</h2>
             <p>
-                离开编辑器时会等待最近一次本机保存完成。若出现 DRAFT_CONFLICT，核对当前修改后可选择「复制为新草稿」以保留原件。
+                离开编辑器时会等待最近一次本机保存完成。若出现 DRAFT_CONFLICT，核对当前修改后可选择「复制为新草<wbr
+                />稿」以保留原件。
                 复制失败时请保留编辑页面，核对输入后重试，看到成功提示再离开。
             </p>
-            <p>在「用例」中选择「本机草稿」并核对恢复的步骤。读取失败时点击「重试读取草稿」。从空白开始可点击「新建草稿」，要保留原件则选择「复制为新草稿」。若旧版创建请求尚未确认，先重试原请求并核对云端，确认未创建后再复制。</p>
-            <p>点击「刷新已发布版本」更新可选项。若提示此草稿已有发布版本，请先核对版本 ID，再决定是否点击「使用已有版本并继续」。完成后分别检查已发布用例版本和套件版本。</p>
+            <p>在「用例」中选择「本机草稿」并核对恢复的步骤。读取失败时点击「重试读取草稿」。<wbr
+                />从空白开始可点击「新建草稿」，要保留原件则选择「复制为新草稿」。若旧版创建请求尚未确认，<wbr
+                />先重试原请求并核对云端，确认未创建后再复制。</p>
+            <p>点击「刷新已发布版本」更新可选项。若提示此草稿已有发布版本，请先核对版本
+                ID，再决定是否点击「使用已有版本并继续」。完成后分别检查已发布用例版本和套件版本。</p>
             <h2>录制并审核一段演示表单操作</h2>
             <ol>
                 <li>
@@ -184,13 +264,24 @@
                     认证使用已配置的凭据引用。密码、PIN、Passcode、验证码和认证表单均排除在自动采值之外。
                     草稿补齐后，进入<strong>执行</strong>并点击<strong>保存云端草稿</strong
                     >。需要验证实际行为时，选择已授权的
-                    Runtime 和兼容浏览器，点击<strong>试跑</strong>。
+                    Runtime 和 Chromium，点击<strong>试跑</strong>。
                 </li>
             </ol>
-            <h2>结果与影响</h2>
+            <h2>核对试跑结果并启动计划</h2>
             <p>
-                录制草稿按当前员工和工作区保存在桌面档案中。完成审核后可保存为云端用例草稿。
-                试跑提交在线执行并提供实际结果。点击<strong>发布用例及套件</strong>后，执行计划可引用相应的固定版本。
+                本机草稿按服务端、员工和工作区隔离。试跑需要编辑和执行权限。初始变量值可填写 JSON 对象，也可留空。
+                使用静态数据集时，不选行代表使用全部行。一次试跑最多使用 100
+                个不同的行键。数据集变更后请重新核对所选行。
+            </p>
+            <p>
+                点击「试跑」会保存云端草稿、请求校验并提交在线执行。请查看当前是在等待编译还是等待 Runtime。
+                点击「打开试跑报告」可核对结果。如点击「取消试跑」，请等待最终状态。
+            </p>
+            <p>
+                有发布权限时，点击「发布用例及套件」。系统先发布用例，若套件发布失败，请先核对已保存的用例版本再重试。
+                创建计划需要编辑和执行权限。请核对发布版本、环境、业务角色、Chromium、Runtime 和变量。
+                计划不沿用试跑时的选行。设置计划并发策略和重试次数（0 或 1），再点击「创建并启动计划」。
+                启动成功后录制浏览器关闭，系统打开报告。配置不变时，「再次启动计划」会为同一计划发起一次新的执行。
             </p>
         </article>
     </body>

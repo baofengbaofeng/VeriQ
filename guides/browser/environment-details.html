@@ -23,7 +23,7 @@
                 </dd>
                 <dt>Business role identities</dt>
                 <dd>
-                    A Role key maps to an Auth adapter version UUID, Secret reference and Secret version UUID. Allowed
+                    A Role key maps to an Auth adapter version, Secret reference and Credential version. Allowed
                     identity IDs constrain the identity accepted after authentication.
                 </dd>
                 <dt>Fixture identity</dt>
@@ -41,6 +41,30 @@
                 expands a separate group in the form. Check its URL and credentials independently
                 before saving the draft.
             </p>
+            <h2>Check origins and replace a business role</h2>
+            <p>
+                Use complete HTTP or HTTPS URLs. Allow the frontend, API and any fixture service origins. For browser
+                SSO, also allow the identity provider and any configured callback origin. Each allowed origin
+                includes the scheme, host and any nondefault port. For example, <code>https://*.example.com</code>
+                includes subdomains at any depth with the same scheme and port. Add <code>https://example.com</code>
+                separately if you trust the root domain.
+            </p>
+            <p>
+                Search by role or secret reference. Keep at least one business role. To replace the only role, add
+                the new one with a unique Key first. Check the Key in the removal prompt, then remove the old role or
+                cancel. Save the draft to keep the changes. Verify the role Keys used by your cases and suites.
+            </p>
+            <p>
+                Search adapters by type, path or version ID. The secret reference is a name. Hover over a version
+                option to verify its full ID. Only active versions of the selected reference are offered. Keep
+                passwords and sessions out of the draft. A fixture identity cannot use <code>BROWSER_SSO</code>.
+                Removing it also clears its URL.
+            </p>
+            <p>
+                Editing requires permission to manage environments. Publishing also requires publish permission. If a
+                separate validation passes but the receipt cannot be read, use <strong>Retry</strong> in the dialog.
+                After editing, save and validate the new revision.
+            </p>
             <h2>From source edits to a published version</h2>
             <p>
                 In the JSON tab, choose Apply JSON to use your changes or Discard JSON changes to return to the form
@@ -53,6 +77,11 @@
                 Under Versions, use Immutable versions and diff to compare content. To inspect generated code, choose
                 Actual generated JavaScript (read only), select the base version and open a file with
                 View source. Close the drawer to return to the file list.
+            </p>
+            <p>
+                A new environment starts with a <code>reader</code> role and localhost URLs. Replace these with the
+                intended addresses and active versions for your workspace. If the sample uses <code>editor</code>,
+                set the case’s business role to the same key.
             </p>
             <h2>Example and steps</h2>
             <p>
@@ -93,15 +122,37 @@
                 <dd>填写前端 URL、API 地址、允许来源、语言和时区。应用构建 SHA 可用于标识被测构建。</dd>
                 <dt>业务角色身份</dt>
                 <dd>
-                    业务角色 Key 对应认证适配器固定版本、凭证引用和凭证固定版本。允许身份 ID 限制认证后可接受的身份。
+                    业务角色 Key 对应认证适配器版本、凭证引用和凭证版本。允许身份 ID 限制认证后可接受的身份。
                 </dd>
                 <dt>夹具身份</dt>
-                <dd>启用后，夹具 URL 和固定的认证引用指向夹具服务及其独立身份。</dd>
+                <dd>启用后，夹具地址和固定的认证引用指向夹具服务及其独立身份。</dd>
                 <dt>设置与引用</dt>
                 <dd>打开资源设置，或在引用影响中按类型和状态筛选引用方。</dd>
             </dl>
             <h2>新增身份</h2>
-            <p>点击「新增业务角色」打开弹窗，选择认证适配器版本、凭证引用和凭证版本，添加允许的身份 ID 后保存角色。添加独立夹具身份会在表单内展开另一组字段，保存草稿前单独核对夹具 URL 和凭证。</p>
+            <p>点击「新增业务角色」打开弹窗，选择认证适配器版本、凭证引用和凭证版本，添加允许的身份 ID
+                后保存角色。添加独立夹具身份会在表单内展开另一组字段，保存草稿前单独核对夹具 URL 和凭证。</p>
+            <h2>核对允许来源并替换业务角色</h2>
+            <p>
+                填写完整的 HTTP 或 HTTPS 地址。允许来源应覆盖前端、API 和用到的夹具服务。
+                浏览器单点登录还需允许身份提供方及已配置的回调来源。每个允许来源应包含协议、主机和非默认端口。
+                例如，<code>https://*.example.com</code> 可匹配协议和端口一致的多级子域。若信任根域，还需单独添加
+                <code>https://example.com</code>。
+            </p>
+            <p>
+                可按角色或凭证引用搜索。至少保留一个业务角色。替换唯一角色时，先用不同的 Key 添加新角色，
+                再核对移除确认框中的 Key，选择移除旧角色或取消。点击「保存草稿」保留改动，并核对用例和套件使用的角色
+                Key。
+            </p>
+            <p>
+                可按类型、路径或版本 ID 搜索认证适配器。凭证引用是名称，可悬停版本选项核对完整
+                ID。凭证版本只列出该引用下未撤销的版本。
+                草稿中不要填写密码或会话。夹具身份不能选择 <code>BROWSER_SSO</code>，移除夹具身份时也会清空夹具地址。
+            </p>
+            <p>
+                编辑需要环境管理权限，发布还需发布权限。单独编译校验通过后，若无法读取回执，可在弹窗中点击「重试」。
+                再次修改后，需保存并校验新修订。
+            </p>
             <h2>从源码修改到版本核对</h2>
             <p>
                 在 JSON 页签点击「应用 JSON」采用修改，或点击「放弃 JSON 更改」恢复表单中的内容。
@@ -110,10 +161,15 @@
                 直接从此页签发布时，若当前修订没有有效回执，系统会先校验。
                 需要重命名或归档时，在「设置与引用」下先检查「引用影响」，再到「资源设置」操作。
             </p>
-            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的 JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
+            <p>在「版本」中打开「不可变版本与差异」比较内容。要查看生成的代码，切换到「实际生成的
+                JavaScript（只读）」，选择基础版本，点击文件行的「查看源码」。关闭只读抽屉后返回文件列表。</p>
+            <p>
+                新环境预填 <code>reader</code> 角色和 localhost 地址。请改用当前工作区的目标地址和有效版本。<wbr
+                />示例中使用 <code>editor</code> 时，用例的业务角色也应填写此 Key。
+            </p>
             <h2>填写示例与操作步骤</h2>
             <p>
-                若 VeriQ 示例应用与 Runtime 在同一台主机，前端 URL 和 API 地址 都可填写
+                若 VeriQ 示例应用与 Runtime 在同一台主机，前端 URL 和 API 地址都可填写
                 <code>http://127.0.0.1:8090</code>，允许来源也填同一地址，语言填 <code>en-US</code>、时区填
                 <code>UTC</code>。Runtime 在其他主机时，改用该主机可以访问的地址。
             </p>

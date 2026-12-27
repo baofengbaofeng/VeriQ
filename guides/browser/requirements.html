@@ -18,7 +18,8 @@
                 <dt>Requirement revisions</dt>
                 <dd>
                     Search by key, requirement title or filename. Open <strong>Filter</strong> and check one or more
-                    parsing statuses. Selections apply immediately. Choose <strong>All</strong> to clear the search and status filter. Each row shows the revision, attachment count, linked case count, submitter
+                    parsing statuses. Selections apply immediately. Choose <strong>All</strong> to clear the search
+                    and status filter. Each row shows the revision, attachment count, linked case count, submitter
                     and import time in your display time zone. Hover over or focus the attachment count to see the files
                     for that revision. For older revisions the filename supplies the title. Choose
                     <strong>View</strong> at the end of a row to open that revision in the details drawer.
@@ -27,20 +28,27 @@
                 <dd>
                     After import, pending revisions refresh automatically. Open a failed revision and choose
                     <strong>Retry parsing</strong> if you have editing access. Once parsed, the drawer shows a
-                    plain-text excerpt of up to 15 rendered lines. Choose the <strong>View full text</strong> icon at the
+                    plain-text excerpt of up to 15 rendered lines. Choose the <strong>View full text</strong> icon
+                    at the
                     end of the excerpt to see the formatted text and the attachment source labels. The dialog shows the
                     requirement name at the top. Scroll through the text beneath it. Editors can choose
                     <strong>Edit</strong> to change the Markdown source in the same dialog. Saving keeps the
-                    automatically parsed version separate. If another editor saves first, compare your draft with the
-                    latest saved text before continuing.
+                    automatically parsed version separate. Enter nonblank text of up to 65,536 characters. Cancel
+                    discards the current edit.
+                    If another editor saves first, review <strong>Latest saved text</strong>. Choose
+                    <strong>Reload latest text</strong> if offered. Merge any changes into your draft, choose
+                    <strong>Keep draft against this version</strong>, then save. Keeping the draft alone does
+                    not save or merge it.
                 </dd>
                 <dt>Source preview</dt>
                 <dd>
                     Markdown, Word and XMind use numbered preview lines for links. Excel uses worksheet and cell
                     references. Supported file types include <code>.md</code>, <code>.markdown</code>,
-                    <code>.xlsx</code>, <code>.docx</code> and <code>.xmind</code> up to 10 MiB per file. Import one to
-                    ten files together for a single revision. Before importing, remove individual files using the button
-                    beside each name. Hover or focus a truncated name to read it in full. For a multi-file revision the
+                    <code>.xlsx</code>, <code>.docx</code> and <code>.xmind</code> up to 10 MiB per file. Import one
+                    to ten nonempty files together for a single revision. Filenames may contain up to
+                    255 characters. Preview a supported file before importing or remove it with the button beside
+                    its name. Closing a preview keeps the selected files and fields. Cancelling the import creates
+                    no revision. Hover or focus a truncated name to read it in full. For a multi-file revision the
                     preview follows the selected file order and each original has a download icon in the drawer.
                 </dd>
                 <dt>Linked test cases</dt>
@@ -53,6 +61,13 @@
                     Send. Assign manual test opens the assignment workflow.
                 </dd>
             </dl>
+            <p>
+                Importing, editing, retrying a failed parse and managing links require edit permission in an
+                unarchived workspace. The case links and assignment actions appear after parsing succeeds.
+                If a list, detail, linked-case table, or original file preview fails to load, use the
+                <strong>Retry</strong> button in that area. This reads the same data again without importing
+                another revision.
+            </p>
             <h2>Example and steps</h2>
             <p>Save this synthetic two-line requirement as <code>employee-directory.md</code>.</p>
             <pre><code># Employee directory
@@ -60,7 +75,9 @@ The employee name field is visible when the directory opens.</code></pre>
             <ol>
                 <li>
                     In the target workspace, choose <strong>Import requirement</strong>. Enter Requirement Key
-                    <code>EMPLOYEE_DIRECTORY</code>, enter <strong>Employee directory</strong> as the required title (up
+                    <code>EMPLOYEE_DIRECTORY</code>. Use up to 160 characters. Start with an uppercase English
+                    letter or underscore. Subsequent characters may also be digits, periods or hyphens.
+                    Enter <strong>Employee directory</strong> as the required title (up
                     to 200 characters), select the file and choose <strong>Import</strong> at the bottom right. Confirm
                     the result.
                 </li>
@@ -93,7 +110,9 @@ The employee name field is visible when the directory opens.</code></pre>
             <dl>
                 <dt>需求修订</dt>
                 <dd>
-                    可以按需求 Key、需求标题或文件名搜索。打开<strong>筛选</strong>菜单，可勾选多个解析状态，选择后立即生效。点击<strong>查看全部</strong>清空搜索和状态筛选。每行展示修订号、附件数、关联用例数、
+                    可以按需求 Key、需求标题或文件名搜索。打开<strong>筛选</strong>菜单，可勾选多个解析状态，<wbr
+                    />选择后立即生效。点击<strong>查看全部</strong>清空搜索和状态筛选。每行展示修订号、附件数、<wbr
+                    />关联用例数、
                     需求提报人及当前时区的导入时间。悬停或聚焦附件数，可查看该修订的文件列表。
                     历史修订使用文件名作为标题。点击行末的<strong>查看</strong>，可在右侧详情抽屉中打开该修订。
                 </dd>
@@ -101,17 +120,24 @@ The employee name field is visible when the directory opens.</code></pre>
                 <dd>
                     导入后，页面会自动刷新待解析的修订。有编辑权限时，可在解析失败的修订详情中点击<strong>
                         重新解析</strong
-                    >。解析完成后，详情抽屉会按当前宽度显示最多 15 行纯文本摘要。点击摘要末尾的<strong>查看全文</strong>图标可阅读带格式的完整正文及附件来源。
+                    >。解析完成后，详情抽屉会按当前宽度显示最多 15
+                    行纯文本摘要。点击摘要末尾的<strong>查看全文</strong>图标可阅读带格式的完整正文及附件来源。
                     弹窗顶部显示需求名称，正文可上下滚动。有编辑权限的成员可点击<strong>编辑</strong>修改 Markdown
                     源码。保存后，系统仍会单独保留自动解析的原文。
-                    如果其他成员已保存新版本，请核对草稿与最新正文后再继续编辑。
+                    正文不能为空，最多 65,536 个字符。取消会放弃本次编辑。如果其他成员已保存新版本，<wbr
+                    />请核对「最新保存的正文」。
+                    如出现「重新读取最新正文」，先点击该按钮。手动合并修改后，点击「基于此版本继续编辑草稿」，<wbr
+                    />再点击「保存」。
+                    继续编辑只更新校对基准，不会自动合并或保存。
                 </dd>
                 <dt>来源预览</dt>
                 <dd>
                     Markdown、Word 和 XMind 关联时使用预览行号，Excel 使用工作表和单元格。支持
                     <code>.md</code>、<code>.markdown</code>、<code>.xlsx</code>、<code>.docx</code> 和
-                    <code>.xmind</code>，每个文件最大 10 MiB。一次选择 1 至 10
-                    个文件可合并导入为一个修订。导入前可点击文件名右侧的移除按钮。悬停或聚焦截断的文件名可查看全名。
+                    <code>.xmind</code>，每个文件最大 10 MiB。每个文件须非空，文件名最多 255 个字符。一次选择 1 至
+                    10 个文件可合并导入为一个修订。
+                    导入前可预览支持的文件，或点击文件名右侧的移除按钮。关闭预览会保留已选文件和表单内容。<wbr
+                    />取消导入不会创建修订。悬停或聚焦截断的文件名可查看全名。
                     多文件修订按选择顺序预览，点击每份附件右侧的下载图标可保存原件。
                 </dd>
                 <dt>关联用例</dt>
@@ -123,6 +149,10 @@ The employee name field is visible when the directory opens.</code></pre>
                     点击「分派人工测试」可进入分派流程。
                 </dd>
             </dl>
+            <p>
+                导入、编辑、重新解析和管理关联需要未归档工作区的编辑权限。解析成功后才能查看关联用例和使用分派操作。
+                列表、详情、关联用例表或原件预览加载失败时，在对应区域点击「重试」即可重新读取原数据，不会重复导入修订。
+            </p>
             <h2>填写示例与操作步骤</h2>
             <p>将以下两行演示需求保存为 <code>employee-directory.md</code>。</p>
             <pre><code># 员工目录
@@ -130,13 +160,17 @@ The employee name field is visible when the directory opens.</code></pre>
             <ol>
                 <li>
                     在目标工作区点击<strong>导入需求</strong>。需求 Key 填
-                    <code>EMPLOYEE_DIRECTORY</code>，在必填的<strong>需求标题</strong>中输入「员工目录」（最多 200
+                    <code>EMPLOYEE_DIRECTORY</code>。Key 最多 160 个字符，以大写英文字母或下划线开头，<wbr
+                    />后续还可用数字、句点和连字符。
+                    在必填的<strong>需求标题</strong>中输入「员工目录」（最多 200
                     个字符）， 选择文件，点击右下方的<strong>导入</strong>并确认结果。
                 </li>
                 <li>
                     在 <code>EMPLOYEE_DIRECTORY</code> 行末点击<strong>查看</strong>，核对第
                     <code>2</code>
-                    行的需求。在<strong>关联用例</strong>中点击<strong>关联用例版本</strong>图标。弹窗中的<strong>原件出处</strong>默认展开，可横向滚动查看长行。双击一行可选中该行正文，不含行号。行号填
+                    行的需求。在<strong>关联用例</strong>中点击<strong>关联用例版本</strong>图标。<wbr
+                    />弹窗中的<strong>原件出处</strong>默认展开，可横向滚动查看长行。双击一行可选中该行正文，<wbr
+                    />不含行号。行号填
                     <code>2</code>，选择已发布的
                     <code>EMPLOYEE_FORM_SMOKE</code>
                     用例版本，点击<strong>保存</strong>。右推窗保持打开，关联用例表格清空搜索条件并刷新至第一页，

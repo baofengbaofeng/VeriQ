@@ -11,48 +11,54 @@
         <article lang="en">
             <h1>Workspace operation audit</h1>
             <p>
-                Review visible operation records for the current workspace, such as who changed a plan and when the
-                change was recorded.
+                With workspace audit access, check who changed a plan and when the change was recorded.
             </p>
             <h2>Records and filters</h2>
             <dl>
                 <dt>Operation, Actor, Target, and Time</dt>
                 <dd>
-                    Read the action, recorded actor, affected record, and time in your selected time zone. Hover over a
-                    workspace, actor, or target with an identifier to see its UUID.
+                    Read the action, recorded actor, affected record, and time in your selected time zone. Hover
+                    over or focus a workspace, actor, or target with a UUID to read it in full.
                 </dd>
                 <dt>Source and Outcome</dt>
                 <dd>
-                    Use the source to distinguish a recorded business operation from a browser-interface observation.
-                    The outcome indicates success, failure, denial, or interruption.
+                    Source offers Business operation and Browser interface. Desktop local events have no workspace and
+                    appear only in the system audit. Alongside success, failure, denial and interruption, delivery
+                    records can show <strong>Delivery pending</strong> while sending or waiting to retry.
+                    <strong>Delivery unconfirmed</strong> means the final result is unknown. Check the
+                    destination before sending again.
                 </dd>
                 <dt>Filters and audit activity</dt>
                 <dd>
-                    The workspace is fixed. Select multiple actors, sources, and outcomes in <strong>Filter</strong>.
+                    The workspace is fixed. The initial period is <strong>All</strong>. Select multiple actors,
+                    sources, and outcomes in <strong>Filter</strong>.
                     Use the chart's <strong>All</strong>, <strong>12 months</strong>, <strong>30 days</strong>,
                     <strong>7 days</strong>, or <strong>24 hours</strong> controls to change the chart and the table
                     together. Choosing a period also fills the date range in the filter dialog.
                 </dd>
             </dl>
             <p>
-                The count above the chart includes all matching pages. Clear dates immediately restores All in the chart
-                and returns the matching table to page one. Other filter edits take effect when you apply them.
+                The count above the chart covers all matching pages. Custom dates include both days in your selected
+                time zone. If you enter both dates, the start must precede the end. <strong>Clear dates</strong>
+                immediately returns the chart to All and the table to page one. <strong>Cancel</strong> discards
+                other pending filter edits and leaves the dates cleared.
             </p>
             <h2>Find a plan change</h2>
             <ol>
                 <li>
                     In <strong>Reports</strong> for <code>Checkout QA</code>, expand
                     <strong>Workspace audit</strong> and choose <strong>Open operation audit</strong>. In the search
-                    field, enter an operation such as <code>execution_plan.updated</code>, or an actor or target ID.
+                    field, enter an operation such as <code>plan.update</code>, or an actor or target ID.
                 </li>
                 <li>
                     Choose <strong>Filter</strong>, select the relevant actors, and set a date range such as
-                    <code>2026-12-01</code> through <code>2026-12-04</code>. When both dates are set, the start date
-                    must be earlier than the end date.
+                    <code>2026-12-01</code> through <code>2026-12-04</code>. If the query fails, choose
+                    <strong>Retry</strong> to repeat it with the same conditions.
                 </li>
                 <li>
                     Set <strong>Source</strong> to <strong>Business operation</strong> and <strong>Outcome</strong> to
-                    <strong>Succeeded</strong>. Choose <strong>Apply</strong>, then inspect the matching operation and
+                    <strong>Succeeded</strong>. Choose <strong>Apply filters</strong>, then inspect the matching
+                    operation and
                     timestamp.
                 </li>
             </ol>
@@ -65,25 +71,33 @@
         </article>
         <article lang="zh-CN">
             <h1>工作区操作审计</h1>
-            <p>查看当前工作区内有权读取的操作记录，例如某个计划由谁修改，变更何时被记录。</p>
+            <p>具有工作区审计查看权限时，可核对当前工作区中某个计划由谁修改、变更何时记录。</p>
             <h2>记录与筛选字段</h2>
             <dl>
                 <dt>操作、操作人、目标与时间</dt>
                 <dd>
                     用于核对操作、记录的身份、涉及的对象和所选时区下的时间。
-                    将指针停在带有标识符的工作区、操作人或目标上，可查看其 UUID。
+                    悬停或聚焦带 UUID 的工作区、操作人或目标可查看完整标识符。
                 </dd>
                 <dt>来源与结果</dt>
-                <dd>可根据来源区分已记录的业务操作和网页界面观察。结果包括成功、失败、已拒绝和已中止。</dd>
+                <dd>
+                    工作区可选来源为「业务操作」和「网页界面」。桌面本地事件不归属工作区，只在系统审计中显示。<wbr
+                    />结果包括成功、失败、已拒绝和已中止。投递记录还可能显示<strong>投递中</strong><wbr
+                    />或<strong>待核对</strong>。前者表示正在发送或等待重试。后者表示结果尚未确认，<wbr
+                    />再次发送前请核对接收方记录。
+                </dd>
                 <dt>筛选与审计活动</dt>
                 <dd>
-                    工作区固定。可在「筛选」中多选操作者、来源和结果。图表右上角可选「全部」「12 个月」「30 天」「7
+                    工作区固定，初始周期为「全部」。可在「筛选」中多选操作者、来源和结果。图表右上角可选「全部」「12
+                    个月」「30 天」「7
                     天」或「24 小时」。切换周期会同时更新图表、表格和筛选弹窗中的日期范围。
                 </dd>
             </dl>
             <p>
-                图表左上角显示所有匹配页的记录总数。「清除日期」立即将图表切回「全部」，并显示匹配记录的第一页。
-                其他筛选改动在点击「应用」后生效。
+                图表左上角显示所有匹配页的记录总数。自定义日期按所选时区计算，包含起止两天。两项都填写时，<wbr
+                />开始日期须早于结束日期。
+                「清除日期」立即将图表切回「全部」，表格回到第一页。点击「取消」会放弃其他尚未应用的筛选改动，<wbr
+                />已清除的日期不会恢复。
             </p>
             <h2>计划变更查询示例</h2>
             <ol>
@@ -91,13 +105,14 @@
                     打开
                     <code>Checkout QA</code>
                     的「报告」，展开「空间审计」，选择「打开操作审计」。在搜索框输入操作名，例如
-                    <code>execution_plan.updated</code>，也可输入操作人或目标的 ID。
+                    <code>plan.update</code>，也可输入操作人或目标的 ID。
                 </li>
                 <li>
                     选择「筛选」，选中相关操作者，并设置日期范围，例如 <code>2026-12-01</code> 至
-                    <code>2026-12-04</code>。两个日期都填写时，开始日期必须早于结束日期。
+                    <code>2026-12-04</code>。若查询失败，点击「重试」会按原条件再次查询。
                 </li>
-                <li>将「来源」设为「业务操作」，将「结果」设为「成功」。选择「应用」，核对匹配记录的操作和时间。</li>
+                <li>将「来源」设为「业务操作」，将「结果」设为「成功」。选择「应用筛选」，<wbr
+                    />核对匹配记录的操作和时间。</li>
             </ol>
             <h2>操作结果</h2>
             <p>

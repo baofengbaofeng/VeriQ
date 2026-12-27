@@ -34,7 +34,28 @@
                 In Filter, select one or more formats. Combine the format selection with status to find a published
                 source. All clears the search and filters.
             </p>
+            <h2>Copy between workspaces</h2>
+            <p>
+                Start in an active workspace where you can edit. Choose an unused Key for the copy. For a copy,
+                choose a different source workspace
+                where you can download. Search published versions by dataset name, Key, version number or version ID.
+                Changing the source clears the version. Select it again to enable <strong>Create draft</strong>.
+            </p>
+            <p>
+                An HTTP copy keeps the request definition and clears the source connection, environment version and
+                credential references. Select the appropriate connection or environment and any required credential
+                version in the target workspace before publishing. Publishing requires publish permission.
+            </p>
+            <p>
+                With download permission, choose <strong>Download</strong> for an XLSX summary of all matching
+                datasets, including format, size and publication status. Open a dataset to inspect its rows.
+            </p>
             <h2>Example and steps</h2>
+            <p>
+                Use a nonblank name of up to 200 characters without control characters. The form capitalizes the Key.
+                Start with A–Z or an underscore, then use A–Z, digits, underscores, dots or hyphens. The Key can be
+                up to 160 characters.
+            </p>
             <p>
                 Use Name <strong>Employee name samples</strong>, Key <code>EMPLOYEE_NAMES</code> and Dataset format
                 <strong>Static table</strong> for a small set of synthetic names.
@@ -77,8 +98,23 @@
                 <dd>显示最近一次保存数据集草稿的时间。</dd>
             </dl>
             <h2>按格式查找</h2>
-            <p>点击「筛选」，在「格式」中勾选一种或多种格式。可同时筛选状态，查找已发布的数据源。点击「查看全部」清除搜索和筛选。</p>
+            <p>点击「筛选」，在「格式」中勾选一种或多种格式。可同时筛选状态，查找已发布的数据源。<wbr
+                />点击「查看全部」清除搜索和筛选。</p>
+            <h2>跨工作区复制</h2>
+            <p>
+                先进入有编辑权限且未归档的目标工作区，给副本使用未占用的标识。复制时，选择另一个有下载权限的源工作<wbr
+                />区。可按数据集名称、标识、版本号或版本 ID 搜索已发布版本。
+                切换源工作区会清空版本，重新选择后才可点击「创建草稿」。
+            </p>
+            <p>HTTP 副本保留请求定义，清空原连接、环境版本及凭证引用和版本。请在目标工作区重新选择连接或环境，<wbr
+                />按需选择凭证及其版本，再由有发布权限的成员发布。</p>
+            <p>有下载权限时，点击「下载」可导出全部匹配数据集的 XLSX 汇总，包含格式、数据量和发布状态。<wbr
+                />具体数据行请进入数据集查看。</p>
             <h2>填写示例与操作步骤</h2>
+            <p>
+                名称不能全为空白，最多 200 个字符，不能含控制字符。标识会自动转为大写，最多 160 个字符。
+                首字符用 A–Z 或下划线，后续还可用数字、点或连字符。
+            </p>
             <p>
                 为演示姓名数据填写名称<strong>员工姓名样本</strong>，Key 填
                 <code>EMPLOYEE_NAMES</code>，数据集格式选择<strong>静态表格</strong>。

@@ -10,166 +10,219 @@
     <body class="guide-article">
         <article lang="en">
             <h1>Settings &amp; diagnostics</h1>
-            <h2>Browser mode</h2>
-            <p>
-                Use Execution devices in the Web console to change Headless for a registered device. Managed server
-                agents default to headless mode. Desktop agents default to a visible browser. Windowed mode needs a
-                working display. Check runtime health before retrying. The packaged Chromium runtime does not require a
-                separate installation of Chrome. A trace can include page snapshots in either mode.
-            </p>
             <p>
                 Before signing in, click the gear at the top right. In Agent or Web mode, open your account menu at the
                 bottom left and choose <strong>Desktop settings</strong>. The same dialog opens over your current view.
                 Save any drafts first. Changing connections ends the current desktop session and requires a new sign-in.
             </p>
+            <h2>Browser mode</h2>
+            <p>
+                In the Web console, open <strong>Runtimes</strong> → <strong>Registered devices</strong> and view
+                an active device’s details. If you can manage the device or its environment in an active workspace,
+                select <strong>Headless</strong> or <strong>Windowed</strong> under <strong>Browser mode</strong>.
+                Wait for the device to apply the change and check its health. Windowed mode needs a working display.
+                Managed server agents default to headless mode. The desktop launcher requests a visible browser.
+                A trace can include page snapshots in either mode.
+            </p>
             <h2>What you see</h2>
             <p>
-                Use Connection to review the server address. In Diagnostics, expand Credentials and updates
-                on an installed client to see recovery actions. Workspace appears when a workspace is available.
-                Open Concurrency &amp; resources to check local limits.
+                On an installed client, use the bound account and workspace for device maintenance.
+                Recovering interrupted runs, changing issuer trust, cleaning caches and preparing updates require
+                an owner or administrator with environment management permission.
             </p>
             <dl>
                 <dt>Connection</dt>
                 <dd>
-                    Set the Server origin and optional HTTP(S) proxy. In Diagnostics, use
-                    <strong>Open resource directory</strong> to locate the current private profile. TLS uses the system
-                    trust store. The source build connects directly to the local servers specified by its launcher and
-                    returns to its default address after restart. The installed build remembers the server and proxy.
+                    Enter an HTTPS server origin without a path, credentials, query or fragment. HTTP is accepted
+                    only for localhost, 127.0.0.1 or [::1]. A custom HTTP(S) proxy requires an explicit port, for
+                    example <code>http://proxy.example:8080</code>. Omit credentials and the trailing slash.
+                    Loopback connections bypass proxies. The installed build remembers these settings. A bound device
+                    or a launch configuration that supplies device credentials blocks changes. Check the binding
+                    with the administrator first. The source build connects directly to local servers selected by
+                    its launcher and returns to its default after restart.
                 </dd>
-                <dt>Diagnostics and Issuer trust</dt>
+                <dt>Workspace</dt>
                 <dd>
-                    For a local HTTP development installation, trust requires administrator-supplied Public issuer JSON
-                    and an independently verified SHA256 fingerprint. In the installed workbench, diagnostics display
-                    the workbench, Agent and browser information and available check results. Recovery controls address
-                    interrupted runs and specific local credential states.
+                    This tab appears when you can manage the selected workspace or its role policy.
+                    Workspace managers see <strong>Evidence sources</strong>. With permission to manage role
+                    policies, expand <strong>Role permissions</strong> to review the current grants.
                 </dd>
-                <dt>Local retention cleanup</dt>
+                <dt>Diagnostics</dt>
                 <dd>
-                    Set retention periods for successful runs and other outcomes, plus a
-                    per-request Batch limit. Cleanup applies to the Agent’s current local workspace. The result reports
-                    examined, retired and retained items and whether more candidates remain.
+                    Choose <strong>Open resource directory</strong> to locate the current private profile. On an
+                    installed client, choose <strong>Run diagnostics</strong> to check the profile, proxy, session
+                    and available Agent status. For <code>SIGNED_OUT</code> sign in first. For
+                    <code>UNAVAILABLE</code> verify connectivity. For <code>UNBOUND</code> check device registration.
+                    With the Agent online, <strong>Recover interrupted run</strong> rechecks existing attempts.
+                    Inspect the attempt and upload status before deciding whether to submit a new run.
+                </dd>
+                <dt>Issuer trust</dt>
+                <dd>
+                    For a local HTTP installation, paste the complete public issuer JSON supplied by your
+                    administrator. Independently verify the SHA-256 fingerprint and enter its 64 lowercase
+                    hexadecimal characters. Choose <strong>Trust issuer</strong>. In the native dialog, check
+                    the server, workspace, device, issuer revision and whether the key will be trusted or revoked.
+                    Updates require a higher revision from the same issuer. A revoked key cannot be trusted again.
                 </dd>
             </dl>
-            <h2>Review an idle QA device and clean one batch</h2>
+            <h2>Clean one batch on an idle QA device</h2>
             <ol>
                 <li>
-                    On the installed <code>employee-qa-desktop</code>, choose <strong>Run diagnostics</strong> and
-                    review the returned status and version details. If a run was interrupted,
-                    <strong>Recover interrupted run</strong> requests recovery and displays the outcome.
+                    On the installed <code>employee-qa-desktop</code>, pause intake and let active work finish.
+                    Close evidence viewers. Keep the Agent online and check the bound workspace.
                 </li>
                 <li>
-                    Before running local retention cleanup, verify the bound local workspace and stop online polling,
-                    execution and open evidence viewers. In <strong>Retention policy</strong>, review the defaults of
-                    14 days for successes, 30 days for other outcomes and up to 50 runs per batch. A longer device
-                    minimum takes precedence. Only expired run caches with confirmed uploads are eligible.
-                    Run metadata and offline packages are retained.
+                    In <strong>Diagnostics</strong> → <strong>Local retention cleanup</strong>, review the defaults
+                    of 14 days for successes, 30 days for other outcomes and up to 50 runs per batch.
+                    Set each period to 1–3,650 days and the batch limit to 1–100. A longer device minimum takes
+                    precedence. Only expired caches with confirmed uploads and proof of a complete stop are eligible.
+                    Run metadata, offline packages and pending uploads are retained.
                 </li>
                 <li>
                     Choose <strong>Confirm and clean one batch</strong> and check the scope in the native confirmation.
-                    Review the returned counts before deciding whether to request another batch.
-                </li>
-                <li>
-                    Pause intake, drain tasks and resolve unknown or quarantined processes. Choose
-                    <strong>Prepare verified update</strong> and select the signed desktop archive for this platform
-                    (<code>.tar.gz</code>). Keep the matching <code>.tar.gz.sha256</code> and <code>.tar.gz.sig</code>
-                    files beside it. Check the current version, target version and direction before confirming.
-                    Cancelling the picker or confirmation leaves the current version in place.
+                    Cleanup is irreversible. Review the workspace, examined, retired and retained counts and
+                    whether more candidates remain before requesting another batch.
                 </li>
             </ol>
-            <h2>Result and impact</h2>
             <p>
-                Diagnostics report the actual check result. Retention can retire expired materials, while pending
-                uploads, active runs and unknown or quarantined processes keep their protected data. After verification and
-                confirmation, VeriQ backs up the control database, stops the Agent, opens the folder with the verified
-                files and exits. Use the trusted installer separately to activate the version. For rollback, select a
-                previously installed version that is still retained. If the update public key is missing, ask the
-                administrator to configure it and restart the desktop.
+                Closing the window cannot undo work already started. On failure, close the message and check the
+                retained inputs. If cleanup succeeded but refreshing failed, review the counts and refresh the
+                status before considering another batch.
+            </p>
+            <h2>Credentials and updates</h2>
+            <p>
+                Expand <strong>Credentials and updates</strong> in Diagnostics. Local credential maintenance
+                requires execution, download and environment management permissions. Pause intake, drain tasks
+                and uploads, then stop the Agent to release the profile. Check the device and workspace in the
+                native confirmation. <strong>Migrate local credentials</strong> verifies encrypted data before
+                removing legacy plaintext. If the vault contains conflicting entries, stop and consult the
+                administrator. Use <strong>Recover empty vault initialization</strong> only after initialization
+                was interrupted before credentials were stored.
+            </p>
+            <p>
+                To prepare an upgrade or rollback, leave the Agent running with intake paused and all tasks drained.
+                Resolve unknown or quarantined processes. Choose <strong>Prepare verified update</strong> and select
+                the signed desktop archive for this platform (<code>.tar.gz</code>). Keep the matching
+                <code>.tar.gz.sha256</code> and <code>.tar.gz.sig</code> files beside it. Check the current version,
+                target version and direction before confirming. A lower version selects rollback. The same version
+                is rejected. Cancelling the picker or confirmation leaves the current version in place.
+            </p>
+            <p>
+                After verification and confirmation, VeriQ backs up the control database, stops the Agent, opens
+                the folder with the verified files and exits. Use the trusted installer separately to activate
+                the version. If the update public key is missing, ask the administrator to configure it and
+                restart the desktop.
             </p>
             <h2>Concurrency &amp; resources</h2>
             <p>
-                In Concurrency, expand <strong>View details</strong> on a running task to check its attempt ID and generation.
-                Choose <strong>Original report</strong> to inspect the report. If the attempt summary cannot load, choose
-                <strong>Retry</strong>. Pausing intake lets current tasks finish. Cancelling a task requires confirmation.
+                In Concurrency, expand <strong>View details</strong> on a running task to check its attempt ID and
+                generation.
+                Choose <strong>Original report</strong> to inspect the report. If the attempt summary cannot load,
+                choose
+                <strong>Retry</strong>. Pausing intake lets current tasks finish. Cancelling a task requires
+                confirmation.
             </p>
             <p>
-                Open this section in Desktop settings or the Concurrency panel. Start with one slot. Set the local limit
-                and concurrent transfers separately (1–8), then reserve memory and disk in MiB. Save and check the
-                effective limit on the panel.
+                Open this section in Desktop settings or the Concurrency panel. Owners and administrators can save
+                changes when the bound Agent is connected and writable. Start with one slot. Set the local limit
+                and concurrent transfers separately (1–8), then reserve memory and disk (128–1,048,576 MiB each).
+                Review <strong>Dynamic concurrency</strong>, save and check the effective limit and limit reason.
             </p>
             <p>
                 Administrator quotas and resource pressure can reduce intake. Lowering a limit lets active tasks finish.
-                If settings changed in another window, reload and review the latest values before saving.
-            </p>
-            <h2>Check the cleanup result before retrying</h2>
-            <p>
-                While native confirmation or cleanup is pending, wait for the outcome. Closing the window cannot undo
-                work already started. On failure, close the message and check the retained values. If
-                cleanup succeeded but refreshing failed, review the counts and refresh the status
-                before considering another batch.
+                If settings changed in another window, select <strong>Reload</strong> and review the latest values
+                before saving.
             </p>
         </article>
         <article lang="zh-CN">
             <h1>设置与诊断</h1>
-            <h2>浏览器模式</h2>
-            <p>
-                在 Web 控制台“执行设备”里切换已注册设备的 Headless。服务端受管 Agent 默认开启，桌面 Agent
-                默认关闭。窗口模式需要可用的图形环境。切换后检查设备健康状态再重试。运行时自带 Chromium，无需另装
-                Chrome。两种模式的 Trace 均可包含页面快照。
-            </p>
             <p>
                 未登录时点击右上角齿轮。登录后在 Agent 或网页模式下，点击左下角用户菜单中的<strong>客户端设置</strong>。
                 两个入口都在当前界面弹出同一窗口。变更连接后需重新登录，请先保存草稿。
             </p>
+            <h2>浏览器模式</h2>
+            <p>
+                在 Web 控制台进入「运行时」→「已登记设备」，打开有效设备的详情。工作区未归档且有权管理该设备或环境时，
+                可在「浏览器模式」中选择「无头模式」或「窗口模式」。请等待设备完成切换并核对健康状态。
+                窗口模式需要可用的图形环境。服务端受管 Agent 默认使用无头模式，桌面启动器默认请求窗口模式。
+                两种模式的 Trace 均可包含页面快照。
+            </p>
             <h2>页面信息</h2>
+            <p>
+                维护安装版设备时，请使用绑定时的账号和工作区。恢复中断执行、更改签发者信任、清理缓存和准备升级均要求
+                工作区所有者或管理员拥有环境管理权限。
+            </p>
             <dl>
                 <dt>连接</dt>
                 <dd>
-                    安装版保存服务端地址和可选的 HTTP(S) 代理。在「诊断」中点击<strong>打开资源目录</strong>
-                    可定位当前私有档案。TLS
-                    使用系统信任库。源码版可在启动器指定的本机服务之间切换，使用直连，重启后恢复默认地址。
+                    服务端地址使用 HTTPS，不含路径、凭据、查询参数或片段。只有 localhost、127.0.0.1 和 [::1] 支持 HTTP。
+                    自定义 HTTP(S) 代理时须填写端口，例如 <code>http://proxy.example:8080</code>，<wbr
+                    />请勿包含凭据或末尾斜杠。
+                    回环地址始终直连。安装版会记住连接设置。设备已绑定或启动配置已指定设备凭据时无法更改，<wbr
+                    />请先与管理员核对绑定。
+                    源码版直连启动器指定的本机服务，重启后恢复默认地址。
                 </dd>
-                <dt>诊断与签发者信任</dt>
+                <dt>工作区</dt>
                 <dd>
-                    本机 HTTP 开发环境建立信任时，需要管理员提供的公钥 JSON 和独立核对过的 SHA256
-                    指纹。安装版显示工作台、后台和浏览器信息及自检结果，并提供中断执行和特定凭据状态的恢复入口。
+                    有权管理所选工作区或角色策略时才显示此选项卡。有工作区管理权限时可查看「证据来源」。
+                    有角色策略管理权限时可展开「角色权限」核对授权。
                 </dd>
-                <dt>本机保留期清理</dt>
+                <dt>诊断</dt>
                 <dd>
-                    分别设置成功和其他结果的原始证据保留天数与本次批量上限。
-                    清理针对独立后台当前的本机工作区。结果显示已检查、已清理和保留的数量，以及是否还有候选。
+                    点击「打开资源目录」可定位当前私有档案。安装版点击「运行自检」可查看档案、代理、<wbr
+                    />会话和可用的后台状态。
+                    出现 <code>SIGNED_OUT</code> 时先登录，<code>UNAVAILABLE</code> 时核对连接，
+                    <code>UNBOUND</code> 时检查设备登记。Agent 在线时，点击「恢复中断执行」可重新核对已有执行尝试。
+                    请先查看执行和回传状态，再决定是否需要发起新的执行。
+                </dd>
+                <dt>签发者信任</dt>
+                <dd>
+                    本机 HTTP 开发环境请粘贴管理员提供的完整公钥 JSON。独立核对 SHA-256 指纹，填写 64
+                    位小写十六进制字符。
+                    点击「建立信任」，在系统确认窗口核对服务端、工作区、设备、签发者修订号，<wbr
+                    />以及本次操作是信任还是吊销密钥。
+                    后续更新必须使用同一签发者的更高修订号。已吊销的密钥不能重新受信任。
                 </dd>
             </dl>
-            <p>
-                安装版可在「诊断」中展开「凭据与升级」查看恢复操作。有可用工作区时会显示「工作区」选项卡。
-                在「并发与资源」中核对本机限额。
-            </p>
             <h2>检查空闲测试设备并清理一批</h2>
             <ol>
                 <li>
-                    在安装版设备
-                    <code>employee-qa-desktop</code>
-                    上点击<strong>运行自检</strong>，查看返回状态和版本详情。若执行中断，可点击<strong>恢复中断执行</strong>并查看恢复结果。
+                    在安装版设备 <code>employee-qa-desktop</code> 上暂停接单，等待现有任务完成并关闭证据查看器。
+                    保持 Agent 在线，核对绑定的本机工作区。
                 </li>
                 <li>
-                    清理前核对当前绑定的本机工作区，停止在线领取、执行和打开的证据查看器。
-                    默认保留成功结果的原始证据 14 天、其他结果的原始证据 30 天，每批最多 50 次执行。
-                    若设备设置了更长的最低保留期，按设备设置执行。仅清理已确认上传的过期运行缓存，保留执行元数据和离线包。
+                    在「诊断」→「本机保留期清理」中核对默认值。成功结果的原始证据保留 14 天，其他结果保留 30 天，
+                    每批最多 50 次执行。两类保留期均可设为 1–3650 天，批量上限为 1–100。设备设有更长的最低保留期时，
+                    按设备设置执行。只有已确认上传且有完整停止凭据的过期运行缓存可清理。执行元数据、<wbr
+                    />离线包和待回传材料会保留。
                 </li>
                 <li>
-                    点击<strong>核对并清理一批</strong>，在系统确认窗口检查范围。根据返回的数量判断是否还需处理下一批。
-                </li>
-                <li>
-                    暂停接单并排空任务，处理未知或隔离的进程。点击<strong>准备已验证升级或回滚</strong>，
-                    选择与当前平台匹配的签名桌面包（<code>.tar.gz</code>）。将配套的
-                    <code>.tar.gz.sha256</code> 和 <code>.tar.gz.sig</code> 文件放在同一目录。
-                    核对当前版本、目标版本和升级或回滚方向后再确认。取消选包或取消确认都会保留当前版本。
+                    点击「核对并清理一批」，在系统确认窗口检查范围。清理不可撤销。核对本批工作区、已检查、<wbr
+                    />已清理和保留的数量，
+                    以及是否还有候选，再决定是否处理下一批。
                 </li>
             </ol>
-            <h2>结果与影响</h2>
             <p>
-                自检显示实际检查结果。 保留期清理可清理已过期材料，未回传结果、活动执行和未知或隔离进程的材料仍受保护。
+                关闭窗口无法撤销已经开始的操作。失败后关闭提示并核对保留的输入值。
+                若清理已完成但刷新失败，先查看本次数量并刷新状态，避免重复清理。
+            </p>
+            <h2>凭据与升级</h2>
+            <p>
+                在「诊断」中展开「凭据与升级」。维护本机凭据需要执行、下载和环境管理权限。
+                先暂停接单，等待任务和回传结束，再停止后台以释放档案锁。在系统确认窗口核对设备和工作区。
+                「迁移本机凭据」会核验加密数据，再移除旧明文。若保险库中已有冲突的条目，请停止操作并联系管理员。
+                仅在初始化中断且尚未保存任何凭据时，使用「恢复空保险库初始化」。
+            </p>
+            <p>
+                准备升级或回滚时，保持 Agent 运行，暂停接单并排空任务，处理未知或隔离的进程。
+                点击「准备已验证升级或回滚」，选择与当前平台匹配的签名桌面包（<code>.tar.gz</code>）。
+                将配套的 <code>.tar.gz.sha256</code> 和 <code>.tar.gz.sig</code> 文件放在同一目录。
+                核对当前版本、目标版本和升级或回滚方向后再确认。选择较低版本会进入回滚流程，相同版本会被拒绝。
+                取消选包或取消确认都会保留当前版本。
+            </p>
+            <p>
                 校验通过并确认后，工作台会备份控制库、停止 Agent、打开已验证文件所在的目录并退出。
-                退出后使用受信任的安装工具完成版本切换。回滚时请选择已安装且仍保留的旧版本。
+                退出后使用受信任的安装工具完成版本切换。
                 如果缺少更新公钥，请联系管理员配置后重启工作台。
             </p>
             <h2>并发与资源</h2>
@@ -178,14 +231,14 @@
                 如果执行摘要读取失败，可以点击「重试」。暂停接单后，当前任务会继续执行。取消任务时需要再次确认。
             </p>
             <p>
-                从「客户端设置」或并发面板进入。先从一个槽位开始，分别设置本机上限和传输并发（1–8），按 MiB
-                预留内存与磁盘。保存后返回面板核对实际可接单数。
+                从「客户端设置」或并发面板进入。绑定的 Agent 已连接且可写时，工作区所有者和管理员可保存修改。
+                先从一个槽位开始，分别设置本机上限和传输并发（1–8），预留内存与磁盘（各 128–1,048,576 MiB）。
+                核对「动态并发」选项，保存后返回面板查看「实际生效」和「限制原因」。
             </p>
             <p>
-                管理员配额和资源压力都会限制接单。降低上限不会中止已开始的任务。若其他窗口更新了配置，先重新加载并核对最新值再保存。
+                管理员配额和资源压力都会限制接单。降低上限不会中止已开始的任务。若其他窗口更新了配置，<wbr
+                />先重新加载并核对最新值再保存。
             </p>
-            <h2>重试清理前先核对结果</h2>
-            <p>等待系统确认或清理时，请先查看本次结果。关闭窗口无法撤销已经开始的操作。失败后关闭提示并核对保留的输入值。若清理已完成但刷新失败，先查看本次数量并刷新状态，避免重复清理。</p>
         </article>
     </body>
 </html>

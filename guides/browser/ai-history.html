@@ -14,6 +14,11 @@
                 Review the model calls visible in the current workspace, check their status and estimated cost, and
                 reopen an available generation result.
             </p>
+            <p>
+                Open a call to inspect its details. If loading fails, retry in the drawer. Focus a diagnostic message to
+                see its error code when available. If the tooltip is open, press Escape to dismiss it, then Escape again
+                to close the drawer and return to the row. An empty cost means no estimate is available.
+            </p>
             <h2>Usage and call information</h2>
             <dl>
                 <dt>AI usage and Time range</dt>
@@ -69,14 +74,18 @@
             </p>
             <h2>Read the Prompt column</h2>
             <p>
-                For a visible requirement, Prompt shows the first line. Private Agent conversations and background
-                tasks use labels in its place. An expired or withheld result can also have a status
-                label. Open the original conversation to review your messages and tool calls.
+                For a visible requirement, Prompt shows the first line. Private Agent conversations and background tasks
+                use labels in its place. An expired or withheld result can also have a status label. Open the original
+                conversation to review your messages and tool calls.
             </p>
         </article>
         <article lang="zh-CN">
             <h1>调用历史</h1>
             <p>查看当前工作区内可见的模型调用，核对状态与估算费用，并重新打开可查看的生成结果。</p>
+            <p>
+                打开调用详情后，若加载失败，可在抽屉内重试。聚焦带提示的诊断消息可查看错误码。提示打开时，按一次 Esc
+                收起提示，再按一次 Esc 关闭抽屉并返回原行。估算费用留空表示暂无估值。
+            </p>
             <h2>用量和调用信息</h2>
             <dl>
                 <dt>AI 用量与时间范围</dt>
@@ -122,7 +131,11 @@
                 取消需求解析调用后，本轮正文不会发布。解析失败后可从需求详情重新解析。
             </p>
             <h2>查看提示词列</h2>
-            <p>「提示词」显示可见需求的首行。私有 Agent 对话和后台任务在此处显示相应标识。结果过期或被扣留时也可能显示状态提示。要核对自己的消息和工具调用，请回到原会话。</p>
+            <p>
+                「提示词」显示可见需求的首行。私有 Agent
+                对话和后台任务在此处显示相应标识。结果过期或被扣留时也可能显示状态提示。要核对自己的消息和工具调<wbr
+                />用，请回到原会话。
+            </p>
         </article>
     </body>
 </html>

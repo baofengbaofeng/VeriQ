@@ -33,7 +33,26 @@
                 count before changing a shared fixture. Open its details to inspect the actual paths
                 and schemas.
             </p>
+            <h2>Read the lifetime and version together</h2>
+            <p>
+                The list uses the largest whole unit from days to seconds. For example, a lifetime of 1,800 seconds
+                appears as 30 minutes. If <strong>Unpublished changes</strong> is present, compare the endpoints and
+                schemas with the published version before linking it to a case.
+            </p>
+            <p>
+                To find the most recent edit, sort by <strong>Last saved</strong>. You need edit permission in an
+                active workspace to create or update a fixture, plus publish permission to release a version.
+            </p>
+            <p>
+                With download permission, <strong>Download</strong> exports all matching rows to XLSX with the
+                lifetime and parameter counts. Open a fixture to see its full schema.
+            </p>
             <h2>Example and steps</h2>
+            <p>
+                Use a nonblank name of up to 200 characters without control characters. The form capitalizes the Key.
+                Start with A–Z or an underscore, then use A–Z, digits, underscores, dots or hyphens. The Key can be
+                up to 160 characters.
+            </p>
             <p>
                 Use Name <strong>Synthetic employee setup</strong> and Key <code>EMPLOYEE_SETUP</code> for a fixture
                 that reserves a sample employee code.
@@ -66,8 +85,20 @@
                 <dd>可以按名称或标识搜索、按状态筛选，再从对应行打开详情，检查端点和 Schema。</dd>
             </dl>
             <h2>复用前核对接口</h2>
-            <p>对照有效期、输入参数数和输出参数数，再查看最新版本及被引用数。需要核对具体路径或字段时，打开夹具详情。</p>
+            <p>对照有效期、输入参数数和输出参数数，再查看最新版本及被引用数。需要核对具体路径或字段时，<wbr
+                />打开夹具详情。</p>
+            <h2>结合有效期和版本判断能否复用</h2>
+            <p>列表按天、小时、分钟、秒中能整除的最大单位显示有效期。例如，1800 秒显示为 30
+                分钟。若有「有待发布变更」标记，先核对发布版本的端点和 Schema，再在用例中引用。</p>
+            <p>按「最近保存时间」排序可查找近期改动。新建或修改夹具需要未归档工作区的编辑权限，<wbr
+                />发布版本还需发布权限。</p>
+            <p>有下载权限时，点击「下载」可导出全部匹配行的 XLSX 表格，包含有效期和参数数量。完整 Schema
+                请进入夹具查看。</p>
             <h2>填写示例与操作步骤</h2>
+            <p>
+                名称不能全为空白，最多 200 个字符，不能含控制字符。标识会自动转为大写，最多 160 个字符。
+                首字符用 A–Z 或下划线，后续还可用数字、点或连字符。
+            </p>
             <p>
                 为预留演示员工编号的夹具填写名称<strong>演示员工数据准备</strong>，Key 填 <code>EMPLOYEE_SETUP</code>。
             </p>
