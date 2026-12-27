@@ -7,13 +7,15 @@ const rules = (source, file = "view.tsx") => checkSurface(file, source).map((iss
 test("flags compound UI bypasses, unlabeled clickable containers and native tooltip attributes", () => {
     assert.deepEqual(
         rules(
-            `<><table/><dialog/><button title="retry">Retry</button><div onClick={open}/><span className="vq-state"/></>`,
+            '<><table/><dialog/><button title="retry">Retry</button><div onClick={open}/><span ' +
+                'className="vq-state"/></>',
         ),
         ["native-table", "native-dialog", "native-tooltip", "native-action", "clickable-container", "shared-class"],
     );
     assert.deepEqual(
         rules(
-            `<><Table/><Button title="retry"/><iframe title="Preview"/><button type="submit" hidden/><button role="option">A</button></>`,
+            '<><Table/><Button title="retry"/><iframe title="Preview"/><button type="submit" ' +
+                'hidden/><button role="option">A</button></>',
         ),
         [],
     );

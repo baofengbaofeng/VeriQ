@@ -49,6 +49,9 @@ function blockBody(raw, rows) {
 }
 
 function bodyRows(raw, suffix, typescript, shell) {
+    if (suffix === ".rs") {
+        return raw.startsWith("//") ? [raw.replace(/^\/\/[!/]?/, "")] : blockBody(raw, physicalRows);
+    }
     if (typescript) return raw.startsWith("//") ? [raw.slice(2)] : blockBody(raw, compilerRows);
     if (suffix === ".java" || suffix === ".sql") {
         if (raw.startsWith("/*")) return blockBody(raw, physicalRows);
@@ -82,8 +85,8 @@ function firstLineIssue(first) {
 export function countFile({ path, language }, text, ranges) {
     const suffix = extname(path);
     const typescript = language === "typescript";
-    const shell = language === "shell";
-    const literal = typescript || literalBodies.has(suffix);
+    const shell = ["shell", "dockerfile", "dockerignore"].includes(language);
+    const literal = typescript || suffix === ".rs" || literalBodies.has(suffix);
     const spans = ranges
         .filter((span) => !typescript || span.codeDirective !== "vite-ignore")
         .sort((a, b) => a.offsetCodePoint - b.offsetCodePoint);
@@ -103,7 +106,8 @@ export function countFile({ path, language }, text, ranges) {
         // Only adjacent double-slash comments can share a TypeScript first line.
         // In the other adapters a following single-line range can continue a block, except in HTML.
         const line = raw.startsWith("//");
-        const continuation = typescript ? line && previous?.line : suffix !== ".html" && start === end;
+        const continuation =
+            typescript || suffix === ".rs" ? line && previous?.line : suffix !== ".html" && start === end;
         if (continuation && previous && start === previous.end + 1) {
             checks.at(-1).first ||= first;
         } else {

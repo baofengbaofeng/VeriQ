@@ -11,6 +11,7 @@ export const TYPESCRIPT_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".j
 export const TREE_SITTER_FILE_EXTENSIONS = new Set([".css", ".java", ".html"]);
 export const RANGED_FILE_LANGUAGES = {
     ...Object.fromEntries([...TREE_SITTER_FILE_EXTENSIONS].map((suffix) => [suffix, suffix.slice(1)])),
+    ".rs": "rust",
     ".ps1": "powershell",
     ".sql": "sql",
 };
@@ -34,7 +35,6 @@ export const SOURCE_EXTENSIONS = new Set([
     ".less",
     ".swift",
     ".go",
-    ".rs",
     ".nsh",
     ".nsi",
     ".tpl",
@@ -48,8 +48,14 @@ export const SOURCE_PATHS = new Set([
 ]);
 export const GENERATED = new Set([
     "apps/desktop/src/shared/operations.generated.ts",
+    "apps/web/src/generated/control-client.ts",
+    "crates/contracts/worker/src/engine.rs",
+    "crates/server/control/src/protocol.rs",
+    "crates/server/control/src/routes.rs",
     "packages/contracts/src/api.generated.ts",
+    "packages/contracts/src/generated/control-v1.ts",
     "packages/contracts/src/types.generated.ts",
+    "packages/runner-worker/src/engine.generated.ts",
 ]);
 
 // A shell suffix is insufficient evidence of a supported dialect. Match the entire first line, including arguments.
@@ -57,6 +63,11 @@ function adapter(root, path, suffix) {
     if (TYPESCRIPT_EXTENSIONS.has(suffix)) return { language: "typescript", unsupportedReason: null };
     if (Object.hasOwn(RANGED_FILE_LANGUAGES, suffix)) {
         return { language: RANGED_FILE_LANGUAGES[suffix], unsupportedReason: null };
+    }
+    const name = posix.basename(path);
+    if (name === "Dockerfile.dockerignore") return { language: "dockerignore", unsupportedReason: null };
+    if (name === "Dockerfile" || name.startsWith("Dockerfile.")) {
+        return { language: "dockerfile", unsupportedReason: null };
     }
     if (suffix === ".sh" || SOURCE_PATHS.has(path)) {
         const first = readFileSync(join(root, path), "utf8").split("\n", 1)[0].replace(/\r$/, "");
@@ -98,6 +109,9 @@ export function inventory(root) {
         ) {
             continue;
         }
+        // These trees contain copies maintained by their upstream projects.
+        // Keep application adapters and distribution tooling in both audits.
+        if (path.startsWith("third_party/") || path.startsWith("apps/web/vendor/")) continue;
         if (!statSync(join(root, path), { throwIfNoEntry: false })?.isFile()) continue;
         entries.push({ path, generated: GENERATED.has(path), ...adapter(root, path, suffix) });
     }

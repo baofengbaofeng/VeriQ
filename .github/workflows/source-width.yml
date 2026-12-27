@@ -28,6 +28,8 @@ jobs:
                   npm install --prefix "$RUNNER_TEMP/veriq-node-tools" pnpm@11.25.0 --ignore-scripts
                   echo "$RUNNER_TEMP/veriq-node-tools/node_modules/.bin" >> "$GITHUB_PATH"
                   "$RUNNER_TEMP/veriq-node-tools/node_modules/.bin/pnpm" install --frozen-lockfile
+            - name: Report all overlong lines and enforce width outside checksum-locked migrations
+              run: node scripts/check_source_width_ci.mjs
             - run: pnpm check:boundaries
             - run: pnpm --filter @veriq/web exec tsc --noEmit
             - run: pnpm --filter @veriq/web build:desktop

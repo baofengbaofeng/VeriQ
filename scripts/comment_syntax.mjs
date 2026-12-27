@@ -4,6 +4,7 @@
  * All syntax, context and coordinate checks complete before callers receive any ranges.
  */
 import fs from "node:fs";
+import { nativeSpans } from "./comment_native.mjs";
 import { commentSpans as mysqlSpans, MySQLCommentError } from "./comment_mysql.mjs";
 import { commentSpans as powershellSpans, PowerShellError } from "./comment_powershell.mjs";
 
@@ -247,7 +248,14 @@ function normalizeShell(node, text, normalized) {
  * Mask only that ASCII identifier, preserving every original index during the second parse.
  */
 function parseTree(parser, source, language) {
-    const text = language === "css" ? stylesheetInput(source) : source;
+    // Preserve all offsets when qualifying named width comparisons. The pinned
+    // grammar understands colon queries but predates range comparison syntax.
+    const text = language === "css"
+        ? stylesheetInput(source).replace(
+              /^([ \t]*@container[ \t]+[\w-]+[ \t]+\(width[ \t]+)[<>]([ \t]+\d+(?:px|rem)\)[ \t]*\{[ \t]*)$/gm,
+              "$1:$2",
+          )
+        : source;
     const tree = parser.parse(text);
     if (!tree.rootNode.hasError || (language !== "shell" && language !== "css")) return tree;
     const normalized = text.split("");
@@ -395,11 +403,11 @@ function htmlAttribute(node, text, path) {
  * The enclosing element must provide the SVG context for every descendant path.
  */
 function staticSvg(node, tag) {
-    if (!["svg", "path", "g", "defs", "lineargradient", "stop"].includes(tag)) return false;
+    if (!["svg", "path", "rect", "g", "defs", "lineargradient", "stop"].includes(tag)) return false;
     let parent = node.parent;
     while (parent?.type === "element") {
         if (/^<svg/i.test(parent.firstNamedChild.text)) {
-            return !/<(?!\/?(?:svg|path|g|defs|lineargradient|stop)(?:[ \t\r\n\/>]))/i.test(parent.text);
+            return !/<(?!\/?(?:svg|path|rect|g|defs|lineargradient|stop)(?:[ \t\r\n\/>]))/i.test(parent.text);
         }
         parent = parent.parent;
     }
@@ -567,6 +575,23 @@ function treeSpans(text, language, path) {
  * Every scanner reports the same bounded error contract when it cannot qualify a file.
  */
 export function commentRanges(source, language, path) {
+    if (["rust", "dockerfile", "dockerignore"].includes(language)) {
+        try {
+            return convertRanges(source, nativeSpans(source, language), path);
+        } catch {
+            throw failure(path, "Invalid native source or unavailable grammar");
+        }
+    }
+    if (language === "html" && path === "apps/desktop/src-tauri/src/auth/callback.html") {
+        // The callback inserts independently compiled assets into these two
+        // exact slots. Leave every other tag and byte subject to normal checks.
+        let text = decode(source, path);
+        for (const slot of ["<script>{script}</script>", "<style>{style}</style>"]) {
+            if (text.split(slot).length !== 2) throw failure(path, "Invalid callback template");
+            text = text.replace(slot, " ".repeat(slot.length));
+        }
+        return convertRanges(source, treeSpans(text, language, path), path);
+    }
     if (language === "sql" || language === "powershell") {
         const scan = language === "sql" ? mysqlSpans : powershellSpans;
         try {

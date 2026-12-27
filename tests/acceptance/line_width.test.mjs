@@ -5,11 +5,12 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { checkSources, displayWidth, sourcePaths } from "../../scripts/line_width.mjs";
+import { reportWidth } from "../../scripts/check_source_width_ci.mjs";
 import { ROOT, writeSource } from "./comment_audit_support.mjs";
 
 // Keep the fixtures free of installed parsers or generated contracts that could affect the inventory.
@@ -117,4 +118,21 @@ test("missing repositories and malformed UTF-8 fail closed", (t) => {
         assert.equal(result.status, 2);
         assert.match(result.stderr, /could not read the repository/);
     }
+});
+
+test("CI reports frozen SQL and rejects 121 columns in both new migrations and generated code", (t) => {
+    const root = repository(t);
+    cpSync(join(ROOT, "database/mysql"), join(root, "database/mysql"), { recursive: true });
+    const lines = [];
+    const baseline = reportWidth(root, (line) => lines.push(line));
+    assert.ok(lines.some((line) => line.includes("immutable migration")));
+    const generated = "apps/web/src/generated/control-client.ts";
+    const next = "database/mysql/migrations/9999_new/up.sql";
+    for (const name of [generated, next]) writeSource(root, name, "A".repeat(121));
+    assert.equal(reportWidth(root, () => {}), baseline + 2);
+    assert.equal(run(root).status, 1);
+    writeSource(root, "database/mysql/assets.sql", "A".repeat(122));
+    assert.throws(() => reportWidth(root), /Released SQL changed/);
+    writeSource(root, "database/mysql/versions.tsv", "1\tunexpected");
+    assert.throws(() => reportWidth(root), /manifest changed/);
 });

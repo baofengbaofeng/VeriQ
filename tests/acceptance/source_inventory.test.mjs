@@ -22,6 +22,41 @@ function repository(t) {
     return root;
 }
 
+test("the repository ignore rules exclude local data and builds without hiding source fixtures", (t) => {
+    const root = repository(t);
+    copyFileSync(join(ROOT, ".gitignore"), join(root, ".gitignore"));
+    const excluded = [
+        "apps/web/node_modules",
+        "apps/web/dist/index.html",
+        "apps/desktop/out/tauri/index.html",
+        "web/dist-desktop/types/entry.d.ts",
+        "desktop/desktop-inventory.json",
+        "runtime/native/darwin/build/agent",
+        "scripts/__pycache__/old.pyc",
+        ".venv/pyvenv.cfg",
+        ".superpowers/worktree-archives/review.patch",
+        "var/veriq/local-evidence/blob",
+        ".claude/settings.local.json",
+        "deploy/cluster/server.env",
+    ];
+    const included = [
+        ".env.example",
+        "deploy/centos/vault.repo",
+        "tests/build/example.ts",
+        "crates/runtime/agent/src/lib.rs",
+        "database/mysql/migrations/0001_initial/up.sql",
+        "apps/desktop/src-tauri/Cargo.lock",
+        "packages/contracts/src/api.generated.ts",
+        "docs/specs/example.md",
+    ];
+    const result = execFileSync("git", ["-c", "core.excludesFile=", "check-ignore", "--stdin", "-z"], {
+        cwd: root,
+        input: [...excluded, ...included, ""].join("\0"),
+        encoding: "utf8",
+    });
+    assert.deepEqual(result.split("\0"), [...excluded, ""]);
+});
+
 test("both consumers preserve NUL-delimited Git paths and tracked ignored sources", (t) => {
     const root = repository(t);
     const names = ["tracked.cc", "空 格/换\n行.cc", "tests/new.cxx"].sort();
@@ -82,6 +117,11 @@ test("names, native suffixes and extensionless scripts remain in scope for width
     ].sort();
     for (const name of names) {
         const comment = name === "style.css" || name === "app.java";
+        const prefix = name === "app.rs" ? "//" : name.startsWith("Dockerfile") ? "#" : "";
+        if (prefix) {
+            writeSource(root, name, prefix + "中".repeat(60) + " ".repeat(2 - prefix.length) + "\n");
+            continue;
+        }
         writeSource(root, name, `${comment ? `/*${"中".repeat(59)}*/` : "中".repeat(61)}\n`);
     }
     for (const name of ["not-preinstall", "nested/preinstall", "Dockerfilex", "config.gyp", "workflow.yml"]) {
@@ -93,14 +133,26 @@ test("names, native suffixes and extensionless scripts remain in scope for width
         names.map((name) => [name, 1, 122]),
     );
     const report = audit(root);
-    const supported = new Set(["style.css", "app.java", "index.html", "setup.ps1", "query.sql"]);
+    const supported = new Set([
+        "app.rs",
+        "Dockerfile",
+        "Dockerfile.dev",
+        "style.css",
+        "app.java",
+        "index.html",
+        "setup.ps1",
+        "query.sql",
+    ]);
     assert.deepEqual(
         report.unsupportedPaths.map((item) => item.path),
         names.filter((path) => !supported.has(path)),
     );
     assert.ok(report.unsupportedPaths.every((item) => item.reason));
     assert.deepEqual(report.files, [
+        { path: "Dockerfile", commentLines: 1, codeLines: 0 },
+        { path: "Dockerfile.dev", commentLines: 1, codeLines: 0 },
         { path: "app.java", commentLines: 1, codeLines: 0 },
+        { path: "app.rs", commentLines: 1, codeLines: 0 },
         { path: "index.html", commentLines: 0, codeLines: 1 },
         { path: "query.sql", commentLines: 0, codeLines: 1 },
         { path: "setup.ps1", commentLines: 0, codeLines: 1 },
@@ -110,7 +162,8 @@ test("names, native suffixes and extensionless scripts remain in scope for width
 
 test("MySQL hints, minus signs and strings do not inflate the explanation count", (t) => {
     const root = repository(t);
-    const explanation = "This note records the original fields and execution order checked before and after migration.";
+    const explanation =
+        "This note records the original fields and execution order checked before and after migration.";
     const sql =
         "SELECT /*+ MAX_EXECUTION_TIME(50) */ 9--1;\n-- " +
         explanation +
@@ -125,12 +178,18 @@ test("MySQL hints, minus signs and strings do not inflate the explanation count"
     assert.equal(report.ratio, 0.5);
 });
 
-test("only the three generated contracts are exempt from the ratio and all remain width inputs", (t) => {
+test("only explicitly registered generator outputs are exempt from the ratio and all remain width inputs", (t) => {
     const root = repository(t);
     const generated = [
         "apps/desktop/src/shared/operations.generated.ts",
+        "apps/web/src/generated/control-client.ts",
+        "crates/contracts/worker/src/engine.rs",
+        "crates/server/control/src/protocol.rs",
+        "crates/server/control/src/routes.rs",
         "packages/contracts/src/api.generated.ts",
+        "packages/contracts/src/generated/control-v1.ts",
         "packages/contracts/src/types.generated.ts",
+        "packages/runner-worker/src/engine.generated.ts",
     ];
     const paths = [...generated, "other.generated.cc"].sort();
     for (const name of paths) writeSource(root, name, `${"中".repeat(61)}\n`);

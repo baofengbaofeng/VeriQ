@@ -434,7 +434,12 @@ test("tracked HTML preserves guide ranges and fixture digests", async () => {
         assert.equal(createHash("sha256").update(raw).digest("hex"), digest);
         if (path === "apps/desktop/src-tauri/src/auth/callback.html") {
             assert.ok(raw.toString().includes("<script>{script}</script>"));
-            assert.throws(() => commentRanges(raw, "html", path), /Unsupported inline script/);
+            assert.deepEqual(commentRanges(raw, "html", path), []);
+            for (const body of ["run()", "/* comment */", "{script}alert(1)"]) {
+                const changed = Buffer.from(raw.toString().replace("{script}", body));
+                assert.throws(() => commentRanges(changed, "html", path), /Invalid callback template/);
+            }
+            assert.throws(() => commentRanges(raw, "html", "other.html"), /Unsupported inline script/);
         } else {
             assert.deepEqual(commentRanges(raw, "html", path), []);
         }
@@ -617,4 +622,25 @@ test("Tailwind prelude qualifies only complete directives without hidden comment
     );
     reject("css", prefix + "@custom-variant bad (&:where(/*hidden_secret*/));", "Syntax|Unsupported CSS");
     reject("css", prefix + variant + "/* actual */ .rule { color: red; ", "Syntax|Missing syntax node");
+});
+
+test("Rust macro literals, raw strings and nested comments retain the original bytes", () => {
+    const raw = Buffer.from('fn f(){ print!(r##"中文 // text"##); /*outer /*inner*/ end*/ } // 真实\r\n');
+    const spans = commentRanges(raw, "rust", "example.rs");
+    assert.deepEqual(spans.map((span) => span.text), ["/*outer /*inner*/ end*/", "// 真实"]);
+    for (const { offsetByte, limitByte, text } of spans) {
+        assert.equal(raw.subarray(offsetByte, limitByte).toString(), text);
+    }
+    for (const invalid of ["fn f(){", "// prefix\n/*", 'fn f(){ let t = r#"unclosed; }']) {
+        assert.throws(() => commentRanges(Buffer.from(invalid), "rust", "bad.rs"), /Invalid native/);
+    }
+});
+
+test("Docker directives and shell arguments stay code and heredocs are rejected whole", () => {
+    const raw = Buffer.from('# syntax=docker/dockerfile:1\nFROM scratch\n  # 说明\nRUN echo "# string"\n');
+    const spans = commentRanges(raw, "dockerfile", "Dockerfile");
+    assert.deepEqual(spans.map((span) => span.text), ["# 说明"]);
+    assert.throws(() => commentRanges(Buffer.from("# note\nRUN <<EOF\n# body\nEOF"), "dockerfile", "Dockerfile"));
+    const ignore = Buffer.from("# one\n  # pattern\n**");
+    assert.deepEqual(commentRanges(ignore, "dockerignore", ".dockerignore").map((span) => span.text), ["# one"]);
 });

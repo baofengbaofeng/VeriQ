@@ -11,7 +11,7 @@ import { inventory, RANGED_FILE_LANGUAGES, TYPESCRIPT_EXTENSIONS } from "./sourc
 
 const native = new Set([".c", ".h", ".cc", ".hh", ".cxx", ".hxx", ".cpp", ".hpp", ".m", ".mm"]);
 const styles = new Set([".scss", ".less"]);
-const unsupported = new Set([".go", ".rs", ".swift", ".tpl"]);
+const unsupported = new Set([".go", ".swift", ".tpl"]);
 const pragma = /^(?:[#!]?@?__(?:PURE|NO_SIDE_EFFECTS)__|@type\b|@ts-|@vite-ignore\b|eslint-|biome-ignore\b)/;
 const formatter = /^(?:prettier-ignore\b|[#@]\s*source(?:Mapping)?URL=)/;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

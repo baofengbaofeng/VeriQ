@@ -17,7 +17,11 @@ export function checkSurface(file, text) {
     if (file.endsWith(".css")) {
         const css = text.replace(/\/\*[\s\S]*?\*\//g, (s) => s.replace(/[^\n]/g, " "));
         for (const match of css.matchAll(
-            /(?<![\w-])(font-size\s*:\s*[\d.]+px|transition\s*:\s*all\b|--vq-(?:control-height|control-inline-padding|text-size)\s*:)/gi,
+            new RegExp(
+                "(?<![\\w-])(font-size\\s*:\\s*[\\d.]+px|transition\\s*:\\s*all\\b" +
+                    "|--vq-(?:control-height|control-inline-padding|text-size)\\s*:)",
+                "gi",
+            ),
         )) {
             const name = match[0].toLowerCase();
             if (name.startsWith("transition")) add(match.index, "all-transition");

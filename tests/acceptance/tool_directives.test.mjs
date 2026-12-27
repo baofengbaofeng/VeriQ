@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -260,7 +260,7 @@ process.stdout.write(JSON.stringify({ version: vite.version, cases, errors, netw
 `;
 
 test("Vite consumes only the exact dynamic import annotation in JavaScript and TypeScript", () => {
-    const root = mkdtempSync(join(tmpdir(), "veriq-transform-"));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "veriq-transform-")));
     const paths = {};
     let result;
     try {

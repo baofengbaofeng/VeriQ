@@ -187,7 +187,7 @@ test("An inline explanation needs manual placement even with automatic fixes ena
     assert.equal(readFileSync(path, "utf8"), original);
 });
 
-for (const extension of [".html", ".go", ".rs", ".swift", ".tpl"]) {
+for (const extension of [".html", ".go", ".swift", ".tpl"]) {
     test(`Unsupported block context in ${extension} fails before writing`, (t) => {
         const root = repository(t);
         const marker = "/** documentation marker */\n";

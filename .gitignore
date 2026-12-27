@@ -8,6 +8,10 @@
 !.env.template
 !.env.*.example
 *.local.toml
+/.claude/settings.local.json
+/.superpowers/
+# Local deployments, database snapshots and evidence can contain private data.
+/var/
 /deploy/cluster/storage/s3.toml
 .cargo/credentials
 .cargo/credentials.toml
@@ -54,22 +58,33 @@ nonce
 
 # Cargo, pnpm and renderer outputs. tests/build contains source.
 /target/
-node_modules/
+# pnpm workspaces may use a directory or a symlink.
+node_modules
 .pnpm-store/
 *.tsbuildinfo
 .vite/
 /apps/web/dist/
 /apps/web/dist-desktop/
 /apps/desktop/out/
-# Local renderer builds and guides emitted by the development launchers.
+# Output left by pre-workspace launchers and local upgrades.
 /desktop/out/
 /desktop/out-source/
+/desktop/desktop-inventory.json
 /web/dist/
-/var/local-desktop/web/
-/var/veriq/frontend-*/dist/
+/web/dist-desktop/
+/runtime/build/
+/runtime/native/darwin/build/
 /_site/
 /output/
 /work/
+
+# Python tooling and retired service caches. Keep source and fixtures visible.
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Local release archives and detached verification files
 veriq-*.tar.gz

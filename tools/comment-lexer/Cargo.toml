@@ -1,0 +1,12 @@
+[workspace]
+
+[package]
+name = "veriq-comment-lexer"
+version = "0.1.0"
+publish = false
+edition = "2024"
+rust-version = "1.93.1"
+
+[dependencies]
+lexer = { package = "ra-ap-rustc_lexer", version = "=0.124.0" }
+syn = { version = "=2.0.119", default-features = false, features = ["parsing", "full"] }

@@ -102,8 +102,14 @@ test("Tracked and new Git files include tests and ordinary generated names, with
     const selected = ["old.ts", "other.generated.ts", "tests/new.ts"];
     const generated = [
         "apps/desktop/src/shared/operations.generated.ts",
+        "apps/web/src/generated/control-client.ts",
+        "crates/contracts/worker/src/engine.rs",
+        "crates/server/control/src/protocol.rs",
+        "crates/server/control/src/routes.rs",
         "packages/contracts/src/api.generated.ts",
+        "packages/contracts/src/generated/control-v1.ts",
         "packages/contracts/src/types.generated.ts",
+        "packages/runner-worker/src/engine.generated.ts",
     ];
     for (const path of selected) writeSource(root, path, `//${LONG}\n`);
     for (const path of [...generated, "work/private.ts", "ignored.txt"]) writeSource(root, path, "//short\n");

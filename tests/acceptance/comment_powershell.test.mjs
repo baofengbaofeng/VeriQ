@@ -12,6 +12,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     unlinkSync,
@@ -341,9 +342,11 @@ test("a child inheriting output cannot keep the parser alive past its deadline",
     } else {
         // A zombie awaits adoption by the system reaper but can no longer access any output file.
         const state = spawnSync("/bin/ps", ["-o", "stat=", "-p", String(pid)], { timeout: 10000, encoding: "utf8" });
-        assert.ok(
-            (state.status === 1 && !state.stdout.trim()) || (state.status === 0 && /^Z/.test(state.stdout.trim())),
-        );
+        // A reaped process can disappear after the table lookup on Darwin.
+        // Verify disappearance directly if ps did not identify a zombie.
+        if (state.status !== 0 || !/^Z/.test(state.stdout.trim())) {
+            assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+        }
     }
 });
 
@@ -445,7 +448,7 @@ if (process.platform !== "win32") {
         const { cache, prepare } = unixArchive(t);
         const initial = prepare();
         assert.equal(initial.status, 0, initial.stderr);
-        assert.equal(initial.stdout.trim(), join(cache, "pwsh"));
+        assert.equal(initial.stdout.trim(), realpathSync(join(cache, "pwsh")));
         assert.equal(prepare().status, 0);
         unlinkSync(join(cache, "ThirdPartyNotices.txt"));
         const result = prepare();
