@@ -42,7 +42,8 @@ export const credentialGuidance = {
     ],
     VAULT_KEY_MISSING: [
         "档案密钥缺失。仅空初始化可以显式恢复；已激活档案不会重建密钥。",
-        "The profile key is missing. Only empty initialization may be recovered; active profile keys are never recreated.",
+        "The profile key is missing. " +
+            "Only empty initialization may be recovered; active profile keys are never recreated.",
     ],
     VAULT_INITIALIZATION_RECOVERY_REQUIRED: [
         "空保险库初始化尚未完成，请停止执行后使用设置中的显式恢复入口。",
@@ -66,7 +67,8 @@ export const credentialGuidance = {
     ],
     CREDENTIAL_ACCESS_FAILED: [
         "无法读取本机凭据，请检查系统服务、档案权限与恢复记录；当前状态不代表尚未绑定。",
-        "Credentials could not be read. Check the service, profile permissions and recovery records; this does not mean the device is unenrolled.",
+        "Credentials could not be read. Check the service, profile permissions and recovery records; " +
+            "this does not mean the device is unenrolled.",
     ],
 } as const satisfies Record<CredentialIssue, readonly [string, string]>;
 

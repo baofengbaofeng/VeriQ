@@ -6,14 +6,17 @@ import { RecordingVersionScope } from "./RecordingVersionScope";
 import { RecordingChoiceContext, useChoiceSource, useSourcePage, SourceControls } from "./source-choices";
 import { ChoiceControls, useWorkingChoices } from "./working-choices";
 import { localTables } from "../../ipc/local-query";
+import { RecordingDraftPicker, DraftRecovery } from "./DraftRecovery";
 import { VersionPicker, usePinnedVersion } from "./VersionPicker";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     Button,
+    RecordingField,
     ResourceSelect,
     ResourceSelectItem,
     TemporaryTableScope,
     PagedSearchCombobox,
+    tx,
     useOperationFeedback,
     validateRecordingCase,
 } from "@veriq/web/desktop";
@@ -63,6 +66,17 @@ const workbenchTabs = {
     resources: ["资源", "Resources"],
 } as const;
 type WorkbenchTab = keyof typeof workbenchTabs;
+
+function draftNameError(name: string, duplicate: boolean, language: "zh" | "en") {
+    if (!name) return "";
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(name))
+        return language === "zh"
+            ? "请以英文字母或下划线开头，后续可用英文字母、数字、下划线、点和短横线"
+            : "Start with a letter (A–Z, a–z) or underscore. You can also use digits, dots and hyphens after it.";
+    if (duplicate)
+        return language === "zh" ? "名称已使用，请换一个名称" : "This name is already in use. Choose another.";
+    return "";
+}
 const toolLabels: Record<AnnotationAction, readonly [string, string]> = {
     catalog: ["加入元素目录", "Add to catalog"],
     click: ["添加点击步骤", "Add click"],
@@ -103,18 +117,21 @@ const modeLabels: Record<RecordingMode, readonly [string, string]> = {
 const defaultBrowser = "chromium";
 const refOf = ({ resourceId, revision }: S["DraftDTO"]): DraftReference => ({ resourceId, revision });
 
-function executionVariables(value: string | undefined): S["ExecutionPlanWrite"]["variables"] {
-    const parsed = parseDraftObject(value);
-    if (!parsed) throw new Error("RECORDING_VARIABLES_REQUIRE_JSON_OBJECT");
-    return parsed as S["ExecutionPlanWrite"]["variables"];
-}
-
+/**
+ * Gives the workspace switcher a way to finish pending edits before discarding the editor.
+ */
 export interface RecordingExit {
+    /**
+     * Resolves true only after the last draft write and any active browser export finish.
+     * A false result keeps the current workspace available for recovery or a second attempt.
+     */
     finish(): Promise<boolean>;
 }
 
 interface Props {
+    access: { role: string; permissions?: readonly string[]; archived: boolean };
     exit?: Ref<RecordingExit>;
+    canPreviewFiles?: boolean;
     workspaceId: string;
     owner: string;
     language: "zh" | "en";
@@ -122,6 +139,11 @@ interface Props {
     resourceTools?: ReactNode;
 }
 
+/**
+ * Chooses the editable workbench, read-only recovery or an access notice from the latest
+ * membership snapshot. Keep migrations and background writes inside the editable subtree.
+ * The native command independently checks the selected workspace and the current grant.
+ */
 export function RecordingWorkspace(props: Props) {
     // Identity and workspace together define the lifetime of this local temporary table, and an employee switch must
     // create a new transport object and close contexts in the old scope.
@@ -129,13 +151,34 @@ export function RecordingWorkspace(props: Props) {
         () => ({ owner: props.owner, tables: localTables(props.workspaceId) }),
         [props.workspaceId, props.owner],
     );
+    const { role, permissions, archived } = props.access;
+    if (!(role === "EDITOR" || role === "ADMIN") || !permissions?.includes("view")) {
+        return (
+            <p role="status">
+                {props.language === "zh"
+                    ? "查看本机录制草稿需要工作区编辑者或管理员角色及查看权限"
+                    : "Viewing local drafts requires an Editor or Admin role with view access"}
+            </p>
+        );
+    }
+    if (archived !== false || !permissions.includes("edit")) {
+        return <DraftRecovery {...props} archived={archived} />;
+    }
     return (
         <TemporaryTableScope workspaceId={props.workspaceId} transport={scope.tables}>
             <RecordingEditor {...props} />
         </TemporaryTableScope>
     );
 }
-function RecordingEditor({ exit, workspaceId, owner, language, openReport, resourceTools }: Props) {
+function RecordingEditor({
+    exit,
+    canPreviewFiles = false,
+    workspaceId,
+    owner,
+    language,
+    openReport,
+    resourceTools,
+}: Props) {
     const controlId = useId();
     const bridge = window.veriq;
     const { showPending } = useOperationFeedback();
@@ -143,7 +186,15 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     const services = useMemo(() => createRecordingServices(workspaceId), [workspaceId]);
     const [draft, setDraft] = useState(newRecordingDraft);
     const draftRef = useRef(draft);
-    const [offer, setOffer] = useState<{ draft: RecordingDraft; id: string; resume: () => void }>();
+    const [offer, setOffer] = useState<{
+        draft: RecordingDraft;
+        id: string;
+        trigger: HTMLElement;
+        resume: () => void;
+    }>();
+    const continueButton = useRef<HTMLButtonElement>(null);
+    const currentTab = useRef<HTMLButtonElement>(null);
+    const annotationTrigger = useRef<HTMLButtonElement>(null);
     const [draftSaved, setDraftSaved] = useState(false);
     const latestWrite = useRef<Promise<string>>();
     const [exportNotice, setExportNotice] = useState("");
@@ -162,6 +213,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         }),
         [services],
     );
+    // An interrupted migration can have imported some drafts already. Invalidate the
+    // directory on failure so the user can inspect those drafts before retrying.
     const migration = useQuery({
         queryKey: ["workspace", workspaceId, "recording-draft-migration", owner],
         staleTime: Infinity,
@@ -253,8 +306,21 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     );
     const runtimeId = runtimeSelection.data?.status !== "REVOKED" ? runtimeSelection.data?.id : undefined;
     const supportedBrowser = (draft.browser ?? defaultBrowser) === defaultBrowser;
+    const variables = useMemo(
+        () => parseDraftObject(draft.planVariables) as S["ExecutionPlanWrite"]["variables"] | undefined,
+        [draft.planVariables],
+    );
+    const variablesError = variables
+        ? ""
+        : language === "zh"
+          ? "请输入 JSON 对象，或留空"
+          : "Enter a JSON object or leave this field blank";
     const readyForRun =
-        supportedBrowser && !!environment && !!runtimeId && roles.some(({ roleKey }) => roleKey === draft.roleKey);
+        !!variables &&
+        supportedBrowser &&
+        !!environment &&
+        !!runtimeId &&
+        roles.some(({ roleKey }) => roleKey === draft.roleKey);
     const build = useMemo(() => buildCaseDraft(draft, catalog, validateRecordingCase), [draft, catalog]);
     const publicationCurrent =
         !!build.content &&
@@ -494,6 +560,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         work: (signal: AbortSignal, choice?: string) => Promise<void>,
         result?: string,
         choice?: string,
+        trigger = document.activeElement instanceof HTMLElement ? document.activeElement : document.body,
     ) {
         const signal = lifetime.current?.signal;
         if (!signal || signal.aborted || actionLock.current) return;
@@ -502,7 +569,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         setError("");
         const pending = result
             ? showPending(language === "zh" ? "正在处理…" : "Working…", {
-                  trigger: document.activeElement instanceof HTMLElement ? document.activeElement : document.body,
+                  trigger,
                   onClose: () => {},
                   dismissible: false,
               })
@@ -510,16 +577,25 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         pendingWrite.current = pending;
         try {
             await work(signal, choice);
-            if (!signal.aborted && result) pending?.complete("success", result);
+            if (!signal.aborted && result)
+                pending?.complete("success", result, undefined, () => {
+                    if (choice && trigger.matches(":disabled")) currentTab.current?.focus();
+                });
         } catch (failure) {
             if (!signal.aborted && failure instanceof ExistingPublication) {
                 const id = failure.version.id;
                 setOffer({
                     draft: draftRef.current,
                     id,
+                    trigger,
                     resume: () => {
                         setOffer(undefined);
-                        void action(work, language === "zh" ? "已选用已有版本" : "Existing version selected", id);
+                        void action(
+                            work,
+                            language === "zh" ? "已选用已有版本" : "Existing version selected",
+                            id,
+                            trigger,
+                        );
                     },
                 });
                 pending?.complete(
@@ -527,6 +603,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     language === "zh"
                         ? "此草稿已有发布版本，请确认是否使用"
                         : "This draft already has a version. Choose whether to use it.",
+                    undefined,
+                    () => continueButton.current?.focus(),
                 );
             } else if (!signal.aborted) {
                 if (pending) pending.complete("failure", desktopErrorMessage(failure, language));
@@ -546,12 +624,16 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         signal.throwIfAborted();
         let write: Promise<string> | undefined;
         let failure: string | undefined;
+        // Freezing the producer drains its final events. An event handler may enqueue
+        // a newer draft write while the previous one is settling, so follow the latest promise.
         do {
             write = latestWrite.current;
             failure = await write;
             signal.throwIfAborted();
         } while (write !== latestWrite.current);
         if (copy) {
+            // Recovery after a revision conflict creates a distinct local draft. Adopt its
+            // ID only if the write succeeded and the original stayed unchanged while waiting.
             const original = draftRef.current;
             const next = copyRecordingDraft(original);
             try {
@@ -573,13 +655,13 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         setSession("");
         setMode("paused");
         setPath("");
+        setBrowserNotice("");
         clearSelection();
         setRevealStepId("");
         try {
             await bridge.recordingClose(id);
             setExportNotice(language === "zh" ? "录制脚本已导出" : "Recording script exported");
         } catch {
-            setExportNotice(language === "zh" ? "脚本导出未确认" : "Script export unconfirmed");
             throw new Error("RECORDING_EXPORT_FAILED");
         }
         signal.throwIfAborted();
@@ -600,6 +682,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         if (!environment) return;
         setBrowserNotice("");
         setExportNotice("");
+        // Send both IDs from the resolved version. The host checks the current resource,
+        // pinned version and approved origin independently before returning a session.
         const { sessionId } = await bridge.recordingOpen({
             workspaceId,
             resourceId: environment.resourceId,
@@ -607,6 +691,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
             ...(target ? { target } : {}),
         });
         if (signal.aborted) {
+            // The native launch can complete after this editor has left the screen.
+            // Close the returned session before it can leak into the next workspace.
             await bridge.recordingClose(sessionId);
             return;
         }
@@ -629,6 +715,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
             });
         };
         if (!existing && current.pendingCaseCreate) {
+            // A lost create reply leaves the first document on disk. Replay that exact
+            // request to recover its resource and revision before submitting newer edits.
             const initial = current.pendingCaseCreate;
             const recovered = await services.saveDraft(
                 {
@@ -645,6 +733,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
             existing = refOf(recovered);
         }
         if (!existing) {
+            // Persist the initial payload before the network call so a restart can
+            // distinguish an unconfirmed creation from an ordinary draft update.
             change((previous) => ({
                 ...previous,
                 pendingCaseCreate: { name: current.title, document: content.document },
@@ -727,10 +817,12 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     signal,
                 );
                 signal.throwIfAborted();
-                const message = `${language === "zh" ? "已保存数据集草稿" : "Dataset draft saved"} · ${name} · r${saved.revision}`;
+                const savedLabel = language === "zh" ? "已保存数据集草稿" : "Dataset draft saved";
+                const message = `${savedLabel} · ${name} · r${saved.revision}`;
+                const source = annotationTrigger.current;
                 setAnnotation((current) => (current?.id === id ? undefined : current));
                 if (selection.current?.target.id === annotation.targetId) setAnnotationStatus(message);
-                pending.complete("success", message);
+                pending.complete("success", message, undefined, () => source?.focus());
             } catch (failure) {
                 if (signal.aborted) pending.dismiss();
                 else {
@@ -799,6 +891,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     }
 
     async function startTrial(signal: AbortSignal) {
+        if (!variables) throw new Error("RECORDING_VARIABLES_REQUIRE_JSON_OBJECT");
         if (!readyForRun || !runtimeId) throw new Error("RECORDING_EXECUTION_SELECTION_REQUIRED");
         const current = draftRef.current;
         const keys = rowKeys.filter((key) => current.dataRowKeys.includes(key));
@@ -812,7 +905,6 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         )
             throw new Error("RECORDING_SELECTED_ROWS_CHANGED");
         const saved = await saveCase(signal);
-        const variables = executionVariables(current.planVariables);
         const selection = JSON.stringify([configuration, keys, variables]);
         const pending = current.pendingTrial;
         let jobId = pending?.revision === saved.revision && pending.selection === selection ? pending.jobId : "";
@@ -897,8 +989,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     async function launchPlan(signal: AbortSignal) {
         const current = draftRef.current;
         const suite = current.suitePublication;
-        if (!suite || !publicationCurrent || !readyForRun || !runtimeId) return;
-        const variables = executionVariables(current.planVariables);
+        if (!suite || !publicationCurrent || !readyForRun || !runtimeId || !variables) return;
         const overlapPolicy = current.overlapPolicy ?? "QUEUE";
         const maxCaseRetries = current.maxCaseRetries ?? 0;
         const selection = JSON.stringify([suite.id, configuration, overlapPolicy, maxCaseRetries, variables]);
@@ -934,6 +1025,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     }
 
     const [bindAlias, setBindAlias] = useState("");
+    const aliasInput = useRef<HTMLInputElement>(null);
     const [bindDataset, setBindDataset] = useState("");
     const workspaceSource = useMemo(
         () => ({
@@ -962,10 +1054,13 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     );
     const choiceSource = useChoiceSource(workspaceId, workspaceSource);
     const locatorPage = useSourcePage({ field: "locators" }, choiceSource.reader, !!selected);
-    const validProposal =
-        /^[A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(proposalKey) &&
-        validLocator(proposal) &&
-        ![...(catalog?.document.elements ?? []), ...draft.proposals].some(({ key }) => key === proposalKey);
+    const selectedLocator = locatorIndex ? selected?.candidates[Number(locatorIndex)] : undefined;
+    const keyError = draftNameError(
+        proposalKey,
+        [...(catalog?.document.elements ?? []), ...draft.proposals].some(({ key }) => key === proposalKey),
+        language,
+    );
+    const aliasError = draftNameError(bindAlias, Object.hasOwn(draft.datasetBindings, bindAlias), language);
     const versionControl = (
         kind: PublishedVersion["kind"],
         value: string,
@@ -988,6 +1083,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         setProposal(locator);
         setProposalKey(locator.by === "role" ? locator.role : locator.by === "veriqId" ? locator.value : "element");
         setTab("catalog");
+        requestAnimationFrame(() => proposalInput.current?.focus());
     };
 
     const checkpoints = useWorkingChoices(
@@ -1041,61 +1137,34 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
         settings: (
             <section className="panel recording-settings">
                 <div className="header-actions">
-                    <div className="vq-field recording-draft-picker" data-testid="recording-draft-select">
-                        <label htmlFor={controlId + "-draft"}>{language === "zh" ? "本机草稿" : "Local draft"}</label>
-                        <PagedSearchCombobox<{ id: string; label: string }>
-                            id={controlId + "-draft"}
-                            placeholder={language === "zh" ? "选择草稿" : "Choose draft"}
-                            toggleLabel={language === "zh" ? "本机草稿" : "Local draft"}
-                            queryKey={["workspace", workspaceId, "recording-drafts", owner, migration.data]}
-                            read={async (query) =>
-                                (await bridge.recordingDraft({ workspaceId, owner, action: "page", query })) as {
-                                    items: { id: string; label: string }[];
-                                    totalPages: number;
+                    <RecordingDraftPicker
+                        controlId={controlId}
+                        workspaceId={workspaceId}
+                        owner={owner}
+                        language={language}
+                        draft={draftSaved ? draft : undefined}
+                        revision={migration.data}
+                        busy={busy}
+                        onChange={(id) => {
+                            if (!id) return;
+                            void action(async () => {
+                                await closeBrowser();
+                                const restored = (await bridge.recordingDraft({
+                                    workspaceId,
+                                    owner,
+                                    action: "get",
+                                    id,
+                                })) as RecordingDraft;
+                                if (restored) {
+                                    latestWrite.current = undefined;
+                                    draftRef.current = restored;
+                                    setDraft(restored);
+                                    setDraftSaved(true);
+                                    publishStatus(language === "zh" ? "已恢复本机草稿" : "Local draft restored");
                                 }
-                            }
-                            rowId={(row) => row.id}
-                            columnHeaders={["ID", language === "zh" ? "用例名称" : "Case title"]}
-                            rowColumns={(row) => [
-                                row.id.slice(-12),
-                                row.label || (language === "zh" ? "未命名" : "Untitled"),
-                            ]}
-                            rowTooltip={(row) => [row.id, row.label].filter(Boolean).join(" · ")}
-                            fallbackLabel={draftSaved ? draft.title || draft.id.slice(-12) : ""}
-                            {...(draftSaved
-                                ? {
-                                      fallbackColumns: [
-                                          draft.id.slice(-12),
-                                          draft.title || (language === "zh" ? "未命名" : "Untitled"),
-                                      ],
-                                  }
-                                : {})}
-                            emptyLabel={language === "zh" ? "没有匹配的本机草稿" : "No matching local drafts"}
-                            loadingLabel={language === "zh" ? "正在加载…" : "Loading…"}
-                            portal
-                            value={draftSaved ? draft.id : ""}
-                            disabled={busy}
-                            onChange={(id) => {
-                                if (!id) return;
-                                void action(async () => {
-                                    await closeBrowser();
-                                    const restored = (await bridge.recordingDraft({
-                                        workspaceId,
-                                        owner,
-                                        action: "get",
-                                        id,
-                                    })) as RecordingDraft;
-                                    if (restored) {
-                                        latestWrite.current = undefined;
-                                        draftRef.current = restored;
-                                        setDraft(restored);
-                                        setDraftSaved(true);
-                                        publishStatus(language === "zh" ? "已恢复本机草稿" : "Local draft restored");
-                                    }
-                                });
-                            }}
-                        />
-                    </div>
+                            });
+                        }}
+                    />
                     {!!migration.data?.unreadable && (
                         <p role="status">
                             {language === "zh" ? "未能恢复的旧草稿" : "Unreadable legacy drafts"} ·{" "}
@@ -1107,7 +1176,9 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         <Button
                             tone="secondary"
                             type="button"
+                            disabled={busy || migration.isFetching}
                             onClick={() => {
+                                document.getElementById(controlId + "-draft")?.focus();
                                 void migration.refetch();
                             }}
                         >
@@ -1149,7 +1220,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     <p role="status">
                         {language === "zh"
                             ? "旧版创建请求尚未确认。请重试原请求并核对云端，仅在确认未创建后复制为新草稿。"
-                            : "A previous create request is unconfirmed. Retry it and check the cloud. Copy as a new draft only if the original was never created."}
+                            : "A previous create request is unconfirmed. Retry it and check the cloud. " +
+                              "Copy as a new draft only if the original was never created."}
                     </p>
                 )}
                 <fieldset disabled={busy}>
@@ -1345,9 +1417,11 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                     <ResourceSelectItem value="">
                                         {language === "zh" ? "自动匹配唯一定位" : "Match unique locator"}
                                     </ResourceSelectItem>
-                                    {locatorIndex &&
+                                    {selectedLocator &&
                                         !(locatorPage.data?.items ?? []).some((row) => row.id === locatorIndex) && (
-                                            <ResourceSelectItem value={locatorIndex}>{locatorIndex}</ResourceSelectItem>
+                                            <ResourceSelectItem value={locatorIndex}>
+                                                {locatorLabel(selectedLocator.locator)} · {selectedLocator.matches}
+                                            </ResourceSelectItem>
                                         )}
                                     {(locatorPage.data?.items ?? []).map((row) => (
                                         <ResourceSelectItem key={row.id} value={row.id} disabled={!!row.disabled}>
@@ -1366,6 +1440,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                         tone="secondary"
                                         type="button"
                                         key={command}
+                                        ref={command === annotation?.action ? annotationTrigger : undefined}
                                         disabled={busy}
                                         data-testid={`recording-tool-${command}`}
                                         onClick={() =>
@@ -1410,6 +1485,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         saveOptions={saveOptions}
                         bindColumn={selectColumn}
                         cancel={() => {
+                            annotationTrigger.current?.focus();
                             setAnnotation(undefined);
                             setAnnotationStatus("");
                         }}
@@ -1432,7 +1508,12 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             {candidates.length
                                 ? candidates.map(({ locator, matches }) => (
                                       <span key={locatorLabel(locator)}>
-                                          {locatorLabel(locator)} · {matches} matches{" "}
+                                          {locatorLabel(locator)} ·{" "}
+                                          {language === "zh"
+                                              ? `匹配 ${matches} 项`
+                                              : matches === 1
+                                                ? "1 match"
+                                                : `${matches} matches`}{" "}
                                           <Button
                                               tone="secondary"
                                               type="button"
@@ -1454,12 +1535,15 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                 )}
                 <fieldset disabled={busy}>
                     <legend>{language === "zh" ? "定位配置" : "Locator configuration"}</legend>
-                    <label>
-                        <span className="vq-field-required" aria-hidden="true">
-                            *
-                        </span>
-                        {language === "zh" ? "元素键" : "Element key"}
+                    <RecordingField
+                        label={language === "zh" ? "元素键" : "Element key"}
+                        htmlFor={controlId + "-element-key"}
+                        required
+                        invalid={!!keyError}
+                        hint={keyError}
+                    >
                         <input
+                            id={controlId + "-element-key"}
                             required
                             ref={proposalInput}
                             data-testid="recording-proposal-key"
@@ -1467,13 +1551,13 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             maxLength={160}
                             onChange={(event) => setProposalKey(event.target.value)}
                         />
-                    </label>
+                    </RecordingField>
                     <LocatorEditor locator={proposal} change={setProposal} />
                     <Button
                         tone="secondary"
                         type="button"
                         data-testid="recording-proposal-add"
-                        disabled={!validProposal}
+                        disabled={!proposalKey || !!keyError || !validLocator(proposal)}
                         onClick={() => {
                             change((item) => ({
                                 ...item,
@@ -1481,6 +1565,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             }));
                             setProposalKey("");
                             setProposal({ by: "veriqId", value: "" });
+                            proposalInput.current?.focus();
                         }}
                     >
                         {language === "zh" ? "添加定位" : "Add locator"}
@@ -1491,12 +1576,13 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             <Button
                                 tone="danger"
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
                                     change((item) => ({
                                         ...item,
                                         proposals: item.proposals.filter((existing) => existing.key !== key),
-                                    }))
-                                }
+                                    }));
+                                    proposalInput.current?.focus();
+                                }}
                             >
                                 {language === "zh" ? "移除" : "Remove"}
                             </Button>
@@ -1596,18 +1682,19 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     )}
                     {bindingRows.view.rows.map(({ id: alias, label: id }) => (
                         <p key={alias}>
-                            {alias} · {id}{" "}
+                            {alias} · <UuidText>{id}</UuidText>{" "}
                             <Button
                                 tone="danger"
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
                                     change((item) => ({
                                         ...item,
                                         datasetBindings: Object.fromEntries(
                                             Object.entries(item.datasetBindings).filter(([key]) => key !== alias),
                                         ),
-                                    }))
-                                }
+                                    }));
+                                    aliasInput.current?.focus();
+                                }}
                             >
                                 {language === "zh" ? "移除" : "Remove"}
                             </Button>
@@ -1619,14 +1706,20 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             label={language === "zh" ? "命名数据集" : "Dataset bindings"}
                         />
                     )}
-                    <label>
-                        {language === "zh" ? "命名数据集别名" : "Dataset alias"}
+                    <RecordingField
+                        label={language === "zh" ? "命名数据集别名" : "Dataset alias"}
+                        htmlFor={controlId + "-dataset-alias"}
+                        invalid={!!aliasError}
+                        hint={aliasError}
+                    >
                         <input
+                            ref={aliasInput}
+                            id={controlId + "-dataset-alias"}
                             value={bindAlias}
                             maxLength={160}
                             onChange={(event) => setBindAlias(event.target.value)}
                         />
-                    </label>
+                    </RecordingField>
                     {versionControl(
                         "DATASET",
                         bindDataset,
@@ -1636,11 +1729,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                     <Button
                         tone="secondary"
                         type="button"
-                        disabled={
-                            !bindDataset ||
-                            !/^[A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(bindAlias) ||
-                            Object.hasOwn(draft.datasetBindings, bindAlias)
-                        }
+                        disabled={!bindDataset || !bindAlias || !!aliasError}
                         onClick={() => {
                             change((item) => ({
                                 ...item,
@@ -1648,6 +1737,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             }));
                             setBindAlias("");
                             setBindDataset("");
+                            aliasInput.current?.focus();
                         }}
                     >
                         {language === "zh" ? "添加命名数据集" : "Add named dataset"}
@@ -1783,16 +1873,23 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             }}
                         />
                     </label>
-                    <label>
-                        {language === "zh"
-                            ? "试跑与计划的初始变量值（JSON）"
-                            : "Trial and plan initial variable values (JSON)"}
+                    <RecordingField
+                        label={
+                            language === "zh"
+                                ? "试跑与计划的初始变量值（JSON）"
+                                : "Trial and plan initial variable values (JSON)"
+                        }
+                        htmlFor={controlId + "-plan-variables"}
+                        invalid={!!variablesError}
+                        hint={variablesError}
+                    >
                         <textarea
+                            id={controlId + "-plan-variables"}
                             placeholder="{}"
                             value={draft.planVariables ?? ""}
                             onChange={(event) => change((item) => ({ ...item, planVariables: event.target.value }))}
                         />
-                    </label>
+                    </RecordingField>
                     <div className="header-actions">
                         <Button
                             tone="secondary"
@@ -1883,7 +1980,9 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             {language === "zh" ? "试跑" : "Trial"} · r{draft.run.revision}
                             {" · "}
                             {report?.run.state === "FINISHED"
-                                ? (report.run.outcome ?? report.run.state)
+                                ? report.run.outcome
+                                    ? tx(`Run outcome: ${report.run.outcome}`)
+                                    : tx("Run state: FINISHED")
                                 : report?.run.state === "RUNNING"
                                   ? language === "zh"
                                       ? "执行中"
@@ -1902,7 +2001,8 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         </p>
                         {report && (
                             <p>
-                                {report.statistics.firstPassCount}/{report.statistics.caseCount} first-pass cases
+                                {language === "zh" ? "首次通过" : "Passed on first attempt"} ·{" "}
+                                {report.statistics.firstPassCount}/{report.statistics.caseCount}
                             </p>
                         )}
                         {reportError && <p role="alert">{reportError}</p>}
@@ -1923,7 +2023,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                             <Button
                                 tone="danger"
                                 type="button"
-                                disabled={busy}
+                                disabled={busy || report?.run.state === "CANCEL_REQUESTED"}
                                 onClick={() =>
                                     void action(async (signal) => {
                                         if (runId) await services.cancelTrial(runId, signal);
@@ -1943,11 +2043,23 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
     return (
         <RecordingChoiceContext.Provider value={choiceSource.reader}>
             {choiceSource.error && (
-                <Button tone="secondary" type="button" onClick={choiceSource.retry}>
+                <Button
+                    tone="secondary"
+                    type="button"
+                    onClick={() => {
+                        currentTab.current?.focus();
+                        choiceSource.retry();
+                    }}
+                >
                     {language === "zh" ? "重试候选查询" : "Retry choices"}
                 </Button>
             )}
-            <RecordingVersionScope owner={owner} workspaceId={workspaceId} adapter={recordingVersions}>
+            <RecordingVersionScope
+                canPreviewFiles={canPreviewFiles}
+                owner={owner}
+                workspaceId={workspaceId}
+                adapter={recordingVersions}
+            >
                 <section
                     className="recording-workspace"
                     data-resources={tab === "resources" || undefined}
@@ -1965,6 +2077,7 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                                     <button
                                         type="button"
                                         key={key}
+                                        ref={tab === key ? currentTab : undefined}
                                         aria-current={tab === key ? "page" : undefined}
                                         data-testid={`recording-tab-${key}`}
                                         onClick={() => setTab(key)}
@@ -1988,14 +2101,23 @@ function RecordingEditor({ exit, workspaceId, owner, language, openReport, resou
                         {offer?.draft === draft && (
                             <div className="header-actions">
                                 <UuidText>{offer.id}</UuidText>
-                                <Button tone="primary" type="button" disabled={busy} onClick={offer.resume}>
+                                <Button
+                                    ref={continueButton}
+                                    tone="primary"
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={offer.resume}
+                                >
                                     {language === "zh" ? "使用已有版本并继续" : "Use existing version and continue"}
                                 </Button>
                                 <Button
                                     tone="secondary"
                                     type="button"
                                     disabled={busy}
-                                    onClick={() => setOffer(undefined)}
+                                    onClick={() => {
+                                        offer.trigger.focus();
+                                        setOffer(undefined);
+                                    }}
                                 >
                                     {language === "zh" ? "取消" : "Cancel"}
                                 </Button>

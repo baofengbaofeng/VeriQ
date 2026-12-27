@@ -1,6 +1,8 @@
 //! Only the host handles raw evidence. Resolve a typed identifier against the
 //! current report, verify bytes, then publish only to a native user choice.
 pub mod download;
+pub mod identity;
+mod workbook;
 use super::{Host, Result, Session, check, ipc, operations::uuid};
 use serde::Deserialize;
 use serde_json::Value;
@@ -296,7 +298,13 @@ pub async fn artifact(window: WebviewWindow, session: Session<'_>, input: Input)
     if matches!(input.action, Action::Preview) && entry.kind != "SCREENSHOT" {
         return Err("SCREENSHOT_REQUIRED");
     }
-    if !crate::lifecycle::confirm(&window,"原始证据可能包含业务凭证。仅在你有权限时保存或查看。 / Raw evidence may contain credentials. Continue?").await {
+    if !crate::lifecycle::confirm(
+        &window,
+        "原始证据可能包含业务凭证。仅在你有权限时保存或查看。 / Raw evidence \
+            may contain credentials. Continue?",
+    )
+    .await
+    {
         return Ok(());
     }
     let path = match input.action {
@@ -380,7 +388,16 @@ mod tests {
     use serde_json::json;
     #[test]
     fn only_two_explicit_permissions_in_the_same_workspace_allow_export() {
-        let mut me = json!({"workspaces":[{"workspaceId":"one","role":"OWNER","permissions":["download"]},{"workspaceId":"two","permissions":["manage_environment"]}]});
+        let mut me = json!({
+            "workspaces": [{
+            "workspaceId": "one",
+            "role": "OWNER",
+            "permissions": ["download"]
+        },{
+            "workspaceId": "two",
+            "permissions": ["manage_environment"]
+        }]
+        });
         assert!(!permitted(&me, "one"));
         assert!(!permitted(&me, "two"));
         me["workspaces"][1]["permissions"] = json!(["download", "manage_environment"]);
@@ -390,7 +407,16 @@ mod tests {
         let mut input =
             json!({"runId":id,"attemptId":id,"artifactId":id,"action":"save","local":false});
         let request = serde_json::from_value::<Input>(input.clone()).unwrap();
-        let mut page = json!({"items":[{"id":id,"attemptId":id,"state":"AVAILABLE","kind":"TRACE","sha256":"test","sizeBytes":3}]});
+        let mut page = json!({
+            "items": [{
+            "id": id,
+            "attemptId": id,
+            "state": "AVAILABLE",
+            "kind": "TRACE",
+            "sha256": "test",
+            "sizeBytes": 3
+        }]
+        });
         assert!(request.checked_entry(&page).is_ok());
         page["items"][0]["attemptId"] = json!(Uuid::new_v4());
         assert!(request.checked_entry(&page).is_err());

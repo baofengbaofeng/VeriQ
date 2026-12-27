@@ -32,11 +32,16 @@ pub fn serve(ctx: UriSchemeContext<'_, Wry>, req: Request<Vec<u8>>) -> Response<
     {
         let _ = doc.served.send(());
         return Response::builder()
-            .header("Content-Type","text/html; charset=utf-8")
-            .header("Cache-Control","no-store")
-            .header("X-Content-Type-Options","nosniff")
-            .header("Content-Security-Policy","default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; sandbox")
-            .body(doc.html).unwrap_or_default();
+            .header("Content-Type", "text/html; charset=utf-8")
+            .header("Cache-Control", "no-store")
+            .header("X-Content-Type-Options", "nosniff")
+            .header(
+                "Content-Security-Policy",
+                "default-src 'none'; img-src data:; style-src 'unsafe-inline'; \
+                    base-uri 'none'; frame-ancestors 'none'; sandbox",
+            )
+            .body(doc.html)
+            .unwrap_or_default();
     }
     Response::builder()
         .status(404)
@@ -80,7 +85,9 @@ pub fn decode(bytes: Vec<u8>) -> Result<Vec<u8>> {
         return Err(INVALID);
     }
     let mut html = String::from(
-        r#"<!doctype html><title>VeriQ Screenshot</title><body style="margin:0;background:#19212d;display:flex;justify-content:center"><img alt="VeriQ evidence screenshot" style="max-width:100%;object-fit:contain" src="data:image/png;base64,"#,
+        "<!doctype html><title>VeriQ Screenshot</title><body \
+                style=\"margin:0;background:#19212d;display:flex;justify-content:center\"><img alt=\"VeriQ \
+                evidence screenshot\" style=\"max-width:100%;object-fit:contain\" src=\"data:image/png;base64,",
     );
     STANDARD.encode_string(image, &mut html);
     html.push_str("\"></body>");

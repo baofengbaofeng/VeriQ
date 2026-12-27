@@ -26,9 +26,22 @@ fn fixture() -> (tempfile::TempDir, Host, Ed25519KeyPair, Value) {
     let now = OffsetDateTime::now_utc();
     let payload = json!({"v":1,"packageId":Uuid::new_v4(),"publicationId":Uuid::new_v4(),
         "workspaceId":host.selected,"runtimeId":host.binding.device,"user":host.binding.user,"server":host.origin,
-        "engineId":enrollment::engine().unwrap(),"title":"Signed test","sha256":hex::encode(Sha256::digest(script)),"script":script,
-        "data":{"secretVersions":[],"publication":{"versionNo":1,"publishedAt":veriq_clock::stamp(now),"resourceId":Uuid::new_v4()}},
-        "issuedAt":veriq_clock::stamp(now-time::Duration::minutes(5)),"expiresAt":veriq_clock::stamp(now+time::Duration::minutes(10)),"timeoutMs":500});
+        "engineId": enrollment::engine().unwrap(),
+        "title": "Signed test",
+        "sha256": hex::encode(Sha256::digest(script)),
+        "script": script,
+        "data": {
+            "secretVersions": [],
+            "publication": {
+                "versionNo": 1,
+                "publishedAt": veriq_clock::stamp(now),
+                "resourceId": Uuid::new_v4()
+            }
+        },
+        "issuedAt": veriq_clock::stamp(now-time::Duration::minutes(5)),
+        "expiresAt": veriq_clock::stamp(now+time::Duration::minutes(10)),
+        "timeoutMs": 500
+    });
     (dir, host, signing, payload)
 }
 
@@ -108,7 +121,12 @@ async fn download_then_page_read_source_and_clear() {
         query::packages(&host, &json!({"debug":true})).unwrap()["total"],
         0
     );
-    let mut read = json!({"operation":"readResource","workspaceId":host.selected,"bundleId":id,"collection":"resources"});
+    let mut read = json!({
+        "operation": "readResource",
+        "workspaceId": host.selected,
+        "bundleId": id,
+        "collection": "resources"
+    });
     let resources = dispatch(&host, "readResource", &read).await.unwrap();
     let resource = &resources["items"][0];
     assert_eq!(resource["latestVersionId"], publication);
@@ -214,7 +232,13 @@ async fn audit_is_durable_account_scoped_and_paginated_after_filtering() {
 #[test]
 fn current_scope_and_query_limits_are_mandatory() {
     let (_dir, host, _, _) = fixture();
-    let mut me = json!({"accountId":host.binding.user,"workspaces":[{"workspaceId":host.selected,"permissions":["execute","download"]}]});
+    let mut me = json!({
+        "accountId": host.binding.user,
+        "workspaces": [{
+        "workspaceId": host.selected,
+        "permissions": ["execute","download"]
+    }]
+    });
     assert!(permitted(&host, &me));
     me["workspaces"][0]["permissions"] = json!(["execute"]);
     assert!(!permitted(&host, &me));
@@ -272,7 +296,15 @@ async fn signed_inspection_package_uses_native_credential_vault() {
             assert!(request.contains(&format!(
                 "credentials?versionId={version}&revoked=false&size=1"
             )));
-            let body=json!({"total":1,"items":[{"versionId":version,"secretRef":"login","revoked":revoked}]}).to_string();
+            let body = json!({
+                "total": 1,
+                "items": [{
+                "versionId": version,
+                "secretRef": "login",
+                "revoked": revoked
+            }]
+            })
+            .to_string();
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()

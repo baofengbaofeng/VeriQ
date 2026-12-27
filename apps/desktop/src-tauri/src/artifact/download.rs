@@ -247,7 +247,15 @@ mod tests {
         let id = Uuid::new_v4();
         let file = Uuid::new_v4();
         let turn = Uuid::new_v4();
-        let mut input = json!({"operation":"downloadAgentAttachment","params":{"workspaceId":w,"sessionId":id,"turnId":turn,"attachmentId":file}});
+        let mut input = json!({
+            "operation": "downloadAgentAttachment",
+            "params": {
+                "workspaceId": w,
+                "sessionId": id,
+                "turnId": turn,
+                "attachmentId": file
+            }
+        });
         let command: Download = serde_json::from_value(input.clone()).unwrap();
         assert_eq!(
             command.route(&w).unwrap(),
@@ -270,7 +278,11 @@ mod tests {
             format!("attachment-library/{file}/content")
         );
         assert!(library.route(&id.to_string()).is_err());
-        let mut input = json!({"operation":"downloadRequirementOriginal","params":{"workspaceId":w,"documentId":id},"query":{"attachmentId":file}});
+        let mut input = json!({
+            "operation": "downloadRequirementOriginal",
+            "params": {"workspaceId":w,"documentId":id},
+            "query": {"attachmentId":file}
+        });
         let command: Download = serde_json::from_value(input.clone()).unwrap();
         assert_eq!(
             command.route(&w).unwrap(),
@@ -279,7 +291,10 @@ mod tests {
         assert!(command.route(&file.to_string()).is_err());
         input["query"]["extra"] = json!(true);
         assert!(serde_json::from_value::<Download>(input).is_err());
-        let mut input = json!({"operation":"downloadDefectAttachment","params":{"workspaceId":w,"defectId":id,"attachmentId":file}});
+        let mut input = json!({
+            "operation": "downloadDefectAttachment",
+            "params": {"workspaceId":w,"defectId":id,"attachmentId":file}
+        });
         let command: Download = serde_json::from_value(input.clone()).unwrap();
         assert_eq!(
             command.route(&w).unwrap(),

@@ -11,7 +11,9 @@ import type { RequestOperation, DraftTrial } from "../../../shared/operations.ge
 
 type Schema = PlatformComponents["schemas"];
 
-/** An existing candidate requires a separate user choice before use. */
+/**
+ * An existing candidate requires a separate user choice before use.
+ */
 export class ExistingPublication extends Error {
     constructor(readonly version: Schema["ResourceVersionDTO"]) {
         super("VERSION_ALREADY_EXISTS");

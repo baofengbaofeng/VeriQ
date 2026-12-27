@@ -1,5 +1,6 @@
 import { controlInput, controlView } from "@veriq/web/control";
 import { recordingBridge } from "./recording";
+import { saveIdentityWorkbook } from "./identity-workbook";
 import { invoke } from "@tauri-apps/api/core";
 import type { DesktopBridge, DesktopState } from "../../shared/bridge";
 import catalog from "../../shared/operations.generated.json";
@@ -10,6 +11,7 @@ function denied(): never {
 }
 
 const api: Partial<DesktopBridge> = {
+    saveIdentityWorkbook,
     artifact: (input) => invoke("artifact", { input }),
     previewDownload: async (command) => {
         if (catalog[command.operation]?.channel !== "download") return denied();
@@ -36,6 +38,8 @@ const api: Partial<DesktopBridge> = {
             case "getCIJUnit":
             case "getPublishedCompiledSource": {
                 const value = await invoke<unknown>("cloud_request", { command });
+                // The pathless call returns the file manifest. Only a specific file or a JUnit
+                // document crosses the shared binary adapter, which expects UTF-8 bytes.
                 if (command.operation === "getPublishedCompiledSource" && command.query?.path === undefined)
                     return value;
                 if (typeof value !== "string") throw new Error("INVALID_SOURCE_BYTES");
@@ -49,16 +53,6 @@ const api: Partial<DesktopBridge> = {
                 return invoke("preferences");
             case "updateAccountPreferences":
                 return invoke("preferences", { patch: command.data });
-            case "listResourceVersionOptions": {
-                const { kind = "ENVIRONMENT", page = 1, size = 10, q = "" } = command.query ?? {};
-                return invoke("recording", {
-                    request: { op: "list", workspace: command.params.workspaceId, kind, page, size, q },
-                });
-            }
-            case "getResourceVersionOption":
-                return invoke("recording", {
-                    request: { op: "version", workspace: command.params.workspaceId, id: command.params.versionId },
-                });
             case "getAccount":
                 return invoke("account");
             case "listWorkspaces":
@@ -140,6 +134,8 @@ const api: Partial<DesktopBridge> = {
             if (!agent) throw new Error("AGENT_OFFLINE");
             if (operation === "status") return agent;
             if (!agent.device) return denied();
+            // Enrollment identifies the device. Its current grants and revocation state must
+            // come from the service even if a previous local status still says online.
             const { id, workspaceId } = agent.device;
             return window.veriq.cloud({ operation: "getRuntime", params: { workspaceId, runtimeId: id } });
         }
@@ -157,6 +153,8 @@ const api: Partial<DesktopBridge> = {
         )
             return invoke("local_report", { request });
         if (operation !== "onlineStart" && operation !== "onlineStop" && operation !== "recover") return denied();
+        // A recovery dialog may outlive an account or workspace switch. Derive all three
+        // identifiers from one fresh snapshot and let the host verify them again on dispatch.
         const { user, workspace, agent } = await invoke<DesktopState>("desktop_state");
         if (!user || !workspace || !agent?.device) return denied();
         return invoke("agent", {

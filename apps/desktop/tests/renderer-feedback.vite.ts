@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
  */
 export default defineConfig({
     plugins: [react()],
+    // Load the native JS client with the initial renderer graph to avoid reloading a running interaction.
+    optimizeDeps: { include: ["@tauri-apps/api/core"] },
     resolve: {
         alias: {
             "@veriq/web/desktop": fileURLToPath(new URL("../../web/src/desktop.ts", import.meta.url)),
@@ -14,5 +16,6 @@ export default defineConfig({
             "@veriq/web/control": fileURLToPath(new URL("../../web/src/transport/control.ts", import.meta.url)),
         },
     },
-    server: { host: "127.0.0.1", port: 5278, strictPort: true },
+    // Shared UI builds must not reload an in-progress keyboard sequence back to the initial tab.
+    server: { host: "127.0.0.1", port: 5278, strictPort: true, hmr: false },
 });

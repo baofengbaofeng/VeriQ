@@ -52,7 +52,9 @@ export type AgentRequest =
     | { op: "cancel"; slot: number; attempt: string; generation: number; state: Slot["state"] }
     | { op: "configure"; settings: Limits };
 
-/** A read-only projection of the selected attempt's original report. */
+/**
+ * A read-only projection of the selected attempt's original report.
+ */
 export interface AttemptReport {
     attemptId: string;
     jobId: string;

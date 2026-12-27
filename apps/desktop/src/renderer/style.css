@@ -4,6 +4,15 @@ body {
 .desktop-settings {
     max-height: min(86vh, 850px);
     overflow-y: auto;
+    scroll-padding-block: 12px;
+}
+
+/*
+ * Keep the settings draft mounted while the workspace drawer owns input. Both surfaces are portals.
+ */
+.vq-workspace-overlay:has(+ .desktop-settings ~ .vq-sheet[data-state="open"]),
+.desktop-settings:has(~ .vq-sheet[data-state="open"]) {
+    visibility: hidden;
 }
 .desktop-content input,
 .desktop-content textarea,
@@ -28,6 +37,28 @@ body {
     color: var(--vq-secondary);
     margin-top: -8px;
 }
+.desktop-settings-content > small [role="alert"] {
+    color: var(--vq-field-error-color);
+}
+.desktop-settings-content > label :is(input, textarea)[aria-invalid="true"] {
+    border-color: var(--vq-field-error-color);
+}
+.desktop-settings .desktop-task-panel {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.desktop-settings .desktop-task-panel > h2 {
+    margin-bottom: 12px;
+}
+.desktop-settings .desktop-retention {
+    border-top: 1px solid var(--vq-border);
+    padding-top: 16px;
+}
+.desktop-settings .desktop-retention h2 {
+    margin: 0 0 8px;
+}
 .desktop-settings-content pre {
     margin: 0;
     padding: 12px;
@@ -38,7 +69,9 @@ body {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-/* Native tools share the Web shell and its theme. Keep local form rules away from embedded Web views. */
+/*
+ * Native tools share the Web shell and its theme. Keep local form rules away from embedded Web views.
+ */
 .desktop-shell {
     color: var(--vq-secondary);
 }
@@ -343,23 +376,29 @@ body {
 .muted {
     color: var(--vq-muted);
 }
-.run-list {
-    list-style: none;
-    padding: 0;
+.desktop-report-source > h2 {
+    margin-bottom: 10px;
 }
-.run-list li {
-    padding: 13px 0;
-    border-bottom: 1px solid var(--vq-border);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
+.desktop-report-source:has(> h2) {
+    margin-bottom: 16px;
+}
+.desktop-report-audit {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--vq-border);
+}
+.desktop-report-audit summary {
+    cursor: pointer;
+}
+.desktop-report-audit details[open] summary {
+    margin-bottom: 10px;
+}
+.desktop-history-retry {
+    display: inline-flex;
     align-items: center;
+    gap: 8px;
 }
-.run-list li > button:first-child {
-    flex: 1;
-    text-align: left;
-}
-.run-list strong {
+.desktop-history-error {
     color: var(--vq-field-error-color);
 }
 .desktop-content .resource-workspace,
@@ -494,6 +533,12 @@ body {
     margin: 0 0 8px;
 }
 
+.recording-resources {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
 .recording-workspace label {
     margin-bottom: 0;
     min-width: 0;
@@ -503,6 +548,7 @@ body {
 
 .recording-tool-content > .panel > fieldset,
 .recording-tool-content > .panel > fieldset > fieldset,
+.recording-step-fields fieldset,
 .recording-browser .recording-mode {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -552,6 +598,9 @@ body {
 }
 .recording-workspace button {
     overflow-wrap: anywhere;
+}
+.recording-workspace :is(.recording-tabs, .header-actions, .recording-tool-content fieldset) > button + button {
+    margin-left: 0;
 }
 .recording-workspace .recording-inline {
     display: flex;
@@ -662,12 +711,19 @@ body {
     }
 }
 
+.agent-native-layout > .vq-agent {
+    margin-block-start: 0;
+}
+.agent-native-layout .vq-agent-thread {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+}
 .agent-native-form {
     min-width: 0;
     margin-block-start: 1rem;
-    padding: 1rem;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--vq-border);
 }
 .agent-native-form-header {
     display: flex;
@@ -690,6 +746,10 @@ body {
     }
     .agent-native-form {
         margin-block-start: 0;
+        padding-block-start: 0;
+        padding-inline-start: 1rem;
+        border-block-start: 0;
+        border-inline-start: 1px solid var(--vq-border);
     }
 }
 

@@ -9,8 +9,8 @@ import {
     NavigationIcon,
     DesktopManagementForm,
     canExportWorkspaceTable,
+    canReadCloudEvidence,
     formLabel,
-    hasWorkspacePermission,
     ReportWorkspaceView,
     reportDatabaseAccess,
     ResourceWorkspaceView,
@@ -33,7 +33,7 @@ type Form = {
     opener: HTMLElement | null;
 };
 type AgentProps = ComponentProps<typeof AgentWorkspaceView>;
-type Props = Pick<AgentProps, "owner" | "navigate"> & {
+type Props = Pick<AgentProps, "owner" | "ownerName" | "navigate"> & {
     employeeId: string;
     parentSignal: AbortSignal;
     workspace: Workspace;
@@ -47,6 +47,7 @@ type Props = Pick<AgentProps, "owner" | "navigate"> & {
 export function DesktopAgentForms({
     workspace,
     owner,
+    ownerName = "",
     employeeId,
     navigate,
     parentSignal,
@@ -73,17 +74,27 @@ export function DesktopAgentForms({
     useLayoutEffect(() => {
         if (!form) return;
         const leave = () => close(form, false);
-        if (form.signal.aborted) leave();
-        else {
-            form.signal.addEventListener("abort", leave, { once: true });
-            closeButton.current?.focus();
-        }
-        return () => form.signal.removeEventListener("abort", leave);
+        if (form.signal.aborted) return leave();
+        form.signal.addEventListener("abort", leave, { once: true });
+        const trigger = closeButton.current;
+        const panel = trigger?.closest("aside");
+        trigger?.focus({ preventScroll: true });
+        // A narrow window places the form below the conversation. Its first render can be only
+        // the header while access is checked, so reveal the fields when they arrive as well.
+        const reveal = new ResizeObserver(() => {
+            if (trigger && document.activeElement === trigger && trigger.getBoundingClientRect().top > innerHeight / 2)
+                trigger.scrollIntoView({ block: "center" });
+        });
+        if (panel) reveal.observe(panel);
+        return () => {
+            reveal.disconnect();
+            form.signal.removeEventListener("abort", leave);
+        };
     }, [form, close]);
     useLayoutEffect(() => () => current.current?.controller.abort(), []);
     const launcher: NonNullable<AgentProps["formLauncher"]> = {
         platform: "desktop",
-        open: (destination, ref, signal, onClose) => {
+        open: (destination, ref, signal, onClose, trigger) => {
             if (
                 parentSignal.aborted ||
                 signal.aborted ||
@@ -92,7 +103,8 @@ export function DesktopAgentForms({
                 ref.workspaceId !== workspace.id
             )
                 return;
-            const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            // Authorizing the card temporarily disables its button, which can move focus to the document.
+            const opener = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
             if (current.current) close(current.current, true);
             const controller = new AbortController();
             const active = scopeAgentFormSignal(
@@ -119,6 +131,7 @@ export function DesktopAgentForms({
             <AgentWorkspaceView
                 workspace={workspace}
                 owner={owner}
+                ownerName={ownerName}
                 adapter={adapters.conversation}
                 providers={adapters.ai}
                 reports={adapters.reports}
@@ -160,7 +173,7 @@ export function DesktopAgentForms({
                             adapter={adapters.reports}
                             signal={form.signal}
                             initialAuditOpen={form.reference.capability === "WORKSPACE_AUDIT"}
-                            rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                            rawEvidenceAllowed={canReadCloudEvidence(workspace)}
                             databaseAccess={reportDatabaseAccess(workspace)}
                             allowTableExport={canExportWorkspaceTable(workspace)}
                         />

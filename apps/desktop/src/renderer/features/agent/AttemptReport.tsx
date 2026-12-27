@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Button, FormDialog, useAppLocale } from "@veriq/web/desktop";
+import { Button, FormDialog, Spinner, useAppLocale } from "@veriq/web/desktop";
 import type { AttemptReport, Scope } from "../../../shared/concurrency";
 
 export function OriginalReport({ scope, attempt, generation }: { scope: Scope; attempt: string; generation: number }) {
@@ -74,7 +74,7 @@ export function OriginalReport({ scope, attempt, generation }: { scope: Scope; a
                         ))}
                     </dl>
                 ) : (
-                    <p role="status">{label("正在读取…", "Loading…")}</p>
+                    <Spinner label={label("正在读取…", "Loading…")} />
                 )}
             </FormDialog>
         </>

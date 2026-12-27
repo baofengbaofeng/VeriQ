@@ -206,9 +206,12 @@ fn member(me: &Value, id: &str) -> Result<Value> {
 }
 
 fn workspace(row: &Value) -> Value {
+    // Keep archive state independent of role and permissions. An editor can still
+    // read local drafts after archival, but a missing archive flag cannot authorize writes.
     json!({"id":row["workspaceId"],"key":row["key"],"name":row["name"],"role":row["role"],
         "permissions":row["permissions"],"revision":row["revision"],
-        "createdAt":row["createdAt"],"archived":false})
+        "createdAt":row["createdAt"],"archived":row["archived"],
+        "archivedEnvironment":row["archivedEnvironment"]})
 }
 
 fn account_view(me: &Value) -> Value {
@@ -219,9 +222,12 @@ fn account_view(me: &Value) -> Value {
 #[test]
 fn preserves_effective_permissions_and_display_fields() {
     let me = json!({"accountId":"a","email":"a@invalid.test","displayName":"Ada","systemAdmin":true,
-        "workspaces":[{"workspaceId":"w","role":"ADMIN","permissions":[],"revision":19,"key":"alpha"}]});
+        "workspaces":[{"workspaceId":"w","role":"ADMIN","permissions":[],"revision":19,"key":"alpha",
+            "archived":true,"archivedEnvironment":true}]});
     let selected = member(&me, "w").unwrap();
     assert_eq!(selected["permissions"], json!([]));
+    assert_eq!(selected["archived"], true);
+    assert_eq!(selected["archivedEnvironment"], true);
     assert_eq!(selected["key"], "alpha");
     assert_eq!(selected["revision"], 19);
     let account = account_view(&me);
@@ -238,7 +244,9 @@ fn summary(snapshot: &Value) -> Value {
     let info = &snapshot["inventory"];
     let node = info["node"].as_str().unwrap_or("—");
     let browser = info["headlessBinary"] == true && info["nodeCompatible"] == true;
-    let mut data = json!({"pid":info["pid"].as_u64().unwrap_or(0),"online":snapshot["online"]==true && snapshot["paused"]==false,
+    let mut data = json!({
+        "pid": info["pid"].as_u64().unwrap_or(0),
+        "online": snapshot["online"]==true && snapshot["paused"]==false,
         "browser":{"available":browser,"source":if browser{"Playwright"}else{""}},"node":node,"active":null,
         "historyCount":info["historyCount"].as_u64().unwrap_or(0),"bundleCount":0,
         "headedAvailable":info["headedBinary"]==true && info["display"]==true && info["nodeCompatible"]==true});
@@ -255,7 +263,12 @@ fn summary(snapshot: &Value) -> Value {
             Some("preparing" | "running" | "stopping" | "quarantined")
         )
     {
-        data["active"] = json!({"workspaceId":local["workspaceId"],"runId":local["runId"],"attemptId":local["attemptId"],"state":local["state"]});
+        data["active"] = json!({
+            "workspaceId": local["workspaceId"],
+            "runId": local["runId"],
+            "attemptId": local["attemptId"],
+            "state": local["state"]
+        });
         if local["state"] == "preparing" {
             data["preparing"] =
                 json!({"id":local["startupId"],"operation":"run","cancelling":false});
@@ -317,7 +330,11 @@ fn health(snapshot: &Value) -> Value {
 async fn doctor(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
     check(&window)?;
     let host = session.lock().await;
-    let mut answer = json!({"desktop":host_info(),"profilePrivate":connection::verify_profile(&host.profile).is_ok(),"customProxy":!host.proxy.is_empty()});
+    let mut answer = json!({
+        "desktop": host_info(),
+        "profilePrivate": connection::verify_profile(&host.profile).is_ok(),
+        "customProxy": !host.proxy.is_empty()
+    });
     if host.token.is_none() {
         answer["session"] = json!("SIGNED_OUT");
         return Ok(answer);
@@ -354,15 +371,22 @@ async fn doctor(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
 #[tauri::command]
 async fn desktop_state(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
     check(&window)?;
-    let host = session.lock().await;
-    let mut state = json!({"version":env!("CARGO_PKG_VERSION"),"origin":host.origin,"tray":host.tray,"diagnostics":host_info()});
+    let mut host = session.lock().await;
+    let mut state = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "origin": host.origin,
+        "tray": host.tray,
+        "diagnostics": host_info()
+    });
     if host.sources.is_empty() {
         state["proxy"] = json!(host.proxy);
     } else {
         state["sourceWorkbench"] = json!(true);
         state["sourceOrigins"] = json!(host.sources);
     }
-    if let Ok(me) = host.identity().await {
+    let identity = host.identity().await;
+    recording::refresh(&mut host, identity.as_ref().ok());
+    if let Ok(me) = identity {
         state["user"] = json!({"user":account_view(&me),"expiresAt":me["expiresAt"]});
         if let Ok(selected) = member(&me, &host.selected) {
             state["workspace"] = selected;
@@ -423,7 +447,8 @@ async fn login(window: WebviewWindow, session: Session<'_>) -> Result<Value> {
     };
     let result = tokio::select! {
         _=&mut cancel=>Err("LOGIN_CANCELLED"),
-        result=tokio::time::timeout(Duration::from_secs(180),auth::authorize(origin,client))=>result.unwrap_or(Err("LOGIN_TIMEOUT")),
+        result=tokio::time::timeout(Duration::from_secs(180),
+            auth::authorize(origin,client))=>result.unwrap_or(Err("LOGIN_TIMEOUT")),
     };
     let mut host = session.lock().await;
     if host.login.as_ref().map(|pair| pair.0) != Some(id) {
@@ -520,8 +545,16 @@ async fn select_workspace(
 }
 
 async fn choose_workspace(host: &mut Host, workspace: String) -> Result<Value> {
-    let selected = member(&host.identity_for(&workspace).await?, &workspace)?;
+    let identity = host.identity_for(&workspace).await;
+    // Reselecting the same workspace may reveal revoked rights. A failed lookup of a
+    // different workspace says nothing about the session that is still selected.
+    if host.selected == workspace {
+        recording::refresh(host, identity.as_ref().ok());
+    }
+    let selected = member(&identity?, &workspace)?;
     if host.selected != workspace {
+        // Discard all handles bound to the previous identity before exposing the new
+        // selection to concurrent IPC commands, including a still-running recorder.
         host.challenge = None;
         host.streams.clear();
         host.agent_pool.clear();
@@ -560,7 +593,9 @@ async fn prune_cache(
         )
     };
     let message = format!(
-        "工作区 {workspace}，最多清理 {} 次已确认上传的运行缓存，成功保留 {} 天，其他保留 {} 天。保留元数据和离线包。\nRemove up to {} acknowledged run caches in {workspace}? Keep successes for {} days and other results for {} days. Preserve metadata and offline packages.",
+        "工作区 {workspace}，最多清理 {} 次已确认上传的运行缓存，成功保留 {} 天，其他保留 {} \
+                天。保留元数据和离线包。\nRemove up to {} acknowledged run caches in {workspace}? Keep \
+                successes for {} days and other results for {} days. Preserve metadata and offline packages.",
         policy.batch_size,
         policy.raw_success_days,
         policy.raw_failure_days,
@@ -796,6 +831,8 @@ fn desktop() -> tauri::Builder<tauri::Wry> {
             console::preferences,
             artifact::artifact,
             artifact::download::save_download,
+            artifact::identity::save_identity_workbook,
+            artifact::identity::cancel_identity_workbook,
             artifact::download::preview_download,
             update::prepare_update,
             cloud::cloud_request,
@@ -841,7 +878,12 @@ mod tests {
     #[test]
     fn health_and_summary_exclude_private_agent_details() {
         let snapshot = json!({"user":"private","device":"private","workspace":"private","nonce":"private",
-            "inventory":{"node":"24.0.0","nodeCompatible":true,"engineId":"fixture","historyCount":5,"browserRevision":1254,
+            "inventory":{
+                "node": "24.0.0",
+                "nodeCompatible": true,
+                "engineId": "fixture",
+                "historyCount": 5,
+                "browserRevision": 1254,
             "headlessBinary":true,"headedBinary":true,"display":false,"token":"private","path":"private"},
             "slots":[{"name":"private"}],"paused":true,"online":true,"reason":"disk"});
         let result = summary(&snapshot);

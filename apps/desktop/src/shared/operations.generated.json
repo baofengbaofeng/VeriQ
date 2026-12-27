@@ -108,6 +108,11 @@
             "userDisabled": {
                 "type": "boolean"
             },
+            "userIds": {
+                "type": "string",
+                "maxLength": 3699,
+                "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}){0,99}$"
+            },
             "userId": {
                 "$ref": "#/components/schemas/Id"
             }
@@ -482,7 +487,7 @@
             "sort": {
                 "type": "string",
                 "maxLength": 256,
-                "pattern": "^(?:createdAt|status|kind):(?:asc|desc)(?:,(?:createdAt|status|kind):(?:asc|desc))*$"
+                "pattern": "^(?:createdAt|status|kind|updatedAt|version):(?:asc|desc)(?:,(?:createdAt|status|kind|updatedAt|version):(?:asc|desc)){0,4}$"
             },
             "page": {
                 "type": "integer",
@@ -1258,6 +1263,16 @@
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/tasks/{taskId}/stop",
         "method": "POST",
         "ids": ["workspaceId", "sessionId", "taskId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getAgentWorkspaceForm": {
+        "channel": "cloud",
+        "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}/workspace-form",
+        "method": "GET",
+        "ids": ["workspaceId", "sessionId", "turnId"],
         "queries": {},
         "request": null,
         "idempotency": false,
@@ -2191,13 +2206,13 @@
             },
             "sources": {
                 "type": "string",
-                "pattern": "^((domain|anonymous|cookie|oauth|device|service|mcp|desktop|cli|ui)(,(?!$)|$)){1,10}$",
-                "maxLength": 99
+                "pattern": "^(domain|ui)(,(domain|ui)){0,1}$",
+                "maxLength": 13
             },
             "outcomes": {
                 "type": "string",
-                "pattern": "^(?:success|failure|denied|aborted)(?:,(?:success|failure|denied|aborted))*$",
-                "maxLength": 31
+                "pattern": "^(success|failure|denied|aborted|pending|unknown)(,(success|failure|denied|aborted|pending|unknown))*$",
+                "maxLength": 799
             },
             "fromAt": {
                 "type": "string",
@@ -2228,11 +2243,11 @@
             },
             "source": {
                 "type": "string",
-                "enum": ["domain", "anonymous", "cookie", "oauth", "device", "service", "mcp", "desktop", "cli", "ui"]
+                "enum": ["domain", "ui"]
             },
             "outcome": {
                 "type": "string",
-                "enum": ["success", "failure", "denied", "aborted"]
+                "enum": ["success", "failure", "denied", "aborted", "pending", "unknown"]
             },
             "from": {
                 "type": "string",
@@ -2571,13 +2586,13 @@
             },
             "sources": {
                 "type": "string",
-                "pattern": "^((domain|anonymous|cookie|oauth|device|service|mcp|desktop|cli|ui)(,(?!$)|$)){1,10}$",
-                "maxLength": 99
+                "pattern": "^(domain|ui|desktop)(,(domain|ui|desktop)){0,2}$",
+                "maxLength": 23
             },
             "outcomes": {
                 "type": "string",
-                "pattern": "^(?:success|failure|denied|aborted)(?:,(?:success|failure|denied|aborted))*$",
-                "maxLength": 31
+                "pattern": "^(success|failure|denied|aborted|pending|unknown)(,(success|failure|denied|aborted|pending|unknown))*$",
+                "maxLength": 799
             },
             "fromAt": {
                 "type": "string",
@@ -2608,11 +2623,11 @@
             },
             "source": {
                 "type": "string",
-                "enum": ["domain", "anonymous", "cookie", "oauth", "device", "service", "mcp", "desktop", "cli", "ui"]
+                "enum": ["domain", "ui", "desktop"]
             },
             "outcome": {
                 "type": "string",
-                "enum": ["success", "failure", "denied", "aborted"]
+                "enum": ["success", "failure", "denied", "aborted", "pending", "unknown"]
             },
             "from": {
                 "type": "string",
@@ -2648,6 +2663,10 @@
         "method": "GET",
         "ids": [],
         "queries": {
+            "export": {
+                "type": "boolean",
+                "default": false
+            },
             "sort": {
                 "type": "string",
                 "maxLength": 256,
@@ -3162,8 +3181,7 @@
         "kind": "json"
     },
     "listResourceVersionOptions": {
-        "channel": "local",
-        "handler": "recording",
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resource-version-options",
         "method": "GET",
         "ids": ["workspaceId"],
@@ -3199,8 +3217,7 @@
         "kind": "json"
     },
     "getResourceVersionOption": {
-        "channel": "local",
-        "handler": "recording",
+        "channel": "cloud",
         "path": "/api/v1/workspaces/{workspaceId}/resource-version-options/{versionId}",
         "method": "GET",
         "ids": ["workspaceId", "versionId"],

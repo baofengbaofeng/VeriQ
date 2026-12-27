@@ -23,10 +23,14 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinSet, time::timeout};
 use uuid::Uuid;
 
 const INVALID: &str = "TRACE_VIEWER_INVALID";
-const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self' data:; frame-ancestors 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'";
-const BOOT: &str = r#"<!doctype html><meta charset="utf-8"><title>Playwright Trace</title>
+const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' \
+        'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; frame-src \
+        'self' data:; frame-ancestors 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; \
+        form-action 'none'";
+const BOOT: &str = "<!doctype html><meta charset=\"utf-8\"><title>Playwright Trace</title>
 <style>body{margin:0}iframe{display:block;width:100vw;height:100vh;border:0}</style>
-<script src="./bridge.js"></script><iframe title="Playwright Trace" sandbox="allow-scripts allow-same-origin" src="./trace-viewer/index.html"></iframe>"#;
+<script src=\"./bridge.js\"></script><iframe title=\"Playwright Trace\" sandbox=\"allow-scripts \
+        allow-same-origin\" src=\"./trace-viewer/index.html\"></iframe>";
 const BRIDGE: &str = r#"
 async function receive(event) {
     const target=document.querySelector('iframe')?.contentWindow;
@@ -172,7 +176,8 @@ async fn listen(app: AppHandle, listener: TcpListener, source: Arc<Source>) {
                         let response=source.serve(&app,req);
                         async move {Ok::<_,Infallible>(response)}
                     });
-                    let connection=http1::Builder::new().max_buf_size(16384).serve_connection(TokioIo::new(socket),handler);
+                    let connection=http1::Builder::new().max_buf_size(16384)
+                        .serve_connection(TokioIo::new(socket),handler);
                     let _=timeout(Duration::from_secs(30),connection).await;
                 });
             }
@@ -201,14 +206,19 @@ pub async fn create(
     let bridge = BRIDGE.replace("PREFERENCES", &preferences.to_string());
     // The native integration probe confirms the viewer parsed the real
     // archive and applied the requested theme before acknowledging delivery.
-    #[cfg(all(test,feature="log-probe"))]
-    let bridge=bridge.replace("await fetch('./delivered'",r#"
+    #[cfg(all(test, feature = "log-probe"))]
+    let bridge = bridge.replace(
+        "await fetch('./delivered'",
+        "
         for(let i=0;i<100;i++){
-            if(target.document.querySelector('.action-title-method') && target.document.documentElement.classList.contains('dark-mode')) break;
+            if(target.document.querySelector('.action-title-method') && \
+            target.document.documentElement.classList.contains('dark-mode')) break;
             await new Promise(resolve=>setTimeout(resolve,100));
         }
-        if(!target.document.querySelector('.action-title-method') || !target.document.documentElement.classList.contains('dark-mode')) return;
-        await fetch('./delivered'"#);
+        if(!target.document.querySelector('.action-title-method') || \
+            !target.document.documentElement.classList.contains('dark-mode')) return;
+        await fetch('./delivered'",
+    );
     let source = Arc::new(Source {
         authority,
         prefix: prefix.clone(),

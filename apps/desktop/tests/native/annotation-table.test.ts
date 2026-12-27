@@ -5,9 +5,8 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 
 test("Chromium extracts the selected visible rows and rejects ambiguous or oversized data", async () => {
-    const browser = await chromium.launch({
-        executablePath: process.env.VERIQ_TEST_CHROMIUM ?? chromium.executablePath(),
-    });
+    const executablePath = process.env.VERIQ_TEST_CHROMIUM;
+    const browser = await chromium.launch(executablePath ? { executablePath } : {});
     try {
         const page = await browser.newPage();
         await page.setContent(`

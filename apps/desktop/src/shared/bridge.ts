@@ -1,4 +1,5 @@
 import type { PlatformComponents } from "@veriq/contracts";
+import type { SaveIdentityWorkbook } from "@veriq/web/desktop";
 import type { TraceViewerPreferences } from "@veriq/ui/trace-viewer";
 import type { CredentialIssue } from "./credential-status";
 import type { AnnotationAction, RecordingBounds, RecordingEvent, RecordingMode, RecordingOpen } from "./recording";
@@ -55,6 +56,10 @@ export interface AgentState {
     headedAvailable: boolean;
     browser: { available: boolean; version?: string; source: string };
 }
+/**
+ * Summarizes a local run independently of its upload. An older history record may omit
+ * the phase capability, so consumers must account for missing cancellation information.
+ */
 export type HistoryRow = {
     phaseAllowsCancel?: boolean;
     id: string;
@@ -123,20 +128,33 @@ export type LocalOperation =
  * Cookies, device tokens, or plaintext vault contents.
  */
 export interface DesktopBridge {
+    /**
+     * Requests the original report for one device attempt. Carry the observed generation
+     * with the attempt ID so a reused execution slot cannot redirect the report request.
+     */
     attemptReport?(
         scope: import("./concurrency").Scope,
         attempt: string,
         generation: number,
     ): Promise<import("./concurrency").AttemptReport>;
+    /**
+     * Sends a scoped Agent request and receives its current snapshot. A status read can
+     * succeed for an observer who lacks permission to pause, resume or change limits.
+     */
     concurrency?(
         scope: import("./concurrency").Scope,
         command: import("./concurrency").AgentRequest,
     ): Promise<import("./concurrency").Snapshot>;
     /**
-     * Recording authorizes network access only through a published environment in the workspace, and the target page
-     * and trusted editing workspace are isolated by a separate process and temporary session.
+     * Requests an isolated browser using a resource ID and its published version ID.
+     * The host verifies the current workspace, installation pins and approved origin.
+     * Subsequent operations must use the session ID returned by this launch.
      */
     recordingOpen(input: RecordingOpen): Promise<{ sessionId: string }>;
+    /**
+     * Requests one filtered page from the child that owns the capture. Use the returned
+     * total for paging because the visible rows can represent only part of the capture.
+     */
     recordingPreview(
         sessionId: string,
         captureId: string,
@@ -148,16 +166,48 @@ export interface DesktopBridge {
         totalPages: number;
         items: { key: string; cells: string[] }[];
     }>;
+    /**
+     * Retrieves the recorded options or table for an explicit capture. Preview paging
+     * does not commit these values to a dataset or publish an editor draft.
+     */
     recordingCapture(
         sessionId: string,
         captureId: string,
     ): Promise<{ options?: import("./recording").RecordingOption[]; table?: import("./recording").RecordingTable }>;
+    /**
+     * Changes event collection for this session. A returned path reflects the browser's
+     * location after the switch and can differ from the last requested destination.
+     */
     recordingMode(sessionId: string, mode: RecordingMode): Promise<{ path?: string }>;
+    /**
+     * Applies a supported annotation to the target the recorder identified. A target ID
+     * from an earlier selection must never be reused as a browser command.
+     */
     recordingAnnotationAction(sessionId: string, targetId: string, action: AnnotationAction): Promise<void>;
+    /**
+     * Reports the available region for an embedded view. The separate Chromium window
+     * ignores layout hints and owns its own size and position.
+     */
     recordingBounds(sessionId: string, bounds: RecordingBounds | null): Promise<void>;
+    /**
+     * Requests a root-relative path on the approved origin. The native command rejects
+     * absolute URLs, traversal segments and changes to the destination authority.
+     */
     recordingNavigate(sessionId: string, target: string): Promise<void>;
+    /**
+     * Freezes recording and drains pending events so the editor can await its final
+     * local write before closing or copying a draft.
+     */
     recordingPrepare(sessionId: string): Promise<void>;
+    /**
+     * Ends the current session and requests a private script export. An export failure
+     * is separate from the outcome of any draft write completed before close.
+     */
     recordingClose(sessionId: string): Promise<void>;
+    /**
+     * Observes events tagged with the originating session ID. Call the returned cleanup
+     * function when leaving the editor to stop delivery to that observer.
+     */
     recordingEvents(listener: (event: RecordingEvent) => void): () => void;
     /**
      * Reads the keyless state projection of the employee session and Agent, returning diagnostics independently when
@@ -182,6 +232,10 @@ export interface DesktopBridge {
      * execution lifecycle.
      */
     logout(): Promise<void>;
+    /**
+     * Stops an outstanding desktop sign-in challenge. Calling this after the flow has
+     * already finished has no effect on an established account session.
+     */
     loginCancel(): Promise<void>;
     /**
      * Lists workspaces actually accessible to the currently signed-in ordinary user, without deriving remote membership
@@ -202,10 +256,14 @@ export interface DesktopBridge {
      */
     cloud(operation: RequestOperation): Promise<unknown>;
     /**
-     * The host saves an authorized requirement, defect or Agent attachment. Callers cannot set the target path or obtain
-     * the raw network response and authentication information.
+     * The host saves an authorized requirement, defect or Agent attachment. Callers cannot set the target path or
+     * obtain the raw network response and authentication information.
      */
     previewDownload(operation: DownloadOperation): Promise<Uint8Array>;
+    /**
+     * Requests a native save for an admitted attachment operation. The host owns the
+     * file chooser. Cancelling it resolves without writing or returning attachment bytes.
+     */
     saveDownload(operation: DownloadOperation): Promise<void>;
     /**
      * Sends a limited local business command through the Rust host, and resources are referenced by registered
@@ -213,6 +271,11 @@ export interface DesktopBridge {
      * accept arbitrary file paths or executable arguments.
      */
     local(operation: LocalOperation): Promise<unknown>;
+    /**
+     * Uses the native draft database. The owner string identifies the originating editor
+     * for stale-request detection. The host derives its own owner key and checks current
+     * grants before every command. Read-only recovery permits only page and get.
+     */
     recordingDraft(
         input: { workspaceId: string; owner: string } & (
             | { action: "page"; query: { page?: number; size?: number; q?: string } }
@@ -221,6 +284,10 @@ export interface DesktopBridge {
             | import("./recording-draft").DraftMigrationCommand
         ),
     ): Promise<unknown>;
+    /**
+     * Runs a local table operation in the selected scope. Temporary readers expire, so
+     * callers must reacquire a source before retrying a lookup on an expired handle.
+     */
     localTable(command: import("./local-query").TableCommand): Promise<unknown>;
     /**
      * Requests a report stream handle bound to the current session and workspace, and the host counts both pending
@@ -240,6 +307,10 @@ export interface DesktopBridge {
      * expose the network connection object to the renderer.
      */
     streamClose(id: string): Promise<void>;
+    /**
+     * Save an authorized identity selection to a new file chosen by the user in the native dialog.
+     */
+    saveIdentityWorkbook: SaveIdentityWorkbook;
     /**
      * Requests native save or view for the specified Run, Attempt, and artifact, with the Tauri host first completing
      * local confirmation and the current ownership check; the page expresses only a fixed action and cannot choose a

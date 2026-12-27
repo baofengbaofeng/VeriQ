@@ -18,7 +18,9 @@ export interface CatalogVersion {
     document: ElementCatalogV1;
 }
 
-/** Generate keys only for new resources. Never rewrite a pending request. */
+/**
+ * Generate keys only for new resources. Never rewrite a pending request.
+ */
 export function recordingResourceKey(kind: "CASE" | "CATALOG" | "CAPTURE" | "SUITE", id: string) {
     return kind + "_" + id.replaceAll("-", "").toUpperCase();
 }

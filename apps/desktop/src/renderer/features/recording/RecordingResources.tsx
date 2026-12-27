@@ -31,7 +31,7 @@ export function RecordingResources({
 }) {
     const [tool, setTool] = useState<Tool>("ELEMENT_CATALOG");
     return (
-        <section className="panel" data-testid="recording-resources-panel">
+        <section className="panel recording-resources" data-testid="recording-resources-panel">
             <label>
                 {language === "zh" ? "设计资源" : "Design resource"}
                 <select
@@ -47,7 +47,13 @@ export function RecordingResources({
                 </select>
             </label>
             {tool === "IDENTITY" ? (
-                <WorkspaceIdentityManager workspace={workspace} signal={signal} />
+                <WorkspaceIdentityManager
+                    workspace={workspace}
+                    signal={signal}
+                    saveWorkbook={(selection, requestSignal) =>
+                        window.veriq.saveIdentityWorkbook(selection, requestSignal)
+                    }
+                />
             ) : tool === "AI" ? (
                 <AiWorkspaceView
                     workspace={workspace}

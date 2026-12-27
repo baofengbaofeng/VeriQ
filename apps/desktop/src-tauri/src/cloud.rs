@@ -307,7 +307,11 @@ mod tests {
         host.selected = Uuid::new_v4().to_string();
         host.token = Some("fake-test-token".into());
         let id = Uuid::new_v4().to_string();
-        let input = json!({"operation":"listAgentTurns","params":{"workspaceId":host.selected,"sessionId":id},"query":{"page":1,"size":25,"q":"é & 中文"}});
+        let input = json!({
+            "operation": "listAgentTurns",
+            "params": {"workspaceId":host.selected,"sessionId":id},
+            "query": {"page":1,"size":25,"q":"é & 中文"}
+        });
         let build = |v: Value| {
             serde_json::from_value::<Operation>(v)
                 .unwrap()

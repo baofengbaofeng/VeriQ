@@ -26,7 +26,11 @@ test("missing, offline, expired and live readings cannot be confused", () => {
 });
 
 test("reject old snapshots across a reconnect even when the wall clock regresses", () => {
-    const first = { snapshotVersion: "0000000000000001ffffffffffffffff", device: "A", updatedAt: "2030-01-01" } as Snapshot;
+    const first = {
+        snapshotVersion: "0000000000000001ffffffffffffffff",
+        device: "A",
+        updatedAt: "2030-01-01",
+    } as Snapshot;
     const restart = { ...first, snapshotVersion: "00000000000000020000000000000001", updatedAt: "2029-01-01" };
     assert.ok(newerSnapshot(undefined, first));
     assert.ok(newerSnapshot(first, restart));

@@ -470,6 +470,14 @@ export type CloudOperation =
           };
       }
     | {
+          operation: "getAgentWorkspaceForm";
+          params: {
+              workspaceId: string;
+              sessionId: string;
+              turnId: string;
+          };
+      }
+    | {
           operation: "confirmAgentTurn";
           params: {
               workspaceId: string;
@@ -1124,6 +1132,20 @@ export type CloudOperation =
           };
       }
     | {
+          operation: "listResourceVersionOptions";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "getResourceVersionOption";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+      }
+    | {
           operation: "getAgentTurn";
           params: {
               workspaceId: string;
@@ -1207,20 +1229,6 @@ export type LocalOperation =
     | {
           operation: "updateAccountPreferences";
           data: S["PreferencePatch"];
-      }
-    | {
-          operation: "listResourceVersionOptions";
-          params: {
-              workspaceId: string;
-          };
-          query?: Record<string, string | number | boolean>;
-      }
-    | {
-          operation: "getResourceVersionOption";
-          params: {
-              workspaceId: string;
-              versionId: string;
-          };
       };
 
 export type DownloadOperation =

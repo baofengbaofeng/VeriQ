@@ -1,5 +1,5 @@
 import { Concurrency } from "../agent/Concurrency";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
     DesktopSettingsSections,
     DesktopOriginField,
@@ -9,7 +9,7 @@ import {
     tx,
     useAppLocale,
 } from "@veriq/web/desktop";
-import type { DesktopState } from "../../../shared/bridge";
+import type { DesktopState, LocalOperation } from "../../../shared/bridge";
 import { DesktopHelp } from "../help/DesktopHelp";
 import { RetentionPanel } from "./RetentionPanel";
 
@@ -34,6 +34,9 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
     const [proxy, setProxy] = useState(state.proxy ?? "");
     const [issuer, setIssuer] = useState("");
     const [fingerprint, setFingerprint] = useState("");
+    const [invalid, setInvalid] = useState<"issuer" | "fingerprint">();
+    const issuerField = useRef<HTMLTextAreaElement>(null);
+    const fingerprintField = useRef<HTMLInputElement>(null);
     const [diagnostics, setDiagnostics] = useState<unknown>();
     const [section, setSection] = useState("connection");
     const { agent, sourceWorkbench } = state;
@@ -44,6 +47,8 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
     if (!sourceWorkbench) sections.push(["trust", label("签发者信任", "Issuer trust")]);
     if (workspace) sections.push(["workspace", label("工作区", "Workspace")]);
     sections.push(["concurrency", label("并发与资源", "Concurrency & resources")]);
+    // A host refresh can remove the current section while this dialog still owns a connection draft.
+    if (!sections.some(([key]) => key === section)) setSection("connection");
     const scope =
         state.user && state.workspace && agent?.device?.workspaceId === state.workspace.id
             ? { user: state.user.user.id, workspace: state.workspace.id, device: agent.device.id }
@@ -51,7 +56,38 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
     const changed = origin.trim() !== state.origin || proxy.trim() !== (state.proxy ?? "");
     const options = state.sourceOrigins ?? [state.origin];
     const run = (operation: "doctor" | "recover" | "migrateCredentials" | "recoverCredentialInitialization") =>
-        void action(async () => setDiagnostics(await bridge.local({ operation })));
+        void action(async () => {
+            setDiagnostics(undefined);
+            setDiagnostics(await bridge.local({ operation }));
+        });
+
+    // Catch paste mistakes before showing progress. The host verifies the keys, binding and revision.
+    function trustIssuer() {
+        let parsed: Extract<LocalOperation, { operation: "trust" }>["issuer"] | undefined;
+        try {
+            parsed = JSON.parse(issuer);
+        } catch {
+            parsed = undefined;
+        }
+        if (
+            typeof parsed?.issuerId !== "string" ||
+            !parsed.issuerId.trim() ||
+            !Number.isSafeInteger(parsed.revision) ||
+            parsed.revision < 1 ||
+            !Array.isArray(parsed.keys) ||
+            !parsed.keys.length
+        ) {
+            setInvalid("issuer");
+            issuerField.current?.focus();
+            return;
+        }
+        if (!/^[a-f0-9]{64}$/.test(fingerprint)) {
+            setInvalid("fingerprint");
+            fingerprintField.current?.focus();
+            return;
+        }
+        void action(() => bridge.local({ operation: "trust", issuer: parsed, fingerprint }));
+    }
     return (
         <FormDialog
             open
@@ -131,7 +167,11 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                 </div>
             </form>
             {section === "diagnostics" && (
-                <div className="desktop-settings-content">
+                <section
+                    className="desktop-settings-content"
+                    aria-label={label("诊断", "Diagnostics")}
+                    onFocus={(event) => event.target.scrollIntoView({ block: "nearest", inline: "nearest" })}
+                >
                     <div className="desktop-diagnostics-heading">
                         <strong>VeriQ {state.version}</strong>
                         <Button tone="secondary" onClick={() => void action(() => bridge.directory())}>
@@ -179,9 +219,12 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                                 </Button>
                                 <p>
                                     {label(
-                                        "暂停接单并排空任务，处理未知或隔离的进程。选择桌面包（.tar.gz），并将对应的 .sha256 和 .sig 文件放在同一目录。卸载默认保留配置、凭据与历史。",
+                                        "暂停接单并排空任务，处理未知或隔离的进程。" +
+                                            "选择桌面包（.tar.gz），并将对应的 .sha256 和 .sig 文件放在同一目录。" +
+                                            "卸载默认保留配置、凭据与历史。",
                                         "Pause intake, drain tasks and resolve unknown or quarantined processes. " +
-                                            "Select the .tar.gz desktop archive with its .sha256 and .sig files beside it. " +
+                                            "Select the .tar.gz desktop archive with its .sha256 " +
+                                            "and .sig files beside it. " +
                                             "Uninstall keeps settings, credentials and history by default.",
                                     )}
                                 </p>
@@ -196,7 +239,7 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                             />
                         </>
                     )}
-                </div>
+                </section>
             )}
             {!sourceWorkbench && section === "trust" && (
                 <div className="desktop-settings-content">
@@ -213,16 +256,27 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                         </span>
                         {label("公钥 JSON", "Public issuer JSON")}
                         <textarea
+                            ref={issuerField}
                             required
+                            aria-invalid={invalid === "issuer" || undefined}
                             aria-describedby="issuer-help"
                             value={issuer}
-                            onChange={(event) => setIssuer(event.target.value)}
+                            onChange={(event) => {
+                                setIssuer(event.target.value);
+                                if (invalid === "issuer") setInvalid(undefined);
+                            }}
                         />
                     </label>
                     <small id="issuer-help">
+                        {invalid === "issuer" && (
+                            <span role="alert">
+                                {label("请输入有效的公钥 JSON 对象。", "Enter a valid public issuer JSON object. ")}
+                            </span>
+                        )}
                         {label(
                             "粘贴管理员提供的完整公钥 JSON，不要填写私钥。",
-                            "Paste the complete public issuer JSON supplied by your administrator. Never enter a private key.",
+                            "Paste the complete public issuer JSON supplied by your administrator. " +
+                                "Never enter a private key.",
                         )}
                     </small>
                     <label>
@@ -231,27 +285,30 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                         </span>
                         {label("已核对的 SHA256 指纹", "Verified fingerprint")}
                         <input
+                            ref={fingerprintField}
                             required
+                            aria-invalid={invalid === "fingerprint" || undefined}
                             aria-describedby="fingerprint-help"
                             value={fingerprint}
-                            onChange={(event) => setFingerprint(event.target.value)}
+                            onChange={(event) => {
+                                setFingerprint(event.target.value);
+                                if (invalid === "fingerprint") setInvalid(undefined);
+                            }}
                         />
                     </label>
                     <small id="fingerprint-help">
+                        {invalid === "fingerprint" && (
+                            <span role="alert">
+                                {label("指纹需要 64 位小写十六进制字符。", "Use 64 lowercase hexadecimal characters. ")}
+                            </span>
+                        )}
                         {label(
                             "填写通过独立渠道核对过的 SHA256 指纹。",
                             "Enter the SHA256 fingerprint verified through a separate channel.",
                         )}
                     </small>
                     <div className="desktop-settings-actions">
-                        <Button
-                            disabled={busy || !issuer.trim() || !fingerprint.trim()}
-                            onClick={() =>
-                                void action(() =>
-                                    bridge.local({ operation: "trust", issuer: JSON.parse(issuer), fingerprint }),
-                                )
-                            }
-                        >
+                        <Button disabled={busy || !issuer.trim() || !fingerprint.trim()} onClick={trustIssuer}>
                             {label("建立信任", "Trust issuer")}
                         </Button>
                     </div>

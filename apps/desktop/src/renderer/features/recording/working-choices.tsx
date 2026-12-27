@@ -13,7 +13,16 @@ export function useWorkingChoices(items: readonly { id: string; label: string; d
     );
     return useTemporaryTable(rows, { kind: "MESSAGE_TABLE", rowId: itemId, enabled });
 }
+/**
+ * Keeps the filtered page accessible while a temporary table is rebuilt. Retry returns
+ * focus to the current tool tab because the recovery action disappears on success.
+ */
 export function ChoiceControls({ state, label }: { state: ReturnType<typeof useWorkingChoices>; label: string }) {
+    const retry = () => {
+        const panel = document.activeElement?.closest(".recording-toolbox");
+        panel?.querySelector<HTMLButtonElement>('.recording-tabs [aria-current="page"]')?.focus();
+        state.retry();
+    };
     return (
         <>
             {(state.view.pageCount > 1 || state.view.search) && (
@@ -23,9 +32,7 @@ export function ChoiceControls({ state, label }: { state: ReturnType<typeof useW
                     busy={state.busy}
                 />
             )}
-            <TemporaryTableStatus
-                state={{ busy: state.busy, retry: state.retry, ...(state.error ? { error: state.error } : {}) }}
-            />
+            <TemporaryTableStatus state={{ busy: state.busy, retry, ...(state.error ? { error: state.error } : {}) }} />
         </>
     );
 }

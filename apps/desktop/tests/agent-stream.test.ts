@@ -39,6 +39,19 @@ test("closing the conversation while the host opens a stream releases the late h
 import { operation } from "../src/renderer/ipc/operation";
 import catalog from "../src/shared/operations.generated.json" with { type: "json" };
 
+test("the workspace form card can request only a read of its saved turn", () => {
+    const workspaceId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const turnId = crypto.randomUUID();
+    const path = `/workspaces/${workspaceId}/agent/sessions/${sessionId}/turns/${turnId}/workspace-form`;
+    assert.deepEqual(operation(path, "GET"), {
+        operation: "getAgentWorkspaceForm",
+        params: { workspaceId, sessionId, turnId },
+    });
+    assert.throws(() => operation(path, "POST"), /HOST_OPERATION_UNAVAILABLE/);
+    assert.throws(() => operation(path, "GET", undefined, { "X-VeriQ-Agent-Form": turnId }), /HOST_HEADER_DENIED/);
+});
+
 test("only the approved channel can construct each desktop operation", () => {
     assert.ok(!("archiveWorkspace" in catalog));
     assert.ok(!("createRun" in catalog));

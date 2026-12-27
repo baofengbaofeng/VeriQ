@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Checkbox, UuidText } from "@veriq/ui";
+import { Checkbox, DialogActions, UuidText } from "@veriq/ui";
 import { Button, StatusTag, FormDialog, useAppLocale, useTableTimestamp } from "@veriq/web/desktop";
 import type { AgentRequest, Limits, Scope, Slot, Snapshot } from "../../../shared/concurrency";
 import { cancelTarget, exchange, newerSnapshot, visibility } from "../../ipc/concurrency";
@@ -9,6 +9,11 @@ import "./concurrency.css";
 function useLabel() {
     const { language } = useAppLocale();
     return (zh: string, en: string) => (language === "zh" ? zh : en);
+}
+
+function RequestFailure() {
+    const label = useLabel();
+    return <p role="alert">{label("请求未完成，请核对当前状态。", "Request failed. Check the current state.")}</p>;
 }
 
 const reasons: Record<string, [string, string]> = {
@@ -64,8 +69,10 @@ function useAgent({ user, workspace, device }: Scope) {
                 return next;
             } catch (err) {
                 if (ticket !== sequence.current) return;
-                if (write) reject(true);
-                if (!write || String(err).includes("OFFLINE")) {
+                const offline = String(err).includes("OFFLINE");
+                // A live slot keeps its confirmation open. If it disconnects, only the monitor remains.
+                if (write && (command.op !== "cancel" || offline)) reject(true);
+                if (!write || offline) {
                     disconnect(true);
                     update(undefined);
                 }
@@ -103,6 +110,7 @@ function Resources({ initial, agent }: { initial: Limits; agent: Agent }) {
     const label = useLabel();
     const [draft, edit] = useState(initial);
     const [saved, setSaved] = useState(false);
+    const limitInput = useRef<HTMLInputElement>(null);
     const fields = [
         ["limit", label("本机上限", "Local limit"), 1, 8],
         ["memoryMiB", label("预留内存 (MiB)", "Reserved memory (MiB)"), 128, 1048576],
@@ -135,6 +143,7 @@ function Resources({ initial, agent }: { initial: Limits; agent: Agent }) {
                         </span>
                         {name}
                         <input
+                            ref={key === "limit" ? limitInput : undefined}
                             aria-describedby={`limit-${key}`}
                             type="number"
                             min={min}
@@ -166,6 +175,7 @@ function Resources({ initial, agent }: { initial: Limits; agent: Agent }) {
                         onClick={() => {
                             if (agent.data) edit(agent.data.settings);
                             setSaved(false);
+                            limitInput.current?.focus();
                         }}
                     >
                         {label("重新加载", "Reload")}
@@ -196,6 +206,7 @@ function SlotCard({
     const label = useLabel();
     const time = useTableTimestamp();
     const [confirm, setConfirm] = useState<Slot>();
+    const [cancelFailed, setCancelFailed] = useState(false);
     const target = !data.readOnly && confirm && agent.status === "live" && cancelTarget(confirm, slot);
     const elapsed =
         slot.startedAt && Math.max(0, Math.floor((Date.parse(data.updatedAt) - Date.parse(slot.startedAt)) / 1000));
@@ -254,7 +265,14 @@ function SlotCard({
                 </details>
             )}
             {!data.readOnly && cancelTarget(slot, slot) && (
-                <Button tone="danger" disabled={agent.busy} onClick={() => setConfirm(slot)}>
+                <Button
+                    tone="danger"
+                    disabled={agent.busy}
+                    onClick={() => {
+                        setCancelFailed(false);
+                        setConfirm(slot);
+                    }}
+                >
                     {label("取消任务", "Cancel task")}
                 </Button>
             )}
@@ -265,25 +283,40 @@ function SlotCard({
                 }}
                 busy={agent.busy}
                 title={label("确认取消任务", "Confirm task cancellation")}
+                size="large"
+                className="agent-cancel-dialog"
                 confirmation
-                description={label("只取消此任务，其他任务将继续执行。", "Other tasks will continue to run.")}
+                description={
+                    <>
+                        {label("只取消此任务，其他任务将继续执行。", "Other tasks will continue to run.")}
+                        {confirm && (
+                            <div>
+                                {confirm.name} · <code>{confirm.attempt}</code>
+                            </div>
+                        )}
+                        {!target ? (
+                            <p role="alert">{label("槽位已变化", "Slot changed")}</p>
+                        ) : (
+                            cancelFailed && <RequestFailure />
+                        )}
+                    </>
+                }
             >
-                {confirm && (
-                    <p>
-                        {confirm.name} · <code>{confirm.attempt}</code>
-                    </p>
-                )}
-                {!target && <p role="alert">{label("槽位已变化", "Slot changed")}</p>}
-                <Button
-                    tone="danger"
-                    disabled={!target}
-                    pendingLabel={agent.busy ? label("请求中…", "Requesting…") : undefined}
-                    onClick={async () => {
-                        if (target && (await agent.send(target))) setConfirm(undefined);
-                    }}
-                >
-                    {label("确认取消", "Confirm cancellation")}
-                </Button>
+                <DialogActions>
+                    <Button
+                        tone="danger"
+                        disabled={!target}
+                        pendingLabel={agent.busy ? label("请求中…", "Requesting…") : undefined}
+                        onClick={async () => {
+                            if (!target) return;
+                            setCancelFailed(false);
+                            if (await agent.send(target)) setConfirm(undefined);
+                            else setCancelFailed(true);
+                        }}
+                    >
+                        {label("确认取消", "Confirm cancellation")}
+                    </Button>
+                </DialogActions>
             </FormDialog>
         </article>
     );
@@ -345,9 +378,7 @@ function Monitor({
                     </>
                 )}
             </div>
-            {agent.rejected && (
-                <p role="alert">{label("请求未完成，请核对当前状态。", "Request failed. Check the current state.")}</p>
-            )}
+            {agent.rejected && <RequestFailure />}
             {data && (
                 <>
                     <dl className="agent-metrics">

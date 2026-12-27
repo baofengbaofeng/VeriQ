@@ -4,6 +4,17 @@ use tauri::{
     http::{Request, Response},
 };
 
+fn guide_policy(path: &str) -> &'static str {
+    // A sandboxed article has an opaque origin in WKWebView, so 'self' cannot load its two static assets.
+    if path.starts_with("/desktop/") && path.ends_with(".html") && path != "/desktop/index.html" {
+        "default-src 'none'; script-src 'self' veriq://guide/guide.js; style-src 'self' veriq://guide/guide.css; \
+         connect-src 'self'; frame-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'"
+    } else {
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; \
+         img-src 'self'; object-src 'none'; base-uri 'none'"
+    }
+}
+
 pub fn guide(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
     let path = request.uri().path();
     let key = format!("/guides{path}");
@@ -36,13 +47,42 @@ pub fn guide(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>) -> Respo
             }
         }
         return Response::builder()
-            .header("Content-Type",asset.mime_type())
-            .header("X-Content-Type-Options","nosniff")
-            .header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'")
-            .body(asset.bytes().to_vec()).unwrap_or_default();
+            .header("Content-Type", asset.mime_type())
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Content-Security-Policy", guide_policy(path))
+            .body(asset.bytes().to_vec())
+            .unwrap_or_default();
     }
     Response::builder()
         .status(404)
         .body(Vec::new())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guide_policy;
+
+    #[test]
+    fn sandboxed_articles_only_gain_their_script_and_stylesheet() {
+        let index = guide_policy("/desktop/index.html");
+        assert!(!index.contains("veriq:"));
+        for asset in [
+            "/desktop/catalog.json",
+            "/guide.js",
+            "/guide.css",
+            "/index.js",
+        ] {
+            assert_eq!(guide_policy(asset), index);
+        }
+        let article = guide_policy("/desktop/settings-diagnostics.html");
+        assert!(article.contains("script-src 'self' veriq://guide/guide.js;"));
+        assert!(article.contains("style-src 'self' veriq://guide/guide.css;"));
+        assert_eq!(
+            article
+                .replace(" veriq://guide/guide.js", "")
+                .replace(" veriq://guide/guide.css", ""),
+            index
+        );
+    }
 }

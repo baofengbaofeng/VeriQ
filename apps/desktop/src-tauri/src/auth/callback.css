@@ -35,7 +35,8 @@ body {
     color: var(--secondary);
     font: 12px/1.6 "Outfit", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
     background-color: var(--canvas);
-    background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid) 1px, transparent 1px);
     background-size: 48px 48px;
 }
 main {

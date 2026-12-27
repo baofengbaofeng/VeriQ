@@ -112,7 +112,9 @@ export async function isolate(page, origin, observe, publish, record) {
                     else response=event;
                 });
                 (${observe.toString()})( (kind,selector)=>{
-                    if(state?.mode==="record") sendRecording(JSON.stringify({structural:true,kind,selector,generation:state.generation}));
+                    if(state?.mode==="record") sendRecording(JSON.stringify({
+                        structural:true,kind,selector,generation:state.generation
+                    }));
                 });
                 globalThis.veriqObserver={
                     arm(value){state=value;observer.arm(value.mode==="annotate"?value:undefined);},

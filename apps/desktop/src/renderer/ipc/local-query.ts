@@ -16,6 +16,11 @@ export async function readLocal<T>(command: LocalOperation, signal?: AbortSignal
     signal?.throwIfAborted();
     return result as T;
 }
+/**
+ * Create a native temporary-table transport bound to this workspace and optional signed bundle.
+ * Selectors are evaluated against the supplied revision. Expired readers surface to the caller
+ * so it can restore the source before retrying, without repeating an unconfirmed edit.
+ */
 export function localTables(
     workspaceId: string,
     bundleId?: string,
@@ -29,12 +34,13 @@ export function localTables(
     async function call<T>(command: Command, signal?: AbortSignal): Promise<T> {
         return submitLocalTable<T>(send, { ...command, workspaceId, ...(bundleId ? { bundleId } : {}) }, signal);
     }
-    // The shared editor already holds a JSON snapshot, so the local adapter performs byte encoding once, and the host
-    // transfers the buffer directly while the worker validates the payload.
+    // The editor may already hold serialized rows. Quoting that snapshot again would turn the
+    // host's row array into a string when the Tauri bridge decodes the bytes.
     const rowBytes = (rows: Parameters<TemporaryTableTransport["create"]>[1]) =>
         new TextEncoder().encode(typeof rows === "string" ? rows : JSON.stringify(rows));
     return {
         acceptsRowSnapshot: true,
+        // Recording choices have no bundle. Offline message rows keep their original query kind.
         create: (kind, rows, signal) =>
             call(
                 {
@@ -99,6 +105,8 @@ export async function localResources(bundleId: string): Promise<ResourceAdapter>
         source: (resourceId, versionId, file, signal) =>
             readLocal({ operation: "source", workspaceId, resourceId, bundleId, versionId, file }, signal),
     };
+    // A workspace can still exist after the bundle is removed. Confirm the pair before
+    // exposing an adapter, then keep both IDs on each request for host reauthorization.
     await read({ collection: "scope" });
     return Object.assign(
         new LocalResourceAdapter(

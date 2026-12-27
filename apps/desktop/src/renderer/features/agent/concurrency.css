@@ -60,6 +60,12 @@
 .agent-slot summary {
     cursor: pointer;
 }
+/*
+ * Keep the selected task and the reason a cancellation is blocked visible together.
+ */
+.agent-cancel-dialog[data-vq-confirmation][data-vq-dialog-size="large"] {
+    --vq-dialog-height: var(--vq-dialog-large-height);
+}
 .desktop-settings-content .agent-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;

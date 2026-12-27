@@ -33,6 +33,8 @@ import {
     AiWorkspaceView,
     appI18n,
     canExportWorkspaceTable,
+    canReadCloudEvidence,
+    canPreviewStepFiles,
     hasWorkspacePermission,
     setAppLanguage,
     type Workspace,
@@ -88,6 +90,7 @@ const labels = {
         stopWorker: "停止在线领取",
         unbind: "解绑设备",
         platformHint: "登录后可查看和编辑工作区资源。",
+        reportsHint: "登录并选择工作区后可查看云端报告。查看本机报告需安装桌面 Runtime。",
         trayHint: "关闭窗口或退出界面后，后台仍会运行。可从托盘重新打开窗口。",
         noTrayHint: "退出界面后，后台仍会运行。托盘可用性尚未确认，关闭窗口会将其最小化。再次启动可恢复窗口。",
         overview: "工作台",
@@ -131,9 +134,11 @@ const labels = {
         stopWorker: "Stop online worker",
         unbind: "Unbind",
         platformHint: "Sign in to view and edit workspace resources.",
+        reportsHint: "Sign in and choose a workspace for cloud reports. Install the desktop Runtime for local reports.",
         trayHint: "The Agent keeps running when you close or quit the interface. Reopen the window from the tray.",
         noTrayHint:
-            "The Agent keeps running when you quit the interface. Tray support is unconfirmed. Closing minimizes the window. Reopen VeriQ to restore it.",
+            "The Agent keeps running when you quit the interface. " +
+            "Tray support is unconfirmed. Closing minimizes the window. Reopen VeriQ to restore it.",
         overview: "Overview",
         resources: "Cloud resources",
         recording: "Browser test design",
@@ -193,10 +198,14 @@ export function App() {
     const [workspace, setWorkspace] = useState<Workspace>();
     const [localWorkspace, setLocalWorkspace] = useState("");
     const [runId, setRun] = useState(""),
-        [reportLocal, setReportLocal] = useState(false);
+        [preferLocalReports, setReportLocal] = useState(false);
+    const refreshButton = useRef<HTMLButtonElement>(null);
+    const installedRuntimeRequired = state?.sourceWorkbench === true;
+    const reportLocal = !installedRuntimeRequired && (!workspace || preferLocalReports);
     const [cloudRun, setCloudRun] = useState<{ owner: string; id: string }>();
     const deviceManagement = useDeviceManagement();
     const queries = useQueryClient();
+    const workspaceLabel = (row: Workspace) => `${row.name} · ${desktopEnumLabel(row.role, language)}`;
     const workspaceId = workspace?.id;
     // Online conversation and report entries are keyed by the real session identity and platform origin, so the same
     // UUID under another sign-in or origin cannot reuse private query results or run selection.
@@ -214,7 +223,6 @@ export function App() {
     // biome-ignore lint/correctness/useExhaustiveDependencies: dependencies change with the authorized view scope
     const scope = useMemo(() => new AbortController(), [cloudScope, localWorkspace, reportLocal]);
     const agent = state?.agent;
-    const installedRuntimeRequired = state?.sourceWorkbench === true;
 
     const [collapsed, setCollapsed] = useState(false);
     const refresh = useCallback(async () => {
@@ -243,15 +251,26 @@ export function App() {
               })
             : undefined;
         pendingAction.current = pending;
+        let completed = false;
         try {
             await work();
+            completed = true;
             if (!mounted.current) return;
             await refresh();
             if (mounted.current)
                 pending?.complete("success", language === "zh" ? "请求已完成。" : "Request completed.");
         } catch (failure) {
             if (!mounted.current) return;
-            if (pending) pending.complete("failure", desktopErrorMessage(failure, language));
+            // A status read cannot undo a completed native action, such as recovering an interrupted run.
+            if (pending && completed)
+                pending.complete(
+                    "success",
+                    language === "zh"
+                        ? "操作已完成，暂时无法更新本机状态。请刷新确认后再决定是否重复操作"
+                        : "Request completed, but the device status could not be updated. " +
+                              "Refresh before repeating the action",
+                );
+            else if (pending) pending.complete("failure", desktopErrorMessage(failure, language));
             else setError(failure instanceof Error ? failure.message : String(failure));
         } finally {
             actionRunning.current = false;
@@ -612,7 +631,12 @@ export function App() {
                             {state?.user ? t.connected : t.offline}
                         </StatusTag>
                         <LanguageSelect language={language} />
-                        <Button tone="secondary" disabled={busy} onClick={() => void action(refresh, false)}>
+                        <Button
+                            ref={refreshButton}
+                            tone="secondary"
+                            disabled={busy}
+                            onClick={() => void action(refresh, false)}
+                        >
                             {t.refresh}
                         </Button>
                         <ToolsTheme />
@@ -628,7 +652,14 @@ export function App() {
                         <div role="alert" className="error">
                             <strong>{t.error}</strong>
                             <p>{desktopErrorMessage(error, language)}</p>
-                            <Button tone="secondary" type="button" onClick={() => setError("")}>
+                            <Button
+                                tone="secondary"
+                                type="button"
+                                onClick={() => {
+                                    setError("");
+                                    refreshButton.current?.focus();
+                                }}
+                            >
                                 {t.dismiss}
                             </Button>
                         </div>
@@ -669,15 +700,9 @@ export function App() {
                                                 queryKey={["desktop-workspaces", conversationOwner]}
                                                 read={(params) => bridge.workspaces(params)}
                                                 rowId={(row) => row.id}
-                                                rowLabel={(row) =>
-                                                    `${row.name} · ${desktopEnumLabel(row.role, language)}`
-                                                }
+                                                rowLabel={workspaceLabel}
                                                 value={workspace?.id ?? ""}
-                                                fallbackLabel={
-                                                    workspace
-                                                        ? `${workspace.name} · ${desktopEnumLabel(workspace.role, language)}`
-                                                        : ""
-                                                }
+                                                fallbackLabel={workspace ? workspaceLabel(workspace) : ""}
                                                 placeholder={t.chooseWorkspace}
                                                 toggleLabel={t.platformWorkspace}
                                                 loadingLabel={t.loading}
@@ -808,7 +833,7 @@ export function App() {
                         ))}
                     {tab === "reports" && (
                         <>
-                            <section className="panel desktop-task-panel">
+                            <section className="desktop-task-panel desktop-report-source">
                                 <div className="toolbar">
                                     <Tooltip
                                         content={
@@ -830,13 +855,14 @@ export function App() {
                                     <Button
                                         tone="secondary"
                                         type="button"
-                                        aria-pressed={!reportLocal}
+                                        aria-pressed={!reportLocal && !!workspace}
                                         disabled={!workspace}
                                         onClick={() => setReportLocal(false)}
                                     >
                                         {language === "zh" ? "云端报告" : "Cloud reports"}
                                     </Button>
                                 </div>
+                                {!workspace && installedRuntimeRequired && <p role="status">{t.reportsHint}</p>}
                                 {reportLocal && (
                                     <LocalHistory
                                         workspace={localWorkspace}
@@ -873,10 +899,7 @@ export function App() {
                                     initialRunId={initialCloudRun}
                                     adapter={adapters.reports}
                                     signal={scope.signal}
-                                    rawEvidenceAllowed={
-                                        hasWorkspacePermission(workspace, "manage_environment") &&
-                                        hasWorkspacePermission(workspace, "download")
-                                    }
+                                    rawEvidenceAllowed={canReadCloudEvidence(workspace)}
                                     databaseAccess={reportDatabaseAccess(workspace)}
                                     allowTableExport={canExportWorkspaceTable(workspace)}
                                     auditAllowed={hasWorkspacePermission(workspace, "read_audit")}
@@ -888,7 +911,7 @@ export function App() {
                                 />
                             )}
                             {conversationOwner && (
-                                <section className="panel desktop-task-panel">
+                                <section className="desktop-task-panel desktop-report-audit">
                                     <LocalOperationAudit
                                         key={conversationOwner}
                                         identity={conversationOwner}
@@ -901,6 +924,8 @@ export function App() {
                     {tab === "recording" &&
                         (workspace && userId && state?.origin ? (
                             <RecordingWorkspace
+                                access={workspace}
+                                canPreviewFiles={canPreviewStepFiles(workspace)}
                                 exit={recordingExit}
                                 key={cloudScope}
                                 workspaceId={workspace.id}
@@ -931,13 +956,13 @@ export function App() {
                         ))}
                     {tab === "conversation" &&
                         (workspace && userId && conversationOwner && adapters ? (
-                            <section className="panel desktop-task-panel">
-                                <h2>{t.conversation}</h2>
+                            <section className="panel desktop-task-panel" aria-label={t.conversation}>
                                 <DesktopAgentForms
                                     key={cloudScope}
                                     workspace={workspace}
                                     owner={conversationOwner}
                                     employeeId={userId}
+                                    ownerName={state?.user?.user.displayName ?? ""}
                                     adapters={adapters}
                                     parentSignal={scope.signal}
                                     language={language}
@@ -986,8 +1011,10 @@ export function App() {
                                 signal={scope.signal}
                             />
                         ) : (
-                            <p className="panel">
-                                {language === "zh" ? "AI 配置需要平台连接。" : "AI requires a platform connection."}
+                            <p className="panel vq-ai-request-note" role="status">
+                                {language === "zh"
+                                    ? "请连接平台、登录并选择工作区，再使用 AI 辅助。"
+                                    : "Connect to VeriQ, sign in, and select a Workspace to use AI assistance."}
                             </p>
                         ))}
                 </main>

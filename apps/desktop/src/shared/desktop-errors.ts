@@ -46,6 +46,12 @@ const guidance: Record<string, readonly [string, string]> = {
         "员工授权已结束，请使用浏览器重新登录。",
         "Employee authorization has ended. Sign in with your browser.",
     ],
+    LOGIN_BUSY: [
+        "已有登录请求。请在浏览器中完成授权，或先取消当前请求。",
+        "Sign-in is already in progress. Finish authorization in your browser or cancel the current request.",
+    ],
+    LOGIN_TIMEOUT: ["浏览器授权已超时。请重新登录。", "Browser authorization expired. Start sign-in again."],
+    LOGIN_CANCELLED: ["已取消浏览器登录。", "Browser sign-in was cancelled."],
     OAUTH_CANCELLED: ["已取消浏览器登录。", "Browser sign-in was cancelled."],
     OAUTH_AUTHORIZATION_FAILED: [
         "浏览器授权未完成，请重试或联系管理员。",
@@ -58,11 +64,13 @@ const guidance: Record<string, readonly [string, string]> = {
     USER_CANCELLED: ["已取消，尚未发送需要确认的操作。", "Cancelled before the protected request was sent."],
     ENROLLMENT_DENIED: [
         "绑定请求无效或已过期。请核对设备、工作区和管理权限，再申请新代码。",
-        "The enrollment request is invalid or expired. Check the device, workspace and management permissions, then request a new code.",
+        "The enrollment request is invalid or expired. " +
+            "Check the device, workspace and management permissions, then request a new code.",
     ],
     DEVICE_STORAGE_UNAVAILABLE: [
         "无法访问设备的私有存储。请检查系统密钥库或联系管理员核对本机凭据配置。",
-        "Private device storage is unavailable. Check the system key store or ask an administrator to review local credential settings.",
+        "Private device storage is unavailable. " +
+            "Check the system key store or ask an administrator to review local credential settings.",
     ],
     DEVICE_REVOCATION_UNCONFIRMED: [
         "设备撤销尚未确认。请管理员先在工作区核对设备状态。",
@@ -70,7 +78,8 @@ const guidance: Record<string, readonly [string, string]> = {
     ],
     AGENT_SCOPE_DENIED: [
         "请核对登录账号、当前工作区和设备管理权限。再次操作前请先刷新状态。",
-        "Check the signed-in account, current workspace and device management permissions. Refresh status before resubmitting.",
+        "Check the signed-in account, current workspace and device management permissions. " +
+            "Refresh status before resubmitting.",
     ],
     AGENT_START_FAILED: [
         "后台启动未确认。请先刷新设备状态，再检查运行环境和设备凭据。",
@@ -227,7 +236,6 @@ export function desktopErrorMessage(failure: unknown, language: "zh" | "en"): st
     return `${known?.[language === "zh" ? 0 : 1] ?? fallback} (${code})`;
 }
 
-/** Localize known runtime states and preserve any unknown state code verbatim. */
 const stateLabels = new Map<string, readonly [string, string]>([
     ["RUNNING", ["执行中", "Running"]],
     ["PREPARING", ["准备中", "Preparing"]],
@@ -242,6 +250,10 @@ const stateLabels = new Map<string, readonly [string, string]>([
     ["UNSTABLE", ["重试后通过", "Unstable"]],
 ]);
 
+/**
+ * Translates known state codes while preserving new protocol values for diagnostics.
+ * Raw exceptions follow the separate error mapper that strips host details.
+ */
 export function desktopStateLabel(state: string, language: "zh" | "en"): string {
     return stateLabels.get(state)?.[language === "zh" ? 0 : 1] ?? state;
 }

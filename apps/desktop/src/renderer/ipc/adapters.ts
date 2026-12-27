@@ -31,6 +31,9 @@ function downloadCommand(path: string) {
         throw new Error("IPC_OPERATION_DENIED");
     return command;
 }
+/**
+ * Resolve a supported attachment URL to a named save action. The host owns the destination and confirmation.
+ */
 export async function saveOriginal(path: string) {
     await bridge.saveDownload(downloadCommand(path));
 }
@@ -53,6 +56,8 @@ export function installDesktopTransport(): void {
                     throw new ApiError(requirePresent(failure[2]), requirePresent(failure[2]), Number(failure[1]), "");
                 throw error;
             });
+            // A newly allocated query must reach its owner even after cancellation so the
+            // view can release the handle. Existing sample pages allocate no new reader.
             if (
                 command.operation !== "createTableQuery" &&
                 !(
@@ -66,12 +71,11 @@ export function installDesktopTransport(): void {
         },
         binary: async (path, signal) => {
             signal?.throwIfAborted();
-            const value =
-                /^\/workspaces\/[^/]+\/(?:attachment-library|agent\/sessions|test-defects|requirement-documents)\//.test(
-                    path,
-                )
-                    ? await bridge.previewDownload(downloadCommand(path))
-                    : await bridge.cloud(operation(path, "GET"));
+            const attachment =
+                /^\/workspaces\/[^/]+\/(?:attachment-library|agent\/sessions|test-defects|requirement-documents)\//;
+            const value = attachment.test(path)
+                ? await bridge.previewDownload(downloadCommand(path))
+                : await bridge.cloud(operation(path, "GET"));
             signal?.throwIfAborted();
             if (!(value instanceof Uint8Array)) throw new Error("INVALID_SOURCE_BYTES");
             return new Response(new Uint8Array(value));
@@ -112,8 +116,8 @@ export class DesktopLocalReports implements ReportAdapter {
     readonly readOnly = true;
     /**
      * The local report adapter is fixed to an already selected workspace, and every subsequent read still compares the
-     * actual workspace in the Agent snapshot; public read-only properties only control the shared view's interaction
-     * and cannot replace Node's authorization of raw evidence.
+     * actual workspace in the Agent snapshot. The read-only flag controls presentation.
+     * The native host authorizes every evidence action independently.
      */
     constructor(readonly workspaceId: string) {}
     list: ReportAdapter["list"] = (query, signal) =>
@@ -127,6 +131,8 @@ export class DesktopLocalReports implements ReportAdapter {
     };
     header: ReportAdapter["header"] = (runId, signal) =>
         readLocal({ operation: "reportHeader", workspaceId: this.workspaceId, runId }, signal);
+    // The shared report shape expects a cases array. The header has only an aggregate
+    // count, so callers must fetch the requested case page even when that count is known.
     report: ReportAdapter["report"] = async (runId, signal) => {
         const { finishedCaseCount: _, ...header } = await this.header(runId, signal);
         return { ...header, cases: [] };

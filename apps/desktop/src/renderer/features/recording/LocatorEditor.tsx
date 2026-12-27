@@ -52,6 +52,7 @@ export function LocatorEditor({ locator, change }: { locator: LocatorV1; change(
     const id = useId();
     const { language } = useAppLocale();
     const index = language === "zh" ? 0 : 1;
+    const invalid = (locator.by === "role" || locator.value.length > 0) && !validLocator(locator);
     return (
         <>
             <Field label={language === "zh" ? "定位方式" : "Locator type"} htmlFor={`${id}-type`} required>
@@ -77,9 +78,14 @@ export function LocatorEditor({ locator, change }: { locator: LocatorV1; change(
                         value={locator.role}
                         onValueChange={(role) => change({ ...locator, role })}
                     />
-                    <Field label={language === "zh" ? "可访问名称" : "Accessible name"} htmlFor={`${id}-name`}>
+                    <Field
+                        label={language === "zh" ? "可访问名称" : "Accessible name"}
+                        htmlFor={`${id}-name`}
+                        invalid={invalid}
+                    >
                         <input
                             id={`${id}-name`}
+                            aria-describedby={invalid ? `${id}-name-error` : undefined}
                             value={locator.name ?? ""}
                             maxLength={4096}
                             onChange={(event) => {
@@ -94,21 +100,23 @@ export function LocatorEditor({ locator, change }: { locator: LocatorV1; change(
                     label={`${labels[locator.by][index]} · ${language === "zh" ? "值" : "Value"}`}
                     htmlFor={`${id}-value`}
                     required
+                    invalid={invalid}
                     {...(locator.by === "css" || locator.by === "xpath"
                         ? {
                               hint:
                                   language === "zh"
                                       ? "固定选择器，不支持模板绑定或引擎串联。"
-                                      : "Static selector; no bindings or engine chains.",
+                                      : "Use a static selector without bindings or engine chains.",
                           }
-                        : {})}
+                        : invalid
+                          ? { hint: language === "zh" ? "请输入有效的定位值" : "Enter a valid locator value" }
+                          : {})}
                 >
                     <input
                         id={`${id}-value`}
                         required
                         value={locator.value}
                         maxLength={4096}
-                        aria-invalid={!validLocator(locator)}
                         onChange={(event) => change({ ...locator, value: event.target.value })}
                     />
                 </Field>
@@ -117,7 +125,7 @@ export function LocatorEditor({ locator, change }: { locator: LocatorV1; change(
                 locator.by === "text" ||
                 locator.by === "label" ||
                 locator.by === "placeholder") && (
-                <label>
+                <label className="recording-inline">
                     <Checkbox
                         disabled={locator.by === "role" && !locator.name}
                         checked={locator.exact ?? locator.by !== "role"}
@@ -126,9 +134,11 @@ export function LocatorEditor({ locator, change }: { locator: LocatorV1; change(
                     {language === "zh" ? "精确匹配" : "Exact match"}
                 </label>
             )}
-            {!validLocator(locator) && (
-                <p role="alert">
-                    {language === "zh" ? "定位配置无效，请检查类型和值。" : "Invalid locator type or value."}
+            {locator.by === "role" && invalid && (
+                <p id={`${id}-name-error`} role="alert">
+                    {language === "zh"
+                        ? "请检查可访问名称中的数据或变量绑定"
+                        : "Check the data or variable binding in the accessible name"}
                 </p>
             )}
         </>

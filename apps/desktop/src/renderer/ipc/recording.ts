@@ -11,6 +11,10 @@ const observers = new Set<(event: RecordingEvent) => void>();
 function send<T>(request: object) {
     return invoke<T>("recording", { request });
 }
+/**
+ * Bind the recorder window to the session ID granted by the host. Only that session can be
+ * drained or closed by this editor. A late response from an old view must leave it intact.
+ */
 export const recordingBridge: Partial<DesktopBridge> = {
     recordingOpen: async (input) => {
         const result = await send<{ sessionId: string }>({
@@ -44,8 +48,11 @@ export const recordingBridge: Partial<DesktopBridge> = {
     },
     // Chromium owns a separate native window and has no overlapping embedded bounds.
     recordingBounds: async () => undefined,
+    // Draft revisions and temporary table revisions are independent even when both views
+    // refer to one draft. Keep the store selector outside the caller's command.
     recordingDraft: draftTransport((command) => invoke("recording_data", { table: false, command })),
     localTable: (command) => {
+        // Decode only row snapshots. Invalid JSON must fail before allocating a native reader.
         if ("rows" in command && command.rows instanceof Uint8Array) {
             return invoke("recording_data", {
                 table: true,

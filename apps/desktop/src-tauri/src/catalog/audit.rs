@@ -95,7 +95,8 @@ pub(crate) async fn audit(host: &Host, action: &str, outcome: &str) -> Result<()
 
 async fn deliver(host: &Host, db: &mut SqliteConnection, owner: &str) -> Result<()> {
     let rows:Vec<(String,String,String,String)> = sqlx::query_as(
-        "SELECT id,action,outcome,occurred FROM veriq_events WHERE owner=? AND delivered=0 ORDER BY occurred,id LIMIT 50")
+        "SELECT id,action,outcome,occurred FROM veriq_events WHERE owner=? AND delivered=0 ORDER BY occurred,id \
+                LIMIT 50")
         .bind(owner).fetch_all(&mut *db).await.map_err(|_|STORAGE)?;
     let events:Vec<Value> = rows.iter().map(|(id,action,outcome,occurred)|
         json!({"id":id,"action":action,"outcome":outcome,"occurredAt":occurred})).collect();
@@ -159,7 +160,18 @@ pub(super) async fn page(host: &Host, user: &str, q: &Value) -> Result<Value> {
     .await
     .map_err(|_| STORAGE)?;
     tx.commit().await.map_err(|_| STORAGE)?;
-    let items = rows.into_iter().map(|(id,action,outcome,occurred,delivered)|json!({"id":id,"action":action,"outcome":outcome,"occurredAt":occurred,"delivery":if delivered {"delivered"} else {"pending"}})).collect();
+    let items = rows
+        .into_iter()
+        .map(|(id, action, outcome, occurred, delivered)| {
+            json!({
+                "id": id,
+                "action": action,
+                "outcome": outcome,
+                "occurredAt": occurred,
+                "delivery": if delivered {"delivered"} else {"pending"}
+            })
+        })
+        .collect();
     Ok(page.result(items, total as usize))
 }
 

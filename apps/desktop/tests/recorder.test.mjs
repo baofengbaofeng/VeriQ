@@ -12,7 +12,8 @@ test("separate Chromium masks all fills and generates a replayable draft", async
         }
         res.setHeader("Content-Type", "text/html");
         res.end(
-            '<input type="password"><button onclick="this.textContent=document.querySelector(\'input\').value">Set</button>',
+            '<input type="password"><button ' +
+                "onclick=\"this.textContent=document.querySelector('input').value\">Set</button>",
         );
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -27,7 +28,9 @@ test("separate Chromium masks all fills and generates a replayable draft", async
         assert.deepEqual(await recorder.mode("record"), { path: "/" });
         await recorder.page.locator("input").fill("original-private");
         await recorder.page.locator("button").click();
-        await recorder.page.waitForFunction(() => document.querySelector("button").textContent === "original-private");
+        await recorder.page.waitForFunction(
+            () => document.querySelector("button").textContent === "original-private",
+        );
         const events = recorder.poll();
         const source = recorder.source();
         assert.doesNotMatch(JSON.stringify(events) + source, /original-private/);
@@ -57,7 +60,8 @@ test("annotations retain one explicit, scoped capture without granting the page 
         res.end(`<button onclick="window.pressed=true">Save</button>
           <input type="text" id="title">
           <select id="city"><option value="c1">上海</option><option value="c2">北京</option></select>
-          <form id="login"><select id="private"><option value="hidden-credential">Name</option></select><input type="password"></form>
+          <form id="login"><select id="private"><option value="hidden-credential">Name</option></select>
+          <input type="password"></form>
           <table><thead><tr><th>Name</th><th>Count</th></tr></thead>
           <tbody><tr><td>Oak<span hidden>secret</span></td><td>7</td></tr>
           <tr><td>Pine<input value="secret"></td><td>8</td></tr></tbody></table>

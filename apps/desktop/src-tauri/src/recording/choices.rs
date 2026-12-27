@@ -7,6 +7,8 @@ use std::{
 
 const TTL: Duration = Duration::from_secs(30 * 60);
 
+/// Keeps temporary readers within one authorized editing session. Handles are opaque,
+/// expire after inactivity and become unusable when the host discards the session.
 #[derive(Default)]
 pub(super) struct Tables(HashMap<String, Table>);
 struct Table {
@@ -70,6 +72,8 @@ struct Selector {
 }
 
 impl Tables {
+    /// Creates a reader or addresses an existing revision. Reads return only the requested
+    /// page or an exact membership confirmation. Closing an expired reader is harmless.
     pub(super) fn run(&mut self, command: Value) -> Result<Value> {
         let action: Action = serde_json::from_value(command).map_err(|_| DENIED)?;
         let now = Instant::now();
@@ -82,6 +86,8 @@ impl Tables {
                 return Ok(Value::Null);
             }
             Action::Replace { id, revision, rows } => {
+                // Only manually supplied rows can be replaced. Dataset columns and step
+                // choices must be derived again from a fresh snapshot when their source changes.
                 let entry = self.entry(&id, revision, "STALE_TABLE_QUERY")?;
                 if !matches!(entry.data, Data::Rows(_)) {
                     return Err(DENIED);
@@ -111,6 +117,8 @@ impl Tables {
                 else {
                     return Err(DENIED);
                 };
+                // Column names can recur in unrelated versions. A match is useful only
+                // within the version that supplied the reviewed choices.
                 if *version != version_id || !rows.iter().any(|row| row["id"] == row_id) {
                     return Err(DENIED);
                 }
@@ -119,13 +127,31 @@ impl Tables {
             Action::Choices {
                 id,
                 revision,
-                query,
+                mut query,
                 selector,
             } => {
-                return match &self.entry(&id, revision, "TABLE_QUERY_NOT_FOUND")?.data {
-                    Data::Columns(_, rows) => page(rows.iter().cloned(), &query, revision),
+                let data = &self.entry(&id, revision, "TABLE_QUERY_NOT_FOUND")?.data;
+                let params = query.as_object_mut().ok_or(DENIED)?;
+                let exact = params.remove("exactChoice");
+                if let Some(value) = &exact {
+                    let id = value.as_str().ok_or(DENIED)?;
+                    if id.trim().is_empty() || id.len() > 512 || params.contains_key("q") {
+                        return Err(DENIED);
+                    }
+                }
+                // Resolve the current step's scope first. A saved choice can follow hundreds of
+                // similarly named options and must never be validated by a partial search result.
+                let matches = |row: &Value| exact.as_ref().is_none_or(|id| row["id"] == *id);
+                return match data {
+                    Data::Columns(_, rows) => page(
+                        rows.iter().filter(|row| matches(row)).cloned(),
+                        &query,
+                        revision,
+                    ),
                     Data::Workspace(source) => page(
-                        select(source, selector.ok_or(DENIED)?)?.into_iter(),
+                        select(source, selector.ok_or(DENIED)?)?
+                            .into_iter()
+                            .filter(matches),
                         &query,
                         revision,
                     ),
@@ -149,6 +175,8 @@ impl Tables {
         Ok(json!({"id":id,"revision":1}))
     }
     fn entry(&mut self, id: &str, revision: u64, missing: &'static str) -> Result<&mut Table> {
+        // A caller holding an old revision must not extend the newer reader's lifetime.
+        // Distinguish a changed reader from an expired source that needs to be rebuilt.
         let t = self.0.get_mut(id).ok_or(missing)?;
         if t.revision != revision {
             return Err("STALE_TABLE_QUERY");
@@ -171,6 +199,8 @@ fn fields(doc: &Value) -> Result<&serde_json::Map<String, Value>> {
 
 impl Data {
     fn rows(mut rows: Vec<Value>) -> Result<Self> {
+        // Validate the entire sequence before discarding disabled options. Duplicate
+        // identifiers would otherwise become ambiguous when the editor re-enables a row.
         let mut ids = HashSet::new();
         if rows.len() > 1000 {
             return Err(DENIED);
@@ -207,6 +237,8 @@ impl Data {
                     .filter(|id| Uuid::parse_str(id).is_ok())
                     .ok_or(DENIED)?;
                 let cols = fields(doc)?;
+                // Binding a recorded input needs a string value on every static row.
+                // Dynamic sources cannot provide that evidence from the local document.
                 let values = if doc["schemaVersion"] == "1.0" {
                     &doc["rows"]
                 } else if doc["source"]["kind"] == "STATIC" {
@@ -259,6 +291,8 @@ impl Data {
 }
 
 fn locators(list: &Value) -> Result<Vec<Value>> {
+    // A locator keeps its original candidate index even when search hides earlier entries.
+    // Show ambiguous candidates with the observed count so the editor can explain the refusal.
     let mut rows = Vec::new();
     for (index, c) in list.as_array().ok_or(DENIED)?.iter().enumerate() {
         let locator = &c["locator"];
@@ -317,6 +351,8 @@ fn select(source: &Value, selector: Selector) -> Result<Vec<Value>> {
         let id = selector.step_id.ok_or(DENIED)?;
         let phases = &source["phases"];
         let mut steps = Vec::new();
+        // Main steps can use pages created during preparation. Outcome branches resolve
+        // within their own sequence so candidates from a different outcome stay hidden.
         if phase == "steps" {
             steps.extend(phases["prepare"].as_array().ok_or(DENIED)?);
         }
@@ -334,6 +370,8 @@ fn select(source: &Value, selector: Selector) -> Result<Vec<Value>> {
                 };
             }
             "pages" | "afterPages" => {
+                // An action cannot target a page it has yet to open. Its postconditions
+                // can refer to that new page, so only the latter include the current step.
                 for (i, row) in steps
                     .iter()
                     .take(index + usize::from(field == "afterPages"))
@@ -400,7 +438,14 @@ mod tests {
             "fields":fields,"source":{"kind":"STATIC","rows":[{"values":values},{"values":other}]}}});
         let mut t = Tables::default();
         let id = t.run(json!({"action":"source","source":source})).unwrap()["id"].clone();
-        let rows=t.run(json!({"action":"choices","id":id,"revision":1,"query":{"q":"col","page":3,"size":10}})).unwrap();
+        let rows = t
+            .run(json!({
+                "action": "choices",
+                "id": id,
+                "revision": 1,
+                "query": {"q":"col","page":3,"size":10}
+            }))
+            .unwrap();
         assert_eq!(rows["total"], 29);
         assert_eq!(rows["items"][0]["id"], "col21");
         let choose = |v: &str, row: &str| json!({"action":"choice","id":id,"revision":1,"versionId":v,"rowId":row});
@@ -451,9 +496,66 @@ mod tests {
         assert_eq!(rows("bindings")[0]["id"], "{{vars.test}}");
     }
     #[test]
+    fn exact_choices_respect_scope_revision_and_paging_before_returning_a_selected_id() {
+        let mut observers: Vec<_> = (0..110)
+            .map(|i| json!({"id":format!("obs1{i:03}")}))
+            .collect();
+        observers.push(json!({"id":"obs1"}));
+        let mut tables = Tables::default();
+        let source = json!({"type":"workspace","candidates":[],"phases":{
+            "prepare":[],"steps":[{"step":{"id":"first","observers":observers}},
+            {"step":{"id":"other","observers":[{"id":"next"}]}}],
+            "SUCCESS":[],"FAILURE":[],"CANCELLED":[]}});
+        let id = tables
+            .run(json!({"action":"source","source":source}))
+            .unwrap()["id"]
+            .clone();
+        let mut lookup = |revision: u64, query: Value| {
+            tables.run(json!({
+                "action":"choices","id":id,"revision":revision,
+                "selector":{"field":"sources","phase":"steps","stepId":"first"},"query":query
+            }))
+        };
+        let q = json!({"exactChoice":"response:obs1","page":1,"size":1});
+        assert_eq!(lookup(2, q.clone()), Err("STALE_TABLE_QUERY"));
+        for invalid in [
+            json!({"exactChoice":null}),
+            json!({"exactChoice":false}),
+            json!({"exactChoice":"  "}),
+            json!({"exactChoice":"x".repeat(513)}),
+            json!({"exactChoice":"response:obs1","q":"obs1"}),
+            json!({"exactChoice":"response:obs1","page":0}),
+            json!({"exactChoice":"obs1","unknown":true}),
+        ] {
+            assert_eq!(lookup(1, invalid), Err(DENIED));
+        }
+        for missing in ["response:obs", "Response:obs1", "response:next"] {
+            assert_eq!(
+                lookup(1, json!({"exactChoice":missing})).unwrap()["total"],
+                0
+            );
+        }
+        let exact = lookup(1, q).unwrap();
+        assert_eq!(exact["total"], 1);
+        assert_eq!(exact["items"][0]["id"], "response:obs1");
+        assert_eq!(
+            lookup(1, json!({"exactChoice":"response:obs1","page":2})).unwrap()["items"],
+            json!([])
+        );
+        let partial = lookup(1, json!({"q":"response:obs1","size":100})).unwrap();
+        assert_eq!(partial["total"], 111);
+        assert_eq!(partial["items"][0]["id"], "response:obs1000");
+    }
+    #[test]
     fn replacement_is_atomic_and_expiration_invalidates_rows() {
         let mut t = Tables::default();
-        let snapshot=t.run(json!({"action":"create","kind":"RECORDING_CHOICES","rows":[{"id":"first","value":{}}]})).unwrap();
+        let snapshot = t
+            .run(json!({
+                "action": "create",
+                "kind": "RECORDING_CHOICES",
+                "rows": [{"id":"first","value":{}}]
+            }))
+            .unwrap();
         let id = &snapshot["id"];
         let query = |r| json!({"action":"query","id":id,"revision":r,"query":{}});
         let replace = |rows: Value| json!({"action":"replace","id":id,"revision":1,"rows":rows});

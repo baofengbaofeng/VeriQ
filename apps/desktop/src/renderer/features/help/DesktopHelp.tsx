@@ -66,21 +66,9 @@ export function DesktopHelp({ article, iconOnly = false }: { article: string; ic
                 fallbackFocus={trigger}
                 resizable
                 headerAction={
-                    view === "article" ? (
-                        <a
-                            href={localIndex}
-                            onClick={(event) => {
-                                event.preventDefault();
-                                setView("index");
-                            }}
-                        >
-                            {tx("View all guides")}
-                        </a>
-                    ) : (
-                        <Button tone="ghost" onClick={() => setView("article")}>
-                            {page.title[language]}
-                        </Button>
-                    )
+                    <Button tone="ghost" onClick={() => setView(view === "article" ? "index" : "article")}>
+                        {view === "article" ? tx("View all guides") : page.title[language]}
+                    </Button>
                 }
             >
                 <iframe

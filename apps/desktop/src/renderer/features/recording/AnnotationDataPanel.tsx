@@ -13,6 +13,7 @@ import {
 } from "@veriq/web/desktop";
 import { Button } from "@veriq/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { desktopErrorCode } from "../../../shared/desktop-errors";
 import type { RecordingEvent } from "../../../shared/recording";
 import { tableColumnKeys } from "./annotation-data";
 import type { PublishedVersion } from "./workspace-data";
@@ -59,7 +60,28 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
             <summary>
                 {language === "zh" ? "数据预览" : "Preview"} · {event.preview?.count ?? 0}
             </summary>
-            {page.error && <p role="alert">{page.error.message}</p>}
+            {page.error && (
+                <div className="header-actions">
+                    <p role="alert">
+                        {language === "zh" ? "无法加载采集预览" : "Could not load the capture preview"} (
+                        {desktopErrorCode(page.error)})
+                    </p>
+                    <Button
+                        tone="secondary"
+                        type="button"
+                        disabled={page.isFetching}
+                        onClick={(event) => {
+                            event.currentTarget
+                                .closest("details")
+                                ?.querySelector<HTMLInputElement>('input[type="search"]')
+                                ?.focus();
+                            void page.refetch();
+                        }}
+                    >
+                        {language === "zh" ? "重试预览" : "Retry preview"}
+                    </Button>
+                </div>
+            )}
             <DataTable
                 label={language === "zh" ? "采集预览" : "Capture preview"}
                 searchLabel={language === "zh" ? "搜索数据" : "Search rows"}
@@ -72,7 +94,7 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
                                 {headers.map(({ key, name }) => (
                                     <th key={key} scope="col">
                                         {name}
-                                        {event.preview?.columns && ` · ${key}`}
+                                        {event.preview?.columns && key !== name && ` · ${key}`}
                                     </th>
                                 ))}
                             </tr>
@@ -131,10 +153,24 @@ export function AnnotationDataPanel({
     const [createId] = useState(() => crypto.randomUUID());
     const [submitted, setSubmitted] = useState(false);
     const nameInput = useRef<HTMLInputElement>(null);
+    const entered = useRef(false);
+    const columnInput = useRef<HTMLSelectElement>(null);
+    const retryColumns = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
+        if (entered.current || busy) return;
+        entered.current = true;
         nameInput.current?.focus();
-    }, []);
+    }, [busy]);
+    useEffect(() => {
+        if (selectionError && !checkingColumn && !busy && document.activeElement === document.body)
+            columnInput.current?.focus();
+    }, [selectionError, checkingColumn, busy]);
+    useEffect(() => {
+        if (!expiredReader || checkingColumn || busy || document.activeElement !== document.body) return;
+        if (context.error) retryColumns.current?.focus();
+        else if (context.reader?.key && context.reader.key !== expiredReader) columnInput.current?.focus();
+    }, [expiredReader, checkingColumn, busy, context.error, context.reader?.key]);
     const count = event.preview?.count ?? 0;
     async function applyColumn() {
         const reader = context.reader;
@@ -149,7 +185,7 @@ export function AnnotationDataPanel({
             if (expiredChoiceSource(error) && reader.renew) {
                 setExpiredReader(reader.key);
                 reader.renew();
-            } else setSelectionError(String(error));
+            } else setSelectionError(desktopErrorCode(error));
         } finally {
             setCheckingColumn(false);
         }
@@ -221,6 +257,7 @@ export function AnnotationDataPanel({
                             {required}
                             {language === "zh" ? "选项值列" : "Option value column"}
                             <select
+                                ref={columnInput}
                                 data-testid="recording-bind-column"
                                 required
                                 disabled={!context.reader?.key}
@@ -248,7 +285,7 @@ export function AnnotationDataPanel({
                             />
                         )}
                         {context.error && (
-                            <Button tone="secondary" type="button" onClick={context.retry}>
+                            <Button ref={retryColumns} tone="secondary" type="button" onClick={context.retry}>
                                 {language === "zh" ? "重试列查询" : "Retry columns"}
                             </Button>
                         )}
@@ -269,7 +306,12 @@ export function AnnotationDataPanel({
                                 }
                             />
                         )}
-                        {selectionError && <p role="alert">{selectionError}</p>}
+                        {selectionError && (
+                            <p role="alert">
+                                {language === "zh" ? "请核对所选列后重试" : "Check the column and try again"} (
+                                {selectionError})
+                            </p>
+                        )}
                         <div className="header-actions">
                             <Button
                                 data-testid="recording-bind-apply"

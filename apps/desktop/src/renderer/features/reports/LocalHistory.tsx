@@ -1,4 +1,4 @@
-import { UuidText } from "@veriq/ui";
+import { ConfirmDialog, Tooltip, UuidText } from "@veriq/ui";
 import { useState } from "react";
 import {
     tx,
@@ -13,13 +13,13 @@ import {
     TableStateCell,
     TableViewport,
     useCollectionPage,
+    useTableTimestamp,
     type Page,
 } from "@veriq/web/desktop";
 import type { HistoryRow } from "../../../shared/bridge";
 import { desktopErrorMessage, desktopStateLabel } from "../../../shared/desktop-errors";
 import type { HistoryQuery } from "../../../shared/local-query";
-
-const bridge = window.veriq;
+import { readLocal } from "../../ipc/local-query";
 
 /**
  * Pagination and filtering are delegated to the backend. Query conditions follow the window, polling happens only while
@@ -40,16 +40,19 @@ function useLocalHistory(localWorkspace: string, active: boolean, language: "zh"
         queryKey: ["desktop-history", localWorkspace, historyState, uploadState],
         enabled: !!localWorkspace && active,
         refetchInterval: 2000,
-        queryFn: ({ pageParam }) =>
-            bridge.local({
-                operation: "historyPage",
-                workspaceId: localWorkspace,
-                query: {
-                    ...pageParam,
-                    ...(historyState ? { state: historyState } : {}),
-                    ...(uploadState ? { uploadState } : {}),
+        queryFn: ({ pageParam, signal }) =>
+            readLocal<Page<HistoryRow>>(
+                {
+                    operation: "historyPage",
+                    workspaceId: localWorkspace,
+                    query: {
+                        ...pageParam,
+                        ...(historyState ? { state: historyState } : {}),
+                        ...(uploadState ? { uploadState } : {}),
+                    },
                 },
-            }) as Promise<Page<HistoryRow>>,
+                signal,
+            ),
     });
     return { historyPage, historyState, setHistoryState, uploadState, setUploadState };
 }
@@ -84,17 +87,34 @@ export function LocalHistory({
         active,
         language,
     );
+    const formatDate = useTableTimestamp();
+    const zh = language === "zh";
+    const connected = active && !!workspace;
+    const data = connected && !historyPage.isError && historyPage.isFetchedAfterMount ? historyPage.data : undefined;
+    const rows = data?.items ?? [];
+    const showUploadError = rows.some((item) => item.uploadError);
+    const columns = showUploadError ? 6 : 5;
+    const filtered = historyState || uploadState || historyPage.params.q;
+    const message = !connected
+        ? zh
+            ? "尚未连接本机工作区"
+            : "No local workspace connected"
+        : filtered
+          ? zh
+              ? "未找到匹配的执行记录"
+              : "No matching runs"
+          : emptyLabel;
     const choices = (states: string[]): [string, string][] => [
         ["", language === "zh" ? "全部" : "All"],
         ...states.map((state): [string, string] => [state, desktopStateLabel(state, language)]),
     ];
     return (
         <>
-            <h2>{language === "zh" ? "历史记录" : "Historical runs"}</h2>
+            <h2>{zh ? "本机执行与回传" : "Local runs and uploads"}</h2>
             <DataTable
                 label={label}
                 searchLabel={language === "zh" ? "搜索历史记录" : "Search history"}
-                view={{ ...historyPage.view, rows: historyPage.data?.items ?? [] }}
+                view={{ ...historyPage.view, rows, filteredCount: data?.total ?? 0 }}
                 busy={historyPage.isFetching}
                 beforeDownload={
                     <TableFilters
@@ -122,22 +142,35 @@ export function LocalHistory({
                 }
             >
                 <TableViewport>
-                    <Table>
+                    <Table aria-label={label}>
                         <thead>
                             <tr>
-                                <th>{language === "zh" ? "执行" : "Run"}</th>
-                                <th>{language === "zh" ? "运行状态" : "Run state"}</th>
-                                <th>{language === "zh" ? "回传状态" : "Upload state"}</th>
+                                <th scope="col">{zh ? "执行" : "Run"}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Created")}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {zh ? "运行状态" : "Run state"}
+                                </th>
+                                <th scope="col" className="vq-table-compact">
+                                    {zh ? "回传状态" : "Upload state"}
+                                </th>
+                                {showUploadError && <th scope="col">{zh ? "回传错误" : "Upload error"}</th>}
                                 <TableActionHeader />
                             </tr>
                         </thead>
-                        <TableBody columns={4} loading={historyPage.isFetching && !historyPage.data?.items.length}>
-                            {historyPage.data?.items.map((item) => (
+                        <TableBody columns={columns} loading={historyPage.isFetching && !rows.length}>
+                            {rows.map((item) => (
                                 <tr key={item.id}>
                                     <td>
-                                        <button type="button" data-vq-identifier onClick={() => selectRun(item.id)}>
-                                            <UuidText>{item.id}</UuidText>
-                                        </button>
+                                        <Tooltip content={item.id} disableHoverableContent>
+                                            <Button tone="ghost" onClick={() => selectRun(item.id)}>
+                                                <UuidText withTooltip={false}>{item.id}</UuidText>
+                                            </Button>
+                                        </Tooltip>
+                                    </td>
+                                    <td>
+                                        <time dateTime={item.createdAt}>{formatDate(item.createdAt)}</time>
                                     </td>
                                     <td>
                                         <StatusTag
@@ -164,31 +197,45 @@ export function LocalHistory({
                                         >
                                             {desktopStateLabel(item.uploadState, language)}
                                         </StatusTag>
-                                        {item.uploadError && (
-                                            <strong>{desktopErrorMessage(item.uploadError, language)}</strong>
-                                        )}
                                     </td>
+                                    {showUploadError && (
+                                        <td className="desktop-history-error">
+                                            {item.uploadError && desktopErrorMessage(item.uploadError, language)}
+                                        </td>
+                                    )}
                                     <TableActionCell>
                                         {item.state === "RUNNING" && item.phaseAllowsCancel !== false && (
-                                            <Button tone="danger" onClick={() => cancelRun(item.id)}>
-                                                {cancelLabel}
-                                            </Button>
+                                            <ConfirmDialog
+                                                title={cancelLabel}
+                                                trigger={<Button tone="danger">{cancelLabel}</Button>}
+                                                cancelLabel={zh ? "继续执行" : "Keep running"}
+                                                confirmLabel={zh ? "确认取消" : "Confirm cancellation"}
+                                                confirmAfterClose
+                                                onConfirm={() => cancelRun(item.id)}
+                                            >
+                                                {zh ? "确认请求取消本机执行 " : "Request cancellation of local run "}
+                                                <span data-vq-identifier>{item.id}</span>
+                                                {zh ? "？" : "?"}
+                                            </ConfirmDialog>
                                         )}
                                     </TableActionCell>
                                 </tr>
                             ))}
-                            {!historyPage.isFetching && !historyPage.data?.items.length && (
+                            {!historyPage.isFetching && !rows.length && (
                                 <tr>
-                                    <TableStateCell colSpan={4}>
-                                        <span>
-                                            {!workspace
-                                                ? language === "zh"
-                                                    ? "尚未连接本机工作区"
-                                                    : "No local workspace connected"
-                                                : historyPage.error
-                                                  ? desktopErrorMessage(historyPage.error, language)
-                                                  : emptyLabel}
-                                        </span>
+                                    <TableStateCell colSpan={columns}>
+                                        {connected && historyPage.error ? (
+                                            <span className="desktop-history-retry">
+                                                <span role="alert">
+                                                    {desktopErrorMessage(historyPage.error, language)}
+                                                </span>
+                                                <Button tone="secondary" onClick={() => void historyPage.refetch()}>
+                                                    {tx("Retry")}
+                                                </Button>
+                                            </span>
+                                        ) : (
+                                            <span>{message}</span>
+                                        )}
                                     </TableStateCell>
                                 </tr>
                             )}
@@ -196,9 +243,6 @@ export function LocalHistory({
                     </Table>
                 </TableViewport>
             </DataTable>
-            {historyPage.error && !!historyPage.data?.items.length && (
-                <p role="alert">{desktopErrorMessage(historyPage.error, language)}</p>
-            )}
         </>
     );
 }

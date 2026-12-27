@@ -12,6 +12,8 @@ const IO: &str = "DRAFT_STORAGE_UNAVAILABLE";
 const INVALID: &str = "INVALID_RECORDING_DRAFT";
 
 fn check_file(path: &Path) -> Result<()> {
+    // Inspect the directory entry itself. Following a symbolic link would validate the
+    // target while leaving an attacker-controlled redirection in the database directory.
     let meta = path.symlink_metadata().map_err(|_| DENIED)?;
     if !meta.is_file() {
         return Err(DENIED);
@@ -31,15 +33,19 @@ fn check_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prepare(root: &Path) -> Result<PathBuf> {
+fn prepare(root: &Path, writable: bool) -> Result<PathBuf> {
     let dir = drafts(root)?;
     let path = dir.join("editor.sqlite");
-    match private_file(&path) {
-        Ok(file) => file.sync_all().map_err(|_| IO)?,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(_) => return Err(IO),
+    if writable {
+        match private_file(&path) {
+            Ok(file) => file.sync_all().map_err(|_| IO)?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err(IO),
+        }
     }
     check_file(&path)?;
+    // SQLite can consult sidecars left by a previous process before the first query.
+    // Only an absent file is safe to ignore here, including during read-only recovery.
     for name in [
         "editor.sqlite-journal",
         "editor.sqlite-wal",
@@ -54,10 +60,11 @@ fn prepare(root: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-// Each owner session is serialized by the host. A larger SQLite pool
-// would only add contention to BEGIN IMMEDIATE and retain extra file handles.
+/// The host serializes one owner's requests. A single connection avoids extra file
+/// handles and contention on BEGIN IMMEDIATE. The access mode is fixed for its lifetime.
 #[derive(Default)]
 pub(super) struct Store {
+    writable: bool,
     db: tokio::sync::OnceCell<(FileIdentity, SqlitePool)>,
 }
 
@@ -80,10 +87,25 @@ fn identity(path: PathBuf) -> Result<FileIdentity> {
 }
 
 impl Store {
+    /// Defers file access until a permitted command needs storage. A temporary selector
+    /// may be the only operation in a recording session and needs no database.
+    pub(super) fn new(writable: bool) -> Self {
+        Self {
+            writable,
+            db: Default::default(),
+        }
+    }
+
+    /// Returns the mode bound to this store so a changed grant can retire the entire pool.
+    pub(super) fn writable(&self) -> bool {
+        self.writable
+    }
+
     async fn open(&self, root: &Path) -> Result<PoolConnection<Sqlite>> {
         let root = root.to_owned();
+        let writable = self.writable;
         // Repeat directory, file, sidecar and ownership checks even on pool hits.
-        let id = tokio::task::spawn_blocking(move || identity(prepare(&root)?))
+        let id = tokio::task::spawn_blocking(move || identity(prepare(&root, writable)?))
             .await
             .map_err(|_| IO)??;
         let (original, db) = self
@@ -92,6 +114,7 @@ impl Store {
                 let path = id.0.clone();
                 let opts = SqliteConnectOptions::new()
                     .filename(path)
+                    .read_only(!writable)
                     .journal_mode(SqliteJournalMode::Delete)
                     .synchronous(SqliteSynchronous::Full)
                     .pragma("trusted_schema", "OFF")
@@ -108,6 +131,8 @@ impl Store {
                 )
             })
             .await;
+        // A path may now refer to a replacement file while a pooled connection still
+        // points to the original database. Fail before choosing either copy as current.
         if *original != id {
             return Err(DENIED);
         }
@@ -154,6 +179,14 @@ struct Query {
     #[serde(default)]
     q: String,
 }
+
+impl Query {
+    fn valid(&self) -> bool {
+        (1..=1_000_000).contains(&self.page)
+            && (1..=100).contains(&self.size)
+            && self.q.len() <= 512
+    }
+}
 fn first() -> u32 {
     1
 }
@@ -166,6 +199,9 @@ fn id_valid(id: &str) -> bool {
 }
 
 fn validate(draft: &Value) -> Result<(&str, &str)> {
+    // Incomplete editor state must round-trip, including unresolved resource selections.
+    // Check the storage shape and return the fields used by the directory index. Publishing
+    // still requires the server's separate domain and compilation checks.
     let obj = draft.as_object().ok_or(INVALID)?;
     let id = draft["id"]
         .as_str()
@@ -252,20 +288,26 @@ async fn save(
     .fetch_optional(&mut *db)
     .await
     .map_err(|_| IO)?;
+    // Legacy import has no revision and may be retried after an interrupted migration.
+    // An existing draft wins, even when the legacy copy has a different title or body.
     if current.is_some() && expected.is_none() {
         return Ok(Value::Null);
     }
+    // Revision zero means create. A stale editor must resolve the conflict explicitly
+    // instead of turning a failed update into an insert under the same business ID.
     if expected.is_some_and(|n| n != current.unwrap_or(0)) {
         return Err("DRAFT_CONFLICT");
     }
     let revision = current.unwrap_or(0) + 1;
     let result=if let Some(old)=current {
-        sqlx::query("UPDATE veriq_recording_drafts SET title=?,title_search=?,body=?,revision=?,updated_by=?,updated_at=CURRENT_TIMESTAMP
+        sqlx::query("UPDATE veriq_recording_drafts SET title=?,title_search=?,body=?,revision=?,updated_by=?,\
+                updated_at=CURRENT_TIMESTAMP
             WHERE owner_key=? AND business_id=? AND deleted=0 AND revision=?")
             .bind(title).bind(title.to_lowercase()).bind(draft.to_string()).bind(revision).bind(actor)
             .bind(owner).bind(id).bind(old).execute(db).await
     }else{
-        sqlx::query("INSERT INTO veriq_recording_drafts(owner_key,business_id,title,title_search,body,revision,created_by,updated_by)
+        sqlx::query("INSERT INTO veriq_recording_drafts(owner_key,business_id,title,title_search,body,revision,\
+                created_by,updated_by)
             VALUES(?,?,?,?,?,?,?,?)")
             .bind(owner).bind(id).bind(title).bind(title.to_lowercase()).bind(draft.to_string()).bind(revision)
             .bind(actor).bind(actor).execute(db).await
@@ -277,12 +319,15 @@ async fn save(
 }
 
 async fn directory(db: &mut SqliteConnection, owner: &str, query: Query) -> Result<Value> {
-    let Query { page, size, q } = query;
-    if !(1..=1_000_000).contains(&page) || !(1..=100).contains(&size) || q.len() > 512 {
+    if !query.valid() {
         return Err(DENIED);
     }
+    let Query { page, size, q } = query;
     let q = q.trim().to_lowercase();
-    let filter = " FROM veriq_recording_drafts WHERE owner_key=? AND deleted=0 AND (instr(title_search,?)>0 OR instr(business_id,?)>0)";
+    // Reuse the owner and search predicate for count and page in one transaction. Equal
+    // titles sort by the full ID, keeping page boundaries stable across repeated reads.
+    let filter = " FROM veriq_recording_drafts WHERE owner_key=? AND deleted=0 AND (instr(title_search,?)>0 OR \
+            instr(business_id,?)>0)";
     let total: i64 = sqlx::query_scalar(&format!("SELECT count(*){filter}"))
         .bind(owner)
         .bind(&q)
@@ -310,6 +355,9 @@ async fn directory(db: &mut SqliteConnection, owner: &str, query: Query) -> Resu
     )
 }
 
+/// Executes one host-authorized draft command and returns its result after commit. The
+/// owner partitions local data by origin, employee and workspace. The actor records who
+/// made a change. Neither value is taken from the serialized command.
 pub(super) async fn execute(
     store: &Store,
     root: &Path,
@@ -318,15 +366,46 @@ pub(super) async fn execute(
     request: Value,
 ) -> Result<Value> {
     let action: Action = serde_json::from_value(request).map_err(|_| DENIED)?;
+    // Recovery must not create a profile database, advance a migration, or use a writable
+    // connection left behind by the previous grant. New commands default to denied.
+    if !store.writable {
+        if !matches!(action, Action::Page { .. } | Action::Get { .. }) {
+            return Err(DENIED);
+        }
+        let file = root.join("recordings/editor.sqlite");
+        // First-time users can lose edit access before creating a draft. Empty listings
+        // still validate their parameters. A malformed ID must not appear to be a miss.
+        if matches!(file.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            return match action {
+                Action::Page { query } if query.valid() => Ok(json!({
+                    "page":query.page,"size":query.size,"items":[],"total":0,"totalPages":0
+                })),
+                Action::Get { id } if id_valid(&id) => Err("DRAFT_NOT_FOUND"),
+                _ => Err(DENIED),
+            };
+        }
+    }
     let mut conn = store.open(root).await?;
-    let mut tx = conn.begin_with("BEGIN IMMEDIATE").await.map_err(|_| IO)?;
+    // Reserve the writer before reading the schema version or draft revision. Recovery
+    // only needs a consistent snapshot and must never acquire a write reservation.
+    let begin = if store.writable {
+        "BEGIN IMMEDIATE"
+    } else {
+        "BEGIN"
+    };
+    let mut tx = conn.begin_with(begin).await.map_err(|_| IO)?;
     let db = &mut *tx;
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut *db)
         .await
         .map_err(|_| IO)?;
+    if version < 2 && !store.writable {
+        return Err(IO);
+    }
     match version {
         0 => {
+            // A missing version marker alone cannot distinguish a new file from an
+            // unrelated SQLite database. Bootstrap only a genuinely empty schema.
             let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema")
                 .fetch_one(&mut *db)
                 .await
@@ -363,6 +442,8 @@ pub(super) async fn execute(
             .await
             .map_err(|_| IO)?
             .ok_or("DRAFT_NOT_FOUND")?;
+            // The serialized ID must agree with the row key before an editor can use it
+            // for a later save. Corrupt content cannot silently retarget the next write.
             let draft: Value = serde_json::from_str(&body).map_err(|_| INVALID)?;
             if validate(&draft)?.0 != id {
                 return Err(INVALID);
@@ -373,7 +454,8 @@ pub(super) async fn execute(
         Action::Page { query } => directory(db, owner, query).await?,
         Action::Import { draft } => save(db, owner, actor, draft, None).await?,
         Action::LegacyHandled { id } if id_valid(&id) => {
-            let handled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM veriq_recording_drafts WHERE owner_key=? AND business_id=?
+            let handled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM veriq_recording_drafts WHERE \
+                    owner_key=? AND business_id=?
                 UNION ALL SELECT 1 FROM veriq_recording_migration_issues WHERE owner_key=? AND business_id=?)")
                 .bind(owner).bind(&id).bind(owner).bind(&id).fetch_one(&mut *db).await.map_err(|_|IO)?;
             json!(handled)
@@ -429,18 +511,62 @@ mod tests {
             "CANCELLED":[],"annotations":[],"proposals":[]})
     }
     async fn run(d: &tempfile::TempDir, owner: &str, request: Value) -> Result<Value> {
-        execute(&Store::default(), d.path(), owner, "editor", request).await
+        execute(&Store::new(true), d.path(), owner, "editor", request).await
     }
+
+    #[tokio::test]
+    async fn recovery_neither_creates_a_database_nor_changes_drafts_or_migrations() {
+        let d = root();
+        let store = Store::new(false);
+        let read = |request| execute(&store, d.path(), A, "editor", request);
+        let doc = draft("before");
+        let page = json!({"action":"page","query":{"q":"before","size":10}});
+        let get = json!({"action":"get","id":doc["id"]});
+        assert_eq!(read(page.clone()).await.unwrap()["total"], 0);
+        assert_eq!(read(get.clone()).await, Err("DRAFT_NOT_FOUND"));
+        assert_eq!(
+            read(json!({"action":"page","query":{"size":101}})).await,
+            Err(DENIED)
+        );
+        assert!(!d.path().join("recordings").exists());
+        let save = json!({"action":"put","draft":doc,"expectedRevision":0});
+        run(&d, A, save).await.unwrap();
+        let before = fs::read(d.path().join("recordings/editor.sqlite")).unwrap();
+        for command in [
+            json!({"action":"put","draft":doc,"expectedRevision":1}),
+            json!({"action":"import","draft":draft("other")}),
+            json!({"action":"legacyIssue","id":doc["id"]}),
+            json!({"action":"complete","version":1}),
+            json!({"action":"get","id":doc["id"],"expectedRevision":1}),
+        ] {
+            assert_eq!(read(command).await, Err(DENIED));
+        }
+        assert_eq!(read(page).await.unwrap()["total"], 1);
+        assert_eq!(
+            read(get.clone()).await.unwrap(),
+            json!({"draft":doc,"revision":1})
+        );
+        assert_eq!(
+            execute(&store, d.path(), "other", "editor", get).await,
+            Err("DRAFT_NOT_FOUND")
+        );
+        assert_eq!(
+            fs::read(d.path().join("recordings/editor.sqlite")).unwrap(),
+            before
+        );
+    }
+
     #[tokio::test]
     async fn prefix_preserves_v1_draft_and_revision() {
         let d = root();
         let doc = draft("Legacy");
         let id = doc["id"].as_str().unwrap();
         {
-            let store = Store::default();
+            let store = Store::new(true);
             let mut db = store.open(d.path()).await.unwrap();
             sqlx::Executor::execute(&mut *db, SCHEMA).await.unwrap();
-            sqlx::query("INSERT INTO recording_drafts(owner_key,business_id,revision,title,title_search,body,created_by,updated_by)
+            sqlx::query("INSERT INTO recording_drafts(owner_key,business_id,revision,title,title_search,body,\
+                    created_by,updated_by)
                 VALUES(?,?,7,'Legacy','legacy',?,'editor','editor')")
                 .bind(A).bind(id).bind(doc.to_string()).execute(&mut *db).await.unwrap();
         }
@@ -453,7 +579,7 @@ mod tests {
     #[tokio::test]
     async fn repeated_checkouts_reuse_a_private_session() {
         let d = root();
-        let store = Store::default();
+        let store = Store::new(true);
         let mut conn = store.open(d.path()).await.unwrap();
         sqlx::query("CREATE TEMP TABLE veriq_reused(v INTEGER)")
             .execute(&mut *conn)
@@ -465,7 +591,7 @@ mod tests {
             .execute(&mut *next)
             .await
             .unwrap();
-        let other = Store::default();
+        let other = Store::new(true);
         let mut isolated = other.open(d.path()).await.unwrap();
         assert!(
             sqlx::query("SELECT * FROM veriq_reused")
@@ -513,7 +639,7 @@ mod tests {
             run(&d, A, get).await.unwrap(),
             json!({"revision":2,"draft":doc})
         );
-        let mut db = Store::default().open(d.path()).await.unwrap();
+        let mut db = Store::new(true).open(d.path()).await.unwrap();
         let audit: (i64, String, String) = sqlx::query_as(
             "SELECT id,created_by,updated_by FROM veriq_recording_drafts WHERE owner_key=?",
         )
@@ -593,10 +719,10 @@ mod tests {
         let outside = d.path().join("outside");
         fs::write(&outside, b"untouched").unwrap();
         symlink(&outside, &db).unwrap();
-        assert!(Store::default().open(d.path()).await.is_err());
+        assert!(Store::new(true).open(d.path()).await.is_err());
         assert_eq!(fs::read(&outside).unwrap(), b"untouched");
         fs::remove_file(&db).unwrap();
-        let mut conn = Store::default().open(d.path()).await.unwrap();
+        let mut conn = Store::new(true).open(d.path()).await.unwrap();
         assert_eq!(
             fs::metadata(&db).unwrap().permissions().mode() & 0o777,
             0o600
@@ -608,6 +734,6 @@ mod tests {
         drop(conn);
         assert!(run(&d, A, json!({"action":"migration"})).await.is_err());
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(Store::default().open(d.path()).await.is_err());
+        assert!(Store::new(true).open(d.path()).await.is_err());
     }
 }

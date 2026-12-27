@@ -8,11 +8,13 @@ import { VersionSelectionScope, type ResourceAdapter } from "@veriq/web/desktop"
 export function RecordingVersionScope({
     workspaceId,
     owner,
+    canPreviewFiles = false,
     adapter,
     children,
 }: {
     workspaceId: string;
     owner: string;
+    canPreviewFiles?: boolean;
     adapter: Pick<ResourceAdapter, "versionOptions" | "versionOption" | "httpConnections">;
     children: ReactNode;
 }) {
@@ -25,6 +27,7 @@ export function RecordingVersionScope({
     if (active?.workspaceId !== workspaceId || active.owner !== owner || active.signal.aborted) return null;
     return (
         <VersionSelectionScope
+            canPreviewFiles={canPreviewFiles}
             workspaceId={workspaceId}
             adapter={adapter}
             signal={active.signal}

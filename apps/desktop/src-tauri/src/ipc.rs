@@ -485,7 +485,16 @@ mod tests {
     #[test]
     fn rejects_extra_fields_unbounded_settings_and_stale_targets() {
         let parse = |value| serde_json::from_value::<Command>(value);
-        let mut request = json!({"op":"prune","policy":{"batchSize":1,"metadataDays":90,"bundleDays":14,"rawSuccessDays":14,"rawFailureDays":30}});
+        let mut request = json!({
+            "op": "prune",
+            "policy": {
+                "batchSize": 1,
+                "metadataDays": 90,
+                "bundleDays": 14,
+                "rawSuccessDays": 14,
+                "rawFailureDays": 30
+            }
+        });
         assert!(parse(request.clone()).unwrap().valid());
         request["policy"]["batchSize"] = json!(101);
         assert!(!parse(request.clone()).unwrap().valid());
@@ -504,7 +513,17 @@ mod tests {
             )
             .is_ok_and(|value| !value.valid())
         );
-        assert!(parse(json!({"op":"cancel","slot":1,"state":"running","generation":1,"attempt":"x","path":"x"})).is_err());
+        assert!(
+            parse(json!({
+                "op": "cancel",
+                "slot": 1,
+                "state": "running",
+                "generation": 1,
+                "attempt": "x",
+                "path": "x"
+            }))
+            .is_err()
+        );
     }
 
     #[test]
@@ -578,7 +597,18 @@ mod socket_tests {
                 socket.read_line(&mut line).await.unwrap();
                 let request: Value = serde_json::from_str(&line).unwrap();
                 assert_eq!(request["op"], "maintenance");
-                let receipt = json!({"v":1,"ok":true,"id":request["id"],"data":{"user":"alice","workspace":"ws","device":"device","stopped":true,"backupId":candidate}});
+                let receipt = json!({
+                    "v": 1,
+                    "ok": true,
+                    "id": request["id"],
+                    "data": {
+                        "user": "alice",
+                        "workspace": "ws",
+                        "device": "device",
+                        "stopped": true,
+                        "backupId": candidate
+                    }
+                });
                 socket
                     .get_mut()
                     .write_all(format!("{receipt}\n").as_bytes())
@@ -684,7 +714,15 @@ mod socket_tests {
                     assert_eq!(request["op"], "status");
                     assert_eq!(request["keepAlive"], true);
                     let reply = json!({"v":1,"id":request["id"],"ok":true,"keepAlive":true,
-                        "data":{"user":"u","device":"d","workspace":"w","settings":{},"slots":[],"connection":connection}});
+                        "data": {
+                            "user": "u",
+                            "device": "d",
+                            "workspace": "w",
+                            "settings": {},
+                            "slots": [],
+                            "connection": connection
+                        }
+                    });
                     reader
                         .get_mut()
                         .write_all(format!("{reply}\n").as_bytes())

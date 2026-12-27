@@ -2,7 +2,7 @@ import { Checkbox } from "@veriq/ui";
 import type { StepPhase } from "../../../shared/recording-draft.js";
 import { SourceControls, useSourcePage } from "./source-choices";
 import { ChoiceControls, useWorkingChoices } from "./working-choices";
-import { Button, useAppLocale, RecordingStepConfiguration, type RecordingVersionOption } from "@veriq/web/desktop";
+import { Button, tx, useAppLocale, RecordingStepConfiguration, type RecordingVersionOption } from "@veriq/web/desktop";
 import type { LocatorV1 } from "@veriq/contracts";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
@@ -44,6 +44,7 @@ export function PagedRecordingStepList(props: StepListProps) {
                     label: [
                         index + 1,
                         entry.step.action,
+                        tx(`Case action ${entry.step.action}`),
                         entry.note,
                         entry.disabled ? (language === "zh" ? "已停用" : "disabled") : "",
                     ]
@@ -54,6 +55,7 @@ export function PagedRecordingStepList(props: StepListProps) {
         ),
         props.steps.length > 0,
     );
+    const [pendingStep, setPendingStep] = useState("");
     const revealed = useRef("");
     useEffect(() => {
         if (
@@ -62,12 +64,28 @@ export function PagedRecordingStepList(props: StepListProps) {
             props.steps.at(-1)?.step.id === props.revealStepId
         ) {
             revealed.current = props.revealStepId;
+            setPendingStep(props.revealStepId);
             page.view.revealLastPage();
         }
     }, [props.revealStepId, props.steps, page.view]);
     return (
         <>
-            <RecordingStepList {...props} visibleIds={page.view.rows.map((row) => row.id)} />
+            <RecordingStepList
+                {...props}
+                visibleIds={page.view.rows.map((row) => row.id)}
+                revealStepId={pendingStep}
+                setPendingStep={setPendingStep}
+                append={(id) => {
+                    props.update([...props.steps, { step: { id, action: "goto", path: "/" } }]);
+                    setPendingStep(id);
+                    page.view.revealLastPage();
+                }}
+                move={(id, destination, reordered) => {
+                    props.update(reordered);
+                    setPendingStep(id);
+                    if (!page.view.search) page.view.setPage(Math.floor(destination / page.view.pageSize) + 1);
+                }}
+            />
             {props.steps.length > 0 && (
                 <ChoiceControls state={page} label={phases[props.phase][language === "zh" ? 0 : 1]} />
             )}
@@ -75,7 +93,7 @@ export function PagedRecordingStepList(props: StepListProps) {
     );
 }
 
-export function RecordingStepList({
+function RecordingStepList({
     phase,
     steps,
 
@@ -86,18 +104,31 @@ export function RecordingStepList({
 
     revealStepId,
     visibleIds,
-}: StepListProps & { visibleIds: readonly string[] }) {
+    setPendingStep,
+    append,
+    move,
+}: StepListProps & {
+    visibleIds: readonly string[];
+    setPendingStep(id: string): void;
+    append(id: string): void;
+    move(id: string, destination: number, reordered: DraftStep[]): void;
+}) {
     const { language } = useAppLocale();
     const [opened, setOpened] = useState<Record<string, boolean>>({});
     const targets = useWorkingChoices(
         useMemo(() => catalog?.document.elements.map(({ key: id }) => ({ id, label: id })) ?? [], [catalog]),
         !!catalog && steps.some((item) => requiresTarget(item.step)),
     );
-    const reveal = useCallback((element: HTMLDetailsElement | null) => {
-        if (!element) return;
-        element.open = true;
-        element.querySelector("summary")?.focus();
-    }, []);
+    const addButton = useRef<HTMLButtonElement>(null);
+    const reveal = useCallback(
+        (element: HTMLDetailsElement | null) => {
+            if (!element) return;
+            element.open = true;
+            element.querySelector("summary")?.focus();
+            setPendingStep("");
+        },
+        [setPendingStep],
+    );
     function replace(id: string, updateItem: (item: DraftStep) => DraftStep) {
         update(steps.map((item) => (item.step.id === id ? updateItem(item) : item)));
     }
@@ -107,12 +138,11 @@ export function RecordingStepList({
             <div className="recording-phase-header">
                 <h3 id={heading}>{phases[phase][language === "zh" ? 0 : 1]}</h3>
                 <Button
+                    ref={addButton}
                     tone="secondary"
                     type="button"
                     disabled={steps.length >= 500}
-                    onClick={() =>
-                        update([...steps, { step: { id: `step_${crypto.randomUUID()}`, action: "goto", path: "/" } }])
-                    }
+                    onClick={() => append(`step_${crypto.randomUUID()}`)}
                 >
                     {language === "zh" ? "添加步骤" : "Add step"}
                 </Button>
@@ -140,7 +170,7 @@ export function RecordingStepList({
                         className="recording-step"
                     >
                         <summary>
-                            {index + 1}. {step.action}
+                            {index + 1}. {tx(`Case action ${step.action}`)}
                             {missingFillValue(step) &&
                                 (language === "zh" ? " · 待补业务值" : " · Business value required")}
                             {item.disabled ? (language === "zh" ? " · 已停用" : " · disabled") : ""}
@@ -216,7 +246,10 @@ export function RecordingStepList({
                                 <Button
                                     tone="secondary"
                                     type="button"
-                                    onClick={() => replace(step.id, (current) => ({ ...current, step: editable }))}
+                                    onClick={() => {
+                                        replace(step.id, (current) => ({ ...current, step: editable }));
+                                        setPendingStep(step.id);
+                                    }}
                                 >
                                     {language === "zh" ? "将业务值设为空字符串" : "Use empty string"}
                                 </Button>
@@ -228,7 +261,7 @@ export function RecordingStepList({
                                 onClick={() => {
                                     const reordered = steps.slice();
                                     reordered.splice(index - 1, 2, item, ...reordered.slice(index - 1, index));
-                                    update(reordered);
+                                    move(step.id, index - 1, reordered);
                                 }}
                             >
                                 {language === "zh" ? "上移" : "Move up"}
@@ -241,7 +274,7 @@ export function RecordingStepList({
                                     const reordered = steps.slice();
                                     const following = reordered[index + 1];
                                     if (following) reordered.splice(index, 2, following, item);
-                                    update(reordered);
+                                    move(step.id, index + 1, reordered);
                                 }}
                             >
                                 {language === "zh" ? "下移" : "Move down"}
@@ -249,7 +282,14 @@ export function RecordingStepList({
                             <Button
                                 tone="danger"
                                 type="button"
-                                onClick={() => update(steps.filter(({ step: candidate }) => candidate.id !== step.id))}
+                                onClick={(event) => {
+                                    const row = event.currentTarget.closest("details");
+                                    const next =
+                                        row?.nextElementSibling?.querySelector("summary") ??
+                                        row?.previousElementSibling?.querySelector("summary");
+                                    (next ?? addButton.current)?.focus();
+                                    update(steps.filter(({ step: candidate }) => candidate.id !== step.id));
+                                }}
                             >
                                 {language === "zh" ? "移除" : "Remove"}
                             </Button>
@@ -283,18 +323,32 @@ function StepOptions({
         selector = { phase, stepId: step.id };
     const binds = ["fill", "press", "selectOption"].includes(step.action);
     const bindings = useSourcePage({ field: "bindings" }, undefined, binds);
-    const pages = useSourcePage({ ...selector, field: "pages" });
-    const afterPages = useSourcePage({ ...selector, field: "afterPages" });
     const assertions = step.afterAssertions ?? [];
-    const needsRequests = assertions.some((a) => a.type.startsWith("request"));
-    const needsResponses = assertions.some((a) => a.type.startsWith("response") || a.type === "httpStatus");
-    const needsSources = !!step.extract?.length || assertions.some((a) => a.type === "duration");
+    const pageKeys = (rows: typeof assertions) => rows.map((a) => ("pageKey" in a ? a.pageKey : undefined));
+    const pages = useSourcePage({ ...selector, field: "pages" }, undefined, true, [
+        "pageKey" in step ? step.pageKey : undefined,
+        ...pageKeys(step.beforeAssertions ?? []),
+    ]);
+    const afterPages = useSourcePage({ ...selector, field: "afterPages" }, undefined, true, pageKeys(assertions));
+    const selected: Record<"requests" | "responses" | "sources", (string | undefined)[]> = {
+        requests: [],
+        responses: [],
+        sources: step.extract?.map((item) => item.source) ?? [],
+    };
+    for (const rule of assertions) {
+        const source = "source" in rule ? rule.source : undefined;
+        if (rule.type.startsWith("request")) selected.requests.push(source);
+        if (rule.type.startsWith("response") || rule.type === "httpStatus") selected.responses.push(source);
+        if (rule.type === "duration") selected.sources.push(source);
+    }
     const network = useSourcePage({ ...selector, field: "network" });
-    const requests = useSourcePage({ ...selector, field: "requests" }, undefined, needsRequests);
-    const responses = useSourcePage({ ...selector, field: "responses" }, undefined, needsResponses);
-    const sources = useSourcePage({ ...selector, field: "sources" }, undefined, needsSources);
+    const needsRequests = selected.requests.length > 0;
+    const needsResponses = selected.responses.length > 0;
+    const needsSources = selected.sources.length > 0;
+    const requests = useSourcePage({ ...selector, field: "requests" }, undefined, needsRequests, selected.requests);
+    const responses = useSourcePage({ ...selector, field: "responses" }, undefined, needsResponses, selected.responses);
+    const sources = useSourcePage({ ...selector, field: "sources" }, undefined, needsSources, selected.sources);
     const locators = useSourcePage({ ...selector, field: "stepLocators" }, undefined, !!item.recording);
-    const ids = (page: typeof pages) => page.data?.items.map((row) => row.id) ?? [];
     return (
         <div className="recording-step-fields">
             {item.recording && (
@@ -320,15 +374,17 @@ function StepOptions({
                 </>
             )}
             <RecordingStepConfiguration
+                key={step.action}
                 step={step}
                 versions={versions}
                 preceding={[]}
-                bindings={ids(bindings)}
+                bindings={bindings.optionIds}
+                optionChecks={[pages, afterPages, sources, requests, responses]}
                 recordingPages={{
-                    before: ids(pages),
-                    after: ids(afterPages),
-                    network: ids(network),
-                    sources: { both: ids(sources), request: ids(requests), response: ids(responses) },
+                    before: pages.optionIds,
+                    after: afterPages.optionIds,
+                    network: network.optionIds,
+                    sources: { both: sources.optionIds, request: requests.optionIds, response: responses.optionIds },
                 }}
                 onChange={onChange}
             />

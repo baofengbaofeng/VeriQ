@@ -486,7 +486,8 @@ pub async fn unbind(window: WebviewWindow, session: Session<'_>) -> Result<()> {
         )
     };
     let message = format!(
-        "解除设备绑定 / Unbind device\n{}\n{}\n请先暂停并排空任务。将撤销设备凭据，保留原始报告。\nPause and drain work first. Revokes device credentials and retains existing reports.",
+        "解除设备绑定 / Unbind device\n{}\n{}\n请先暂停并排空任务。将撤销设备凭据，保留原始报告。\nPause and \
+                drain work first. Revokes device credentials and retains existing reports.",
         scope.workspace, scope.device
     );
     if !lifecycle::confirm(&window, &message).await {
@@ -643,7 +644,9 @@ mod journal_tests {
         .await
         .unwrap();
         assert!(drained(root.path()).await.is_err());
-        sqlx::raw_sql("CREATE TABLE pending_claim(id INTEGER); CREATE TABLE attempt_journal(phase TEXT); CREATE TABLE offline_queue(receipt TEXT,deleted INTEGER); PRAGMA user_version=7; INSERT INTO pending_claim VALUES(1)").execute(&mut db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE pending_claim(id INTEGER); CREATE TABLE attempt_journal(phase TEXT); CREATE \
+                TABLE offline_queue(receipt TEXT,deleted INTEGER); PRAGMA user_version=7; INSERT INTO \
+                pending_claim VALUES(1)").execute(&mut db).await.unwrap();
         assert_eq!(drained(root.path()).await, Err("AGENT_BUSY"));
         sqlx::raw_sql(
             "DELETE FROM pending_claim;

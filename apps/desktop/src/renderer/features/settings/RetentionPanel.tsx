@@ -98,7 +98,8 @@ export function RetentionPanel({
                 warning =
                     language === "zh"
                         ? "本批已返回真实结果，但界面刷新未完成；请先刷新，不要重复清理。"
-                        : "The batch returned an outcome, but refreshing failed. Refresh before requesting another cleanup.";
+                        : "The batch returned an outcome, but refreshing failed. " +
+                          "Refresh before requesting another cleanup.";
             }
             if (mounted.current)
                 pending.complete("success", {
@@ -127,17 +128,20 @@ export function RetentionPanel({
      * No arbitrary file browser or command argument input is rendered.
      */
     return (
-        <section className="panel desktop-retention" aria-busy={pending}>
+        <section className="desktop-retention" aria-busy={pending}>
             <h2>{language === "zh" ? "本机保留期清理" : "Local retention cleanup"}</h2>
             <p>
                 {language === "zh"
-                    ? "仅清理当前工作区中已确认上传、已结束且超过保留期的运行缓存。执行元数据、离线包和待回传材料会保留。"
-                    : "Only expired caches from completed, acknowledged runs in this workspace are eligible. Run metadata, offline packages and pending uploads are kept."}
+                    ? "仅清理当前工作区中已确认上传、已结束且超过保留期的运行缓存。" +
+                      "执行元数据、离线包和待回传材料会保留。"
+                    : "Only expired caches from completed, acknowledged runs in this workspace are eligible. " +
+                      "Run metadata, offline packages and pending uploads are kept."}
             </p>
             <p>
                 {language === "zh"
                     ? "成功与其他结果分别计龄。若设备设置了更长的最低保留期，按设备设置执行。"
-                    : "Successes and other outcomes have separate retention periods. A longer device minimum takes precedence."}
+                    : "Successes and other outcomes have separate retention periods. " +
+                      "A longer device minimum takes precedence."}
             </p>
             <form
                 onSubmit={(event) => {

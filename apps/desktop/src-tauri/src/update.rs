@@ -170,7 +170,10 @@ pub async fn prepare_update(window: WebviewWindow, session: Session<'_>) -> Resu
         std::cmp::Ordering::Equal => return Err("UPDATE_SAME_VERSION"),
     };
     let message = format!(
-        "{direction} · {current} → {}\n请先暂停接单并排空任务。将备份控制库、停止 Agent 并退出界面。请在退出后用受信任的安装器完成操作。\nPause and drain the Agent first. This backs up the control database, stops the Agent and quits the desktop. Use the trusted installer after exit.",
+        "{direction} · {current} → {}\n请先暂停接单并排空任务。将备份控制库、停止 Agent \
+                并退出界面。请在退出后用受信任的安装器完成操作。\nPause and drain the Agent first. This backs \
+                up the control database, stops the Agent and quits the desktop. Use the trusted installer after \
+                exit.",
         verified.version
     );
     if !lifecycle::confirm(&window, &message).await {
