@@ -100,7 +100,8 @@ impl Page {
                             format!("$.row.values.{}", json!(field))
                         };
                         bindings.extend([path.clone(), path]);
-                        "CASE WHEN JSON_TYPE(JSON_EXTRACT(val,?)) IN ('BOOLEAN','DOUBLE','INTEGER') THEN CAST(JSON_EXTRACT(val,?) AS DOUBLE) END"
+                        "CASE WHEN JSON_TYPE(JSON_EXTRACT(val,?)) IN ('BOOLEAN','DOUBLE','INTEGER') THEN \
+                                CAST(JSON_EXTRACT(val,?) AS DOUBLE) END"
                     }
                     _ => return Err(INVALID),
                 };
@@ -115,8 +116,20 @@ impl Page {
 }
 
 pub(crate) async fn read(db: &mut Db, r: &Request<'_>, a: &Access, id: &str) -> Result<Response> {
-    if r.method=="DELETE" && r.query.is_empty() && query("DELETE FROM veriq_http_preview_samples WHERE workspace_id=? AND created_by=? AND public_id=?")
-        .bind(a.w).bind(a.uid).bind(id).execute(&mut *db).await?.rows_affected()==1{
+    if r.method == "DELETE"
+        && r.query.is_empty()
+        && query(
+            "DELETE FROM veriq_http_preview_samples WHERE \
+            workspace_id=? AND created_by=? AND public_id=?",
+        )
+        .bind(a.w)
+        .bind(a.uid)
+        .bind(id)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+            == 1
+    {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let context = lock(db, a, id).await?;
@@ -159,7 +172,8 @@ pub(crate) async fn read(db: &mut Db, r: &Request<'_>, a: &Access, id: &str) -> 
         WHERE b.workspace_id=? AND b.query_id=? AND b.deleted=0),
         eligible AS (SELECT * FROM expanded WHERE {category} AND {comparison} {exact}
             AND (? IS NULL OR row_type=?) AND LOCATE(?,term)>0),
-        selected AS (SELECT part,idx,ROW_NUMBER() OVER(ORDER BY {sort}) AS rn FROM eligible ORDER BY rn LIMIT ? OFFSET ?)
+        selected AS (SELECT part,idx,ROW_NUMBER() OVER(ORDER BY {sort}) AS rn FROM eligible ORDER BY rn LIMIT ? \
+            OFFSET ?)
         SELECT counts.n,JSON_EXTRACT(b.entries,CONCAT('$[',s.idx-1,']')) AS payload
             FROM (SELECT COUNT(*) n FROM eligible) counts LEFT JOIN selected s ON TRUE
             LEFT JOIN veriq_editor_query_parts b ON b.id=s.part ORDER BY s.rn");

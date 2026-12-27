@@ -114,8 +114,15 @@ impl Scope<'_> {
             uid == self.prior.uid && self.prior.w == a.w && a.edit,
             FORBIDDEN,
         )?;
-        query_scalar("SELECT id FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND kind='DATASET' AND archived=0 AND deleted=0 FOR SHARE")
-            .bind(a.w).bind(self.rid).fetch_optional(db).await?.ok_or(MISSING)
+        query_scalar(
+            "SELECT id FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND \
+                kind='DATASET' AND archived=0 AND deleted=0 FOR SHARE",
+        )
+        .bind(a.w)
+        .bind(self.rid)
+        .fetch_optional(db)
+        .await?
+        .ok_or(MISSING)
     }
 }
 async fn page(db: &mut Db, a: &Access, resource: i64, hash: &[u8], p: Page) -> Result<Response> {
@@ -128,8 +135,20 @@ async fn page(db: &mut Db, a: &Access, resource: i64, hash: &[u8], p: Page) -> R
             ),
         INVALID,
     )?;
-    let (pk,values):(i64,Value)=sqlx::query_as("SELECT id,samples FROM veriq_http_preview_samples WHERE workspace_id=? AND resource_id=? AND created_by=? AND public_id=? AND input_hash=? AND deleted=0 AND expires_at>UTC_TIMESTAMP(6) FOR UPDATE")
-        .bind(a.w).bind(resource).bind(a.uid).bind(p.id.to_string()).bind(hash).fetch_optional(&mut *db).await?.ok_or(LOST)?;
+    let (pk,values):(i64,Value)=sqlx::query_as("SELECT id,samples FROM veriq_http_preview_samples WHERE \
+            workspace_id=? AND resource_id=? AND created_by=? AND public_id=? AND input_hash=? AND deleted=0 \
+            AND expires_at>UTC_TIMESTAMP(6) FOR UPDATE")
+        .bind(a
+            .w)
+        .bind(resource)
+        .bind(a
+            .uid)
+        .bind(p
+            .id
+            .to_string())
+        .bind(hash)
+        .fetch_optional(&mut *db).await?
+        .ok_or(LOST)?;
     checked(p.revision == 1, Fault(409, "STALE_TABLE_QUERY"))?;
     let q = p.q.trim().to_lowercase();
     let mut items = vec![];
@@ -171,13 +190,29 @@ async fn store(
     scope: &[u8],
     data: &Value,
 ) -> Result<Value> {
-    let count:i64=query_scalar("SELECT COUNT(*) FROM veriq_http_preview_samples WHERE created_by=? AND expires_at>UTC_TIMESTAMP(6) AND deleted=0")
-        .bind(a.uid).fetch_one(&mut *db).await?;
+    let count: i64 = query_scalar(
+        "SELECT COUNT(*) FROM veriq_http_preview_samples WHERE created_by=? AND \
+            expires_at>UTC_TIMESTAMP(6) AND deleted=0",
+    )
+    .bind(a.uid)
+    .fetch_one(&mut *db)
+    .await?;
     checked(count < 32, LIMIT)?;
     let id = id();
-    query("INSERT INTO veriq_http_preview_samples(workspace_id,public_id,resource_id,input_hash,samples,expires_at,created_by,updated_by)
+    query("INSERT INTO veriq_http_preview_samples(workspace_id,public_id,resource_id,input_hash,samples,\
+            expires_at,created_by,updated_by)
         VALUES(?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,?,?)")
-        .bind(a.w).bind(&id).bind(resource).bind(scope).bind(&data["sample"]).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+        .bind(a
+            .w)
+        .bind(&id)
+        .bind(resource)
+        .bind(scope)
+        .bind(&data["sample"])
+        .bind(a
+            .uid)
+        .bind(a
+            .uid)
+        .execute(&mut *db).await?;
     let deadline =
         query_scalar("SELECT expires_at FROM veriq_http_preview_samples WHERE public_id=?")
             .bind(&id)

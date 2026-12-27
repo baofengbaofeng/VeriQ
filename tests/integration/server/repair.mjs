@@ -73,5 +73,6 @@ const user = { email, password: randomUUID() };
 await call(b, "identity/accept-invite", { token: invitation.token, password: user.password });
 withheld(await context((await call(a, "login", user)).token));
 console.log(
-    "PASS repair evidence requires a matching capture, a verified README, an immutable commit and current workspace permissions",
+    "PASS repair evidence requires a matching capture, a verified README, an immutable commit and " +
+        "current workspace permissions",
 );

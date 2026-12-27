@@ -41,7 +41,8 @@ pub(crate) fn redact(key: &str, mut text: String) -> String {
     });
     static DSN: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
-            r#"(?i)(?-u:\b)(?:mysql|mariadb|postgres(?:ql)?|mongodb|redis|mssql)(?:[+-][a-z0-9_-]{1,32})?://[^\s\u{feff}"'<>]+"#,
+            "(?i)(?-u:\\b)(?:mysql|mariadb|postgres(?:ql)?|mongodb|redis|mssql)(?:[+-][a-z0-9_-]{1,\
+                    32})?://[^\\s\\u{feff}\"'<>]+",
         )
     });
     static URL: LazyLock<Regex> =

@@ -34,11 +34,17 @@ pub(crate) async fn handle(
             INVALID,
         )?;
         let changed = if update.revision == 0 {
-            query("INSERT INTO veriq_workspace_evidence_policies(workspace_id,is_sensitive,created_by,updated_by) VALUES(?,?,?,?)")
+            query("INSERT INTO veriq_workspace_evidence_policies(workspace_id,is_sensitive,created_by,\
+                    updated_by) VALUES(?,?,?,?)")
                 .bind(a.w).bind(update.sensitive).bind(a.uid).bind(a.uid).execute(&mut *db).await
-                .map_err(|e| if e.as_database_error().is_some_and(|e| e.is_unique_violation()) { CONFLICT } else { e.into() })?
+                .map_err(|e| if e
+                    .as_database_error()
+                    .is_some_and(|e| e
+                    .is_unique_violation()) { CONFLICT } else { e
+                    .into() })?
         } else {
-            query("UPDATE veriq_workspace_evidence_policies SET is_sensitive=?,revision=revision+1,updated_by=? WHERE workspace_id=? AND revision=?")
+            query("UPDATE veriq_workspace_evidence_policies SET is_sensitive=?,revision=revision+1,updated_by=? \
+                    WHERE workspace_id=? AND revision=?")
                 .bind(update.sensitive).bind(a.uid).bind(a.w).bind(update.revision).execute(&mut *db).await?
         };
         checked(changed.rows_affected() == 1, CONFLICT)?;

@@ -43,7 +43,8 @@ function proposal({ key, extra, resourceId, revision, unsafe }) {
 export async function approvals({ a, b, request, calls, headers, root }) {
     const conversation = await request(a, "sessions", { title: "Approval" }, 201);
     const turns = "sessions/" + conversation.id + "/turns";
-    const ask = (spec) => request(a, turns, { requestId: randomUUID(), text: "Draft review " + JSON.stringify(spec) });
+    const ask = (spec) =>
+        request(a, turns, { requestId: randomUUID(), text: "Draft review " + JSON.stringify(spec) });
     const confirm = (origin, turn, expected = 200, body) =>
         request(origin, turns + "/" + turn.id + "/confirm", body, expected, "POST");
     const key = "CART_" + randomUUID().toUpperCase();
@@ -92,7 +93,8 @@ export async function approvals({ a, b, request, calls, headers, root }) {
     await confirm(b, forged, 409);
     const pending = await ask({ key: "WITHDRAWN" });
     console.log(
-        "PASS explicit draft confirmation across APIs, one receipt, revision conflict, atomic batch rollback and supersession",
+        "PASS explicit draft confirmation across APIs, one receipt, revision conflict, atomic batch " +
+            "rollback and supersession",
     );
     return () => confirm(a, pending, 409);
 }

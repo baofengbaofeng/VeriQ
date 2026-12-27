@@ -237,7 +237,18 @@ mod tests {
     }
     #[test]
     fn editor_schema_rejects_unknown_actions_duplicate_steps_and_nonportable_values() {
-        let mut content = json!({"kind":"CASE","document":{"schemaVersion":"1.0","caseKey":"orders","title":"Orders","kind":"READ","roleKey":"reader","catalogVersionId":"00000000-0000-4000-8000-000000000000","steps":[{"id":"open","action":"goto","path":"/"}]}});
+        let mut content = json!({
+            "kind": "CASE",
+            "document": {
+                "schemaVersion": "1.0",
+                "caseKey": "orders",
+                "title": "Orders",
+                "kind": "READ",
+                "roleKey": "reader",
+                "catalogVersionId": "00000000-0000-4000-8000-000000000000",
+                "steps": [{"id":"open","action":"goto","path":"/"}]
+            }
+        });
         validate("CASE", &content).unwrap();
         assert!(validate("FLOW", &content).is_err());
         let step = content["document"]["steps"][0].clone();

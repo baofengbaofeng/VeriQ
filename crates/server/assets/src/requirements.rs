@@ -85,7 +85,8 @@ pub async fn requirement_source(
     let id = source.map(|v| v.to_string());
     let row = sqlx::query(
         "SELECT s.public_id,s.filename,s.content,s.position_index,JSON_EXTRACT(v.body,'$.sources') AS manifest
-         FROM veriq_requirement_sources s JOIN veriq_asset_versions v ON v.id=s.version_id AND v.workspace_id=s.workspace_id
+         FROM veriq_requirement_sources s JOIN veriq_asset_versions v ON v.id=s.version_id AND \
+                v.workspace_id=s.workspace_id
          WHERE s.workspace_id=? AND v.public_id=? AND v.kind='REQUIREMENT' AND v.deleted=0 AND s.deleted=0
          AND (? IS NULL OR s.public_id=?) ORDER BY s.position_index LIMIT 1",
     )

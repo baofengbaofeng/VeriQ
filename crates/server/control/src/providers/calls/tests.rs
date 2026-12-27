@@ -105,17 +105,20 @@ async fn a_committed_cancel_suppresses_concurrent_settlement_and_only_cost_repla
     let f = crate::run_query::fixture::Fixture::open().await?;
     let (w, u) = (f.w, f.uid);
     let provider = query(
-        "INSERT INTO veriq_workspace_providers(workspace_id,public_id,revision,enabled,settings,sealed_key,created_by,updated_by)
+        "INSERT INTO veriq_workspace_providers(workspace_id,public_id,revision,enabled,settings,sealed_key,\
+                created_by,updated_by)
         VALUES(?,UUID(),1,1,JSON_OBJECT(),'fixture',?,?)"
     ).bind(w).bind(u).bind(u).execute(&f.pool).await?.last_insert_id() as i64;
     let cancelled = id();
     let expired = id();
     for (gid, seconds) in [(&cancelled, 90), (&expired, -1)] {
         query(
-            "INSERT INTO veriq_workspace_generations(workspace_id,public_id,provider_id,provider_revision,request_key,request_hash,
+            "INSERT INTO veriq_workspace_generations(workspace_id,public_id,provider_id,provider_revision,\
+                    request_key,request_hash,
             purpose,state,budget_month,reserved_micros,deadline,pricing,context_json,created_by,updated_by)
             VALUES(?,?,?,1,UUID(),UNHEX(SHA2(UUID(),256)),'CONNECTION_TEST','RUNNING',
-            DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m'),100,UTC_TIMESTAMP(6)+INTERVAL ? SECOND,JSON_OBJECT(),JSON_OBJECT(),?,?)"
+            DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m'),100,UTC_TIMESTAMP(6)+INTERVAL ? SECOND,JSON_OBJECT(),\
+                    JSON_OBJECT(),?,?)"
         ).bind(w).bind(gid).bind(provider).bind(seconds).bind(u).bind(u).execute(&f.pool).await?;
     }
     let mut cancel = f.pool.begin().await?;

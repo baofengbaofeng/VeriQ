@@ -45,6 +45,8 @@ const list = (query = "") => call(b, root + "?kind=CASE" + query, token);
 assert.equal((await list()).total, 0);
 for (const changes of [
     { name: " " },
+    { name: "🌱".repeat(201) },
+    { key: ".BAD" },
     { key: " bad" },
     { key: "lower_case", content: { ...content, document: { ...content.document, caseKey: "lower_case" } } },
     { kind: "SUITE" },
@@ -119,6 +121,9 @@ const viewer = (await call(a, "login", null, { email, password })).token;
 await call(a, root, viewer, data, 403);
 await update(b, draft, "PUT", replacement, 403, viewer);
 await update(a, detail, "PATCH", { name: "Retired", archived: null }, 422);
+await update(a, detail, "PATCH", { name: "🌱".repeat(201) }, 422);
+assert.equal((await call(b, detail, token)).name, data.name);
+assert.deepEqual(await call(b, draft, token), after);
 await update(a, detail, "PATCH", { name: "Retired", archived: true }, 200);
 assert.equal((await list("&excludeStatus=ARCHIVED")).total, 0);
 assert.equal((await list("&status=ARCHIVED")).items[0].name, "Retired");
@@ -128,7 +133,12 @@ assert.deepEqual(await call(a, draft, token), after);
 console.log("PASS typed editor draft validation, concurrent retries, isolation, conflicts, archive and restore");
 const placeholder = "00000000-0000-4000-8000-000000000000";
 const documentSamples = {
-    ELEMENT_CATALOG: { elements: [{ key: "name", locator: { by: "veriqId", value: "name" } }] },
+    ELEMENT_CATALOG: {
+        elements: [
+            { key: "name", locator: { by: "veriqId", value: "name" } },
+            { key: "file", locator: { by: "veriqId", value: "file" } },
+        ],
+    },
     ASSERTION: {
         assertions: [
             {
@@ -455,7 +465,32 @@ await call(b, generated + "?path=..%2Fsettings", token, undefined, 404);
 await call(a, generated.replace(ws, other), token, undefined, 404);
 await call(b, generated + "/files?sort=path:asc", token, undefined, 422);
 console.log("PASS paginated compiled sources, digest-verified readback, exact member and workspace isolation");
-assert.equal((await call(a, catalogPath + "/dependents", token)).items[0].id, resource.id);
+const references = catalogPath + "/dependents";
+const initialReferences = await call(a, references, token);
+assert.equal(initialReferences.items[0].id, resource.id);
+for (const input of [
+    "kinds=",
+    "kinds=CASE,",
+    "kinds=CASE,CASE",
+    "kinds=UNKNOWN",
+    "kinds=CASE&kinds=FLOW",
+    "kinds=CASE&kind=FLOW",
+    "kinds=CASE&excludeKind=CASE",
+    "sort=kind:asc,kind:desc",
+    "sort=kind:ASC",
+    "sort=name:asc",
+]) {
+    await call(b, references + "?" + input, token, undefined, 422);
+}
+for (const input of ["sort=kind:asc", "kinds=CASE"]) await call(b, root + "?" + input, token, undefined, 422);
+assert.deepEqual(await call(b, references, token), initialReferences);
+const multi = "?kinds=CASE,FLOW&sort=kind:asc,status:desc,createdAt:asc&size=1";
+assert.equal((await call(b, references + multi, token)).items[0].id, resource.id);
+const beyond = await call(a, references + multi + "&page=2", token);
+assert.equal(beyond.total, 1);
+assert.deepEqual(beyond.items, []);
+assert.equal((await call(a, references + "?kinds=FLOW&sort=kind:desc", token)).total, 0);
+await call(a, references.replace(ws, other), token, undefined, 404);
 assert.equal((await call(a, catalogPath, token)).catalogSummary.referenceCount, 1);
 assert.equal((await call(a, detail, token)).caseSummary.hasUnpublishedChanges, false);
 await update(
@@ -464,7 +499,10 @@ await update(
     "PUT",
     {
         revision: 4,
-        content: { kind, document: { ...proposed.document, steps: [{ id: "x", action: "click", target: "unknown" }] } },
+        content: {
+            kind,
+            document: { ...proposed.document, steps: [{ id: "x", action: "click", target: "unknown" }] },
+        },
     },
     200,
 );
@@ -472,7 +510,8 @@ await validate(detail, false);
 assert.equal((await versions(detail)).total, 1);
 assert.deepEqual(await call(b, detail + "/versions/" + firstCase.id, token), firstCase);
 console.log(
-    "PASS managed editor compiler, snapshot dependencies, proof scoping, stale publish denial, immutable history and failed validation",
+    "PASS managed editor compiler, snapshot dependencies, proof scoping, stale publish denial, " +
+        "immutable history and failed validation",
 );
 
 const credentialPath = base + "/credentials";
@@ -680,6 +719,24 @@ const filteredDatasets = await call(
 );
 assert.equal(filteredDatasets.total, 2);
 assert.equal(filteredDatasets.items.length, 1);
+// Two distinct consumer kinds must sort before page selection. A single-kind
+// request keeps the same total on the empty second page.
+const consumer = await publishDocument("CASE", { ...proposed.document, datasetVersionId: table.id });
+const consumers = root + "/" + table.resourceId + "/dependents?size=1";
+for (const [direction, expected] of [
+    ["asc", [consumer.resourceId, suite.resourceId]],
+    ["desc", [suite.resourceId, consumer.resourceId]],
+]) {
+    const query = consumers + "&kinds=SUITE,CASE&sort=kind:" + direction;
+    for (const [index, id] of expected.entries()) {
+        const result = await call(index ? a : b, query + "&page=" + (index + 1), token);
+        assert.equal(result.total, 2);
+        assert.equal(result.items[0].id, id);
+    }
+}
+const onlySuite = await call(b, consumers + "&kinds=SUITE&page=2", token);
+assert.equal(onlySuite.total, 1);
+assert.deepEqual(onlySuite.items, []);
 const trialKey = "TRIAL_" + randomUUID().toUpperCase();
 const trialContent = { kind, document: { ...proposed.document, caseKey: trialKey, datasetVersionId: table.id } };
 const trialCase = await call(

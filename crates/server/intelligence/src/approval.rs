@@ -36,16 +36,35 @@ pub(super) async fn command(
             let _: Empty = parse(input)?;
             let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
             let id = Uuid::new_v4().to_string();
-            query("INSERT INTO veriq_mcp_grants(workspace_id,public_id,token_hash,membership_revision,expires_at,created_by,updated_by)
+            query("INSERT INTO veriq_mcp_grants(workspace_id,public_id,token_hash,membership_revision,\
+                    expires_at,created_by,updated_by)
                 VALUES(?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR,?,?)")
-                .bind(a.w).bind(&id).bind(hash(&token)).bind(a.revision).bind(a.user).bind(a.user).execute(&mut *db).await?;
+                .bind(a
+                    .w)
+                .bind(&id)
+                .bind(hash(&token))
+                .bind(a
+                    .revision)
+                .bind(a
+                    .user)
+                .bind(a
+                    .user)
+                .execute(&mut *db).await?;
             a.audit(db, "mcp.grant", &id).await?;
             return Ok(json!({"id":id,"token":token,"expiresIn":3600}));
         }
         "revoke-mcp" => {
             let id = parse::<Id>(input)?.id.to_string();
-            let count=query("UPDATE veriq_mcp_grants SET deleted=1 WHERE workspace_id=? AND created_by=? AND public_id=? AND deleted=0")
-                .bind(a.w).bind(a.user).bind(&id).execute(&mut *db).await?.rows_affected();
+            let count = query(
+                "UPDATE veriq_mcp_grants SET deleted=1 WHERE workspace_id=? AND created_by=? AND \
+                    public_id=? AND deleted=0",
+            )
+            .bind(a.w)
+            .bind(a.user)
+            .bind(&id)
+            .execute(&mut *db)
+            .await?
+            .rows_affected();
             check(count == 1, MISSING)?;
             a.audit(db, "mcp.revoke", &id).await?;
             return Ok(json!({}));
@@ -66,7 +85,8 @@ pub(super) async fn command(
             let change = change(&mid, p.expected_revision, &p.title);
             let digest = hash(veriq_crypto::canonical_json(change.clone()));
             let id = Uuid::new_v4().to_string();
-            query("INSERT INTO veriq_approvals(workspace_id,public_id,grant_id,manual_id,target_revision,membership_revision,title,
+            query("INSERT INTO veriq_approvals(workspace_id,public_id,grant_id,manual_id,target_revision,\
+                    membership_revision,title,
                 digest,state,expires_at,created_by,updated_by)
                 VALUES(?,?,?,?,?,?,?,?,'PENDING',UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,?,?)")
                 .bind(a.w).bind(&id).bind(a.grant).bind(target).bind(p.expected_revision).bind(a.revision)
@@ -224,7 +244,12 @@ pub async fn review_mcp(
         s @ ("APPROVED" | "REJECTED" | "APPLIED") => s,
         _ => return Err(STORAGE),
     };
-    let mut data = json!({"operationId":id,"action":"open-defect","status":state,"expiresAt":row.get::<String,_>("expires")});
+    let mut data = json!({
+        "operationId": id,
+        "action": "open-defect",
+        "status": state,
+        "expiresAt": row.get::<String,_>("expires")
+    });
     if reading {
         let change = &result["change"];
         data["workspaceId"] = json!(row.get::<String, _>("public_id"));
@@ -234,7 +259,13 @@ pub async fn review_mcp(
             "Open a defect for manual test revision {}.",
             change["expectedRevision"]
         ));
-        data["diff"] = json!([{"path":"title","changeType":"ADD","before":null,"after":change["title"],"redacted":false}]);
+        data["diff"] = json!([{
+            "path": "title",
+            "changeType": "ADD",
+            "before": null,
+            "after": change["title"],
+            "redacted": false
+        }]);
         data["referenceIds"] = json!([change["manualId"]]);
         data["payloadHash"] = result["digest"].clone();
     }

@@ -5,7 +5,8 @@ cd "$(dirname "$0")/../../.."
 test -f apps/desktop/out/tauri/index.html
 manifest=apps/desktop/src-tauri/Cargo.toml
 probe=$(
-    cargo test --manifest-path "$manifest" --locked --features log-probe --no-run --message-format=json-render-diagnostics "$@" |
+    cargo test --manifest-path "$manifest" --locked --features log-probe --no-run \
+        --message-format=json-render-diagnostics "$@" |
     node --input-type=module -e '
         import {createInterface} from "node:readline";
         for await (const line of createInterface({input:process.stdin})) {
@@ -21,6 +22,8 @@ dbus-run-session -- node tests/integration/desktop/drafts.mjs "$probe"
 
 if [[ -n ${VERIQ_TEST_AGENT_DIR:-} ]]; then
     CARGO_TARGET_DIR="$VERIQ_TEST_AGENT_DIR" dbus-run-session -- node tests/integration/desktop/enrollment.mjs "$probe"
-    VERIQ_REATTACH_HOST_TEST="$probe" CARGO_TARGET_DIR="$VERIQ_TEST_AGENT_DIR" dbus-run-session -- node --test tests/integration/runtime/agent.test.mjs
-    VERIQ_REPORT_HOST_TEST="$probe" CARGO_TARGET_DIR="$VERIQ_TEST_AGENT_DIR" dbus-run-session -- node --test tests/integration/runtime/native-agent.test.mjs
+    VERIQ_REATTACH_HOST_TEST="$probe" CARGO_TARGET_DIR="$VERIQ_TEST_AGENT_DIR" dbus-run-session -- \
+        node --test tests/integration/runtime/agent.test.mjs
+    VERIQ_REPORT_HOST_TEST="$probe" CARGO_TARGET_DIR="$VERIQ_TEST_AGENT_DIR" dbus-run-session -- \
+        node --test tests/integration/runtime/native-agent.test.mjs
 fi

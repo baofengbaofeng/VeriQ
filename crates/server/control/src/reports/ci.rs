@@ -39,11 +39,17 @@ fn junit(run: Uuid, items: &[Item], outcome: &str, passed: bool) -> Result<Respo
         } else {
             safe_result(outcome)?
         };
-        write!(body,r#"<testcase name="veriq-run-gate" classname="VeriQ.Gate"><failure type="{reason}" message="Run gate did not pass"/></testcase>"#).unwrap();
+        write!(
+            body,
+            "<testcase name=\"veriq-run-gate\" classname=\"VeriQ.Gate\"><failure type=\"{reason}\" \
+                message=\"Run gate did not pass\"/></testcase>"
+        )
+        .unwrap();
     }
     let total = items.len() + usize::from(!passed);
     let xml = format!(
-        r#"<?xml version="1.0" encoding="utf-8"?><testsuite name="VeriQ" id="{run}" tests="{total}" failures="{failures}">{body}</testsuite>"#
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuite name=\"VeriQ\" id=\"{run}\" tests=\"{total}\" \
+                failures=\"{failures}\">{body}</testsuite>"
     );
     Ok((
         [
@@ -81,7 +87,8 @@ pub(crate) async fn ci(
         Fault(422, "USE_PAGED_REPORT"),
     )?;
     let rows=query(&format!("SELECT j.public_id,{STATE} AS state,{OUTCOME} AS result,
-        CAST(COALESCE(MIN(a.phase='CLOSED' AND a.capacity='RELEASED' AND a.evidence='ACKNOWLEDGED'),0) AS SIGNED) AS confirmed
+        CAST(COALESCE(MIN(a.phase='CLOSED' AND a.capacity='RELEASED' AND a.evidence='ACKNOWLEDGED'),0) AS \
+            SIGNED) AS confirmed
         {FINAL_ATTEMPTS} WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0
         GROUP BY j.id,t.cancelled ORDER BY j.matrix_index,j.id LIMIT 1001"))
         .bind(w).bind(pk).fetch_all(db).await?;
@@ -121,9 +128,15 @@ pub(crate) async fn ci(
         .iter()
         .map(|i| json!({"id":i.id,"state":i.state,"outcome":i.outcome}))
         .collect();
-    Ok(response(
-        json!({"requestId":r.rid,"data":{"run":run,"gatePassed":passed,"cases":cases,"statistics":header["statistics"]}}),
-    ))
+    Ok(response(json!({
+        "requestId": r.rid,
+        "data": {
+            "run": run,
+            "gatePassed": passed,
+            "cases": cases,
+            "statistics": header["statistics"]
+        }
+    })))
 }
 
 fn passes(run: &Value, items: &[Item]) -> bool {

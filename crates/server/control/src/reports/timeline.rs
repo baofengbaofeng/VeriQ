@@ -46,9 +46,15 @@ pub(crate) async fn attempt(
     action: &str,
     raw: &str,
 ) -> Result<Response> {
-    let (pk,run):(i64,i64)=sqlx::query_as("SELECT a.id,j.run_id FROM veriq_attempts a JOIN veriq_jobs j ON a.workspace_id=j.workspace_id AND a.job_id=j.id
-        WHERE a.workspace_id=? AND a.public_id=? AND a.deleted=0 AND j.deleted=0")
-        .bind(w).bind(aid).fetch_one(&mut *db).await?;
+    let (pk, run): (i64, i64) = sqlx::query_as(
+        "SELECT a.id,j.run_id FROM veriq_attempts a JOIN veriq_jobs j ON \
+            a.workspace_id=j.workspace_id AND a.job_id=j.id
+        WHERE a.workspace_id=? AND a.public_id=? AND a.deleted=0 AND j.deleted=0",
+    )
+    .bind(w)
+    .bind(aid)
+    .fetch_one(&mut *db)
+    .await?;
     Ok(response(match action {
         "history" => events(db, pk, aid, raw).await?,
         "artifacts" => artifacts(db, w, run, Some(pk), raw).await?,
@@ -123,7 +129,9 @@ pub(crate) async fn artifacts(
             continue;
         }
         let mut item = json!({"id":row.try_get::<&str,_>("public_id")?,"attemptId":row.try_get::<&str,_>("attempt")?,
-            "kind":row.try_get::<&str,_>("kind")?,"sha256":row.try_get::<&str,_>("sha256")?,"sizeBytes":row.try_get::<i64,_>("size_bytes")?,
+            "kind": row.try_get::<&str,_>("kind")?,
+            "sha256":row.try_get::<&str,_>("sha256")?,
+            "sizeBytes": row.try_get::<i64,_>("size_bytes")?,
             "state":row.try_get::<&str,_>("state")?,"sensitivity":"CREDENTIAL_RESTRICTED"});
         if attempt.is_none() {
             item["attemptNo"] = json!(row.try_get::<i64, _>("fence")?);

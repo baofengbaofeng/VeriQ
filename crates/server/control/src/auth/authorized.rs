@@ -30,10 +30,24 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
         checked(!grant.archived || r.method == "GET", FORBIDDEN)?;
         match rest {
             ["runs", rid, ..] => {
-                checked(query("SELECT id FROM veriq_runs WHERE workspace_id=? AND public_id=? AND created_by=? FOR SHARE").bind(grant.w).bind(rid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
+                checked(query("SELECT id FROM veriq_runs WHERE workspace_id=? AND public_id=? AND created_by=? \
+                        FOR SHARE")
+                    .bind(grant
+                            .w)
+                    .bind(rid)
+                    .bind(uid)
+                    .fetch_optional(&mut *tx).await?
+                    .is_some(),FORBIDDEN)?;
             }
             ["attempts", aid, "cancel"] => {
-                checked(query("SELECT j.id FROM veriq_jobs j JOIN veriq_attempts a ON a.job_id=j.id WHERE j.workspace_id=? AND a.public_id=? AND j.created_by=? FOR UPDATE").bind(grant.w).bind(aid).bind(uid).fetch_optional(&mut *tx).await?.is_some(),FORBIDDEN)?;
+                checked(query("SELECT j.id FROM veriq_jobs j JOIN veriq_attempts a ON a.job_id=j.id WHERE \
+                        j.workspace_id=? AND a.public_id=? AND j.created_by=? FOR UPDATE")
+                    .bind(grant
+                            .w)
+                    .bind(aid)
+                    .bind(uid)
+                    .fetch_optional(&mut *tx).await?
+                    .is_some(),FORBIDDEN)?;
             }
             _ => {}
         }
@@ -88,7 +102,15 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                         .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
                 INVALID,
             )?;
-            query("INSERT INTO veriq_desktop_grants(account_id,challenge,code_hash,expires_at,session_id) SELECT account_id,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,id FROM veriq_sessions WHERE token_hash=? AND account_id=?").bind(c.challenge).bind(digest(&code)).bind(digest(token)).bind(uid).execute(&mut *tx).await?;
+            query("INSERT INTO veriq_desktop_grants(account_id,challenge,code_hash,expires_at,session_id) \
+                    SELECT account_id,?,?,UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,id FROM veriq_sessions WHERE \
+                    token_hash=? AND account_id=?")
+                .bind(c
+                        .challenge)
+                .bind(digest(&code))
+                .bind(digest(token))
+                .bind(uid)
+                .execute(&mut *tx).await?;
             response(json!({"code":code}))
         }
         ("GET" | "PATCH", ["account", "preferences"]) => {
@@ -108,7 +130,8 @@ pub(crate) async fn authorized(r: &Request<'_>, p: &[&str]) -> Result<Response> 
                     && !name.chars().any(char::is_control),
                 INVALID,
             )?;
-            query("INSERT INTO veriq_account_profiles(account_id,display_name,created_by,updated_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE display_name=?,updated_by=?")
+            query("INSERT INTO veriq_account_profiles(account_id,display_name,created_by,updated_by) VALUES(?,?,\
+                    ?,?) ON DUPLICATE KEY UPDATE display_name=?,updated_by=?")
                 .bind(uid).bind(name).bind(uid).bind(uid).bind(name).bind(uid).execute(&mut *tx).await?;
             response(me(&mut tx, uid, token, r.scope()).await?)
         }

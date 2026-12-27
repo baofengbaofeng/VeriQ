@@ -1,4 +1,11 @@
+//! Collect a bounded view of one authorized source without passing process credentials to subprocesses.
+//! Temporary clones, frozen evidence and journal records have distinct lifetimes. Only a database
+//! transaction can establish ownership of a frozen tree after the writer loses its connection.
+
 use super::*;
+mod journal;
+/// Keep recovery and retirement on the same volume validation path as normal reads.
+pub(crate) use journal::{remove_snapshot, sweep};
 #[cfg(test)]
 mod tests;
 use destinations::Grant;
@@ -13,20 +20,29 @@ const FAILED: Fault = Fault(502, "EVIDENCE_SOURCE_UNAVAILABLE");
 const LIMIT: Fault = Fault(413, "EVIDENCE_SOURCE_LIMIT");
 const MAX: u64 = 4 * 1024 * 1024;
 static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+/// A connectivity check may discard this result. A running attempt freezes any checkout before registration.
 pub(super) struct Capture {
+    /// Persist only the scoped log projection or the identity of the selected Git commit.
     pub data: Value,
+    /// Log sources have no repository. A Git clone remains private until explicitly frozen.
     pub checkout: Option<Checkout>,
 }
 
+/// A private clone may contain authentication helpers and must never become the shared evidence directory.
+/// Holding the owner file lock keeps startup cleanup from mistaking a long clone for an abandoned one.
 pub(crate) struct Checkout {
     _lock: std::fs::File,
     root: TempDir,
 }
-// Shared on clustered installations. Only the service account can enter a snapshot.
+/// Cluster volume identity is checked at each use, including retries of interrupted archive work.
 pub(crate) fn repository_root() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("VERIQ_REPOSITORIES") {
         let path = PathBuf::from(p);
         checked(path.is_absolute(), INVALID)?;
+        if std::env::var("VERIQ_MODE").as_deref() == Ok("cluster") {
+            journal::verify_volume(&path)?;
+        }
         return Ok(path);
     }
     checked(
@@ -38,26 +54,34 @@ pub(crate) fn repository_root() -> Result<PathBuf> {
             .join("repositories"),
     )
 }
+/// Refuse alternate UUID spellings and paths that are not server-issued snapshot identifiers.
 pub(crate) fn snapshot_path(key: &str) -> Result<PathBuf> {
-    let uuid = Uuid::parse_str(key).map_err(|_| FAILED)?;
-    Ok(repository_root()?.join(uuid.to_string()))
+    checked(journal::valid(key), FAILED)?;
+    Ok(repository_root()?.join(key))
 }
+/// A durable copy awaiting its database outcome. Dropping it releases the lock but retains the journal.
 pub(crate) struct Snapshot {
+    /// This server-generated identifier links the directory, its journal and its SQL owner.
     pub key: String,
+    /// Count copied Git metadata and objects only, excluding the temporary worktree and authentication files.
     pub bytes: i64,
-    // The guard rolls back only uncommitted preparations.
-    dir: TempDir,
+    // Keep the writer lock until the transaction completes or its future is dropped.
+    pending: journal::Intent,
 }
 impl Snapshot {
-    pub(crate) fn retain(self) {
-        let _ = self.dir.keep();
+    /// A confirmed commit releases the intent, never the directory already owned by SQL.
+    pub(crate) fn committed(self) {
+        self.pending.finish();
     }
 }
 impl Checkout {
+    /// Preserve a credential-free immutable checkout across a lost SQL acknowledgement.
     pub(crate) fn freeze(self) -> Result<Snapshot> {
         use std::fs;
         let base = repository_root()?;
-        fs::create_dir_all(&base).map_err(|_| FAILED)?;
+        if std::env::var("VERIQ_MODE").as_deref() != Ok("cluster") {
+            fs::create_dir_all(&base).map_err(|_| FAILED)?;
+        }
         let key = id();
         #[cfg(unix)]
         let shared = {
@@ -68,10 +92,14 @@ impl Checkout {
             enabled
         };
         let path = base.join(&key);
+        checked(!path.try_exists().map_err(|_| FAILED)?, FAILED)?;
+        // Reserve the key before creating its tree. The journal must survive even when a crash
+        // interrupts the copy before the attempt has an opportunity to insert its SQL row.
+        let pending = journal::Intent::begin(&base, &key)?;
         let dir = tempfile::Builder::new()
             .prefix(&key)
             .rand_bytes(0)
-            .tempdir_in(base)
+            .tempdir_in(&base)
             .map_err(|_| FAILED)?;
         #[cfg(unix)]
         {
@@ -118,9 +146,20 @@ impl Checkout {
                 }
             }
         }
-        Ok(Snapshot { key, bytes, dir })
+        // Resolve the volume again after a potentially slow copy. A vanished or replaced mount
+        // cannot authorize registration of evidence written through a different directory.
+        checked(repository_root()? == base, FAILED)?;
+        journal::sync_directory(&base)?;
+        // From here on, a dropped future cannot tell us whether MySQL accepted COMMIT.
+        let _ = dir.keep();
+        Ok(Snapshot {
+            key,
+            bytes,
+            pending,
+        })
     }
 }
+/// Keep credentials under the process-private temporary root, even on shared-storage deployments.
 fn temporary() -> Result<Checkout> {
     let root = tempfile::Builder::new()
         .prefix("veriq-checkout-")
@@ -137,7 +176,8 @@ fn temporary() -> Result<Checkout> {
     Ok(Checkout { root, _lock: file })
 }
 
-// A crashed process releases its lock. Never touch another replica's live clone.
+/// Reclaim only old, private checkouts owned by this process account after obtaining their owner lock.
+/// A frozen snapshot has a separate recovery protocol that requires a database ownership check.
 #[cfg(unix)]
 pub(crate) fn reap() {
     use std::os::unix::fs::MetadataExt;
@@ -185,6 +225,8 @@ fn private(path: &Path, value: &str, executable: bool) -> Result<()> {
         .and_then(|mut f| writeln!(f, "{value}"))
         .map_err(|_| FAILED)
 }
+/// Build a noninteractive child with its own home and a fixed search path.
+/// Inherited proxy, credential helper and SSH agent variables could override the authorized destination.
 fn command(program: &str, root: &Path) -> Command {
     let mut c = Command::new(program);
     c.env_clear()
@@ -210,6 +252,8 @@ impl Drop for Group {
         }
     }
 }
+/// Execute a collector command within the output budget and expose only locally classified failures.
+/// On Unix, cancellation must terminate its helpers as well as the direct child holding the stdout pipe.
 pub(crate) async fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     let ssh = cmd.as_std().get_program() == "ssh";
     let mut child = cmd.spawn().map_err(|error| match error.kind() {
@@ -218,6 +262,8 @@ pub(crate) async fn run(cmd: &mut Command) -> Result<Vec<u8>> {
     })?;
     #[cfg(unix)]
     let group = Group(child.id().ok_or(FAILED)? as i32);
+    // One extra byte distinguishes a complete response at the limit from a truncated success.
+    // Returning on overflow drops the process guard before a blocked producer can stall this worker.
     let mut bytes = Vec::new();
     child
         .stdout
@@ -253,6 +299,8 @@ const SSH: &[&str] = &[
     "-oForwardAgent=no",
     "-oClearAllForwardings=yes",
 ];
+/// Start with all transfer protocols disabled. Only a validated clone may enable its selected protocol.
+/// A reader of existing evidence cannot silently obtain missing objects from a configured remote.
 pub(crate) fn git(root: &Path) -> Command {
     let mut cmd = command("git", root);
     cmd.env("GIT_CONFIG_NOSYSTEM", "1")
@@ -308,7 +356,8 @@ async fn clone_repo(s: &Value, grant: &Grant, secret: &str) -> Result<Capture> {
             )?;
             private(
                 &auth.join("ask"),
-                "#!/bin/sh\ncase \"$1\" in Username*) cat \"$HOME/auth/user\" ;; Password*) cat \"$HOME/auth/password\" ;; *) exit 1 ;; esac",
+                "#!/bin/sh\ncase \"$1\" in Username*) cat \"$HOME/auth/user\" ;; Password*) cat \
+                    \"$HOME/auth/password\" ;; *) exit 1 ;; esac",
                 true,
             )?;
             c.env("GIT_ASKPASS", auth.join("ask")).env("LC_ALL", "C");
@@ -497,6 +546,8 @@ struct Logs<'a> {
     bytes: usize,
 }
 impl Logs<'_> {
+    /// Apply workspace and attempt correlation before consuming either record or byte capacity.
+    /// Sensitive attempts keep only enumerated metadata, even if the workspace policy has since relaxed.
     fn push(&mut self, mut v: Value) {
         if self.aid.is_empty() || v["workspaceId"] != self.wid || v["attemptId"] != self.aid {
             return;
@@ -531,6 +582,9 @@ impl Logs<'_> {
         self.records.push(v);
     }
 }
+/// Revalidate the approved destination and current settings before accessing local or remote evidence.
+/// A check without an attempt may test connectivity but cannot collect a matching log record.
+/// Callers release their SQL transaction first and recheck the connection revision before publishing.
 pub(super) async fn capture(
     w: i64,
     wid: &str,
@@ -585,7 +639,13 @@ pub(super) async fn capture(
         }
     }
     Ok(Capture {
-        data: json!({"kind":kind,"records":logs.records,"display":logs.records.iter().map(super::logs::display).collect::<Vec<_>>(),"truncated":logs.truncated,"sensitive":sensitive}),
+        data: json!({
+            "kind": kind,
+            "records": logs.records,
+            "display": logs.records.iter().map(super::logs::display).collect::<Vec<_>>(),
+            "truncated": logs.truncated,
+            "sensitive": sensitive,
+        }),
         checkout: None,
     })
 }

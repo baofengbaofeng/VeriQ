@@ -33,7 +33,8 @@ fn dto(row: &MySqlRow) -> Value {
  "kind":row.get::<String,_>("kind"),"revision":row.get::<i64,_>("revision"),"enabled":row.get::<i8,_>("enabled")==1,
  "settings":row.get::<Value,_>("settings"),"credentialConfigured":row.get::<i64,_>("configured")==1})
 }
-const PROJECTION: &str = "public_id,name,kind,revision,enabled,settings,CAST(sealed_secret IS NOT NULL AS SIGNED) AS configured";
+const PROJECTION: &str = "public_id,name,kind,revision,enabled,settings,CAST(sealed_secret IS NOT NULL AS \
+        SIGNED) AS configured";
 async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
     let f: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     checked(
@@ -57,7 +58,8 @@ async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
         "id DESC",
     )?;
     let (page, size) = collection::pagination(f.page, f.size, &f.q)?;
-    let filter = "FROM veriq_evidence_connections WHERE workspace_id=? AND deleted=0 AND (? IS NULL OR kind=?) AND (? IS NULL OR kind IN ('SSH','LOCAL','ELK')) AND LOCATE(LOWER(?),LOWER(name))>0";
+    let filter = "FROM veriq_evidence_connections WHERE workspace_id=? AND deleted=0 AND (? IS NULL OR kind=?) \
+            AND (? IS NULL OR kind IN ('SSH','LOCAL','ELK')) AND LOCATE(LOWER(?),LOWER(name))>0";
     let total: i64 = query_scalar(&format!("SELECT COUNT(*) {filter}"))
         .bind(w)
         .bind(&f.kind)
@@ -105,8 +107,14 @@ async fn write(
     let key = existing.map_or_else(id, str::to_owned);
     let mut previous = None;
     if existing.is_some() {
-        let old=query("SELECT kind,revision,settings,sealed_secret FROM veriq_evidence_connections WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
-        .bind(a.w).bind(&key).fetch_one(&mut *db).await?;
+        let old = query(
+            "SELECT kind,revision,settings,sealed_secret FROM veriq_evidence_connections WHERE \
+                workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE",
+        )
+        .bind(a.w)
+        .bind(&key)
+        .fetch_one(&mut *db)
+        .await?;
         checked(edit.kind == old.get::<String, _>("kind"), INVALID)?;
         checked(
             edit.revision == Some(old.get("revision")),
@@ -173,11 +181,38 @@ async fn write(
         destinations::authorize(wid, &edit.kind, &edit.settings)?;
     }
     if existing.is_some() {
-        query("UPDATE veriq_evidence_connections SET name=?,enabled=?,settings=?,revision=revision+1,sealed_secret=?,updated_by=? WHERE workspace_id=? AND public_id=? AND deleted=0")
-    .bind(name).bind(edit.enabled).bind(&edit.settings).bind(sealed).bind(a.uid).bind(a.w).bind(&key).execute(&mut *db).await?;
+        query(
+            "UPDATE veriq_evidence_connections SET name=?,enabled=?,settings=?,revision=revision+1,\
+                sealed_secret=?,updated_by=? WHERE workspace_id=? AND public_id=? AND deleted=0",
+        )
+        .bind(name)
+        .bind(edit.enabled)
+        .bind(&edit.settings)
+        .bind(sealed)
+        .bind(a.uid)
+        .bind(a.w)
+        .bind(&key)
+        .execute(&mut *db)
+        .await?;
     } else {
-        query("INSERT INTO veriq_evidence_connections(workspace_id,public_id,kind,name,revision,enabled,settings,sealed_secret,created_by,updated_by) VALUES(?,?,?,?,1,?,?,?,?,?)")
-    .bind(a.w).bind(&key).bind(&edit.kind).bind(name).bind(edit.enabled).bind(&edit.settings).bind(sealed).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+        query("INSERT INTO veriq_evidence_connections(workspace_id,public_id,kind,name,revision,enabled,\
+                settings,sealed_secret,created_by,updated_by) VALUES(?,?,?,?,1,?,?,?,?,?)")
+    .bind(a
+        .w)
+            .bind(&key)
+            .bind(&edit
+        .kind)
+            .bind(name)
+            .bind(edit
+        .enabled)
+            .bind(&edit
+        .settings)
+            .bind(sealed)
+            .bind(a
+        .uid)
+            .bind(a
+        .uid)
+            .execute(&mut *db).await?;
     }
     audit(
         db,
@@ -204,7 +239,8 @@ async fn write(
 }
 
 async fn environment(db: &mut Db, w: i64, p: &DatabasePolicy) -> Result<()> {
-    query("SELECT id FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND kind='ENVIRONMENT' AND archived=0 AND deleted=0 FOR SHARE")
+    query("SELECT id FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND kind='ENVIRONMENT' \
+            AND archived=0 AND deleted=0 FOR SHARE")
   .bind(w).bind(p.environment_id.to_string()).fetch_optional(db).await?.ok_or(INVALID)?;
     Ok(())
 }
@@ -216,8 +252,14 @@ pub(super) async fn refresh(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str)
 }
 async fn check_target(db: &mut Db, a: &Access, wid: &str, key: &str) -> Result<(i64, MySqlRow)> {
     checked(a.workspace, FORBIDDEN)?;
-    let row=query("SELECT kind,enabled,settings,revision,sealed_secret FROM veriq_evidence_connections WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
-    .bind(a.w).bind(key).fetch_one(&mut *db).await?;
+    let row = query(
+        "SELECT kind,enabled,settings,revision,sealed_secret FROM veriq_evidence_connections WHERE \
+            workspace_id=? AND public_id=? AND deleted=0 FOR SHARE",
+    )
+    .bind(a.w)
+    .bind(key)
+    .fetch_one(&mut *db)
+    .await?;
     checked(
         row.get::<i8, _>("enabled") == 1,
         Fault(409, "EVIDENCE_CONNECTION_DISABLED"),
@@ -332,9 +374,18 @@ async fn connection_check_preserves_scope_and_state() -> anyhow::Result<()> {
         .await?;
     let mut a = auth::access(&mut db, f.uid, &wid).await.unwrap();
     let key = id();
-    query("INSERT INTO veriq_evidence_connections(workspace_id,public_id,name,kind,revision,enabled,settings,created_by,updated_by)
+    query("INSERT INTO veriq_evidence_connections(workspace_id,public_id,name,kind,revision,enabled,settings,\
+            created_by,updated_by)
          VALUES(?,?,'Sample','LOCAL',1,0,?,?,?)")
-        .bind(f.w).bind(&key).bind(json!({"paths":["/demo/test.log"]})).bind(f.uid).bind(f.uid).execute(&mut *db).await?;
+        .bind(f
+            .w)
+        .bind(&key)
+        .bind(json!({"paths":["/demo/test.log"]}))
+        .bind(f
+            .uid)
+        .bind(f
+            .uid)
+        .execute(&mut *db).await?;
     assert!(matches!(
         check_target(&mut db, &a, &wid, &key).await,
         Err(Fault(409, "EVIDENCE_CONNECTION_DISABLED"))

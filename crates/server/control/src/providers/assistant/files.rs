@@ -18,7 +18,15 @@ pub(super) struct Upload {
 }
 
 fn mime(name: &str) -> Result<&'static str> {
-    checked(!name.trim().is_empty() && !name.contains(['/', '\\']) && name.chars().count()<=255 && !name.chars().any(|c|c.is_control() || matches!(c,'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')), BAD)?;
+    checked(!name
+        .trim()
+        .is_empty() && !name
+        .contains(['/', '\\']) && name
+        .chars()
+        .count()<=255 && !name
+        .chars()
+        .any(|c|c
+        .is_control() || matches!(c,'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')), BAD)?;
     let (stem, ext) = name.rsplit_once('.').ok_or(BAD)?;
     checked(!stem.trim().is_empty(), BAD)?;
     Ok(match ext.to_ascii_lowercase().as_str() {
@@ -147,7 +155,8 @@ impl Materials {
 
     pub async fn persist(self, db: &mut Db, w: i64, u: i64, turn: u64) -> Result<()> {
         for (file, data) in self.originals {
-            query("INSERT INTO veriq_assistant_files(workspace_id,public_id,turn_id,sealed,created_by,updated_by) VALUES(?,?,?,?,?,?)")
+            query("INSERT INTO veriq_assistant_files(workspace_id,public_id,turn_id,sealed,created_by,\
+                    updated_by) VALUES(?,?,?,?,?,?)")
             .bind(w).bind(file).bind(turn).bind(data).bind(u).bind(u).execute(&mut *db).await?;
         }
         Ok(())
@@ -211,8 +220,10 @@ pub(super) async fn download(
     checked(a.download, FORBIDDEN)?;
     let c: i64 = owned(db, a, sid, false).await?.get("id");
     let (w, u) = (a.w, a.uid);
-    let sealed:Vec<u8>=query_scalar("SELECT f.sealed FROM veriq_assistant_files f JOIN veriq_assistant_turns t ON f.turn_id=t.id AND f.workspace_id=t.workspace_id
-        WHERE f.workspace_id=? AND f.created_by=? AND t.created_by=? AND t.conversation_id=? AND t.public_id=? AND f.public_id=? AND f.deleted=0 AND t.deleted=0")
+    let sealed:Vec<u8>=query_scalar("SELECT f.sealed FROM veriq_assistant_files f JOIN veriq_assistant_turns t \
+            ON f.turn_id=t.id AND f.workspace_id=t.workspace_id
+        WHERE f.workspace_id=? AND f.created_by=? AND t.created_by=? AND t.conversation_id=? AND t.public_id=? \
+            AND f.public_id=? AND f.deleted=0 AND t.deleted=0")
         .bind(w).bind(u).bind(u).bind(c).bind(tid).bind(file).fetch_one(db).await?;
     let (turn, key) = (tid.to_owned(), file.to_owned());
     tokio::task::spawn_blocking(move || veriq_assets::assistant_file(w, u, &turn, &key, &sealed))

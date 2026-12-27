@@ -32,13 +32,17 @@ await isolatedApi(
                 if (url.pathname === "/log-probe")
                     return route.fulfill({
                         contentType: "text/html",
-                        body: '<script type="importmap">{"imports":{"@veriq/contracts/log-format":"/format","/browser-logging":"/logging"}}</script>',
+                        body:
+                            '<script type="importmap">{"imports":{"@veriq/contracts/log-format":"/' +
+                            'format","/browser-logging":"/logging"}}</script>',
                     });
                 const src = modules.get(url.pathname);
                 if (src)
                     return route.fulfill({
                         contentType: "text/javascript",
-                        body: stripTypeScriptTypes(readFileSync(new URL("../../../" + src, import.meta.url), "utf8")),
+                        body: stripTypeScriptTypes(
+                            readFileSync(new URL("../../../" + src, import.meta.url), "utf8"),
+                        ),
                     });
                 return route.continue();
             });
@@ -120,4 +124,6 @@ for (const { path, probe, trace, status, echo, span, id } of observations) {
         ),
     );
 }
-console.log("PASS Chromium console, cancellation, 12 parallel request pairs, Rust server correlation and redaction");
+console.log(
+    "PASS Chromium console, cancellation, 12 parallel request pairs, Rust server correlation and redaction",
+);

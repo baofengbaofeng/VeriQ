@@ -91,9 +91,14 @@ fn render(bundle: Value, hash: &[u8], paged: bool, query: &str) -> Result<Respon
         .skip((page - 1) * size)
         .take(size)
         .collect();
-    Ok(response(
-        json!({"descriptorSha256":descriptor,"items":items,"page":page,"size":size,"total":total,"totalPages":total.div_ceil(size)}),
-    ))
+    Ok(response(json!({
+        "descriptorSha256": descriptor,
+        "items": items,
+        "page": page,
+        "size": size,
+        "total": total,
+        "totalPages": total.div_ceil(size)
+    })))
 }
 pub(crate) async fn get(
     r: &Request<'_>,
@@ -104,7 +109,8 @@ pub(crate) async fn get(
     paged: bool,
 ) -> Result<Response> {
     checked(a.download, FORBIDDEN)?;
-    let sql="SELECT q.bundle_hash FROM veriq_resource_versions v JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
+    let sql="SELECT q.bundle_hash FROM veriq_resource_versions v JOIN veriq_draft_validations q ON \
+            q.workspace_id=v.workspace_id AND q.id=v.validation_id
         JOIN veriq_authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
         WHERE v.workspace_id=? AND r.public_id=? AND v.public_id=? AND v.deleted=0 AND q.deleted=0 AND r.deleted=0";
     let hash: Vec<u8> = query_scalar(sql)

@@ -2,8 +2,10 @@ use super::*;
 use auth::Access;
 
 const SCOPE:&str=" FROM veriq_attempt_sources s
- JOIN veriq_evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id AND c.revision=s.connection_revision AND c.enabled=1 AND c.deleted=0 AND c.kind IN ('SSH','LOCAL','ELK')
- JOIN veriq_attempts a ON a.workspace_id=s.workspace_id AND a.id=s.attempt_id AND a.deleted=0 AND a.evidence NOT IN ('RETIRING','RETIRED')
+ JOIN veriq_evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id AND \
+        c.revision=s.connection_revision AND c.enabled=1 AND c.deleted=0 AND c.kind IN ('SSH','LOCAL','ELK')
+ JOIN veriq_attempts a ON a.workspace_id=s.workspace_id AND a.id=s.attempt_id AND a.deleted=0 AND a.evidence \
+        NOT IN ('RETIRING','RETIRED')
  JOIN veriq_jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND j.deleted=0 ";
 const RECORDS:&str=" JOIN JSON_TABLE(s.evidence,'$.display[*]' COLUMNS(
  uid VARCHAR(45) PATH '$.id', severity VARCHAR(16) PATH '$.level', at_utc VARCHAR(35) PATH '$.eventAt',
@@ -31,7 +33,10 @@ pub(super) fn display(v: &Value) -> Value {
             .collect::<String>()
     };
     let level = field("level", 16);
-    json!({"id":id(),"eventAt":veriq_clock::stamp(time.to_offset(time::UtcOffset::UTC)),"level":if level.trim().is_empty(){"INFO"}else{&level},
+    json!({
+        "id": id(),
+        "eventAt": veriq_clock::stamp(time.to_offset(time::UtcOffset::UTC)),
+        "level": if level.trim().is_empty(){"INFO"}else{&level},
         "service":field("service",200),"message":field("message",4096)})
 }
 pub(crate) async fn list(db: &mut Db, a: &Access, run: &str, raw: &str) -> Result<Response> {
@@ -70,7 +75,15 @@ pub(crate) async fn list(db: &mut Db, a: &Access, run: &str, raw: &str) -> Resul
         "s.id DESC,l.uid DESC",
     )?;
     let pk = observations::run_pk(db, a.w, run).await?;
-    let configured=a.download && query("SELECT id FROM veriq_evidence_connections WHERE workspace_id=? AND kind IN ('LOCAL','SSH','ELK') AND enabled=1 AND deleted=0 LIMIT 1").bind(a.w).fetch_optional(&mut *db).await?.is_some();
+    let configured = a.download
+        && query(
+            "SELECT id FROM veriq_evidence_connections WHERE workspace_id=? AND kind \
+            IN ('LOCAL','SSH','ELK') AND enabled=1 AND deleted=0 LIMIT 1",
+        )
+        .bind(a.w)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some();
     let mut result = collection::envelope(vec![], p, n, 0);
     let mut available = Vec::<String>::new();
     if configured {
@@ -102,7 +115,23 @@ pub(crate) async fn list(db: &mut Db, a: &Access, run: &str, raw: &str) -> Resul
         .bind((p - 1) * n)
         .fetch_all(db)
         .await?;
-        result=collection::envelope(rows.iter().map(|r|json!({"id":r.get::<String,_>("uid"),"eventAt":r.get::<String,_>("at_utc"),"level":r.get::<String,_>("severity"),"service":r.get::<String,_>("service_name"),"sourceName":r.get::<String,_>("name"),"message":r.get::<String,_>("summary")})).collect(),p,n,total);
+        result = collection::envelope(
+            rows.iter()
+                .map(|r| {
+                    json!({
+                        "id": r.get::<String,_>("uid"),
+                        "eventAt": r.get::<String,_>("at_utc"),
+                        "level": r.get::<String,_>("severity"),
+                        "service": r.get::<String,_>("service_name"),
+                        "sourceName": r.get::<String,_>("name"),
+                        "message": r.get::<String,_>("summary")
+                    })
+                })
+                .collect(),
+            p,
+            n,
+            total,
+        );
     }
     result["sourceConfigured"] = json!(configured);
     result["availableLevels"] = json!(available);
@@ -111,8 +140,14 @@ pub(crate) async fn list(db: &mut Db, a: &Access, run: &str, raw: &str) -> Resul
 pub(crate) async fn targets(db: &mut Db, a: &Access, run: &str) -> Result<Vec<i64>> {
     checked(a.execute && a.download, FORBIDDEN)?;
     let pk = observations::run_pk(db, a.w, run).await?;
-    Ok(query_scalar(&format!("SELECT s.id {SCOPE} WHERE s.workspace_id=? AND j.run_id=? AND a.capacity='RELEASED' ORDER BY s.id"))
-        .bind(a.w).bind(pk).fetch_all(db).await?)
+    Ok(query_scalar(&format!(
+        "SELECT s.id {SCOPE} WHERE s.workspace_id=? AND j.run_id=? AND \
+            a.capacity='RELEASED' ORDER BY s.id"
+    ))
+    .bind(a.w)
+    .bind(pk)
+    .fetch_all(db)
+    .await?)
 }
 pub(crate) async fn refresh(
     r: &Request<'_>,

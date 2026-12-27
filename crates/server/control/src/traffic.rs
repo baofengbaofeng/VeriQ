@@ -49,7 +49,8 @@ impl Drop for Stream {
 
 pub(super) fn metrics() -> String {
     format!(
-        "veriq_claim_seconds_count {}\nveriq_claim_seconds_sum {:.6}\nveriq_claim_empty_total {}\nveriq_sse_active {}\nveriq_sse_disconnects_total {}\n",
+        "veriq_claim_seconds_count {}\nveriq_claim_seconds_sum {:.6}\nveriq_claim_empty_total \
+                {}\nveriq_sse_active {}\nveriq_sse_disconnects_total {}\n",
         CLAIMS.load(Relaxed),
         GRANTED_US.load(Relaxed) as f64 / 1_000_000.0,
         EMPTY.load(Relaxed),
@@ -72,7 +73,8 @@ mod tests {
         drop(interrupted);
         assert_eq!(
             metrics(),
-            "veriq_claim_seconds_count 1\nveriq_claim_seconds_sum 0.025000\nveriq_claim_empty_total 1\nveriq_sse_active 0\nveriq_sse_disconnects_total 1\n"
+            "veriq_claim_seconds_count 1\nveriq_claim_seconds_sum 0.025000\nveriq_claim_empty_total \
+                    1\nveriq_sse_active 0\nveriq_sse_disconnects_total 1\n"
         );
     }
 }

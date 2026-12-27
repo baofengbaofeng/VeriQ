@@ -111,7 +111,8 @@ pub(super) async fn list(db: &mut Db, r: &Request<'_>, uid: i64, token: &str) ->
     let filter = format!(
         " FROM veriq_sessions s LEFT JOIN veriq_session_devices d ON d.session_id=s.id
         WHERE s.account_id=? AND s.deleted=0 AND s.expires_at>UTC_TIMESTAMP(6)
-        AND (LOCATE(?,LOWER(CONCAT_WS(' ',{EXTERNAL},IF(d.browser='EDGE','Microsoft Edge',d.browser),d.version,'/',d.platform)))>0 OR IF(s.token_hash=?, ?, ?))"
+        AND (LOCATE(?,LOWER(CONCAT_WS(' ',{EXTERNAL},IF(d.browser='EDGE','Microsoft Edge',d.browser),d.version,\
+                '/',d.platform)))>0 OR IF(s.token_hash=?, ?, ?))"
     );
     let total: i64 = query_scalar(&format!("SELECT COUNT(*) {filter}"))
         .bind(uid)
@@ -138,7 +139,10 @@ pub(super) async fn list(db: &mut Db, r: &Request<'_>, uid: i64, token: &str) ->
     let mut items = Vec::new();
     for row in rows {
         let id = Uuid::parse_str(row.get("external_id")).map_err(|_| BUSY)?;
-        let mut item = json!({"id":id,"current":row.get::<i64,_>("is_current")==1,"createdAt":timestamp(row.get("created_at")),
+        let mut item = json!({
+            "id": id,
+            "current": row.get::<i64,_>("is_current")==1,
+            "createdAt": timestamp(row.get("created_at")),
             "lastActiveAt":timestamp(row.get("updated_at")),"expiresAt":timestamp(row.get("expires_at"))});
         if let Some(browser) = row.try_get::<Option<String>, _>("browser")? {
             item["browser"] = json!(browser);
@@ -224,7 +228,8 @@ pub(super) async fn change(
     // Reset consumes its one-time link before locking the account. Preserve
     // that order so an old pending link cannot undo a successful change.
     if password.is_some() {
-        query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
+        query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS \
+                NULL AND deleted=0
             AND email=(SELECT email FROM veriq_accounts WHERE id=?)").bind(uid).bind(uid).execute(&mut *tx).await?;
     }
     let current: String = query_scalar(

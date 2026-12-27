@@ -197,7 +197,8 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
             return Err(DENIED);
         }
         let public = Uuid::new_v4().to_string();
-        let uid=query("INSERT INTO veriq_accounts(public_id,email,password_hash,created_by,updated_by) VALUES (?,?,?,?,?)")
+        let uid=query("INSERT INTO veriq_accounts(public_id,email,password_hash,created_by,updated_by) VALUES \
+                (?,?,?,?,?)")
             .bind(&public).bind(email).bind(proof.replacement.as_deref().ok_or(DENIED)?).bind(issuer).bind(issuer)
             .execute(&mut *db).await?.last_insert_id() as i64;
         (uid, public)
@@ -235,7 +236,8 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
             }
             Some(_) => return Err(CONFLICT),
             None => {
-                query("INSERT INTO veriq_memberships(workspace_id,account_id,role,created_by,updated_by) VALUES (?,?,?,?,?)")
+                query("INSERT INTO veriq_memberships(workspace_id,account_id,role,created_by,updated_by) VALUES \
+                        (?,?,?,?,?)")
                     .bind(w).bind(uid).bind(granted).bind(issuer).bind(issuer).execute(&mut *db).await?;
             }
         }

@@ -19,7 +19,8 @@ pub(super) async fn activity(
     .await?;
     if let Some(phase) = phase {
         checked(matches!(phase.as_str(), "ACTIVE" | "QUARANTINED"), CONFLICT)?;
-        query("UPDATE veriq_offline_upload_generations g JOIN veriq_runtimes d ON d.workspace_id=g.workspace_id AND d.id=?
+        query("UPDATE veriq_offline_upload_generations g JOIN veriq_runtimes d ON d.workspace_id=g.workspace_id \
+                AND d.id=?
             SET g.phase='ACTIVE',g.last_activity_at=UTC_TIMESTAMP(6),g.review_at=UTC_TIMESTAMP(6)+INTERVAL 7 DAY,
                 g.device_state='ONLINE',g.device_epoch=d.epoch,g.updated_by=d.id
             WHERE g.upload_id=? AND g.namespace=?")
@@ -148,9 +149,16 @@ async fn review(pool: &MySqlPool) -> Result<()> {
         query("UPDATE veriq_offline_upload_generations SET phase='RECLAIMING',device_state=?,device_epoch=?,
             retired_chunks=?,review_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE,updated_by=0 WHERE id=?")
             .bind(state).bind(epoch).bind(json!(u.chunks)).bind(generation).execute(&mut *tx).await?;
-        let reset = query("UPDATE veriq_offline_uploads SET public_id=?,confirmed_bytes=0,chunks=JSON_ARRAY(),updated_by=0
-            WHERE id=? AND public_id=? AND sealed=0 AND object_key IS NULL")
-            .bind(id()).bind(u.pk).bind(&u.namespace).execute(&mut *tx).await?;
+        let reset = query(
+            "UPDATE veriq_offline_uploads SET public_id=?,confirmed_bytes=0,chunks=JSON_ARRAY(),\
+                updated_by=0
+            WHERE id=? AND public_id=? AND sealed=0 AND object_key IS NULL",
+        )
+        .bind(id())
+        .bind(u.pk)
+        .bind(&u.namespace)
+        .execute(&mut *tx)
+        .await?;
         checked(reset.rows_affected() == 1, CONFLICT)?;
         "detached"
     };

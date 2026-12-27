@@ -150,13 +150,21 @@ impl Filter {
             }
         }
         if !self.q.is_empty() {
-            q.push(" AND LOCATE(LOWER(").push_bind(self.q.clone()).push("),LOWER(CONCAT_WS(' ',g.purpose,g.state,DATE_FORMAT(g.created_at,'%Y-%m-%dT%H:%i:%s.%fZ'))))>0");
+            q.push(" AND LOCATE(LOWER(").push_bind(self.q.clone()).push(
+                "),LOWER(CONCAT_WS(' ',g.purpose,g.state,\
+                    DATE_FORMAT(g.created_at,'%Y-%m-%dT%H:%i:%s.%fZ'))))>0",
+            );
         }
         if let Some(actor) = self.actor_id {
             q.push(" AND a.public_id=").push_bind(actor.to_string());
         }
         if !self.caller.is_empty() {
-            q.push(" AND LOCATE(LOWER(").push_bind(self.caller.clone()).push("),LOWER(CONCAT_WS(' ',a.public_id,COALESCE(NULLIF(u.display_name,''),a.email))))>0");
+            q.push(" AND LOCATE(LOWER(")
+                .push_bind(self.caller.clone())
+                .push(
+                    "),LOWER(CONCAT_WS(' ',a.public_id,\
+                    COALESCE(NULLIF(u.display_name,''),a.email))))>0",
+                );
         }
         checked(
             self.from_at.zip(self.to_at).is_none_or(|(l, h)| l < h),
@@ -190,7 +198,9 @@ async fn usage(db: &mut Db, w: i64, f: &Filter, now: PlainDateTime) -> Result<Va
         "ALL" | "12M" => "%Y-%m-01 00:00:00",
         _ => "%Y-%m-%d 00:00:00",
     };
-    let mut q=f.query(format!("SELECT CAST(DATE_FORMAT(g.created_at,'{sql}') AS DATETIME) bucket,CAST(COALESCE(SUM(g.cost_micros),0) AS SIGNED) spent,CAST(COALESCE(SUM(g.input_tokens),0) AS SIGNED) inputs,CAST(COALESCE(SUM(g.output_tokens),0) AS SIGNED) outputs"),false,w,now)?;
+    let mut q=f.query(format!("SELECT CAST(DATE_FORMAT(g.created_at,'{sql}') AS DATETIME) bucket,\
+            CAST(COALESCE(SUM(g.cost_micros),0) AS SIGNED) spent,CAST(COALESCE(SUM(g.input_tokens),0) AS \
+            SIGNED) inputs,CAST(COALESCE(SUM(g.output_tokens),0) AS SIGNED) outputs"),false,w,now)?;
     q.push(" GROUP BY bucket ORDER BY bucket");
     let rows = q.build().fetch_all(db).await?;
     let first = rows.first().map(|r| r.get("bucket"));

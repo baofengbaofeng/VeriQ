@@ -1,4 +1,4 @@
-// Use one profile and two origins across seven fresh processes, with no production credentials.
+// Reopen one isolated profile with a fresh identity for each effective permission set.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -20,6 +20,7 @@ const workspaceId = randomUUID();
 const profile = join(home, "profile");
 let role;
 const cloud = () => role === "ASSISTANT" || role === "PASSWORD";
+const recovery = () => role === "ARCHIVED" || role === "NO_EDIT";
 let revoked = 0;
 let forwarded = 0;
 const alternate = createServer((_req, res) => {
@@ -43,8 +44,14 @@ const server = createServer((req, res) => {
             workspaces: [
                 {
                     workspaceId,
-                    ...(role === "ASSISTANT" && { permissions: rights() }),
-                    role: cloud() ? "EDITOR" : role,
+                    archived: role === "ARCHIVED",
+                    permissions:
+                        role === "ASSISTANT"
+                            ? rights()
+                            : recovery() || role === "VIEWER"
+                              ? ["view"]
+                              : ["view", "edit"],
+                    role: cloud() || recovery() ? "EDITOR" : role,
                     name: role === "CHANGE" ? next : role === "PASSWORD" ? "password" : "test",
                 },
             ],
@@ -63,6 +70,8 @@ try {
         ASSISTANT: expected,
         PASSWORD: ["HOST_HTTP_403 FORBIDDEN", "still signed in", "password retired", "SIGNED_OUT"],
         EDITOR: ["empty", "ordered", "variable order", "ambiguous locator", "STALE_TABLE_QUERY"],
+        NO_EDIT: ["no edit", "RECORDING_DENIED", "RECORDING_DENIED", "unchanged"],
+        ARCHIVED: ["archived", "RECORDING_DENIED", "RECORDING_DENIED", "unchanged"],
         VIEWER: ["RECORDING_DENIED", "RECORDING_DENIED"],
         ADMIN: ["reopened", "restored", "RECORDING_DENIED", "DRAFT_CONFLICT", "preserved"],
         CHANGE: ["INVALID_ORIGIN", "PROXY_INVALID", next, "signed out"],
@@ -108,7 +117,8 @@ try {
         const result = out.split("\n").find((line) => line.startsWith("RENDERER "));
         assert.ok(result, "Missing renderer assertion results");
         assert.deepEqual(JSON.parse(result.slice(9)), cases[role]);
-        if (role === "ASSISTANT") assert.equal(await readFile(join(profile, "attachment"), "utf8"), "source fixture");
+        if (role === "ASSISTANT")
+            assert.equal(await readFile(join(profile, "attachment"), "utf8"), "source fixture");
     }
     assert.equal(revoked, 1);
     assert.equal(forwarded, 0);
@@ -116,7 +126,9 @@ try {
         origin: next,
         proxy: "http://relay.example:9000",
     });
-    console.log("PASS Tauri connection change, old service logout, no credential forwarding and signed-out restart");
+    console.log(
+        "PASS Tauri connection change, old service logout, no credential forwarding and signed-out restart",
+    );
     verifyStreams();
     console.log(
         "PASS three Tauri processes, ordered edits and choices, revoked access, restart, scope and conflict checks",

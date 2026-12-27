@@ -90,17 +90,22 @@ await api(b, decide, web, { ...approval, decision: "YES" }, 422);
 assert.equal(tool("approval", item).state, "PENDING");
 tool("decide", item, true);
 tool("apply", item, true);
-if (process.env.VERIQ_TEST_WORKSPACE_UI === "1") {
+async function reviewInBrowser(operation, title, decision) {
     const { checkMcp } = await import("../../e2e/browser/journeys/rust-mcp.mjs");
     await checkMcp({
         baseURL: a,
         language: (await read(a, "account/preferences", web)).language ?? "en",
         login,
-        path: proposal.reviewPath,
+        proposal: operation,
         name,
-        title: input.title,
-        status: () => tool("approval", item).state,
+        title,
+        decision,
+        status: () => tool("approval", { id: operation.id }).state,
     });
+}
+const browser = process.env.VERIQ_TEST_WORKSPACE_UI === "1";
+if (browser) {
+    await reviewInBrowser(proposal, input.title, "APPROVE");
     console.log("PASS Chromium MCP review, title comparison, approval and reload without execution");
 } else {
     assert.equal((await read(a, decide, web, approval)).data.status, "APPROVED");
@@ -111,10 +116,29 @@ const receipt = tool("apply", item);
 assert.ok(receipt.id);
 assert.deepEqual(tool("apply", item), receipt);
 assert.equal((await read(b, review, web)).data.status, "APPLIED");
-const reject = tool("propose", input);
+const defects = root + "test-defects?page=1&size=25";
+const before = await read(a, defects, web);
+assert.equal(before.total, 1);
+assert.equal(before.items[0].id, receipt.id);
+const manualBefore = await read(a, path, web);
+const rejectedTitle = "Rejected duplicate receipt";
+const reject = tool("propose", { ...input, title: rejectedTitle });
 const second = root + "mcp-operations/" + reject.id;
-await api(b, second + "/decision", web, { decision: "REJECT", payloadHash: reject.digest });
+const rejection = { decision: "REJECT", payloadHash: reject.digest };
+if (browser) {
+    await reviewInBrowser(reject, rejectedTitle, rejection.decision);
+    console.log("PASS Chromium MCP rejection, reload and read-only decision");
+} else {
+    await api(b, second + "/decision", web, rejection);
+}
+assert.equal((await read(b, second, web)).data.status, "REJECTED");
+await api(b, second + "/decision", web, rejection, 409);
+await api(a, second + "/decision", web, { ...rejection, decision: "APPROVE" }, 409);
 tool("apply", { id: reject.id }, true);
+assert.equal(tool("approval", { id: reject.id }).state, "REJECTED");
+assert.deepEqual(await read(b, defects, web), before);
+assert.deepEqual(await read(b, path, web), manualBefore);
+assert.deepEqual(tool("apply", item), receipt);
 await api(a, root + "ai/revoke-mcp", web, { id: grant.id });
 await api(b, review, web, undefined, 403);
 tool("apply", item, true);

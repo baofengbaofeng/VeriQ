@@ -113,7 +113,12 @@ impl Policy {
     }
     pub fn destination(&self, wid: &str) -> Value {
         json!({"workspaceId":wid,"engine":self.engine,"host":self.host,"port":self.port,
-            "database":self.database,"username":self.username,"schema":self.schema,"authDatabase":self.auth_database,"replicaSet":self.replica_set})
+            "database": self.database,
+            "username": self.username,
+            "schema": self.schema,
+            "authDatabase": self.auth_database,
+            "replicaSet": self.replica_set
+        })
     }
     pub fn accepts(&self, name: &str, rule: Option<&str>) -> Result<&Object> {
         let obj = self
@@ -136,7 +141,14 @@ impl Policy {
         };
         let address = format!("{host}:{}/{}", self.port, self.database);
         if self.engine == "ORACLE" {
-            return serde_json::from_value(json!({"workspace":w,"kind":"ORACLE","username":self.username,"password":password,"url":address})).map_err(|_|UNAVAILABLE);
+            return serde_json::from_value(json!({
+                "workspace": w,
+                "kind": "ORACLE",
+                "username": self.username,
+                "password": password,
+                "url": address
+            }))
+            .map_err(|_| UNAVAILABLE);
         }
         let scheme = match &*self.engine {
             "MYSQL" => "mysql",
@@ -489,8 +501,21 @@ mod tests {
     }
     #[test]
     fn masked_columns_are_never_selected_or_compared() {
-        let mut settings = json!({"engine":"MYSQL","host":"127.0.0.1","port":3306,"database":"orders","username":"reader",
-    "environmentId":"706a9856-a9ac-46f3-98c0-42809c120271","objects":[{"name":"orders","key":"run_id","fields":["state","token"],"maskedFields":["token"],"tenantField":"tenant","tenantValue":"acme"}],
+        let mut settings = json!({
+            "engine": "MYSQL",
+            "host": "127.0.0.1",
+            "port": 3306,
+            "database": "orders",
+            "username": "reader",
+    "environmentId": "706a9856-a9ac-46f3-98c0-42809c120271",
+            "objects": [{
+        "name": "orders",
+        "key": "run_id",
+        "fields": ["state","token"],
+        "maskedFields": ["token"],
+        "tenantField": "tenant",
+        "tenantValue": "acme"
+    }],
     "rules":[{"name":"done","object":"orders","field":"state","expected":"paid"}],"allowExploration":true});
         let p = Policy::parse(&settings).unwrap();
         let obj = p.accepts("orders", None).unwrap();

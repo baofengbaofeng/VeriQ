@@ -36,34 +36,50 @@ await asset("import-dataset", { ...request, source: "foreign" }, 404);
 await asset("import-dataset", { ...request, url: "http://invalid.invalid" }, 400);
 assert.deepEqual((await asset("list-versions", { q: key })).items, []);
 const locator = { source: "orders" };
-const check = await asset("check-dataset", locator);
-assert.equal(check.rowCount, 2);
-assert.equal(check.kind, kind);
-assert.match(check.sha256, /^[0-9a-f]{64}$/);
-assert.equal(check.rows, undefined);
-const preview = { ...locator, page: 1, size: 1, expectedSha256: check.sha256 };
-assert.deepEqual((await asset("preview-dataset", preview)).rows, [{ key: "a", quantity: 3 }]);
-assert.deepEqual((await asset("preview-dataset", { ...preview, page: 2 })).rows, [{ key: "z", quantity: 7 }]);
-assert.deepEqual((await asset("preview-dataset", { ...preview, page: 3 })).rows, []);
-await asset("check-dataset", { source: "foreign" }, 404);
-await asset("check-dataset", { ...locator, rows: [] }, 400);
-await asset("preview-dataset", { ...preview, page: 0 }, 400);
-await asset("preview-dataset", { ...preview, size: 101 }, 400);
-await asset("preview-dataset", { ...preview, expectedSha256: "0".repeat(64) }, 409);
-await asset("import-dataset", { ...request, expectedSha256: "0".repeat(64) }, 409);
-assert.deepEqual((await asset("list-versions", { q: key })).items, []);
-const saved = await asset("import-dataset", { ...request, expectedSha256: check.sha256 });
-await asset("import-dataset", request, 409);
-const original = await asset("get-version", { id: saved.id });
-assert.equal(original.body.provenance.kind, kind);
-assert.equal(original.body.provenance.sha256, check.sha256);
-assert.equal(original.body.provenance.policy, "SNAPSHOT");
-assert.deepEqual(original.body.rows, [
-    { key: "a", quantity: 3 },
-    { key: "z", quantity: 7 },
-]);
-const next = await asset("import-dataset", { ...request, expectedRevision: 1 });
-assert.notEqual(next.id, saved.id);
-assert.equal(next.revision, 2);
-assert.deepEqual((await asset("get-version", { id: saved.id })).body, original.body);
-console.log("PASS", kind, "view, workspace denial, server-owned connection, ordered rows and immutable snapshots");
+const phase = process.argv[3] ?? "ready";
+assert.ok(["ready", "revoked", "offline"].includes(phase));
+if (phase === "ready") {
+    await verifySnapshot();
+} else {
+    // A previously usable projection may disappear after admission. Reject all new reads
+    // and writes without exposing the engine error or creating an asset or a version.
+    await asset("check-dataset", locator, 502);
+    await asset("preview-dataset", { ...locator, page: 1, size: 1, expectedSha256: "0".repeat(64) }, 502);
+    await asset("import-dataset", request, 502);
+    assert.deepEqual((await asset("list-versions", { q: key })).items, []);
+    console.log("PASS", kind, phase, "denies check, preview and import without a new version");
+}
+
+async function verifySnapshot() {
+    const check = await asset("check-dataset", locator);
+    assert.equal(check.rowCount, 2);
+    assert.equal(check.kind, kind);
+    assert.match(check.sha256, /^[0-9a-f]{64}$/);
+    assert.equal(check.rows, undefined);
+    const preview = { ...locator, page: 1, size: 1, expectedSha256: check.sha256 };
+    assert.deepEqual((await asset("preview-dataset", preview)).rows, [{ key: "a", quantity: 3 }]);
+    assert.deepEqual((await asset("preview-dataset", { ...preview, page: 2 })).rows, [{ key: "z", quantity: 7 }]);
+    assert.deepEqual((await asset("preview-dataset", { ...preview, page: 3 })).rows, []);
+    await asset("check-dataset", { source: "foreign" }, 404);
+    await asset("check-dataset", { ...locator, rows: [] }, 400);
+    await asset("preview-dataset", { ...preview, page: 0 }, 400);
+    await asset("preview-dataset", { ...preview, size: 101 }, 400);
+    await asset("preview-dataset", { ...preview, expectedSha256: "0".repeat(64) }, 409);
+    await asset("import-dataset", { ...request, expectedSha256: "0".repeat(64) }, 409);
+    assert.deepEqual((await asset("list-versions", { q: key })).items, []);
+    const saved = await asset("import-dataset", { ...request, expectedSha256: check.sha256 });
+    await asset("import-dataset", request, 409);
+    const original = await asset("get-version", { id: saved.id });
+    assert.equal(original.body.provenance.kind, kind);
+    assert.equal(original.body.provenance.sha256, check.sha256);
+    assert.equal(original.body.provenance.policy, "SNAPSHOT");
+    assert.deepEqual(original.body.rows, [
+        { key: "a", quantity: 3 },
+        { key: "z", quantity: 7 },
+    ]);
+    const next = await asset("import-dataset", { ...request, expectedRevision: 1 });
+    assert.notEqual(next.id, saved.id);
+    assert.equal(next.revision, 2);
+    assert.deepEqual((await asset("get-version", { id: saved.id })).body, original.body);
+    console.log("PASS", kind, "view, workspace denial, server-owned connection, ordered rows and immutable snapshots");
+}

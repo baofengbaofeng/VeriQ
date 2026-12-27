@@ -24,6 +24,17 @@ window.addEventListener("load", async () => {
         if (workspace.role === "VIEWER") {
             await rejects(page, "RECORDING_DENIED");
             await rejects(() => request({ action: "get", id }), "RECORDING_DENIED");
+        } else if (workspace.role === "EDITOR" && !workspace.permissions.includes("edit")) {
+            const selected = await window.veriq.select(workspace.id);
+            require(selected.archived === workspace.archived && (await page()).total === 1,
+                workspace.archived ? "archived" : "no edit");
+            const draft = await request({ action: "get", id });
+            await rejects(() => request({ action: "put", draft: { ...draft, title: "denied" } }), "RECORDING_DENIED");
+            await rejects(() => invoke("recording_data", {
+                table: false, command: { ...scope, action: "complete", version: 1 }
+            }), "RECORDING_DENIED");
+            const saved = await invoke("recording_data", { table: false, command: { ...scope, action: "get", id } });
+            require(saved.revision === 3 && saved.draft.title === "回归 A", "unchanged");
         } else if (workspace.role === "EDITOR") {
             require((await page()).total === 0, "empty");
             const draft = {

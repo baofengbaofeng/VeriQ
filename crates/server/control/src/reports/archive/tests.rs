@@ -30,8 +30,10 @@ async fn archive_skips_busy_runs_fences_expired_cleaners_and_preserves_time() ->
     .execute(&mut *tx)
     .await?
     .last_insert_id();
-    query("INSERT INTO veriq_assistant_tasks(workspace_id,public_id,conversation_id,request_key,run_id,analysis_requested,
-        mode,state,next_at,created_by,updated_by) VALUES(?,UUID(),?,UUID(),?,1,'MANUAL','ANALYZING',UTC_TIMESTAMP(6),?,?)")
+    query("INSERT INTO veriq_assistant_tasks(workspace_id,public_id,conversation_id,request_key,run_id,\
+            analysis_requested,
+        mode,state,next_at,created_by,updated_by) VALUES(?,UUID(),?,UUID(),?,1,'MANUAL','ANALYZING',\
+            UTC_TIMESTAMP(6),?,?)")
         .bind(f.w).bind(conversation).bind(busy).bind(f.uid).bind(f.uid).execute(&mut *tx).await?;
     assert!(!queue(&mut tx, f.w, busy, f.uid).await.unwrap());
     tx.commit().await?;
@@ -122,10 +124,21 @@ async fn cleanup_preserves_aged_evidence_and_expires_editor_queries() -> anyhow:
                 .execute(&mut *tx)
                 .await?;
         }
-        let connector=query("INSERT INTO veriq_evidence_connections(workspace_id,public_id,name,kind,revision,enabled,settings,created_by,updated_by)
-            VALUES(?,UUID(),UUID(),'GIT',1,1,JSON_OBJECT(),?,?)").bind(f.w).bind(f.uid).bind(f.uid).execute(&mut *tx).await?.last_insert_id();
-        let source=query("INSERT INTO veriq_attempt_sources(workspace_id,attempt_id,connection_id,connection_revision,state,evidence,created_at)
-            SELECT workspace_id,id,?,1,'READY',JSON_OBJECT('kind','GIT'),UTC_TIMESTAMP(6)-INTERVAL 3651 DAY FROM veriq_attempts WHERE job_id=?")
+        let connector = query(
+            "INSERT INTO veriq_evidence_connections(workspace_id,public_id,name,kind,revision,\
+                enabled,settings,created_by,updated_by)
+            VALUES(?,UUID(),UUID(),'GIT',1,1,JSON_OBJECT(),?,?)",
+        )
+        .bind(f.w)
+        .bind(f.uid)
+        .bind(f.uid)
+        .execute(&mut *tx)
+        .await?
+        .last_insert_id();
+        let source=query("INSERT INTO veriq_attempt_sources(workspace_id,attempt_id,connection_id,\
+                connection_revision,state,evidence,created_at)
+            SELECT workspace_id,id,?,1,'READY',JSON_OBJECT('kind','GIT'),UTC_TIMESTAMP(6)-INTERVAL 3651 DAY \
+                FROM veriq_attempts WHERE job_id=?")
             .bind(connector).bind(job).execute(&mut *tx).await?.last_insert_id() as i64;
         ids.push(source);
         if index == 1 || index == 2 {
@@ -137,7 +150,8 @@ async fn cleanup_preserves_aged_evidence_and_expires_editor_queries() -> anyhow:
             .execute(&mut *tx)
             .await?;
             if index == 1 {
-                query("INSERT INTO veriq_run_archives(workspace_id,run_id,state,lease_until) VALUES(?,?,'CLEANING',UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE)")
+                query("INSERT INTO veriq_run_archives(workspace_id,run_id,state,lease_until) VALUES(?,?,\
+                        'CLEANING',UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE)")
                     .bind(f.w).bind(run).execute(&mut *tx).await?;
             }
         }
@@ -158,8 +172,17 @@ async fn cleanup_preserves_aged_evidence_and_expires_editor_queries() -> anyhow:
     finish(&f.pool, pk, stale, false).await.unwrap();
     assert!(acknowledge(&f.pool, pk, lease, snapshot).await.unwrap());
     finish(&f.pool, pk, lease, true).await.unwrap();
-    let editor=query("INSERT INTO veriq_editor_queries(workspace_id,public_id,kind,revision,expires_at,byte_count,step_count,created_by,updated_by)
-        VALUES(?,UUID(),'FORM_ROWS',1,UTC_TIMESTAMP(6),0,0,?,?)").bind(f.w).bind(f.uid).bind(f.uid).execute(&f.pool).await?.last_insert_id();
+    let editor = query(
+        "INSERT INTO veriq_editor_queries(workspace_id,public_id,kind,revision,expires_at,\
+            byte_count,step_count,created_by,updated_by)
+        VALUES(?,UUID(),'FORM_ROWS',1,UTC_TIMESTAMP(6),0,0,?,?)",
+    )
+    .bind(f.w)
+    .bind(f.uid)
+    .bind(f.uid)
+    .execute(&f.pool)
+    .await?
+    .last_insert_id();
     tables::cleanup(&f.pool).await.unwrap();
     let remaining: Vec<i64> =
         query_scalar("SELECT id FROM veriq_attempt_sources WHERE workspace_id=? ORDER BY id")
@@ -189,7 +212,8 @@ async fn minimal_configuration_cancels_only_unclaimed_automatic_archives() -> an
     for (run, actor) in [(automatic, 0), (manual, f.uid), (claimed, 0)] {
         assert!(queue(&mut tx, f.w, run, actor).await.unwrap());
     }
-    query("UPDATE veriq_run_archives SET state='CLEANING', lease_until=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE WHERE run_id=?")
+    query("UPDATE veriq_run_archives SET state='CLEANING', lease_until=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE WHERE \
+            run_id=?")
         .bind(claimed).execute(&mut *tx).await?;
     let sql = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

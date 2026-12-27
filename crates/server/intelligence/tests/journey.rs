@@ -21,8 +21,16 @@ async fn employee(pool: &MySqlPool, w: i64) -> (i64, Vec<u8>) {
             .unwrap()
             .last_insert_id() as i64;
     let token = Sha256::digest(id.as_bytes()).to_vec();
-    query("INSERT INTO veriq_sessions(account_id,token_hash,csrf_hash,expires_at) VALUES(?,?,?,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)")
-        .bind(user).bind(&token).bind(&token).execute(pool).await.unwrap();
+    query(
+        "INSERT INTO veriq_sessions(account_id,token_hash,csrf_hash,expires_at) VALUES(?,?,?,\
+            UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)",
+    )
+    .bind(user)
+    .bind(&token)
+    .bind(&token)
+    .execute(pool)
+    .await
+    .unwrap();
     query("INSERT INTO veriq_memberships(workspace_id,account_id,role) VALUES(?,?,'ADMIN')")
         .bind(w)
         .bind(user)
@@ -33,14 +41,33 @@ async fn employee(pool: &MySqlPool, w: i64) -> (i64, Vec<u8>) {
 }
 
 async fn manual(pool: &MySqlPool, w: i64, user: i64) -> Uuid {
-    let compilation=query("INSERT INTO veriq_compilations(workspace_id,public_id,title,source,dependencies,timeout_ms,state,engine,created_by)
-        VALUES(?,?,'Example','',JSON_ARRAY(),1000,'READY','mock',?)")
-        .bind(w).bind(Uuid::new_v4().to_string()).bind(user).execute(pool).await.unwrap().last_insert_id();
-    let publication=query("INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,timeout_ms,engine)
-        VALUES(?,?,?,1,'Example','',RANDOM_BYTES(32),JSON_ARRAY(),JSON_OBJECT(),1000,'mock')")
-        .bind(w).bind(Uuid::new_v4().to_string()).bind(compilation).execute(pool).await.unwrap().last_insert_id();
+    let compilation = query(
+        "INSERT INTO veriq_compilations(workspace_id,public_id,title,source,dependencies,\
+            timeout_ms,state,engine,created_by)
+        VALUES(?,?,'Example','',JSON_ARRAY(),1000,'READY','mock',?)",
+    )
+    .bind(w)
+    .bind(Uuid::new_v4().to_string())
+    .bind(user)
+    .execute(pool)
+    .await
+    .unwrap()
+    .last_insert_id();
+    let publication = query(
+        "INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,\
+            script,digest,inventory,frozen,timeout_ms,engine)
+        VALUES(?,?,?,1,'Example','',RANDOM_BYTES(32),JSON_ARRAY(),JSON_OBJECT(),1000,'mock')",
+    )
+    .bind(w)
+    .bind(Uuid::new_v4().to_string())
+    .bind(compilation)
+    .execute(pool)
+    .await
+    .unwrap()
+    .last_insert_id();
     let id = Uuid::new_v4();
-    query("INSERT INTO veriq_manual_tests(workspace_id,public_id,publication_id,assignee_id,title,revision,steps,observations,outcome,created_by,updated_by)
+    query("INSERT INTO veriq_manual_tests(workspace_id,public_id,publication_id,assignee_id,title,revision,\
+            steps,observations,outcome,created_by,updated_by)
         VALUES(?,?,?,?,'Failed checkout',2,JSON_ARRAY(),JSON_OBJECT(),'FAILED',?,?)")
         .bind(w).bind(id.to_string()).bind(publication).bind(user).bind(user).bind(user).execute(pool).await.unwrap();
     id
@@ -54,7 +81,12 @@ async fn journey() {
         return;
     }
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let config = json!({"loopback":{"endpoint":format!("http://{}/model",listener.local_addr().unwrap()),"model":"fixture"}});
+    let config = json!({
+        "loopback": {
+            "endpoint": format!("http://{}/model",listener.local_addr().unwrap()),
+            "model": "fixture"
+        }
+    });
     let provider = tokio::spawn(async move {
         let (mut client, _) = listener.accept().await.unwrap();
         let mut buf = [0; 16384];
@@ -66,7 +98,17 @@ async fn journey() {
             "data: {\"choices\":[],\"usage\":{\"total_tokens\":17}}\n\n",
             "data: [DONE]\n\n"
         );
-        client.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n",body.len()).as_bytes()).await.unwrap();
+        client
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: \
+                {}\r\n\r\n",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
         for chunk in body.as_bytes().chunks(13) {
             client.write_all(chunk).await.unwrap();
             tokio::time::sleep(Duration::from_millis(3)).await;
@@ -138,7 +180,21 @@ async fn run() {
         .unwrap();
         assert_eq!(page["total"], count);
     }
-    assert_eq!(call("preview",json!({"conversationId":draft["id"],"prompt":"Follow up","purpose":"generate","requestKey":Uuid::new_v4()})).await.unwrap_err().status,409);
+    assert_eq!(
+        call(
+            "preview",
+            json!({
+                "conversationId": draft["id"],
+                "prompt": "Follow up",
+                "purpose": "generate",
+                "requestKey": Uuid::new_v4()
+            })
+        )
+        .await
+        .unwrap_err()
+        .status,
+        409
+    );
     let mut ask =
         json!({"conversationId":cid,"prompt":" ","purpose":"generate","requestKey":Uuid::new_v4()});
     for action in ["preview", "send"] {
@@ -212,7 +268,13 @@ async fn run() {
     .await
     .unwrap();
     let mid = manual(&pool, w, user).await;
-    let mut ask = json!({"conversationId":cid,"prompt":"Explain","purpose":"analyze","requestKey":Uuid::new_v4(),"manualId":mid});
+    let mut ask = json!({
+        "conversationId": cid,
+        "prompt": "Explain",
+        "purpose": "analyze",
+        "requestKey": Uuid::new_v4(),
+        "manualId": mid
+    });
     let preview = call("preview", ask.clone()).await.unwrap();
     assert!(preview.to_string().contains("Failed checkout"));
     ask["contextDigest"] = preview["contextDigest"].clone();

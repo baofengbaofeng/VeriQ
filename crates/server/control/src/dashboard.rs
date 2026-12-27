@@ -65,7 +65,19 @@ pub(super) async fn read(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
     .await?;
     let starts = buckets(&filter, created, now)?;
     let start = *starts.first().ok_or(BUSY)?;
-    let mut trend:Vec<_>=starts.iter().map(|dt|json!({"at":timestamp(*dt),"day":dt.date(),"runs":0,"passed":0,"failed":0,"unstable":0})).collect();
+    let mut trend: Vec<_> = starts
+        .iter()
+        .map(|dt| {
+            json!({
+                "at": timestamp(*dt),
+                "day": dt.date(),
+                "runs": 0,
+                "passed": 0,
+                "failed": 0,
+                "unstable": 0
+            })
+        })
+        .collect();
     let mut result = json!({"days":filter.days.unwrap_or(if filter.period.as_deref()==Some("7D"){7}else{30}),
         "startAt":timestamp(start),"startDay":start.date(),"asOf":timestamp(now),
         "runs":{"total":0,"finished":0,"passed":0,"failed":0,"unstable":0},
@@ -83,26 +95,35 @@ pub(super) async fn read(db: &mut Db, w: i64, raw: &str) -> Result<Response> {
             .expect("DATETIME(6)")
         })
         .collect::<Vec<_>>();
-    let rows=query(&format!("WITH scope AS (SELECT CAST(? AS SIGNED) AS w,CAST(? AS DATETIME(6)) AS lo,CAST(? AS DATETIME(6)) AS hi),
+    let rows=query(&format!("WITH scope AS (SELECT CAST(? AS SIGNED) AS w,CAST(? AS DATETIME(6)) AS lo,CAST(? \
+            AS DATETIME(6)) AS hi),
         slots AS (SELECT idx,stamp,LEAD(stamp) OVER(ORDER BY idx) AS until_at
            FROM JSON_TABLE(?,'$[*]' COLUMNS(idx FOR ORDINALITY,stamp DATETIME(6) PATH '$')) slots),
         facts AS (SELECT r.id,r.created_at,{STATE} AS phase,{OUTCOME} AS result {FINAL_ATTEMPTS}
-            JOIN veriq_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN scope ON r.workspace_id=scope.w
+            JOIN veriq_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id JOIN scope ON \
+            r.workspace_id=scope.w
             WHERE r.created_at BETWEEN scope.lo AND scope.hi AND r.deleted=0 AND j.deleted=0 AND j.debug=0
             GROUP BY r.id,r.created_at,t.cancelled),
         counts AS (
-            SELECT 'runs' AS category,slots.idx,IF(facts.phase='FINISHED',facts.result,'PENDING') COLLATE utf8mb4_0900_as_cs AS outcome,COUNT(*) AS n
-            FROM facts JOIN slots ON facts.created_at>=stamp AND (until_at IS NULL OR facts.created_at<until_at) GROUP BY 1,2,3
+            SELECT 'runs' AS category,slots.idx,IF(facts.phase='FINISHED',facts.result,'PENDING') COLLATE \
+            utf8mb4_0900_as_cs AS outcome,COUNT(*) AS n
+            FROM facts JOIN slots ON facts.created_at>=stamp AND (until_at IS NULL OR \
+            facts.created_at<until_at) GROUP BY 1,2,3
             UNION ALL SELECT 'manual',0,COALESCE(m.outcome,'PENDING'),COUNT(*) FROM veriq_manual_tests m
-                JOIN scope ON m.workspace_id=scope.w WHERE m.created_at BETWEEN scope.lo AND scope.hi AND m.deleted=0 GROUP BY 1,2,3
+                JOIN scope ON m.workspace_id=scope.w WHERE m.created_at BETWEEN scope.lo AND scope.hi AND \
+            m.deleted=0 GROUP BY 1,2,3
             UNION ALL SELECT 'defects',0,d.state,COUNT(*) FROM veriq_defects d JOIN scope ON d.workspace_id=scope.w
                 WHERE d.created_at BETWEEN scope.lo AND scope.hi AND d.deleted=0 GROUP BY 1,2,3
-            UNION ALL SELECT 'requirements',0,IF(EXISTS(SELECT 1 FROM veriq_case_links c WHERE c.workspace_id=v.workspace_id
-                AND c.version_id=v.id AND c.deleted=0),'LINKED','UNLINKED'),COUNT(*) FROM veriq_asset_versions v JOIN scope ON v.workspace_id=scope.w
+            UNION ALL SELECT 'requirements',0,IF(EXISTS(SELECT 1 FROM veriq_case_links c WHERE \
+            c.workspace_id=v.workspace_id
+                AND c.version_id=v.id AND c.deleted=0),'LINKED','UNLINKED'),COUNT(*) FROM veriq_asset_versions \
+            v JOIN scope ON v.workspace_id=scope.w
                 WHERE v.kind='REQUIREMENT' AND v.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_asset_versions n
-                WHERE v.workspace_id=n.workspace_id AND n.asset_key=v.asset_key AND n.kind=v.kind AND n.revision>v.revision AND n.deleted=0)
+                WHERE v.workspace_id=n.workspace_id AND n.asset_key=v.asset_key AND n.kind=v.kind AND \
+            n.revision>v.revision AND n.deleted=0)
                 GROUP BY 1,2,3)
-        SELECT category,CAST(idx AS SIGNED) AS idx,CAST(outcome AS CHAR(32) CHARACTER SET utf8mb4) AS outcome,CAST(n AS SIGNED) AS n FROM counts"))
+        SELECT category,CAST(idx AS SIGNED) AS idx,CAST(outcome AS CHAR(32) CHARACTER SET utf8mb4) AS outcome,\
+            CAST(n AS SIGNED) AS n FROM counts"))
         .bind(w).bind(start).bind(now).bind(json!(boundaries)).fetch_all(&mut *db).await?;
     for row in rows {
         let channel: &str = row.try_get("category")?;

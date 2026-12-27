@@ -34,12 +34,51 @@ const put = (target, expectedRevision, role, status = "ACTIVE", by = root, code 
 const remove = (target, expectedRevision, by = root, code = 200) =>
     call(a, members + "/" + target.accountId, by.token, { expectedRevision }, code, "DELETE");
 const row = async (target) => (await call(a, members + "?userId=" + target.accountId, root.token)).items[0];
+const ids = [manager.accountId, executor.accountId, root.accountId];
+const batch = (keys, options = "", actor = root, code = 200) =>
+    call(b, members + "?userIds=" + keys.join(",") + options, actor.token, undefined, code);
+const keys = (result) => result.items.map((item) => item.userId);
+assert.deepEqual(keys(await batch([ids[0]])), [ids[0]]);
+assert.deepEqual(keys(await batch(ids, "&active=true&userDisabled=false")), ids);
+const hundred = [...ids, ...Array.from({ length: 97 }, () => randomUUID())];
+const second = await batch(hundred, "&page=2&size=2");
+assert.deepEqual(keys(second), [root.accountId]);
+assert.equal(second.total, 3);
+assert.equal(second.totalPages, 2);
+assert.equal((await batch(hundred, "&page=3&size=2")).items.length, 0);
+for (const invalid of [[], [""], ["not-a-uuid"], [ids[0], ""], [ids[0], ids[0]], [...hundred, randomUUID()]]) {
+    await batch(invalid, "", root, 422);
+}
+for (const option of [
+    "active=false",
+    "userDisabled=true",
+    "userId=" + ids[0],
+    "userIds=" + ids[0],
+    "q=x",
+    "sort=role:asc",
+]) {
+    await batch(ids, "&" + option, root, 422);
+}
+const elsewhere = await call(a, "workspaces", root.token, {
+    name: "Other " + randomUUID(),
+    requestId: randomUUID(),
+});
+const scoped = "workspaces/" + elsewhere.workspaceId + "/members?userIds=" + ids.join(",");
+assert.deepEqual(keys(await call(b, scoped, root.token)), [root.accountId]);
+await call(b, scoped, executor.token, undefined, 403);
+console.log("PASS bounded workspace member batch, original order, count, paging, input rejection and isolation");
 assert.equal((await row(root)).role, "OWNER");
 await put(root, 1, "VIEWER", "ACTIVE", manager, 403);
 await put(root, 1, "ADMIN", "ACTIVE", root, 403);
 await put(executor, 1, "OWNER", "ACTIVE", manager, 403);
 await remove(root, 1, manager, 403);
-await call(b, path + "/identity/remove-member", manager.token, { accountId: root.accountId, expectedRevision: 1 }, 403);
+await call(
+    b,
+    path + "/identity/remove-member",
+    manager.token,
+    { accountId: root.accountId, expectedRevision: 1 },
+    403,
+);
 await call(a, path + "/assets/create-requirement", executor.token, {}, 403);
 await call(
     a,
@@ -72,6 +111,8 @@ assert.equal((await row(executor)).revision, 2);
 await remove(executor, 1, manager, 409);
 const frozen = await put(executor, 2, "VIEWER", "DISABLED", manager);
 assert.equal(frozen.revision, 3);
+assert.deepEqual(keys(await batch(ids)), [manager.accountId, root.accountId]);
+await batch(ids, "", executor, 403);
 await call(a, path, executor.token, undefined, 403);
 const inactive = await call(a, members + "?active=false&sort=status:asc,role:desc", manager.token);
 assert.deepEqual(inactive.items, [frozen]);
@@ -80,9 +121,12 @@ assert.equal(directory.items[0].membershipRevision, 3);
 assert.equal(directory.items[0].isMember, false);
 await issue(executor.email, "VIEWER", 409);
 await put(executor, 3, "VIEWER", "ACTIVE", manager);
+assert.deepEqual(keys(await batch(ids)), ids);
 assert.equal((await call(a, path, executor.token)).role, "VIEWER");
 await call(a, path + "/runs", executor.token, {}, 403);
 await remove(executor, 4, manager);
+assert.deepEqual(keys(await batch(ids)), [manager.accountId, root.accountId]);
+await batch(ids, "", executor, 403);
 assert.equal(await row(executor), undefined);
 await call(b, path, executor.token, undefined, 403);
 await put(executor, 5, "VIEWER", "ACTIVE", root, 404);

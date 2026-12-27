@@ -24,11 +24,18 @@ fn tools() -> Value {
     let id = json!({"type":"string","format":"uuid"});
     let schema = json!({"type":"object","properties":{"id":id},"required":["id"],"additionalProperties":false});
     json!({"tools":[
-        {"name":"propose","description":"Request Web approval to open a defect for an exact failed manual test revision.",
+        {"name":"propose","description":"Request Web approval to open a defect for an exact failed manual test \
+                revision.",
          "inputSchema":{"type":"object","properties":{"manualId":id,"expectedRevision":{"type":"integer","minimum":1},
-         "title":{"type":"string","minLength":1,"maxLength":200}},"required":["manualId","expectedRevision","title"],"additionalProperties":false}},
+         "title": {"type":"string","minLength":1,"maxLength":200}
+             },
+             "required": ["manualId","expectedRevision","title"],
+             "additionalProperties": false
+         }
+        },
         {"name":"approval","description":"Read this grant's proposal and approval status.","inputSchema":schema},
-        {"name":"apply","description":"Apply an approved proposal once and return the defect receipt.","inputSchema":schema}
+        {"name":"apply","description":"Apply an approved proposal once and return the defect \
+                receipt.","inputSchema":schema}
     ]})
 }
 fn failure(id: &Value, code: i32, message: &str) -> Value {
@@ -148,7 +155,10 @@ mod tests {
             .await
             .is_none()
         );
-        let invalid=handle(&pool,"",br#"{"jsonrpc":"2.0","id":"abc","method":"tools/call","params":{"name":"decide","arguments":{}}}"#).await.unwrap();
+        let invalid=handle(&pool,"",
+            br#"{"jsonrpc":"2.0","id":"abc","method":"tools/call","params":{"name":"decide","arguments":{}}}"#
+        ).await
+            .unwrap();
         assert_eq!(invalid["result"]["isError"], true);
     }
 }

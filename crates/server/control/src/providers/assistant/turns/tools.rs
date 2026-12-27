@@ -27,7 +27,14 @@ pub(super) fn definitions(anthropic: bool, run: bool) -> Value {
     let mut items = vec![tool(
         FIND,
         "Find current workspace resource names by literal keyword or resource kind. Supply at least one.",
-        json!({"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":120},"kind":{"type":"string","enum":KINDS}},"additionalProperties":false}),
+        json!({
+            "type": "object",
+            "properties": {
+                "query": {"type":"string","minLength":1,"maxLength":120},
+                "kind": {"type":"string","enum":KINDS}
+            },
+            "additionalProperties": false
+        }),
     )];
     if run {
         for (name, description) in [
@@ -65,11 +72,26 @@ async fn search(db: &mut Db, a: &Access, args: &str) -> Result<Value> {
             INVALID,
         )?;
     }
-    let rows=query("SELECT kind,LEFT(name,160) label,CAST(COUNT(*) OVER() AS SIGNED) total FROM veriq_authoring_resources r
- WHERE EXISTS(SELECT 1 FROM veriq_authoring_drafts d WHERE d.workspace_id=r.workspace_id AND d.resource_id=r.id AND d.deleted=0) AND workspace_id=? AND deleted=0 AND archived=0 AND (kind<>'ENVIRONMENT' OR ?)
+    let rows=query("SELECT kind,LEFT(name,160) label,CAST(COUNT(*) OVER() AS SIGNED) total FROM \
+            veriq_authoring_resources r
+ WHERE EXISTS(SELECT 1 FROM veriq_authoring_drafts d WHERE d.workspace_id=r.workspace_id AND d.resource_id=r.id \
+            AND d.deleted=0) AND workspace_id=? AND deleted=0 AND archived=0 AND (kind<>'ENVIRONMENT' OR ?)
  AND kind IN ('CASE','ELEMENT_CATALOG','ASSERTION','DATASET','FLOW','FIXTURE','SUITE','ENVIRONMENT')
  AND (? IS NULL OR kind=?) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',resource_key,name)))>0
- ORDER BY created_at DESC,id DESC LIMIT 3").bind(a.w).bind(a.environment).bind(&s.kind).bind(&s.kind).bind(s.query.unwrap_or_default().trim()).fetch_all(db).await?;
+ ORDER BY created_at DESC,id DESC LIMIT 3")
+        .bind(a
+     .w)
+        .bind(a
+     .environment)
+        .bind(&s
+     .kind)
+        .bind(&s
+     .kind)
+        .bind(s
+     .query
+     .unwrap_or_default()
+     .trim())
+        .fetch_all(db).await?;
     let count = rows.first().map_or(0, |row| row.get::<i64, _>("total"));
     let matches: Vec<_> = rows
         .iter()
@@ -103,9 +125,9 @@ impl Invocation {
                 if self.name == REPORT {
                     return Ok(json!({"execution":data["statistics"]}));
                 }
-                Ok(
-                    json!({"summary":data["run"]["outcome"].as_str().unwrap_or(data["run"]["state"].as_str().ok_or(BUSY)?)}),
-                )
+                Ok(json!({
+                    "summary": data["run"]["outcome"].as_str().unwrap_or(data["run"]["state"].as_str().ok_or(BUSY)?)
+                }))
             }
             _ => Err(FORBIDDEN),
         }

@@ -10,7 +10,9 @@ const STALE: PlanError = PlanError {
     code: "STATE_CONFLICT",
 };
 
-/// The caller holds the current workspace execution grant through commit.
+/// Retry only the current closed and released attempt under the caller's workspace grant.
+/// Lock the run before its jobs, matching dependency advancement and archive admission.
+/// Reject retries that could change a result already used by a downstream step.
 pub async fn retry(db: &mut Db, w: i64, aid: &str, fence: &str) -> Result<()> {
     let (run,job):(i64,i64)=sqlx::query_as("SELECT r.id,j.id FROM veriq_attempts a
         JOIN veriq_jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
@@ -37,14 +39,30 @@ pub async fn retry(db: &mut Db, w: i64, aid: &str, fence: &str) -> Result<()> {
     .await?
     .ok_or(STALE)?;
     let current: i64 = row.get("fence");
-    if current.to_string()!=fence || query("SELECT id FROM veriq_console_triggers WHERE workspace_id=? AND run_id=? AND cancelled=1 FOR SHARE")
-        .bind(w).bind(run).fetch_optional(&mut *db).await?.is_some() {
+    if current.to_string() != fence
+        || query(
+            "SELECT id FROM veriq_console_triggers WHERE workspace_id=? \
+                AND run_id=? AND cancelled=1 FOR SHARE",
+        )
+        .bind(w)
+        .bind(run)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
+    {
         return Err(STALE);
     }
-    if query("SELECT j.id FROM veriq_plan_runs p JOIN veriq_jobs j ON j.run_id=p.run_id AND j.workspace_id=p.workspace_id
+    // A skipped successor has also consumed the earlier result. Only an untouched WAITING
+    // suffix allows reusing this run without rewriting execution history.
+    if query("SELECT j.id FROM veriq_plan_runs p JOIN veriq_jobs j ON j.run_id=p.run_id \
+        AND j.workspace_id=p.workspace_id
         WHERE p.workspace_id=? AND p.run_id=? AND p.sequential=1 AND j.matrix_index>? AND j.deleted=0
         AND j.state<>'WAITING' ORDER BY j.matrix_index LIMIT 1 FOR UPDATE OF j")
-        .bind(w).bind(run).bind(row.get::<i32,_>("matrix_index")).fetch_optional(&mut *db).await?.is_some(){
+        .bind(w)
+            .bind(run)
+            .bind(row.get::<i32,_>("matrix_index"))
+            .fetch_optional(&mut *db)
+            .await?.is_some(){
         return Err(NEW_RUN);
     }
     query(
@@ -65,6 +83,8 @@ pub async fn retry(db: &mut Db, w: i64, aid: &str, fence: &str) -> Result<()> {
     Ok(())
 }
 
+/// Advance one sequential dependency under its run lock and record the transition atomically.
+/// A missing predecessor, an unsettled capacity reservation or an obsolete fence cannot release a job.
 pub(super) async fn advance(db: &mut Db) -> Result<bool> {
     let candidate: Option<(i64, i32)> = sqlx::query_as(
         "SELECT r.id,j.matrix_index FROM veriq_jobs j
@@ -81,9 +101,15 @@ pub(super) async fn advance(db: &mut Db) -> Result<bool> {
     let Some((run, index)) = candidate else {
         return Ok(false);
     };
+    // Candidate discovery locks the run alone. Read both jobs in matrix order and recheck
+    // the predecessor's current fence before deciding whether the next step may start.
     let jobs=query("SELECT id,workspace_id,created_by,public_id,fence,state FROM veriq_jobs
         WHERE run_id=? AND matrix_index BETWEEN ? AND ? AND deleted=0 ORDER BY matrix_index FOR UPDATE")
-        .bind(run).bind(index-1).bind(index).fetch_all(&mut *db).await?;
+        .bind(run)
+            .bind(index-1)
+            .bind(index)
+            .fetch_all(&mut *db)
+            .await?;
     let [prev, next] = jobs.as_slice() else {
         return Ok(false);
     };
@@ -100,6 +126,8 @@ pub(super) async fn advance(db: &mut Db) -> Result<bool> {
     .await?;
     let Some(row) = row else { return Ok(false) };
     let w: i64 = next.get("workspace_id");
+    // A passing attempt is insufficient after the submitter loses access. Skip every
+    // remaining dependency together so a later step cannot run past the revoked grant.
     let passed = row.get::<Option<&str>, _>("outcome") == Some("PASSED")
         && authorized(db, w, next.get("created_by")).await?;
     if passed {

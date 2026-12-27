@@ -66,7 +66,8 @@ pub(super) fn page(items: Vec<Value>, total: i64, page: i64, size: i64) -> Respo
 const FIELDS:&str="v.id,v.public_id,v.asset_key,v.revision,v.title,v.created_at,
     u.public_id AS actor,COALESCE(p.display_name,u.email) AS label,
     JSON_EXTRACT(v.body,'$.sources') AS sources,
-    (SELECT COUNT(*) FROM veriq_case_links l WHERE l.workspace_id=v.workspace_id AND l.version_id=v.id AND l.deleted=0) AS cited";
+    (SELECT COUNT(*) FROM veriq_case_links l WHERE l.workspace_id=v.workspace_id AND l.version_id=v.id AND \
+        l.deleted=0) AS cited";
 const SOURCE: &str = " FROM veriq_asset_versions v JOIN veriq_accounts u ON u.id=v.created_by
     LEFT JOIN veriq_account_profiles p ON p.account_id=u.id AND p.deleted=0
     WHERE v.workspace_id=? AND v.kind='REQUIREMENT' AND v.deleted=0";
@@ -80,11 +81,18 @@ fn project(row: &MySqlRow, download: bool, full: bool) -> Result<Value> {
     } else {
         "MARKDOWN"
     };
-    let mut data = json!({"documentId":row.try_get::<String,_>("public_id")?,"key":row.try_get::<String,_>("asset_key")?.to_ascii_uppercase(),
+    let mut data = json!({
+        "documentId": row.try_get::<String,_>("public_id")?,
+        "key": row.try_get::<String,_>("asset_key")?.to_ascii_uppercase(),
         "title":row.try_get::<String,_>("title")?,"revision":row.try_get::<i64,_>("revision")?,
         "createdAt":timestamp(row.try_get("created_at")?),"parseStatus":"PARSED","attachmentCount":sources.len(),
-        "linkedCaseCount":row.try_get::<i64,_>("cited")?,"originalAvailable":download,"sourceName":first,"sourceFormat":kind,
-        "sha256":if sources.len()==1{sources[0]["sha256"].clone()}else{json!(hex::encode(row.try_get::<Vec<u8>,_>("digest")?))},
+        "linkedCaseCount": row.try_get::<i64,_>("cited")?,
+        "originalAvailable": download,
+        "sourceName": first,
+        "sourceFormat": kind,
+        "sha256": if sources.len()==1{sources[0]["sha256"].clone()}else{
+            json!(hex::encode(row.try_get::<Vec<u8>,_>("digest")?))
+        },
         "importedBy":{"id":row.try_get::<String,_>("actor")?,"displayName":row.try_get::<String,_>("label")?}});
     if full {
         if download {
@@ -111,10 +119,18 @@ fn project(row: &MySqlRow, download: bool, full: bool) -> Result<Value> {
     Ok(data)
 }
 pub(super) async fn detail(db: &mut Db, a: &Access, did: &str) -> Result<Response> {
-    let row=query(&format!("SELECT {FIELDS},v.digest,v.body,
-        (SELECT e.revision FROM veriq_requirement_edits e WHERE e.workspace_id=v.workspace_id AND e.version_id=v.id AND e.deleted=0 ORDER BY e.revision DESC LIMIT 1) AS edited,
-        (SELECT e.markdown FROM veriq_requirement_edits e WHERE e.workspace_id=v.workspace_id AND e.version_id=v.id AND e.deleted=0 ORDER BY e.revision DESC LIMIT 1) AS markdown
-        {SOURCE} AND v.public_id=?")).bind(a.w).bind(did).fetch_one(db).await?;
+    let row = query(&format!(
+        "SELECT {FIELDS},v.digest,v.body,
+        (SELECT e.revision FROM veriq_requirement_edits e WHERE e.workspace_id=v.workspace_id AND \
+            e.version_id=v.id AND e.deleted=0 ORDER BY e.revision DESC LIMIT 1) AS edited,
+        (SELECT e.markdown FROM veriq_requirement_edits e WHERE e.workspace_id=v.workspace_id AND \
+            e.version_id=v.id AND e.deleted=0 ORDER BY e.revision DESC LIMIT 1) AS markdown
+        {SOURCE} AND v.public_id=?"
+    ))
+    .bind(a.w)
+    .bind(did)
+    .fetch_one(db)
+    .await?;
     let allow = a.download;
     let value = tokio::task::spawn_blocking(move || project(&row, allow, true))
         .await
@@ -154,12 +170,26 @@ pub(super) async fn list(db: &mut Db, r: &Request<'_>, a: &Access) -> Result<Res
     // Count and retrieve one consistent page. Avoid materializing source
     // bodies or the linked-case aggregate for rows outside this window.
     let rows=query(&format!("WITH matches AS (SELECT v.id,v.revision,v.created_at,'PARSED' AS parse_status {SOURCE}
-        AND (?='' OR FIND_IN_SET(u.public_id,?)>0) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',v.asset_key,v.title)))>0),
-        selected AS (SELECT id,ROW_NUMBER() OVER (ORDER BY {order}) AS pos FROM matches ORDER BY {order} LIMIT ? OFFSET ?)
-        SELECT counts.n,{FIELDS},v.digest FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE
+        AND (?='' OR FIND_IN_SET(u.public_id,?)>0) AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',v.asset_key,\
+            v.title)))>0),
+        selected AS (SELECT id,ROW_NUMBER() OVER (ORDER BY {order}) AS pos FROM matches ORDER BY {order} LIMIT \
+            ? OFFSET ?)
+        SELECT counts.n,{FIELDS},v.digest FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x \
+            ON TRUE
         LEFT JOIN veriq_asset_versions v ON v.id=x.id LEFT JOIN veriq_accounts u ON u.id=v.created_by
         LEFT JOIN veriq_account_profiles p ON p.account_id=u.id AND p.deleted=0 ORDER BY x.pos"))
-        .bind(a.w).bind(&f.submitter_ids).bind(&f.submitter_ids).bind(f.q.trim()).bind(size).bind((n-1)*size).fetch_all(db).await?;
+        .bind(a
+            .w)
+        .bind(&f
+            .submitter_ids)
+        .bind(&f
+            .submitter_ids)
+        .bind(f
+            .q
+            .trim())
+        .bind(size)
+        .bind((n-1)*size)
+        .fetch_all(db).await?;
     let total = rows.first().ok_or(BUSY)?.try_get("n")?;
     let mut items = Vec::new();
     for row in rows {
@@ -204,27 +234,57 @@ pub(crate) async fn options(
     )?;
     let column = if detail { "public_id" } else { "resource_id" };
     let rows=query(&format!("WITH available AS (
-        SELECT public_id,public_id AS resource_id,title,revision,digest,resource_key,created_at,'CASE' AS kind FROM veriq_publications p
-        WHERE workspace_id=? AND deleted=0 AND NOT EXISTS (SELECT 1 FROM veriq_resource_versions r WHERE r.workspace_id=p.workspace_id AND r.public_id=p.public_id)
+        SELECT public_id,public_id AS resource_id,title,revision,digest,resource_key,created_at,'CASE' AS kind \
+            FROM veriq_publications p
+        WHERE workspace_id=? AND deleted=0 AND NOT EXISTS (SELECT 1 FROM veriq_resource_versions r WHERE \
+            r.workspace_id=p.workspace_id AND r.public_id=p.public_id)
         UNION ALL
         SELECT v.public_id,r.public_id,r.name,v.version_no,d.document_hash,r.resource_key,v.created_at,r.kind
-        FROM veriq_resource_versions v JOIN veriq_authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
+        FROM veriq_resource_versions v JOIN veriq_authoring_resources r ON r.workspace_id=v.workspace_id AND \
+            r.id=v.resource_id
         JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
         JOIN veriq_authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=q.draft_id
         WHERE v.workspace_id=? AND v.deleted=0 AND r.deleted=0 AND (?=0 OR r.archived=0)),
         matches AS (SELECT * FROM available WHERE (? IS NULL OR {column}=?) AND (? IS NULL OR kind=?)
         AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',title,resource_key,public_id)))>0),
         selected AS (SELECT * FROM matches ORDER BY created_at DESC,public_id DESC LIMIT ? OFFSET ?)
-        SELECT counts.n,x.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE ORDER BY x.created_at DESC,x.public_id DESC"))
-        .bind(a.w).bind(a.w).bind(f.exclude_archived.unwrap_or(false)).bind(&target).bind(&target).bind(&f.kind).bind(&f.kind).bind(f.q.trim()).bind(size).bind((n-1)*size).fetch_all(&mut *db).await?;
+        SELECT counts.n,x.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE ORDER \
+            BY x.created_at DESC,x.public_id DESC"))
+        .bind(a
+            .w)
+        .bind(a
+            .w)
+        .bind(f
+            .exclude_archived
+            .unwrap_or(false))
+        .bind(&target)
+        .bind(&target)
+        .bind(&f
+            .kind)
+        .bind(&f
+            .kind)
+        .bind(f
+            .q
+            .trim())
+        .bind(size)
+        .bind((n-1)*size)
+        .fetch_all(&mut *db).await?;
     let total = rows.first().ok_or(BUSY)?.try_get("n")?;
     let mut items = Vec::new();
     for row in rows {
         let Some(id) = row.try_get::<Option<String>, _>("public_id")? else {
             continue;
         };
-        items.push(json!({"id":id,"resourceId":row.try_get::<String,_>("resource_id")?,"kind":row.try_get::<String,_>("kind")?,"resourceName":row.try_get::<String,_>("title")?,
-            "resourceKey":row.try_get::<Option<String>,_>("resource_key")?.unwrap_or_else(||id.clone()),"versionNo":row.try_get::<i64,_>("revision")?,"sha256":hex::encode(row.try_get::<Vec<u8>,_>("digest")?)}));
+        items
+            .push(json!({
+            "id": id,
+            "resourceId": row.try_get::<String,_>("resource_id")?,
+            "kind": row.try_get::<String,_>("kind")?,
+            "resourceName": row.try_get::<String,_>("title")?,
+            "resourceKey": row.try_get::<Option<String>,_>("resource_key")?.unwrap_or_else(||id.clone()),
+            "versionNo": row.try_get::<i64,_>("revision")?,
+            "sha256": hex::encode(row.try_get::<Vec<u8>,_>("digest")?)
+        }));
     }
     if detail {
         let mut option = items.pop().ok_or(MISSING)?;

@@ -15,7 +15,12 @@ export async function generation({ api, alternate, session, post, conversationId
         assert.equal(res.status, status, path + " returned " + res.status);
         return res.json();
     }
-    const ask = { conversationId, prompt: "Generate a checkout test", purpose: "generate", requestKey: randomUUID() };
+    const ask = {
+        conversationId,
+        prompt: "Generate a checkout test",
+        purpose: "generate",
+        requestKey: randomUUID(),
+    };
     ask.contextDigest = (await post("preview", ask)).contextDigest;
     const { turnId } = await post("send", ask);
     for (let i = 0; i < 150; i++) {
@@ -93,7 +98,8 @@ export async function generation({ api, alternate, session, post, conversationId
             assert.deepEqual(result.dependencies, [one.id]);
             assert.equal(result.title, submit.title);
             console.log(
-                "PASS completed private model turn to a reviewed immutable case draft, exact-version compilation and one receipt across APIs",
+                "PASS completed private model turn to a reviewed immutable case draft, exact-version " +
+                    "compilation and one receipt across APIs",
             );
             return;
         }

@@ -17,15 +17,13 @@ async fn execute(script: &str, code: &[u8], input: &str) -> Result<String> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let _guard = SLOTS.try_acquire().map_err(|_| BUSY)?;
     let image = std::env::var("VERIQ_SKILL_IMAGE").map_err(|_| UNAVAILABLE)?;
-    checked(
-        image.split_once("@sha256:").is_some_and(|(name, hash)| {
-            !name.starts_with('-')
-                && !name.is_empty()
-                && hash.len() == 64
-                && hash.bytes().all(|c| c.is_ascii_hexdigit())
-        }),
-        UNAVAILABLE,
-    )?;
+    // Validate the immutable repository digest and both host approvals on every new invocation.
+    let candidate = image.clone();
+    let approved =
+        tokio::task::spawn_blocking(move || veriq_crypto::approved_image("skill", &candidate))
+            .await
+            .map_err(|_| UNAVAILABLE)?;
+    checked(approved, UNAVAILABLE)?;
     let name = format!("veriq-skill-{}", id());
     let py = script.ends_with(".py");
     let mut cmd = Command::new("docker");

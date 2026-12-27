@@ -175,9 +175,13 @@ pub(super) async fn handle(
         )
         .await?;
     }
-    Ok(response(
-        json!({"version":version,"roles":roles,"defaults":Roles::default(),"permissions":PERMISSIONS,"ownerFixed":FIXED}),
-    ))
+    Ok(response(json!({
+        "version": version,
+        "roles": roles,
+        "defaults": Roles::default(),
+        "permissions": PERMISSIONS,
+        "ownerFixed": FIXED
+    })))
 }
 
 #[cfg(test)]

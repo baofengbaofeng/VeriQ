@@ -100,29 +100,48 @@ pub(super) async fn report(db: &mut Db, a: &Access, run: &str) -> Result<Value> 
     .bind(w)
     .fetch_one(&mut *db)
     .await?;
-    let rows=query("SELECT a.id,a.public_id,a.phase,a.outcome,a.evidence,j.public_id job FROM veriq_jobs j JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND a.deleted=0 ORDER BY a.id DESC LIMIT 10 FOR SHARE").bind(w).bind(pk).fetch_all(&mut *db).await?;
+    let rows=query("SELECT a.id,a.public_id,a.phase,a.outcome,a.evidence,j.public_id job FROM veriq_jobs j JOIN \
+            veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id WHERE j.workspace_id=? AND \
+            j.run_id=? AND j.deleted=0 AND a.deleted=0 ORDER BY a.id DESC LIMIT 10 FOR \
+            SHARE").bind(w).bind(pk).fetch_all(&mut *db).await?;
     let mut attempts = vec![];
     for row in rows {
         let aid: String = row.get("public_id");
         let sample = reports::timeline::query::sample(db, row.get("id"), &aid).await?;
-        attempts.push(json!({"attemptId":aid,"jobId":row.get::<String,_>("job"),"phase":row.get::<String,_>("phase"),"outcome":row.get::<Option<String>,_>("outcome"),"evidence":row.get::<String,_>("evidence"),"events":sample.items,"hasMore":sample.more}));
+        attempts.push(json!({
+            "attemptId": aid,
+            "jobId": row.get::<String,_>("job"),
+            "phase": row.get::<String,_>("phase"),
+            "outcome": row.get::<Option<String>,_>("outcome"),
+            "evidence": row.get::<String,_>("evidence"),
+            "events": sample.items,
+            "hasMore": sample.more
+        }));
     }
     let profile = skills::current(db, w).await?;
     let mut out = json!({"runId":run,"attempts":attempts});
     if a.download && profile["logs"] == true && !evidence::policy::sensitive(db, w).await? {
-        let rows=query("SELECT a.public_id,c.kind,JSON_EXTRACT(s.evidence,'$.records[0 to 4]') records FROM veriq_jobs j
+        let rows=query("SELECT a.public_id,c.kind,JSON_EXTRACT(s.evidence,'$.records[0 to 4]') records FROM \
+                veriq_jobs j
         JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
-        JOIN veriq_attempt_evidence_policies p ON p.workspace_id=j.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=0
+        JOIN veriq_attempt_evidence_policies p ON p.workspace_id=j.workspace_id AND p.attempt_id=a.id AND \
+                p.is_sensitive=0
         JOIN veriq_attempt_sources s ON s.workspace_id=j.workspace_id AND s.attempt_id=a.id AND s.state='READY'
-        JOIN veriq_evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id AND c.enabled=1 AND c.deleted=0 AND c.revision=s.connection_revision AND c.kind IN ('LOCAL','SSH','ELK')
-        WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 ORDER BY a.id DESC,s.id LIMIT 8 FOR SHARE").bind(w).bind(pk).fetch_all(&mut *db).await?;
+        JOIN veriq_evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id AND \
+                c.enabled=1 AND c.deleted=0 AND c.revision=s.connection_revision AND c.kind IN ('LOCAL','SSH','ELK')
+        WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 ORDER BY a.id DESC,s.id LIMIT 8 FOR \
+                SHARE").bind(w).bind(pk).fetch_all(&mut *db).await?;
         let mut logs = vec![];
         for row in rows {
             let records: Option<Value> = row.try_get("records")?;
             if let Some(records) = records {
                 let mut text = records.to_string();
                 text.truncate(text.floor_char_boundary(1200));
-                logs.push(json!({"attemptId":row.get::<&str,_>("public_id"),"kind":row.get::<&str,_>("kind"),"excerpt":text}));
+                logs.push(json!({
+                    "attemptId": row.get::<&str,_>("public_id"),
+                    "kind": row.get::<&str,_>("kind"),
+                    "excerpt": text
+                }));
             }
         }
         out["logs"] = Value::Array(logs);
@@ -137,7 +156,8 @@ async fn version(db: &mut Db, w: i64, id: &str) -> Result<(Value, Value)> {
  JOIN veriq_authoring_resources r ON r.workspace_id=v.workspace_id AND r.id=v.resource_id
  JOIN veriq_draft_validations q ON q.workspace_id=v.workspace_id AND q.id=v.validation_id
  JOIN veriq_authoring_drafts d ON d.workspace_id=q.workspace_id AND d.id=q.draft_id
- WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND r.deleted=0 AND r.archived=0 AND d.deleted=0 AND q.deleted=0 FOR SHARE")
+ WHERE v.workspace_id=? AND v.public_id=? AND v.deleted=0 AND r.deleted=0 AND r.archived=0 AND d.deleted=0 AND \
+            q.deleted=0 FOR SHARE")
  .bind(w).bind(id).fetch_one(db).await?;
     let kind: &str = row.try_get("kind")?;
     checked(
@@ -193,12 +213,24 @@ impl Input {
             selected.len() == self.version_ids.len() && selected.len() <= 20,
             INVALID,
         )?;
-        let mut context = json!({"purpose":self.purpose,"requirement":self.prompt,"openapi":self.openapi.clone().unwrap_or(json!({})),"data":self.data.clone().unwrap_or(json!({})),"resources":[]});
+        let mut context = json!({
+            "purpose": self.purpose,
+            "requirement": self.prompt,
+            "openapi": self.openapi.clone().unwrap_or(json!({})),
+            "data": self.data.clone().unwrap_or(json!({})),
+            "resources": []
+        });
         let mut provenance = vec![];
         let mut record = json!({});
         if let Some(rid) = self.resource_id {
             let rid = rid.to_string();
-            let row=query("SELECT d.revision,d.content FROM veriq_authoring_resources r JOIN veriq_authoring_drafts d ON d.resource_id=r.id AND d.workspace_id=r.workspace_id WHERE r.workspace_id=? AND r.public_id=? AND r.archived=0 AND r.kind='CASE' AND r.deleted=0 AND d.deleted=0 ORDER BY d.revision DESC LIMIT 1 FOR SHARE").bind(w).bind(&rid).fetch_one(&mut *db).await?;
+            let row=query("SELECT d.revision,d.content FROM veriq_authoring_resources r JOIN \
+                    veriq_authoring_drafts d ON d.resource_id=r.id AND d.workspace_id=r.workspace_id WHERE \
+                    r.workspace_id=? AND r.public_id=? AND r.archived=0 AND r.kind='CASE' AND r.deleted=0 AND \
+                    d.deleted=0 ORDER BY d.revision DESC LIMIT 1 FOR SHARE")
+                .bind(w)
+                .bind(&rid)
+                .fetch_one(&mut *db).await?;
             let rev: i64 = row.get("revision");
             context["candidate"] = row.try_get("content")?;
             selected
@@ -256,7 +288,18 @@ mod tests {
     use super::*;
     #[test]
     fn nested_context_is_redacted_before_hashing() {
-        let mut data = json!({"openapi":{"headers":{"key":"hidden"}},"text":"Bearer special","credentialReferences":["private"],"rows":[{"password":"sensitive","api_key":"nested","note":"echo credential-123"}],"credential-123":"value","title":"Orders"});
+        let mut data = json!({
+            "openapi": {"headers":{"key":"hidden"}},
+            "text": "Bearer special",
+            "credentialReferences": ["private"],
+            "rows": [{
+            "password": "sensitive",
+            "api_key": "nested",
+            "note": "echo credential-123"
+        }],
+            "credential-123": "value",
+            "title": "Orders"
+        });
         sanitize(&mut data, "credential-123");
         assert_eq!(data["title"], "Orders");
         for word in [

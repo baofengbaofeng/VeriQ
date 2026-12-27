@@ -27,8 +27,15 @@ fn collect(doc: &Value, ids: &mut BTreeSet<Uuid>) -> Result<()> {
 }
 
 pub async fn metadata(db: &mut Db, w: i64, id: Uuid) -> Result<Value> {
-    let row = query("SELECT filename,media_type,size_bytes,digest FROM veriq_step_files WHERE workspace_id=? AND public_id=? AND deleted=0 FOR SHARE")
-        .bind(w).bind(id.to_string()).fetch_optional(db).await?.ok_or(bad("STEP_FILE_UNAVAILABLE"))?;
+    let row = query(
+        "SELECT filename,media_type,size_bytes,digest FROM veriq_step_files WHERE workspace_id=? \
+            AND public_id=? AND deleted=0 FOR SHARE",
+    )
+    .bind(w)
+    .bind(id.to_string())
+    .fetch_optional(db)
+    .await?
+    .ok_or(bad("STEP_FILE_UNAVAILABLE"))?;
     Ok(
         json!({"versionId":id,"name":row.get::<String,_>("filename"),"mediaType":row.get::<String,_>("media_type"),
         "sizeBytes":row.get::<i32,_>("size_bytes"),"sha256":hex::encode(row.get::<Vec<u8>,_>("digest"))}),
@@ -115,7 +122,10 @@ mod tests {
         let id = Uuid::new_v4();
         let mut ids = BTreeSet::new();
         let path = format!("{PREFIX}{id}");
-        collect(&json!({"steps":[{"action":"fill","value":"step-files/bad"},{"action":"upload","value":["legacy.txt",path,path]}]}), &mut ids).unwrap();
+        collect(&json!({
+            "steps": [{"action":"fill","value":"step-files/bad"},{"action":"upload","value":["legacy.txt",path,path]}]
+        }), &mut ids)
+            .unwrap();
         assert_eq!(ids, BTreeSet::from([id]));
         for value in [
             "step-files/../other",

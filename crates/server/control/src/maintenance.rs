@@ -1,13 +1,20 @@
+//! Advance compiler, scheduler and worker tasks in bounded iterations.
+//! Each step has its own commit boundary. A shutdown request prevents further admission while
+//! a claimed operation remains subject to its original lease and recovery rules.
+
 use super::*;
 use anyhow::ensure;
 use std::process::Stdio;
 use tokio::{io::AsyncWriteExt, process::Command};
 
+/// Check migration state and the configured artifact store before admitting control-plane work.
 pub async fn doctor(app: &App) -> anyhow::Result<()> {
     migrations::verify(&app.pool).await?;
     app.store.ready().await?;
     Ok(())
 }
+/// Send the source over a private pipe to a compiler with no inherited service environment.
+/// Drain stdout while providing input so either side can exceed a pipe buffer without a deadlock.
 async fn compile(source: &str, editor: bool) -> anyhow::Result<Value> {
     use tokio::io::AsyncReadExt;
     let mut script = PathBuf::from(
@@ -44,6 +51,8 @@ async fn compile(source: &str, editor: bool) -> anyhow::Result<Value> {
     })
     .await?
 }
+/// Claim one compilation under the global and workspace limits, then run Node outside SQL.
+/// A replacement increments the fence so an earlier result cannot publish against a newer review.
 pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     let mut tx = app.pool.begin().await?;
     // Lock a short-lived admission mutex. No SQL connection is held during Node execution.
@@ -58,12 +67,18 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     if active >= 2 {
         return Ok(false);
     }
-    let Some(row)=query("SELECT c.*,EXISTS(SELECT 1 FROM veriq_draft_validations v WHERE v.workspace_id=c.workspace_id AND v.compilation_id=c.id) AS editor FROM veriq_compilations c WHERE (c.state='QUEUED' OR (c.state='COMPILING' AND c.deadline<=UTC_TIMESTAMP(6))) AND NOT EXISTS(SELECT 1 FROM veriq_compilations x WHERE x.workspace_id=c.workspace_id AND x.state='COMPILING' AND x.deadline>UTC_TIMESTAMP(6)) ORDER BY c.id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(false)};
+    let Some(row)=query("SELECT c.*,EXISTS(SELECT 1 FROM veriq_draft_validations v \
+        WHERE v.workspace_id=c.workspace_id AND v.compilation_id=c.id) AS editor \
+        FROM veriq_compilations c WHERE (c.state='QUEUED' OR (c.state='COMPILING' \
+        AND c.deadline<=UTC_TIMESTAMP(6))) AND NOT EXISTS(SELECT 1 FROM veriq_compilations x \
+        WHERE x.workspace_id=c.workspace_id AND x.state='COMPILING' AND x.deadline>UTC_TIMESTAMP(6)) \
+        ORDER BY c.id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(false)};
     let pk: i64 = row.get("id");
     let next = row.get::<i64, _>("fence") + 1;
     let w: i64 = row.get("workspace_id");
     let uid: i64 = row.get("created_by");
-    query("UPDATE veriq_compilations SET state='COMPILING',deadline=UTC_TIMESTAMP(6)+INTERVAL 120 SECOND,fence=? WHERE id=?").bind(next).bind(pk).execute(&mut *tx).await?;
+    query("UPDATE veriq_compilations SET state='COMPILING',deadline=UTC_TIMESTAMP(6)+INTERVAL 120 SECOND,\
+        fence=? WHERE id=?").bind(next).bind(pk).execute(&mut *tx).await?;
     tx.commit().await?;
     let source: String = row.get("source");
     let editor: bool = row.try_get("editor")?;
@@ -71,16 +86,37 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     let output = compile(&source, editor)
         .await
         .unwrap_or_else(|_| json!({"diagnostics":["COMPILER_UNAVAILABLE"]}));
-    tracing::info!(target:"veriq",source="compiler",event="compile.finished",proc_time=started.elapsed().as_secs_f64(),editor);
+    tracing::info!(target:"veriq",source="compiler",event="compile.finished",
+        proc_time=started.elapsed().as_secs_f64(),editor);
     if editor {
         return resources::compiler::finish(app, &row, next, output).await;
     }
     let mut tx = app.pool.begin().await?;
-    let allowed=query("SELECT m.id FROM veriq_effective_memberships m JOIN veriq_accounts a ON m.account_id=a.id JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE").bind(w).bind(uid).fetch_optional(&mut *tx).await?.is_some();
-    let current=query("SELECT * FROM veriq_compilations WHERE id=? AND fence=? AND state='COMPILING' AND deadline>UTC_TIMESTAMP(6) FOR UPDATE").bind(pk).bind(next).fetch_optional(&mut *tx).await?;
+    let allowed = query(
+        "SELECT m.id FROM veriq_effective_memberships m JOIN veriq_accounts a ON \
+        m.account_id=a.id JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? \
+        AND m.account_id=? AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) AND m.deleted=0 \
+        AND a.deleted=0 AND w.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec \
+        WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) FOR SHARE",
+    )
+    .bind(w)
+    .bind(uid)
+    .fetch_optional(&mut *tx)
+    .await?
+    .is_some();
+    let current = query(
+        "SELECT * FROM veriq_compilations WHERE id=? AND fence=? AND state='COMPILING' \
+            AND deadline>UTC_TIMESTAMP(6) FOR UPDATE",
+    )
+    .bind(pk)
+    .bind(next)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some(current) = current else {
         return Ok(false);
     };
+    // Review and authorization can change while Node is running. Publish only against the
+    // locked source, current approval and unexpired fence observed during settlement.
     let approval = reviews::verified_digest(&mut tx, &current).await?;
     let mut diagnostics = output["diagnostics"].to_string();
     let mut state = "FAILED";
@@ -99,7 +135,20 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         inventory["inputSha256"] = json!(hex::encode(digest(&source)));
         let deps: Vec<String> = serde_json::from_value(current.get("dependencies"))?;
         sqlx::raw_sql("SAVEPOINT seal").execute(&mut *tx).await?;
-        let inserted=query("INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by) SELECT workspace_id,?,id,1,title,?,?,?,JSON_ARRAY(),resource_key,timeout_ms,engine,created_by FROM veriq_compilations WHERE id=?").bind(&publication).bind(script).bind(digest(script)).bind(inventory).bind(pk).execute(&mut *tx).await?.last_insert_id() as i64;
+        let inserted = query(
+            "INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,\
+            script,digest,inventory,frozen,resource_key,timeout_ms,engine,created_by) SELECT \
+            workspace_id,?,id,1,title,?,?,?,JSON_ARRAY(),resource_key,timeout_ms,engine,created_by \
+            FROM veriq_compilations WHERE id=?",
+        )
+        .bind(&publication)
+        .bind(script)
+        .bind(digest(script))
+        .bind(inventory)
+        .bind(pk)
+        .execute(&mut *tx)
+        .await?
+        .last_insert_id() as i64;
         match veriq_assets::seal(&mut tx, w, uid, inserted, &deps).await {
             Ok(frozen) => {
                 query("UPDATE veriq_publications SET frozen=? WHERE id=?")
@@ -121,7 +170,16 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     } else if approval.is_none() {
         diagnostics = "REVIEW_INVALID".into()
     }
-    let changed=query("UPDATE veriq_compilations SET state=?,diagnostics=? WHERE id=? AND fence=? AND deadline>UTC_TIMESTAMP(6)").bind(state).bind(diagnostics).bind(pk).bind(next).execute(&mut *tx).await?;
+    let changed = query(
+        "UPDATE veriq_compilations SET state=?,diagnostics=? WHERE id=? AND fence=? \
+            AND deadline>UTC_TIMESTAMP(6)",
+    )
+    .bind(state)
+    .bind(diagnostics)
+    .bind(pk)
+    .bind(next)
+    .execute(&mut *tx)
+    .await?;
     ensure!(changed.rows_affected() == 1, "Expired compile grant");
     audit(
         &mut tx,
@@ -137,6 +195,9 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+/// Give schedules, revoked grants and expired attempts independent opportunities to make progress.
+/// Returning true means another immediate iteration may help drain a backlog. Capacity drift
+/// checks use their own locks after expiry changes have committed.
 pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     // A rejected snapshot must never block grant revocation or expiry of a held lease.
     let planned = match app.settings_context().await {
@@ -156,11 +217,23 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     }
     let mut tx = app.pool.begin().await?;
     // The locked rows are the shard lease. A process failure rolls back the whole batch.
-    let expired=query("SELECT id,workspace_id,public_id,phase,job_id FROM veriq_attempts WHERE (capacity='HELD' OR phase='SETTLING') AND expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
+    let expired = query(
+        "SELECT id,workspace_id,public_id,phase,job_id FROM veriq_attempts \
+            WHERE (capacity='HELD' OR phase='SETTLING') AND expires_at<=UTC_TIMESTAMP(6) \
+            ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
     for row in &expired {
         let pk: i64 = row.get("id");
+        // A settling attempt may finish with incomplete evidence. Expiry while still holding
+        // a slot requires quarantine until the controlled stop path establishes capacity release.
         if row.get::<String, _>("phase") == "SETTLING" {
-            query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),outcome='INCOMPLETE',evidence='INCOMPLETE' WHERE id=?").bind(pk).execute(&mut *tx).await?;
+            query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),\
+                outcome='INCOMPLETE',evidence='INCOMPLETE' WHERE id=?")
+            .bind(pk)
+            .execute(&mut *tx)
+            .await?;
             query("UPDATE veriq_jobs SET state='CLOSED' WHERE id=?")
                 .bind(row.get::<i64, _>("job_id"))
                 .execute(&mut *tx)
@@ -172,7 +245,13 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
             .bind(pk)
             .execute(&mut *tx)
             .await?;
-            query("UPDATE veriq_capacity_reservations SET state='QUARANTINED' WHERE attempt_id=? AND state='HELD'").bind(pk).execute(&mut *tx).await?;
+            query(
+                "UPDATE veriq_capacity_reservations SET state='QUARANTINED' WHERE attempt_id=? \
+                    AND state='HELD'",
+            )
+            .bind(pk)
+            .execute(&mut *tx)
+            .await?;
         }
         audit(
             &mut tx,
@@ -262,6 +341,8 @@ async fn expire_model_calls(pool: &MySqlPool) -> Result<()> {
     Ok(())
 }
 
+/// Run one maintenance batch against one accepted settings generation.
+/// Missing configuration defers new work while durable task state remains available for recovery.
 pub async fn worker(app: &App) -> anyhow::Result<bool> {
     let Ok(ctx) = app.settings_context().await else {
         return Ok(false);
@@ -289,6 +370,10 @@ async fn worker_batch(app: &App) -> anyhow::Result<bool> {
         reports::archive::retire(&app.pool),
         "archive.cleanup_failed"
     );
+    step!(
+        evidence::collectors::sweep(&app.pool),
+        "repository.reconciliation_failed"
+    );
     step!(reports::document::poll(&app.pool), "report.poll_failed");
     step!(expire_model_calls(&app.pool), "agent.expiry_failed");
     step!(providers::assistant::tasks::poll(app), "agent.poll_failed");
@@ -308,6 +393,8 @@ async fn worker_batch(app: &App) -> anyhow::Result<bool> {
     if app.stopping() {
         return Ok(false);
     }
+    // Finish remote delivery under its own lease before opening the internal inbox transaction.
+    // A slow or ambiguous receiver must not hold a lock on an unrelated local notification.
     let delivered = veriq_delivery::deliver(&app.pool)
         .await
         .unwrap_or_else(|_| {
@@ -318,8 +405,28 @@ async fn worker_batch(app: &App) -> anyhow::Result<bool> {
         return Ok(false);
     }
     let mut tx = app.pool.begin().await?;
-    let Some(row)=query("SELECT id,event_id,workspace_id FROM veriq_outbox WHERE state='PENDING' AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(delivered||recovery)};
-    query("INSERT INTO veriq_inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,m.account_id FROM veriq_effective_memberships m WHERE m.workspace_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM veriq_audit_events e WHERE e.id=? AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete','device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=veriq_inbox.id").bind(row.get::<i64,_>("event_id")).bind(row.get::<i64,_>("workspace_id")).bind(row.get::<i64,_>("event_id")).execute(&mut *tx).await?;
+    let Some(row) = query(
+        "SELECT id,event_id,workspace_id FROM veriq_outbox WHERE state='PENDING' \
+            AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(delivered || recovery);
+    };
+    query(
+        "INSERT INTO veriq_inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,\
+        m.account_id FROM veriq_effective_memberships m WHERE m.workspace_id=? AND m.deleted=0 \
+        AND EXISTS(SELECT 1 FROM veriq_audit_events e WHERE e.id=? \
+        AND e.operation IN ('run.create','PUBLISHED','FAILED','attempt.expired','complete',\
+        'device.revoke','offline.report')) ON DUPLICATE KEY UPDATE id=veriq_inbox.id")
+            .bind(row.get::<i64,_>("event_id"))
+            .bind(row.get::<i64,_>("workspace_id"))
+            .bind(row.get::<i64,_>("event_id"))
+            .execute(&mut *tx)
+            .await?;
+    // Insert recipient rows, assign their sequence and mark the outbox event sent atomically.
+    // On rollback another worker must still see a pending event with no partial delivery.
     sequence_inbox(&mut tx, row.get("event_id")).await?;
     query("UPDATE veriq_outbox SET state='SENT' WHERE id=?")
         .bind(row.get::<i64, _>("id"))
@@ -328,6 +435,8 @@ async fn worker_batch(app: &App) -> anyhow::Result<bool> {
     tx.commit().await?;
     Ok(true)
 }
+/// Return administrator-only pool measurements and selected database counters.
+/// Pool sizes describe this process. MySQL lock totals include every client of the database server.
 pub(super) async fn metrics(
     db: &mut Db,
     uid: i64,
@@ -349,7 +458,12 @@ pub(super) async fn metrics(
         "veriq_source_pools {sources}\nveriq_source_reads {readers}\n"
     ));
     // Server-wide counters reset at MySQL restart. Export only this allowlist.
-    let counters=query("SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_row_lock_waits','Innodb_row_lock_time')").fetch_all(&mut *db).await?;
+    let counters = query(
+        "SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_row_lock_waits',\
+            'Innodb_row_lock_time')",
+    )
+    .fetch_all(&mut *db)
+    .await?;
     for row in counters {
         let name = match row.try_get::<&str, _>(0)? {
             "Innodb_row_lock_waits" => "row_lock_waits_total",
@@ -362,8 +476,12 @@ pub(super) async fn metrics(
     }
     // Some MySQL accounts lack PROCESS. Keep all other series available and
     // distinguish denied access from an observed count of zero.
-    let deadlocks = query_scalar::<_,i64>("SELECT CAST(COUNT AS SIGNED) FROM information_schema.INNODB_METRICS WHERE NAME='lock_deadlocks' AND STATUS='enabled'")
-        .fetch_optional(&mut *db).await;
+    let deadlocks = query_scalar::<_, i64>(
+        "SELECT CAST(COUNT AS SIGNED) FROM information_schema.INNODB_METRICS \
+            WHERE NAME='lock_deadlocks' AND STATUS='enabled'",
+    )
+    .fetch_optional(&mut *db)
+    .await;
     match deadlocks {
         Ok(Some(value)) => output.push_str(&format!(
             "veriq_mysql_deadlocks_available 1\nveriq_mysql_deadlocks_total {value}\n"
@@ -404,11 +522,13 @@ pub(super) async fn metrics(
         ),
         (
             "lease_seconds",
-            "SELECT IFNULL(MIN(TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(6),expires_at)),0) FROM veriq_attempts WHERE capacity='HELD'",
+            "SELECT IFNULL(MIN(TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(6),expires_at)),0) FROM veriq_attempts \
+                WHERE capacity='HELD'",
         ),
         (
             "outbox_age_seconds",
-            "SELECT IFNULL(MAX(TIMESTAMPDIFF(SECOND,created_at,UTC_TIMESTAMP(6))),0) FROM veriq_outbox WHERE state='PENDING'",
+            "SELECT IFNULL(MAX(TIMESTAMPDIFF(SECOND,created_at,UTC_TIMESTAMP(6))),0) FROM veriq_outbox \
+                WHERE state='PENDING'",
         ),
     ] {
         let value: i64 = query_scalar(sql).fetch_one(&mut *db).await?;
@@ -420,6 +540,83 @@ pub(super) async fn metrics(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Both scheduler lanes must progress even when every replica can claim a due plan.
+    #[tokio::test]
+    #[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL with no other scheduler"]
+    async fn due_backlog_does_not_starve_sequential_dependencies() -> anyhow::Result<()> {
+        let f = run_query::fixture::Fixture::open().await?;
+        let mut tx = f.pool.begin().await?;
+        for result in ["PASSED", "FAILED"] {
+            let (run, previous, _) = f.failed(&mut tx).await?;
+            query("UPDATE veriq_plan_runs SET sequential=1 WHERE run_id=?")
+                .bind(run)
+                .execute(&mut *tx)
+                .await?;
+            query("UPDATE veriq_attempts SET outcome=? WHERE job_id=?")
+                .bind(result)
+                .bind(previous)
+                .execute(&mut *tx)
+                .await?;
+            query(
+                "INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,\
+                    created_by)
+                VALUES(?,UUID(),?,?,1,JSON_OBJECT(),'WAITING',?)",
+            )
+            .bind(f.w)
+            .bind(run)
+            .bind(f.publication)
+            .bind(f.uid)
+            .execute(&mut *tx)
+            .await?;
+        }
+        // SKIP overdue plans exercise the real clock and audit without creating unrelated jobs.
+        for _ in 0..12 {
+            query(
+                "INSERT INTO veriq_execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,
+                 zone_name,wall_time,fold_policy,missed_policy,next_at,enabled,created_by,updated_by)
+                 SELECT UUID(),workspace_id,publication_id,UUID(),matrix,0,zone_name,wall_time,fold_policy,
+                 'SKIP',UTC_TIMESTAMP(6)-INTERVAL 1 DAY,1,created_by,updated_by FROM veriq_execution_plans WHERE id=?",
+            )
+            .bind(f.plan)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        for _ in 0..3 {
+            let (a, b) = tokio::try_join!(veriq_plans::tick(&f.pool), veriq_plans::tick(&f.pool))?;
+            assert!(a && b);
+        }
+        let jobs: Vec<String> = query_scalar(
+            "SELECT state FROM veriq_jobs WHERE workspace_id=? AND matrix_index=1 ORDER BY id",
+        )
+        .bind(f.w)
+        .fetch_all(&f.pool)
+        .await?;
+        let count = |action: &'static str| {
+            query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM veriq_audit_events WHERE workspace_id=? AND operation=?",
+            )
+            .bind(f.w)
+            .bind(action)
+            .fetch_one(&f.pool)
+        };
+        let missed = count("plan.missed").await?;
+        // Retire only these fixtures so a failed check cannot starve another test.
+        query("UPDATE veriq_execution_plans SET enabled=0 WHERE workspace_id=?")
+            .bind(f.w)
+            .execute(&f.pool)
+            .await?;
+        query("UPDATE veriq_plan_runs SET sequential=0 WHERE workspace_id=?")
+            .bind(f.w)
+            .execute(&f.pool)
+            .await?;
+        assert_eq!(missed, 6);
+        assert_eq!(jobs, ["QUEUED", "SKIPPED"]);
+        assert_eq!(count("plan.advance").await?, 1);
+        assert_eq!(count("plan.skip").await?, 1);
+        Ok(())
+    }
 
     #[tokio::test]
     #[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]

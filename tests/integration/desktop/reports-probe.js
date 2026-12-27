@@ -31,21 +31,30 @@ window.addEventListener("load", async () => {
         );
         const device = await bridge.local({ operation: "device" });
         check(
-            device.id === status.device.id && device.status === "ONLINE" && device.workspaceId === workspaceId,
+            device.id === status.device.id &&
+                device.status === "ONLINE" &&
+                device.workspaceId === workspaceId,
             "device",
         );
         const load = (operation, params = {}) => bridge.local({ operation, workspaceId, ...params });
-        const history = await load("historyPage", { query: { size: 1, sort: "createdAt:desc", state: "FINISHED" } });
+        const history = await load("historyPage", {
+            query: { size: 1, sort: "createdAt:desc", state: "FINISHED" },
+        });
         const runId = history.items[0].id;
         check(history.total === 1, "history");
         const header = await load("reportHeader", { runId });
         check(
-            header.run.source === "OFFLINE_IMPORT" && header.run.outcome === "PASSED" && !header.gateNow.passed,
+            header.run.source === "OFFLINE_IMPORT" &&
+                header.run.outcome === "PASSED" &&
+                !header.gateNow.passed,
             "offline gate",
         );
         const result = await load("casesPage", { runId, query: { status: "PASSED" } });
         const row = result.items[0];
-        check(row.title === "native" && row.provenance.publicationId === row.caseVersionId, "published version");
+        check(
+            row.title === "native" && row.provenance.publicationId === row.caseVersionId,
+            "published version",
+        );
         const attemptId = row.attempts[0].id;
         const events = await load("reportEvents", { runId, attemptId, afterSequence: 0 });
         check(
@@ -66,13 +75,20 @@ window.addEventListener("load", async () => {
                 "AGENT_SCOPE_DENIED",
             "viewer cannot start",
         );
-        const retention = { metadataDays: 90, bundleDays: 14, rawSuccessDays: 7, rawFailureDays: 30, batchSize: 1 };
+        const retention = {
+            metadataDays: 90,
+            bundleDays: 14,
+            rawSuccessDays: 7,
+            rawFailureDays: 30,
+            batchSize: 1,
+        };
         check(
             (await load("pruneCache", retention).then(() => "unexpected", String)) === "AGENT_SCOPE_DENIED",
             "viewer cannot prune",
         );
         const artifactId = artifacts.items.find((v) => v.kind === "TRACE").id;
-        const preview = (local, id) => bridge.artifact({ local, runId, attemptId, artifactId: id, action: "preview" });
+        const preview = (local, id) =>
+            bridge.artifact({ local, runId, attemptId, artifactId: id, action: "preview" });
         check(
             (await preview(true, artifactId).then(() => "unexpected", String)) === "SCREENSHOT_REQUIRED",
             "preview mismatch",
@@ -100,7 +116,10 @@ window.addEventListener("load", async () => {
         check((await save(false)) == null, "cloud save");
         check((await save(false).then(() => "unexpected", String)) === "ARTIFACT_CHANGED", "tampered");
         check((await save(false).then(() => "unexpected", String)) === "ARTIFACT_DOWNLOAD_DENIED", "revoked");
-        check((await save(true).then(() => "unexpected", String)) === "ARTIFACT_DOWNLOAD_DENIED", "no permission");
+        check(
+            (await save(true).then(() => "unexpected", String)) === "ARTIFACT_DOWNLOAD_DENIED",
+            "no permission",
+        );
         for (const [operation, params] of [
             ["historyPage", { workspaceId: crypto.randomUUID() }],
             ["reportEvents", { runId, attemptId: crypto.randomUUID(), afterSequence: 0 }],
@@ -110,15 +129,22 @@ window.addEventListener("load", async () => {
             check(["AGENT_REJECTED", "AGENT_SCOPE_DENIED"].includes(code), "denied");
         }
         check(
-            (await load("pruneCache", { ...retention, batchSize: 101 }).then(() => "unexpected", String)) === "LOCAL_RETENTION_INPUT_INVALID",
+            (await load("pruneCache", { ...retention, batchSize: 101 }).then(() => "unexpected", String)) ===
+                "LOCAL_RETENTION_INPUT_INVALID",
             "prune budget",
         );
         check(
-            (await load("pruneCache", { ...retention, workspaceId: crypto.randomUUID() }).then(() => "unexpected", String)) === "LOCAL_RETENTION_WORKSPACE_MISMATCH",
+            (await load("pruneCache", { ...retention, workspaceId: crypto.randomUUID() }).then(
+                () => "unexpected",
+                String,
+            )) === "LOCAL_RETENTION_WORKSPACE_MISMATCH",
             "prune scope",
         );
         const outcome = await load("pruneCache", retention);
-        check(outcome.examinedRuns === 0 && outcome.hasMore === false && outcome.rawRetiredRuns === 0, "offline cache protected");
+        check(
+            outcome.examinedRuns === 0 && outcome.hasMore === false && outcome.rawRetiredRuns === 0,
+            "offline cache protected",
+        );
         await bridge.lifecycle("stop");
         const stopped = (await bridge.state()).agent;
         check(stopped.pid === 0 && !stopped.online, "stopped");
@@ -146,7 +172,15 @@ window.addEventListener("load", async () => {
                 issuer: {
                     issuerId: "qa",
                     revision,
-                    keys: [{ keyId: "fixture", algorithm: "Ed25519", publicKey: "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=", fingerprint, revoked }],
+                    keys: [
+                        {
+                            keyId: "fixture",
+                            algorithm: "Ed25519",
+                            publicKey: "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+                            fingerprint,
+                            revoked,
+                        },
+                    ],
                 },
                 fingerprint,
             });
@@ -158,7 +192,11 @@ window.addEventListener("load", async () => {
         check((await trust(2, true)) == null, "issuer revoked");
         check((await trust(3).then(() => "unexpected", String)) === "ISSUER_NOT_TRUSTED", "issuer rollback");
         await bridge.logout();
-        for (let i = 0; i < 100 && (await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) > 0; i++) {
+        for (
+            let i = 0;
+            i < 100 && (await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) > 0;
+            i++
+        ) {
             await new Promise((resolve) => setTimeout(resolve, 20));
         }
         check((await window.__TAURI_INTERNALS__.invoke("evidence_window_count")) === 0, "preview closed");

@@ -84,7 +84,10 @@ impl Export {
                 let count = batch.len();
                 let body = json!({"resourceSpans":[{
                     "resource":{"attributes":[{"key":"service.name","value":{"stringValue":"veriq-server"}}]},
-                    "scopeSpans":[{"scope":{"name":"veriq.control"},"spans":batch.drain(..).map(|s|s.encode()).collect::<Vec<_>>()}]
+                    "scopeSpans":[{
+                        "scope": {"name":"veriq.control"},
+                        "spans": batch.drain(..).map(|s|s.encode()).collect::<Vec<_>>()
+                    }]
                 }]});
                 let sent = async {
                     let mut res = client.post(url.clone()).json(&body).send().await.ok()?;

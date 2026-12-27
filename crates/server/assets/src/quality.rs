@@ -141,7 +141,9 @@ impl Context<'_> {
         let assignee: i64 = sqlx::query_scalar(
             "SELECT a.id FROM veriq_accounts a
             JOIN veriq_effective_memberships m ON m.account_id=a.id WHERE m.workspace_id=? AND a.public_id=?
-            AND a.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND JSON_CONTAINS(m.permissions,JSON_QUOTE('execute')) FOR SHARE",
+            AND a.deleted=0 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM veriq_account_security sec WHERE \
+                    sec.account_id=a.id AND sec.disabled=1 FOR SHARE) AND JSON_CONTAINS(m.permissions,\
+                    JSON_QUOTE('execute')) FOR SHARE",
         )
         .bind(self.workspace)
         .bind(request.assignee_id.to_string())
@@ -229,7 +231,8 @@ impl Context<'_> {
         Ok(sqlx::query_scalar("SELECT JSON_OBJECT('id',m.public_id,'title',m.title,'revision',m.revision,
             'steps',m.steps,'observations',m.observations,'assigneeId',a.public_id,'outcome',m.outcome,
             'publicationId',p.public_id) FROM veriq_manual_tests m JOIN veriq_accounts a ON a.id=m.assignee_id
-            LEFT JOIN veriq_publications p ON p.id=m.publication_id WHERE m.workspace_id=? AND m.public_id=? AND m.deleted=0")
+            LEFT JOIN veriq_publications p ON p.id=m.publication_id WHERE m.workspace_id=? AND m.public_id=? \
+                AND m.deleted=0")
             .bind(self.workspace).bind(request.id.to_string()).fetch_one(&mut *self.tx).await?)
     }
 
@@ -244,7 +247,8 @@ impl Context<'_> {
             ORDER BY id DESC LIMIT ? OFFSET ?"
         };
         let count = if manual {
-            "SELECT COUNT(*) FROM veriq_manual_tests WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0"
+            "SELECT COUNT(*) FROM veriq_manual_tests WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),\
+                    LOWER(title))>0"
         } else {
             "SELECT COUNT(*) FROM veriq_defects WHERE workspace_id=? AND deleted=0 AND LOCATE(LOWER(?),LOWER(title))>0"
         };
@@ -274,7 +278,8 @@ impl Context<'_> {
             (None,Some(id))=>("SELECT a.id,j.publication_id,a.outcome FROM veriq_attempts a JOIN veriq_jobs j
                 ON a.job_id=j.id AND a.workspace_id=j.workspace_id
                 WHERE a.workspace_id=? AND a.public_id=? AND j.debug=0 AND a.deleted=0 AND j.deleted=0
-                AND a.evidence NOT IN ('RETIRING','RETIRED') AND a.outcome IN ('PASSED','ERROR','FAILED') FOR SHARE",id),
+                AND a.evidence NOT IN ('RETIRING','RETIRED') AND a.outcome IN ('PASSED','ERROR','FAILED') FOR \
+                    SHARE",id),
             _=>return Err(INVALID),
         };
         let (internal, publication, outcome): (i64, Option<i64>, String) = sqlx::query_as(query)
@@ -394,7 +399,8 @@ impl Context<'_> {
         if let Some(retest) = execution.manual {
             // An unlinked or unrelated passing assignment must not close a defect.
             let original: i64 = row.try_get("manual_id")?;
-            let valid:i64=sqlx::query_scalar("SELECT IF(EXISTS(SELECT 1 FROM veriq_manual_sources WHERE workspace_id=? AND manual_id=?),
+            let valid:i64=sqlx::query_scalar("SELECT IF(EXISTS(SELECT 1 FROM veriq_manual_sources WHERE \
+                    workspace_id=? AND manual_id=?),
                 EXISTS(SELECT 1 FROM veriq_manual_sources WHERE workspace_id=? AND manual_id=? AND parent_id=?),1)")
                 .bind(self.workspace).bind(original).bind(self.workspace).bind(retest).bind(original)
                 .fetch_one(&mut *self.tx).await?;
@@ -404,9 +410,19 @@ impl Context<'_> {
         }
         let internal: i64 = row.try_get("id")?;
         let state = execution.outcome == "PASSED";
-        if console && let Some(existing)=sqlx::query_scalar("SELECT id FROM veriq_retests WHERE workspace_id=? AND defect_id=? AND deleted=0 AND (manual_id=? OR attempt_id=?) FOR SHARE")
-            .bind(self.workspace).bind(internal).bind(execution.manual).bind(execution.attempt).fetch_optional(&mut *self.tx).await?{
-            return Ok((internal,existing,state))
+        if console
+            && let Some(existing) = sqlx::query_scalar(
+                "SELECT id FROM veriq_retests WHERE workspace_id=? \
+                AND defect_id=? AND deleted=0 AND (manual_id=? OR attempt_id=?) FOR SHARE",
+            )
+            .bind(self.workspace)
+            .bind(internal)
+            .bind(execution.manual)
+            .bind(execution.attempt)
+            .fetch_optional(&mut *self.tx)
+            .await?
+        {
+            return Ok((internal, existing, state));
         }
         let result = sqlx::query(
             "INSERT INTO veriq_retests
@@ -428,7 +444,8 @@ impl Context<'_> {
     pub(super) async fn defect(&mut self, request: Id) -> Result<Value> {
         let (internal,mut result):(i64,Value)=sqlx::query_as("SELECT d.id,JSON_OBJECT('id',d.public_id,
             'title',d.title,'state',d.state,'revision',d.revision,'manualId',m.public_id,'attemptId',a.public_id)
-            FROM veriq_defects d LEFT JOIN veriq_manual_tests m ON m.id=d.manual_id LEFT JOIN veriq_attempts a ON a.id=d.attempt_id
+            FROM veriq_defects d LEFT JOIN veriq_manual_tests m ON m.id=d.manual_id LEFT JOIN veriq_attempts a \
+                ON a.id=d.attempt_id
             WHERE d.workspace_id=? AND d.public_id=? AND d.deleted=0")
             .bind(self.workspace).bind(request.id.to_string()).fetch_one(&mut *self.tx).await?;
         result["retests"] = Value::Array(
@@ -482,9 +499,11 @@ impl Context<'_> {
                 WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2,3"),
             ("defects","SELECT 0,DATE(created_at),state,COUNT(*) FROM veriq_defects
                 WHERE workspace_id=? AND created_at BETWEEN ? AND ? AND deleted=0 GROUP BY 1,2,3"),
-            ("automated","SELECT CAST(j.debug AS SIGNED),DATE(a.created_at),COALESCE(a.outcome,'PENDING'),COUNT(*) FROM veriq_attempts a
+            ("automated","SELECT CAST(j.debug AS SIGNED),DATE(a.created_at),COALESCE(a.outcome,'PENDING'),\
+                    COUNT(*) FROM veriq_attempts a
                 JOIN veriq_jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
-                WHERE a.workspace_id=? AND a.created_at BETWEEN ? AND ? AND j.deleted=0 AND a.deleted=0 GROUP BY 1,2,3")
+                WHERE a.workspace_id=? AND a.created_at BETWEEN ? AND ? AND j.deleted=0 AND a.deleted=0 GROUP \
+                    BY 1,2,3")
         ];
         for (channel, sql) in queries {
             let counts: Vec<(i64, time::Date, String, i64)> = sqlx::query_as(sql)
@@ -571,4 +590,92 @@ pub async fn select_retest(
     .verify_retest(&parse(input)?, true)
     .await?;
     Ok((id, passed))
+}
+
+#[cfg(test)]
+mod observation_tests {
+    use super::*;
+
+    // A blocked step may prevent the rest from running, but does not erase
+    // an earlier failure. Exercise both orders and a sparse observation map.
+    #[test]
+    fn a_blocker_permits_gaps_without_masking_failures() {
+        for (left, right, expected) in [
+            ("BLOCKED", "FAILED", "FAILED"),
+            ("FAILED", "BLOCKED", "FAILED"),
+            ("PASSED", "BLOCKED", "BLOCKED"),
+        ] {
+            let observations = json!({"0":{"outcome":left},"2":{"outcome":right}});
+            assert_eq!(terminal(3, &observations), Ok(expected));
+        }
+        let failed = json!({"0":{"outcome":"FAILED"}});
+        assert_eq!(terminal(1, &failed), Ok("FAILED"));
+        assert_eq!(
+            terminal(2, &failed),
+            Err(conflict("INCOMPLETE_MANUAL_TEST"))
+        );
+        assert_eq!(
+            terminal(1, &json!({"0":{"outcome":"PASSED"}})),
+            Ok("PASSED")
+        );
+        assert_eq!(
+            terminal(1, &json!({"0":{"outcome":"SKIPPED"}})),
+            Err(INVALID)
+        );
+    }
+
+    #[test]
+    fn defect_sources_distinguish_a_failure_from_an_unfinished_or_cancelled_run() {
+        for outcome in [
+            "FAILED",
+            "BLOCKED",
+            "ERROR",
+            "CANCELLED",
+            "PENDING",
+            "PASSED",
+        ] {
+            let source = Execution {
+                manual: Some(1),
+                attempt: None,
+                publication: None,
+                outcome: outcome.to_owned(),
+            };
+            assert_eq!(
+                source.failed(),
+                !["CANCELLED", "PENDING", "PASSED"].contains(&outcome)
+            );
+        }
+    }
+
+    fn attachment(name: &str) -> import::File {
+        import::File {
+            name: name.to_owned(),
+            data_base64: "QUJD".to_owned(),
+        }
+    }
+
+    // A rejected batch must not silently retain its valid prefix. Keep
+    // display names and decoded bytes in input order, including non-ASCII.
+    #[test]
+    fn attachment_batches_reject_aliases_and_invalid_payloads() {
+        let batch = Attachments::prepare(vec![attachment("图.txt"), attachment("A.txt")]).unwrap();
+        assert_eq!(
+            batch.entries().collect::<Vec<_>>(),
+            [("图.txt", b"ABC".as_slice()), ("A.txt", b"ABC".as_slice())]
+        );
+        for name in ["first", "line\nbreak", "a/b", "a\\b", ".", "..", " ", "\0"] {
+            assert!(Attachments::prepare(vec![attachment("first"), attachment(name)]).is_err());
+        }
+        for payload in ["", "AA?="] {
+            let mut bad = attachment("second");
+            bad.data_base64 = payload.to_owned();
+            assert!(Attachments::prepare(vec![attachment("first"), bad]).is_err());
+        }
+        let files = |n| (0..n).map(|i| attachment(&i.to_string())).collect();
+        assert_eq!(
+            Attachments::prepare(files(10)).unwrap().entries().count(),
+            10
+        );
+        assert!(Attachments::prepare(files(11)).is_err());
+    }
 }

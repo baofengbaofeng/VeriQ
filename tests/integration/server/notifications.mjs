@@ -85,6 +85,15 @@ const filtered = await request(
 );
 assert.equal(filtered.total, 1);
 assert.equal(filtered.items[0].id, notice.id);
+const beyond = await request(a, path + "?page=100&size=1&deliveryOrder=true", token);
+assert.deepEqual(beyond.items, []);
+for (const field of ["total", "unreadCount", "deliveryRevision", "deliveryThrough", "readThrough"]) {
+    assert.equal(beyond[field], active[field]);
+}
+const excluded = await request(b, path + "?kinds=AGENT_REPLY&deliveryOrder=true", token);
+assert.equal(excluded.total, 0);
+assert.equal(excluded.unreadCount, active.unreadCount);
+assert.equal(excluded.deliveryRevision, active.deliveryRevision);
 const later = await add("Next " + randomUUID());
 assert.ok((await request(a, path + "/read-all", token, { through: active.readThrough })).updated > 0);
 assert.equal((await request(b, path + "/read-all", token, { through: active.readThrough })).updated, 0);

@@ -122,7 +122,8 @@ try {
         await generation({ api, alternate, session, post, conversationId, interrupted, answer, source });
         assert.equal(calls, 3);
         console.log(
-            "PASS model stream interruption, committed-only SSE replay across APIs, single budget settlement with and without usage",
+            "PASS model stream interruption, committed-only SSE replay across APIs, single budget " +
+                "settlement with and without usage",
         );
     });
 } finally {

@@ -77,9 +77,16 @@ fn resolve(plan: &Value, result: &CaseResult) -> Option<Vec<Value>> {
                 .get(usize::from(reference.checked_sub(1)?))?;
             let key = format!("assertion_{}", i + 1);
             checks.push(json!({"id":key,"sourceId":key,"sourcePath":format!("{}/{stage}/{number}",item.path),
-                "type":assertion["type"].as_str()?,"severity":assertion["severity"].as_str()?,"expectedSource":"REDACTED"}));
+                "type": assertion["type"].as_str()?,
+                "severity": assertion["severity"].as_str()?,
+                "expectedSource": "REDACTED"
+            }));
         }
-        let mut step = json!({"id":id,"sourceId":id,"sourcePath":item.path,"action":item.step["step"]["action"].as_str()?,
+        let mut step = json!({
+            "id": id,
+            "sourceId": id,
+            "sourcePath": item.path,
+            "action": item.step["step"]["action"].as_str()?,
             "order":steps.len()+1,"assertions":checks,"observers":[]});
         if let Some(parent) = item.parent {
             let (ancestor, parent_id) = seen.get(&parent)?;
@@ -124,12 +131,14 @@ pub(crate) async fn project(
     result: &CaseResult,
 ) -> Result<Option<Value>> {
     let row=query("SELECT j.payload,b.context_hash,COALESCE(p.public_id,t.public_id) AS version_id,
-        COALESCE(p.title,t.title) AS title,COALESCE(p.script,t.script) AS script,COALESCE(p.digest,t.digest) AS digest,
+        COALESCE(p.title,t.title) AS title,COALESCE(p.script,t.script) AS script,COALESCE(p.digest,t.digest) AS \
+            digest,
         w.public_id AS wid FROM veriq_jobs j
         JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0
         JOIN veriq_workspaces w ON w.id=j.workspace_id AND w.deleted=0
         LEFT JOIN veriq_resource_versions v ON v.workspace_id=j.workspace_id AND v.id=b.case_version AND v.deleted=0
-        LEFT JOIN veriq_publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id AND p.public_id=v.public_id AND p.deleted=0
+        LEFT JOIN veriq_publications p ON p.workspace_id=j.workspace_id AND p.id=j.publication_id AND \
+            p.public_id=v.public_id AND p.deleted=0
         LEFT JOIN veriq_draft_trials t ON t.workspace_id=j.workspace_id AND t.run_id=j.run_id AND t.deleted=0
             AND j.debug=1 AND j.publication_id IS NULL AND b.case_version IS NULL
         WHERE j.workspace_id=? AND j.id=? AND j.deleted=0 AND (p.id IS NOT NULL OR t.id IS NOT NULL)")
@@ -181,9 +190,15 @@ mod tests {
         inner["after"] =
             json!([{"assertion":{"type":"url","severity":"BLOCK","expected":"private"}}]);
         setup["children"] = json!([inner]);
-        let plan = json!({"prepare":[setup],"steps":[node("click")],"cleanup":[{"on":"SUCCESS","steps":[node("click")]},{"on":"FAILURE","steps":[node("goto")]}]});
+        let plan = json!({
+            "prepare": [setup],
+            "steps": [node("click")],
+            "cleanup": [{"on":"SUCCESS","steps":[node("click")]},{"on":"FAILURE","steps":[node("goto")]}]
+        });
         let mut summary = json!({"businessOutcome":"FAILED","cleanupStatus":"SUCCEEDED","truncated":false,
-            "steps":[{"status":"FAILED","durationMs":1,"assertions":[]},{"status":"PASSED","durationMs":1,"assertions":[]}]});
+            "steps": [{"status":"FAILED","durationMs":1,"assertions":[]},
+                {"status":"PASSED","durationMs":1,"assertions":[]}]
+        });
         let read = |v: &Value| resolve(&plan, &serde_json::from_value(v.clone()).unwrap());
         assert!(read(&summary).is_none());
         summary["locations"] = json!({"v":1,"steps":[{"node":1,"refs":[],"children":[

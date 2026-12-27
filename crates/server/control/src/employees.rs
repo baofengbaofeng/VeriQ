@@ -4,11 +4,13 @@ use super::*;
 use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
 use sqlx::{MySql, QueryBuilder};
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 struct Filter {
+    #[serde(skip_serializing)]
     page: Option<i64>,
     size: Option<i64>,
+    export: bool,
     q: String,
     sort: String,
     disabled: Option<bool>,
@@ -27,8 +29,14 @@ const PEOPLE: &str =
 const BASE: &str = " WHERE a.deleted=0 AND a.password_hash<>'SERVICE_DISABLED'";
 
 fn person(row: &MySqlRow) -> Value {
-    json!({"id":row.get::<String,_>("public_id"),"email":row.get::<String,_>("email"),"displayName":row.get::<String,_>("display_name"),
- "createdAt":timestamp(row.get("created_at")),"disabled":row.get::<i64,_>("blocked")==1,"systemAdmin":row.get::<i64,_>("is_admin")==1})
+    json!({
+           "id": row.get::<String,_>("public_id"),
+           "email": row.get::<String,_>("email"),
+           "displayName": row.get::<String,_>("display_name"),
+    "createdAt": timestamp(row.get("created_at")),
+           "disabled": row.get::<i64,_>("blocked")==1,
+           "systemAdmin": row.get::<i64,_>("is_admin")==1
+       })
 }
 fn choices(raw: &str, allowed: &[&str]) -> Result<()> {
     let mut names = std::collections::HashSet::new();
@@ -60,6 +68,11 @@ impl Filter {
             };
             terms.push(format!("{col} {direction}"));
         }
+        // Imports can assign a later primary key to an older employee.
+        // Keep the unique key as the tie-breaker for every sort order.
+        if terms.is_empty() {
+            terms.push("a.created_at DESC".to_owned());
+        }
         terms.push("a.id DESC".to_owned());
         Ok(terms.join(","))
     }
@@ -70,8 +83,17 @@ impl Filter {
         } else {
             q.push(FIELDS).push(",m.role,m.revision,m.deleted");
         }
-        q.push(PEOPLE).push(" LEFT JOIN veriq_workspaces w ON w.public_id=").push_bind(self.workspace_id.map(|v|v.to_string()))
-        .push(" AND w.deleted=0 LEFT JOIN veriq_memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND (m.deleted=0 OR EXISTS(SELECT 1 FROM veriq_membership_suspensions ms WHERE ms.workspace_id=m.workspace_id AND ms.membership_id=m.id AND ms.revision=m.revision AND ms.deleted=0))").push(BASE);
+        q
+            .push(PEOPLE)
+            .push(" LEFT JOIN veriq_workspaces w ON w.public_id=")
+            .push_bind(self
+            .workspace_id
+            .map(|v|v
+            .to_string()))
+        .push(" AND w.deleted=0 LEFT JOIN veriq_memberships m ON m.workspace_id=w.id AND m.account_id=a.id AND \
+                (m.deleted=0 OR EXISTS(SELECT 1 FROM veriq_membership_suspensions ms WHERE \
+                ms.workspace_id=m.workspace_id AND ms.membership_id=m.id AND ms.revision=m.revision AND \
+                ms.deleted=0))").push(BASE);
         if !self.q.is_empty() {
             q.push(" AND LOCATE(LOWER(")
                 .push_bind(self.q.trim().to_string())
@@ -114,7 +136,62 @@ impl Filter {
         Ok(q)
     }
 }
-async fn list(db: &mut Db, args: &str) -> Result<Response> {
+fn directory_item(row: &MySqlRow) -> Value {
+    let mut value = person(row);
+    let role: Option<String> = row.get("role");
+    value["isMember"] = json!(role.is_some() && !row.get::<bool, _>("deleted"));
+    value["membershipRevision"] = json!(row.get::<Option<i64>, _>("revision"));
+    value["role"] = json!(role);
+    value
+}
+
+const EXPORT_SIZE: usize = 100;
+
+/// Hash exactly the ordered, public DTOs in each batch. No credentials, internal
+/// identifiers or SQL column aliases enter the workbook or its page digests.
+fn page_digest(items: &[Value]) -> Result<String> {
+    Ok(hex::encode(digest(
+        serde_json::to_vec(items).map_err(|_| BUSY)?,
+    )))
+}
+
+/// READ COMMITTED has no cross-request snapshot. Stream the entire authorized
+/// selection once in a single statement, retaining one page and one digest per
+/// page. Subsequent requests can use the usual paginated SQL without a lease.
+async fn first_export_page(db: &mut Db, f: &Filter, order: &str) -> Result<Value> {
+    static SCANS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let _slot = SCANS.try_acquire().map_err(|_| BUSY)?;
+    let mut sql = f.sql(false)?;
+    sql.push(" ORDER BY ").push(order);
+    let mut stream = sql.build().fetch(db);
+    let mut first = Vec::with_capacity(EXPORT_SIZE);
+    let mut batch = Vec::with_capacity(EXPORT_SIZE);
+    let mut hashes = Vec::new();
+    let mut total = 0usize;
+    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        batch.push(directory_item(&row?));
+        total += 1;
+        if batch.len() == EXPORT_SIZE {
+            hashes.push(page_digest(&batch)?);
+            if hashes.len() == 1 {
+                std::mem::swap(&mut first, &mut batch);
+            }
+            batch.clear();
+        }
+    }
+    if !batch.is_empty() {
+        hashes.push(page_digest(&batch)?);
+        if hashes.len() == 1 {
+            first = batch;
+        }
+    }
+    Ok(json!({
+        "items": first, "page": 1, "size": EXPORT_SIZE, "total": total, "totalPages": hashes.len(),
+        "exportPageDigests": hashes,
+    }))
+}
+
+async fn list(db: &mut Db, uid: i64, args: &str) -> Result<Response> {
     let f: Filter = serde_urlencoded::from_str(args).map_err(|_| INVALID)?;
     let (page, size) = (f.page.unwrap_or(1), f.size.unwrap_or(25));
     checked(
@@ -122,6 +199,40 @@ async fn list(db: &mut Db, args: &str) -> Result<Response> {
         INVALID,
     )?;
     let order = f.order()?;
+    if f.export {
+        checked(size == EXPORT_SIZE as i64, INVALID)?;
+        if let Some(workspace) = f.workspace_id {
+            // A system administrator can browse the global directory. Exporting
+            // workspace membership additionally requires that workspace's grant.
+            checked(
+                auth::access(db, uid, &workspace.to_string())
+                    .await?
+                    .download,
+                FORBIDDEN,
+            )?;
+        }
+    }
+    let mut result = if f.export && page == 1 {
+        first_export_page(db, &f, &order).await?
+    } else {
+        directory_page(db, &f, &order, page, size).await?
+    };
+    if f.export {
+        // Page numbers vary across a single export. A different principal,
+        // filter, ordering or workspace must never continue that export.
+        let scope = serde_json::to_vec(&(uid, &f)).map_err(|_| BUSY)?;
+        result["exportScope"] = json!(hex::encode(digest(scope)));
+    }
+    Ok(response(result))
+}
+
+async fn directory_page(
+    db: &mut Db,
+    f: &Filter,
+    order: &str,
+    page: i64,
+    size: i64,
+) -> Result<Value> {
     let total: i64 = f
         .sql(true)?
         .build_query_scalar()
@@ -138,20 +249,10 @@ async fn list(db: &mut Db, args: &str) -> Result<Response> {
         .build()
         .fetch_all(db)
         .await?;
-    let items: Vec<_> = rows
-        .iter()
-        .map(|row| {
-            let mut value = person(row);
-            let role: Option<String> = row.get("role");
-            value["isMember"] = json!(role.is_some() && !row.get::<bool, _>("deleted"));
-            value["membershipRevision"] = json!(row.get::<Option<i64>, _>("revision"));
-            value["role"] = json!(role);
-            value
-        })
-        .collect();
-    Ok(response(
+    let items: Vec<_> = rows.iter().map(directory_item).collect();
+    Ok(
         json!({"items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size}),
-    ))
+    )
 }
 
 #[derive(Deserialize)]
@@ -206,8 +307,18 @@ pub(super) async fn admin(db: &mut Db, uid: i64) -> Result<()> {
     .bind(uid).fetch_optional(db).await?.is_some(),FORBIDDEN)
 }
 pub(super) async fn audit_change(db: &mut Db, uid: i64, target: i64, action: &str) -> Result<()> {
-    query("INSERT INTO veriq_administration_events(public_id,actor_id,target_id,operation,created_by,updated_by) VALUES(?,?,?,?,?,?)")
-    .bind(id()).bind(uid).bind(target).bind(action).bind(uid).bind(uid).execute(db).await?;
+    query(
+        "INSERT INTO veriq_administration_events(public_id,actor_id,target_id,operation,created_by,\
+            updated_by) VALUES(?,?,?,?,?,?)",
+    )
+    .bind(id())
+    .bind(uid)
+    .bind(target)
+    .bind(action)
+    .bind(uid)
+    .bind(uid)
+    .execute(db)
+    .await?;
     Ok(())
 }
 pub(super) async fn employee(db: &mut Db, target: i64) -> Result<Value> {
@@ -220,14 +331,17 @@ pub(super) async fn employee(db: &mut Db, target: i64) -> Result<Value> {
 async fn create(db: &mut Db, uid: i64, new: Create, hash: String) -> Result<Response> {
     let pk=query("INSERT INTO veriq_accounts(public_id,email,password_hash,created_by,updated_by) VALUES(?,?,?,?,?)")
     .bind(id()).bind(new.email).bind(hash).bind(uid).bind(uid).execute(&mut *db).await?.last_insert_id() as i64;
-    query("INSERT INTO veriq_account_profiles(account_id,display_name,system_admin,created_by,updated_by) VALUES(?,?,?,?,?)")
+    query("INSERT INTO veriq_account_profiles(account_id,display_name,system_admin,created_by,updated_by) \
+            VALUES(?,?,?,?,?)")
     .bind(pk).bind(new.display_name.trim()).bind(new.system_admin).bind(uid).bind(uid).execute(&mut *db).await?;
     audit_change(db, uid, pk, "user.created").await?;
     Ok((StatusCode::CREATED, Json(employee(db, pk).await?)).into_response())
 }
 async fn ensure_replacement(db: &mut Db, target: i64) -> Result<()> {
-    let held:Vec<i64>=query_scalar("SELECT m.workspace_id FROM veriq_memberships m JOIN veriq_workspaces w ON w.id=m.workspace_id
-    WHERE m.account_id=? AND m.role='OWNER' AND m.deleted=0 AND w.deleted=0 AND NOT EXISTS (SELECT 1 FROM veriq_workspace_archives ar WHERE ar.workspace_id=w.id) ORDER BY w.id FOR UPDATE")
+    let held:Vec<i64>=query_scalar("SELECT m.workspace_id FROM veriq_memberships m JOIN veriq_workspaces w ON \
+            w.id=m.workspace_id
+    WHERE m.account_id=? AND m.role='OWNER' AND m.deleted=0 AND w.deleted=0 AND NOT EXISTS (SELECT 1 FROM \
+            veriq_workspace_archives ar WHERE ar.workspace_id=w.id) ORDER BY w.id FOR UPDATE")
     .bind(target).fetch_all(&mut *db).await?;
     for workspace in held {
         checked(
@@ -270,10 +384,17 @@ async fn change(db: &mut Db, uid: i64, target: i64, patch: Change) -> Result<Res
     // Self-modification is refused and this transaction holds the acting admin's
     // live account and system_admin grant, so at least that administrator remains.
     if patch.disabled == Some(true) || patch.system_admin == Some(false) {
-        query("UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,updated_by=? WHERE reset_issuer=?")
-        .bind(uid).bind(target).execute(&mut *db).await?;
+        query(
+            "UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,\
+                updated_by=? WHERE reset_issuer=?",
+        )
+        .bind(uid)
+        .bind(target)
+        .execute(&mut *db)
+        .await?;
     }
-    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
+    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL \
+            AND deleted=0
     AND email=(SELECT email FROM veriq_accounts WHERE id=?)").bind(uid).bind(target).execute(&mut *db).await?;
     veriq_identity::invalidate(db, target, uid, true).await?;
     audit_change(db, uid, target, "user.updated").await?;
@@ -281,7 +402,8 @@ async fn change(db: &mut Db, uid: i64, target: i64, patch: Change) -> Result<Res
 }
 async fn issue(db: &mut Db, uid: i64, target: i64, origin: &str) -> Result<Response> {
     let token = secret();
-    query("INSERT INTO veriq_account_security(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=veriq_account_security.id")
+    query("INSERT INTO veriq_account_security(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY \
+            UPDATE id=veriq_account_security.id")
     .bind(target).bind(uid).bind(uid).execute(&mut *db).await?;
     let issued = query(
         "UPDATE veriq_account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
@@ -310,7 +432,7 @@ pub(super) async fn handle(r: &Request<'_>, rest: &[&str]) -> Result<Response> {
     let uid = auth::actor(&mut tx, r).await?;
     admin(&mut tx, uid).await?;
     if r.method == "GET" && rest.is_empty() {
-        let reply = list(&mut tx, r.query).await?;
+        let reply = list(&mut tx, uid, r.query).await?;
         tx.commit().await?;
         return Ok(reply);
     }
@@ -337,8 +459,13 @@ pub(super) async fn handle(r: &Request<'_>, rest: &[&str]) -> Result<Response> {
         create(&mut tx, uid, input, hash).await?
     } else {
         let key = Uuid::parse_str(rest.first().ok_or(MISSING)?).map_err(|_| INVALID)?;
-        let target:i64=query_scalar("SELECT id FROM veriq_accounts WHERE public_id=? AND deleted=0 AND password_hash<>'SERVICE_DISABLED' FOR UPDATE")
-        .bind(key.to_string()).fetch_one(&mut *tx).await?;
+        let target: i64 = query_scalar(
+            "SELECT id FROM veriq_accounts WHERE public_id=? AND deleted=0 AND \
+                password_hash<>'SERVICE_DISABLED' FOR UPDATE",
+        )
+        .bind(key.to_string())
+        .fetch_one(&mut *tx)
+        .await?;
         checked(uid != target, Fault(409, "SELF_USER_OPERATION_FORBIDDEN"))?;
         match (r.method, &rest[1..]) {
             ("PATCH", []) => change(&mut tx, uid, target, parse(r.body)?).await?,
@@ -388,8 +515,14 @@ pub(super) async fn confirm(r: &Request<'_>) -> Result<Response> {
         INVALID,
     )?;
     let token = digest(&input.token);
-    let target:i64=query_scalar("SELECT account_id FROM veriq_account_security WHERE reset_hash=? AND disabled=0 AND reset_expiry>UTC_TIMESTAMP(6)")
-    .bind(&token).fetch_optional(&r.app.pool).await?.ok_or(FORBIDDEN)?;
+    let target: i64 = query_scalar(
+        "SELECT account_id FROM veriq_account_security WHERE reset_hash=? AND \
+            disabled=0 AND reset_expiry>UTC_TIMESTAMP(6)",
+    )
+    .bind(&token)
+    .fetch_optional(&r.app.pool)
+    .await?
+    .ok_or(FORBIDDEN)?;
     let password = password_hash(r.app, input.new_password).await?;
     let mut tx = r.app.pool.begin().await?;
     query("SELECT id FROM veriq_accounts WHERE id=? AND deleted=0 FOR UPDATE")
@@ -397,10 +530,12 @@ pub(super) async fn confirm(r: &Request<'_>) -> Result<Response> {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(FORBIDDEN)?;
-    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL AND deleted=0
+    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL \
+            AND deleted=0
     AND email=(SELECT email FROM veriq_accounts WHERE id=?)").bind(target).bind(target).execute(&mut *tx).await?;
     let row=query("SELECT s.reset_issuer FROM veriq_account_security s JOIN veriq_accounts a ON s.account_id=a.id
-    WHERE s.account_id=? AND a.deleted=0 AND s.reset_hash=? AND s.disabled=0 AND s.reset_expiry>UTC_TIMESTAMP(6) FOR UPDATE")
+    WHERE s.account_id=? AND a.deleted=0 AND s.reset_hash=? AND s.disabled=0 AND \
+            s.reset_expiry>UTC_TIMESTAMP(6) FOR UPDATE")
     .bind(target).bind(&token).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
     if let Some(issuer) = row.get::<Option<i64>, _>("reset_issuer") {
         admin(&mut tx, issuer).await?;
@@ -434,8 +569,10 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
         r.app.spawn_receipt(async move {
             let _permit = permit;
             let result=query("INSERT INTO veriq_account_security(account_id,mail_requested_at,created_by,updated_by)
-                SELECT a.id,UTC_TIMESTAMP(6),a.id,a.id FROM veriq_accounts a WHERE a.email=? AND a.deleted=0 AND a.password_hash<>'SERVICE_DISABLED'
-                ON DUPLICATE KEY UPDATE mail_requested_at=IF(disabled=0 AND (mail_requested_at IS NULL OR mail_requested_at<UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE)
+                SELECT a.id,UTC_TIMESTAMP(6),a.id,a.id FROM veriq_accounts a WHERE a.email=? AND a.deleted=0 \
+                    AND a.password_hash<>'SERVICE_DISABLED'
+                ON DUPLICATE KEY UPDATE mail_requested_at=IF(disabled=0 AND (mail_requested_at IS NULL OR \
+                    mail_requested_at<UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE)
                     AND (reset_hash IS NULL OR reset_expiry<=UTC_TIMESTAMP(6)),UTC_TIMESTAMP(6),mail_requested_at)")
                 .bind(email).execute(&pool).await;
             if result.is_err() {
@@ -451,7 +588,8 @@ pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
         return Ok(false);
     };
     let mut tx = app.pool.begin().await?;
-    let Some(row)=query("SELECT s.account_id,a.email FROM veriq_account_security s JOIN veriq_accounts a ON a.id=s.account_id
+    let Some(row)=query("SELECT s.account_id,a.email FROM veriq_account_security s JOIN veriq_accounts a ON \
+            a.id=s.account_id
         WHERE a.deleted=0 AND s.disabled=0 AND s.mail_requested_at>UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE
         AND (s.mail_processed_at IS NULL OR s.mail_requested_at>s.mail_processed_at)
         AND (s.reset_hash IS NULL OR s.reset_expiry<=UTC_TIMESTAMP(6))
@@ -481,4 +619,68 @@ pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
             .bind(target).bind(hash).execute(&app.pool).await?;
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_sorts_by_creation_time_unless_an_order_is_requested() {
+        let order = |query| {
+            let filter: Filter = serde_urlencoded::from_str(query).unwrap();
+            filter.order().unwrap()
+        };
+        assert_eq!(order(""), "a.created_at DESC,a.id DESC");
+        assert_eq!(order("export=true&size=100"), order("sort=createdAt:desc"));
+        assert_eq!(order("sort=createdAt:asc"), "a.created_at ASC,a.id DESC");
+        assert_eq!(order("sort=disabled:desc"), "blocked DESC,a.id DESC");
+        assert_eq!(
+            order("sort=systemAdmin:asc,createdAt:desc"),
+            "is_admin ASC,a.created_at DESC,a.id DESC"
+        );
+    }
+
+    #[test]
+    fn directory_export_scope_ignores_only_page_position() {
+        let scope = |query| {
+            let filter: Filter = serde_urlencoded::from_str(query).unwrap();
+            serde_json::to_vec(&(7, filter)).unwrap()
+        };
+        let first = scope("export=true&size=100&page=1&disabled=false&sort=createdAt:desc");
+        assert_eq!(
+            first,
+            scope("page=2&sort=createdAt:desc&size=100&export=true&disabled=false")
+        );
+        for changed in [
+            "export=true&size=100&disabled=true&sort=createdAt:desc",
+            "export=true&size=100&disabled=false&sort=createdAt:asc",
+            "export=true&size=100&disabled=false&sort=createdAt:desc&q=match",
+            "export=true&size=100&disabled=false&sort=createdAt:desc&workspaceId=00000000-0000-0000-0000-000000000001",
+        ] {
+            assert_ne!(first, scope(changed));
+        }
+        for bad in [
+            "export=1",
+            "export=",
+            "export=true&export=true",
+            "exportScope=anything",
+        ] {
+            assert!(serde_urlencoded::from_str::<Filter>(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn directory_digest_covers_order_and_undisplayed_membership_revision() {
+        let mut rows = vec![
+            json!({"id":"one","displayName":"First","membershipRevision":null}),
+            json!({"id":"two","displayName":"Second","membershipRevision":1}),
+        ];
+        let original = page_digest(&rows).unwrap();
+        rows.reverse();
+        assert_ne!(page_digest(&rows).unwrap(), original);
+        rows.reverse();
+        rows[1]["membershipRevision"] = json!(2);
+        assert_ne!(page_digest(&rows).unwrap(), original);
+    }
 }

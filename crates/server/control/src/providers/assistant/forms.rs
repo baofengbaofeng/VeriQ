@@ -1,7 +1,11 @@
 //! Navigation cards carry a fixed capability, never a model-selected URL or authorization.
 use super::*;
 
-pub(super) const GUIDE: &str = "To suggest navigation only, return JSON with exactly reply (nonempty string) and workspaceForm (one capability string). Choices: ENVIRONMENT, FIXTURE, HTTP_DATASET, AUTH_CREDENTIALS, DEVICE_ACCESS, DEVICE_CREDENTIAL_DELIVERY, CI_PLAN_TOKENS, WORKSPACE_MEMBERS, AI_PROVIDERS, NOTIFICATION_INBOX, WORKSPACE_ARCHIVE, REPORT_EVIDENCE, WORKSPACE_AUDIT, LOCAL_RETENTION. This never performs a write.";
+pub(super) const GUIDE: &str = "To suggest navigation only, return JSON with exactly reply (nonempty string) \
+        and workspaceForm (one capability string). Choices: ENVIRONMENT, FIXTURE, HTTP_DATASET, \
+        AUTH_CREDENTIALS, DEVICE_ACCESS, DEVICE_CREDENTIAL_DELIVERY, CI_PLAN_TOKENS, WORKSPACE_MEMBERS, \
+        AI_PROVIDERS, NOTIFICATION_INBOX, WORKSPACE_ARCHIVE, REPORT_EVIDENCE, WORKSPACE_AUDIT, LOCAL_RETENTION. \
+        This never performs a write.";
 
 fn permitted(a: &Access, capability: &str) -> bool {
     match capability {
@@ -63,11 +67,27 @@ pub(crate) async fn record(
     };
     let tid = Uuid::parse_str(turn).map_err(|_| INVALID)?;
     checked(permitted(a, cap), FORBIDDEN)?;
-    let count=query("UPDATE veriq_assistant_turns t JOIN veriq_conversations c ON c.workspace_id=t.workspace_id AND c.id=t.conversation_id
-        SET t.routing=JSON_SET(t.routing,'$.workspaceFormReceipts',JSON_ARRAY_APPEND(COALESCE(t.routing->'$.workspaceFormReceipts',JSON_ARRAY()),'$',JSON_OBJECT('id',?,'action',?,'capability',?,'targetId',?,'createdAt',DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%dT%H:%i:%s.%fZ'))))
+    let count=query("UPDATE veriq_assistant_turns t JOIN veriq_conversations c ON c.workspace_id=t.workspace_id \
+            AND c.id=t.conversation_id
+        SET t.routing=JSON_SET(t.routing,'$.workspaceFormReceipts',\
+            JSON_ARRAY_APPEND(COALESCE(t.routing->'$.workspaceFormReceipts',JSON_ARRAY()),'$',JSON_OBJECT('id',\
+            ?,'action',?,'capability',?,'targetId',?,'createdAt',DATE_FORMAT(UTC_TIMESTAMP(6),\
+            '%Y-%m-%dT%H:%i:%s.%fZ'))))
         WHERE t.public_id=? AND t.workspace_id=? AND t.created_by=? AND t.deleted=0 AND t.state='COMPLETED'
         AND c.created_by=? AND c.archived=0 AND c.deleted=0 AND t.routing->>'$.workspaceForm.capability'=?")
-        .bind(id()).bind(action).bind(cap).bind(target).bind(tid.to_string()).bind(a.w).bind(a.uid).bind(a.uid).bind(cap)
+        .bind(id())
+        .bind(action)
+        .bind(cap)
+        .bind(target)
+        .bind(tid
+            .to_string())
+        .bind(a
+            .w)
+        .bind(a
+            .uid)
+        .bind(a
+            .uid)
+        .bind(cap)
         .execute(db).await?.rows_affected();
     checked(count == 1, FORBIDDEN)
 }

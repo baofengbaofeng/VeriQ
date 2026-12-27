@@ -86,9 +86,11 @@ pub(super) async fn handle(
     checked(r.query.is_empty(), INVALID)?;
     let (w, u) = (a.w, a.uid);
     if let ("GET", [package]) = (r.method, path) {
-        let row=query("SELECT o.public_id,r.public_id runtime,p.public_id publication,o.expires_at,HEX(o.payload_hash) hash,
+        let row=query("SELECT o.public_id,r.public_id runtime,p.public_id publication,o.expires_at,\
+                HEX(o.payload_hash) hash,
             q.attempt_key,q.public_id receipt,q.outcome,q.manifest,q.created_at
-            FROM veriq_offline_packages o JOIN veriq_runtimes r ON r.workspace_id=o.workspace_id AND r.id=o.runtime_id
+            FROM veriq_offline_packages o JOIN veriq_runtimes r ON r.workspace_id=o.workspace_id AND \
+                r.id=o.runtime_id
             JOIN veriq_publications p ON p.id=o.publication_id AND p.workspace_id=o.workspace_id
             LEFT JOIN veriq_offline_reports q ON q.workspace_id=o.workspace_id AND o.report_id=q.id AND q.deleted=0
             WHERE o.workspace_id=? AND o.public_id=? AND o.created_by=? AND o.deleted=0")
@@ -123,13 +125,21 @@ pub(super) async fn handle(
     let device=query("SELECT d.id,d.engine,a.public_id actor FROM veriq_runtimes d
         JOIN veriq_device_permissions dp ON d.id=dp.runtime_id AND d.workspace_id=dp.workspace_id
         JOIN veriq_accounts a ON a.id=dp.owner_id
-        WHERE d.workspace_id=? AND d.public_id=? AND dp.owner_id=? AND d.deleted=0 AND d.enrolled=1 AND dp.deleted=0 AND a.deleted=0 FOR UPDATE")
+        WHERE d.workspace_id=? AND d.public_id=? AND dp.owner_id=? AND d.deleted=0 AND d.enrolled=1 AND \
+            dp.deleted=0 AND a.deleted=0 FOR UPDATE")
         .bind(w).bind(input.runtime_id.to_string()).bind(u).fetch_optional(&mut *db).await?.ok_or(FORBIDDEN)?;
-    let publication=query("SELECT p.id,p.script,p.digest,p.title,p.timeout_ms,p.engine,p.frozen,p.resource_key,p.inventory,
+    let publication = query(
+        "SELECT p.id,p.script,p.digest,p.title,p.timeout_ms,p.engine,p.frozen,p.resource_key,\
+            p.inventory,
         p.revision,p.created_at,c.public_id compilation,
-        UTC_TIMESTAMP(6) issued FROM veriq_publications p JOIN veriq_compilations c ON c.workspace_id=p.workspace_id AND c.id=p.compilation_id
-        WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0 AND c.deleted=0 FOR SHARE")
-        .bind(w).bind(input.publication_id.to_string()).fetch_one(&mut *db).await?;
+        UTC_TIMESTAMP(6) issued FROM veriq_publications p JOIN veriq_compilations c ON \
+            c.workspace_id=p.workspace_id AND c.id=p.compilation_id
+        WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0 AND c.deleted=0 FOR SHARE",
+    )
+    .bind(w)
+    .bind(input.publication_id.to_string())
+    .fetch_one(&mut *db)
+    .await?;
     let engine: String = device.get("engine");
     let timeout: i32 = publication.get("timeout_ms");
     let inventory: Value = publication.try_get("inventory")?;
@@ -142,7 +152,11 @@ pub(super) async fn handle(
         let current = query("SELECT v.public_id,v.asset_key FROM veriq_publication_assets pa
             JOIN veriq_asset_versions v ON v.workspace_id=pa.workspace_id AND v.id=pa.version_id
             WHERE pa.workspace_id=? AND pa.publication_id=? AND pa.deleted=0 AND v.deleted=0 AND v.kind='CREDENTIAL'
-            ORDER BY pa.position_index FOR SHARE").bind(w).bind(publication.get::<i64,_>("id")).fetch_all(&mut *db).await?;
+            ORDER BY pa.position_index FOR SHARE")
+            .bind(w)
+            .bind(publication
+                .get::<i64,_>("id"))
+            .fetch_all(&mut *db).await?;
         checked(
             current.len() == pins.len()
                 && current.iter().zip(&pins).all(|(row, pin)| {
@@ -173,7 +187,12 @@ pub(super) async fn handle(
         "versionNo":publication.get::<i64,_>("revision"),
         "publishedAt":timestamp(publication.get("created_at"))}});
     let payload = veriq_crypto::canonical_json(json!({
-        "v":if input.debug {2} else {1},"packageId":package,"publicationId":input.publication_id,"runtimeId":input.runtime_id,"workspaceId":wid,"server":r.app.origin,
+        "v": if input.debug {2} else {1},
+        "packageId": package,
+        "publicationId": input.publication_id,
+        "runtimeId": input.runtime_id,
+        "workspaceId": wid,
+        "server": r.app.origin,
         "user":device.get::<String,_>("actor"),"issuedAt":timestamp(issued),"expiresAt":timestamp(expires),
         "engineId":engine,"title":publication.get::<String,_>("title"),"sha256":hex::encode(&hash),
         "script":script,"data":data,"timeoutMs":timeout
@@ -184,12 +203,28 @@ pub(super) async fn handle(
         envelope.to_string().len() <= 768 * 1024,
         Fault(413, "OFFLINE_PACKAGE_TOO_LARGE"),
     )?;
-    query("INSERT INTO veriq_offline_packages(workspace_id,public_id,runtime_id,publication_id,request_key,request_hash,payload_hash,script_hash,envelope,expires_at,created_by,updated_by)
+    query("INSERT INTO veriq_offline_packages(workspace_id,public_id,runtime_id,publication_id,request_key,\
+            request_hash,payload_hash,script_hash,envelope,expires_at,created_by,updated_by)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id")
         .bind(w).bind(&package).bind(device.get::<i64,_>("id")).bind(publication.get::<i64,_>("id"))
-        .bind(&request).bind(&fingerprint).bind(digest(payload)).bind(hash).bind(envelope).bind(expires).bind(u).bind(u).execute(&mut *db).await?;
-    let record=query("SELECT public_id,request_hash,envelope,deleted FROM veriq_offline_packages WHERE workspace_id=? AND created_by=? AND request_key=? FOR UPDATE")
-        .bind(w).bind(u).bind(&request).fetch_one(&mut *db).await?;
+        .bind(&request)
+        .bind(&fingerprint)
+        .bind(digest(payload))
+        .bind(hash)
+        .bind(envelope)
+        .bind(expires)
+        .bind(u)
+        .bind(u)
+        .execute(&mut *db).await?;
+    let record = query(
+        "SELECT public_id,request_hash,envelope,deleted FROM veriq_offline_packages WHERE \
+            workspace_id=? AND created_by=? AND request_key=? FOR UPDATE",
+    )
+    .bind(w)
+    .bind(u)
+    .bind(&request)
+    .fetch_one(&mut *db)
+    .await?;
     checked(
         record.get::<Vec<u8>, _>("request_hash") == fingerprint
             && record.get::<i8, _>("deleted") == 0,
@@ -274,9 +309,22 @@ pub(super) async fn declare(
 ) -> Result<()> {
     let files: Manifest = serde_json::from_value(manifest.clone()).map_err(|_| INVALID)?;
     for file in files.artifacts {
-        query("INSERT INTO veriq_offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,chunks,created_by,updated_by)
+        query("INSERT INTO veriq_offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,chunks,\
+                created_by,updated_by)
             VALUES(?,?,?,UNHEX(?),?,JSON_ARRAY(),?,?) ON DUPLICATE KEY UPDATE id=id")
-            .bind(d.w).bind(id()).bind(report).bind(file.sha256).bind(file.size).bind(d.pk).bind(d.pk).execute(&mut *db).await?;
+            .bind(d
+                .w)
+            .bind(id())
+            .bind(report)
+            .bind(file
+                .sha256)
+            .bind(file
+                .size)
+            .bind(d
+                .pk)
+            .bind(d
+                .pk)
+            .execute(&mut *db).await?;
     }
     Ok(())
 }

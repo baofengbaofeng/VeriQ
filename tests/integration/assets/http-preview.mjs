@@ -32,7 +32,11 @@ try {
                 !body.includes("private-row-") &&
                 !body.includes("BEGIN CERTIFICATE"),
         );
-        assert.equal(result.status, status, path + " " + result.status + " " + (result.ok ? "" : body.slice(0, 128)));
+        assert.equal(
+            result.status,
+            status,
+            path + " " + result.status + " " + (result.ok ? "" : body.slice(0, 128)),
+        );
         return body ? JSON.parse(body) : null;
     };
     const { accountId, token } = await call(admin, "login", null, { email: "admin@example.test", password });
@@ -217,16 +221,24 @@ try {
     assert.equal(reads, 61);
     mode = "normal";
     if (process.env.VERIQ_TEST_WORKSPACE_UI === "1")
-        await (await import("../../e2e/browser/journeys/rust-http-preview.mjs")).checkHttpPreview(api, ws, resource.id);
+        await (
+            await import("../../e2e/browser/journeys/rust-http-preview.mjs")
+        ).checkHttpPreview(api, ws, resource.id);
     const beforeRevoke = reads;
-    await call(admin, prefix + "credentials/" + secretRef + "/versions/" + credential.versionId + "/revoke", token, {});
+    await call(
+        admin,
+        prefix + "credentials/" + secretRef + "/versions/" + credential.versionId + "/revoke",
+        token,
+        {},
+    );
     await call(api, validation, token, undefined, 422, "GET");
     await preview({ samplePage }, 422);
     await preview({}, 422);
     await call(admin, prefix + "table-queries/" + context.id, token, undefined, 204, "DELETE");
     assert.equal(reads, beforeRevoke);
     console.log(
-        "PASS HTTPS signature verification without I/O, pooled paging, masked samples, input binding, redirect refusal and credential revocation",
+        "PASS HTTPS signature verification without I/O, pooled paging, masked samples, input binding," +
+            " redirect refusal and credential revocation",
     );
 } finally {
     if (child && child.exitCode === null && child.signalCode === null) {

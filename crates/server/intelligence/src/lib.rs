@@ -74,7 +74,8 @@ struct Actor {
 impl Actor {
     async fn audit(self, db: &mut MySqlConnection, operation: &str, target: &str) -> Result<()> {
         let id = Uuid::new_v4().to_string();
-        query("INSERT INTO veriq_audit_events(workspace_id,public_id,actor,operation,request_key,target,created_by,updated_by)
+        query("INSERT INTO veriq_audit_events(workspace_id,public_id,actor,operation,request_key,target,\
+                created_by,updated_by)
             VALUES(?,?,?,?,?,?,?,?)").bind(self.w).bind(&id).bind(self.user.to_string()).bind(operation)
             .bind(&id).bind(target).bind(self.user).bind(self.user).execute(db).await?;
         Ok(())
@@ -88,7 +89,8 @@ async fn authorize(db: &mut MySqlConnection, token: &[u8], w: i64, user: i64) ->
         JOIN veriq_effective_memberships m ON m.account_id=a.id AND m.deleted=0
         JOIN veriq_workspaces w ON w.id=m.workspace_id AND w.deleted=0
         WHERE IFNULL(sec.disabled,0)=0 AND s.token_hash=? AND s.account_id=? AND m.workspace_id=?
-        AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) FOR SHARE")
+        AND s.expires_at>UTC_TIMESTAMP(6) AND s.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('edit')) \
+            FOR SHARE")
         .bind(token).bind(user).bind(w).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
     Ok(Actor {
         w,

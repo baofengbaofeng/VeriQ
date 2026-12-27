@@ -325,7 +325,16 @@ mod tests {
             json!({"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}),
             json!({"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"private"}}),
             json!({"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ok"}}),
-            json!({"type":"content_block_start","index":2,"content_block":{"type":"tool_use","name":"get_run_report_v1","id":"call","input":{}}}),
+            json!({
+                "type": "content_block_start",
+                "index": 2,
+                "content_block": {
+                    "type": "tool_use",
+                    "name": "get_run_report_v1",
+                    "id": "call",
+                    "input": {}
+                }
+            }),
             json!({"type":"content_block_stop","index":2}),
             json!({"type":"message_delta","usage":{"output_tokens":23}}),
             json!({"type":"message_stop"}),
@@ -381,7 +390,14 @@ mod tests {
     #[test]
     fn fallback_json_and_error_frames_do_not_forward_raw_metadata() {
         let mut round = Round::default();
-        round.parse(r#"{"choices":[{"message":{"content":"ok","reasoning_content":"private","reasoning_summary":"public"}}]}"#,false,false).unwrap();
+        round
+            .parse(
+                "{\"choices\":[{\"message\":{\"content\":\"ok\",\"reasoning_content\":\"private\",\
+                \"reasoning_summary\":\"public\"}}]}",
+                false,
+                false,
+            )
+            .unwrap();
         assert_eq!(round.public(true).unwrap(), ("public", "ok"));
         assert_eq!(
             round.parse(

@@ -436,14 +436,23 @@ pub async fn resolve(
     identity: &str,
 ) -> Result<Value> {
     readable(identity, 100)?;
-    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext,v.body,j.payload,b.context_hash,IF(v.id=b.credential_version,b.identity_hash,f.identity_hash) AS identity_hash,IF(v.id=f.credential_version,1,0) AS fixture
-        FROM veriq_attempts a JOIN veriq_jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND a.fence=j.fence
+    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext,v.body,j.payload,b.context_hash,\
+            IF(v.id=b.credential_version,b.identity_hash,f.identity_hash) AS identity_hash,\
+            IF(v.id=f.credential_version,1,0) AS fixture
+        FROM veriq_attempts a JOIN veriq_jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND \
+            a.fence=j.fence
         LEFT JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id
         LEFT JOIN veriq_fixture_bindings f ON f.workspace_id=j.workspace_id AND f.job_id=j.id
         JOIN veriq_asset_versions v ON v.workspace_id=j.workspace_id AND v.kind='CREDENTIAL'
-        AND ((b.id IS NULL AND EXISTS (SELECT 1 FROM veriq_publication_assets pa WHERE pa.workspace_id=j.workspace_id AND pa.publication_id=j.publication_id AND pa.version_id=v.id AND pa.deleted=0))
-            OR (b.id IS NOT NULL AND b.deleted=0 AND f.deleted=0 AND f.credential_version=v.id AND EXISTS(SELECT 1 FROM veriq_asset_versions adapter WHERE adapter.id=f.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0))
-            OR (b.id IS NOT NULL AND b.deleted=0 AND b.credential_version=v.id AND EXISTS(SELECT 1 FROM veriq_asset_versions adapter WHERE adapter.id=b.adapter_version AND adapter.workspace_id=j.workspace_id AND adapter.deleted=0)))
+        AND ((b.id IS NULL AND EXISTS (SELECT 1 FROM veriq_publication_assets pa WHERE \
+            pa.workspace_id=j.workspace_id AND pa.publication_id=j.publication_id AND pa.version_id=v.id AND \
+            pa.deleted=0))
+            OR (b.id IS NOT NULL AND b.deleted=0 AND f.deleted=0 AND f.credential_version=v.id AND \
+            EXISTS(SELECT 1 FROM veriq_asset_versions adapter WHERE adapter.id=f.adapter_version AND \
+            adapter.workspace_id=j.workspace_id AND adapter.deleted=0))
+            OR (b.id IS NOT NULL AND b.deleted=0 AND b.credential_version=v.id AND EXISTS(SELECT 1 FROM \
+            veriq_asset_versions adapter WHERE adapter.id=b.adapter_version AND \
+            adapter.workspace_id=j.workspace_id AND adapter.deleted=0)))
         JOIN veriq_credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
         WHERE a.workspace_id=? AND a.id=? AND v.public_id=? AND a.phase IN ('ACTIVATED','RUNNING')
         AND a.expires_at>UTC_TIMESTAMP(6) AND a.cancel=0 AND a.capacity='HELD'
@@ -491,7 +500,8 @@ pub(crate) async fn dataset_secret(
     workspace: i64,
     version: &str,
 ) -> Result<Value> {
-    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext FROM veriq_asset_versions v JOIN veriq_credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
+    let row=sqlx::query("SELECT s.version_id,s.nonce,s.ciphertext FROM veriq_asset_versions v JOIN \
+            veriq_credential_secrets s ON s.workspace_id=v.workspace_id AND s.version_id=v.id
         WHERE v.public_id=? AND v.workspace_id=? AND v.deleted=0 AND v.kind='CREDENTIAL' AND s.deleted=0 FOR SHARE")
         .bind(version).bind(workspace).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
     decrypt(workspace, &row)
@@ -613,4 +623,69 @@ fn open_bytes(scope: &str, workspace: i64, id: &str, sealed: &[u8]) -> Result<Ve
         )
         .map_err(|_| VAULT_ERROR)?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::*;
+
+    fn credential(secret: Value) -> Credential {
+        Credential {
+            key: "fixture".into(),
+            title: "Fixture".into(),
+            expected_revision: 0,
+            secret,
+            allowed_identities: vec!["browser".into()],
+        }
+    }
+
+    // Creation and rotation use the same gate before the first version or
+    // any replacement is written. Keep custom login objects intact.
+    #[test]
+    fn credential_shape_keeps_custom_login_json_and_checks_every_standard_field() {
+        let input = credential(json!({"custom":{"flow":["prompt", 3]}, "enabled":true}));
+        assert!(validate_credential(&input).is_ok());
+        for invalid in [json!([]), json!({}), Value::Null, json!({" ":"value"})] {
+            assert_eq!(validate_credential(&credential(invalid)), Err(INVALID));
+        }
+        for key in ["username", "password", "token", "apiKey"] {
+            for invalid in [json!(""), json!("  "), json!(42), json!({}), Value::Null] {
+                let mut input = credential(json!({(key):invalid}));
+                for revision in [0, 1] {
+                    input.expected_revision = revision;
+                    assert_eq!(validate_credential(&input), Err(INVALID));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn credential_limits_count_payload_bytes_and_identity_characters_separately() {
+        let remaining = 32768 - json!({"custom":""}).to_string().len();
+        let mut entry = credential(json!({"custom":"x".repeat(remaining)}));
+        entry.allowed_identities = vec!["人".repeat(100)];
+        assert_eq!(validate_credential(&entry), Ok(()));
+        entry.secret = json!({"custom":"x".repeat(remaining - 1) + "人"});
+        assert_eq!(validate_credential(&entry), Err(INVALID));
+        entry.secret = json!({"custom":"login"});
+        for names in [
+            vec![],
+            vec!["x".into(), "  ".into()],
+            vec!["人".repeat(101)],
+        ] {
+            entry.allowed_identities = names;
+            assert_eq!(validate_credential(&entry), Err(INVALID));
+        }
+    }
+
+    #[test]
+    fn dependency_ids_must_be_unique_even_at_the_supported_batch_boundary() {
+        let mut keys: Vec<_> = (1..=1000).map(Uuid::from_u128).collect();
+        assert_eq!(unique(&keys), Ok(()));
+        keys.push(Uuid::from_u128(1001));
+        assert_eq!(unique(&keys), Err(INVALID));
+        keys.pop();
+        keys[999] = keys[0];
+        assert_eq!(unique(&keys), Err(INVALID));
+    }
 }

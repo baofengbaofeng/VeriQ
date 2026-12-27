@@ -21,7 +21,8 @@ port=${port%%/*}
 [[ $port =~ ^[0-9]{1,5}$ ]]
 admin="${CARGO_TARGET_DIR:-target}/debug/veriq-admin"
 db(){
-    mysql --defaults-extra-file="$MYSQL_DEFAULTS" --host=127.0.0.1 --port="$port" --protocol=TCP --database="$schema" -N -B -e "$1"
+    mysql --defaults-extra-file="$MYSQL_DEFAULTS" --host=127.0.0.1 --port="$port" \
+        --protocol=TCP --database="$schema" -N -B -e "$1"
 }
 select_attempt(){
     db "SELECT a.public_id,c.public_id FROM veriq_attempts a JOIN veriq_completion_receipts c ON c.attempt_id=a.id
@@ -38,22 +39,26 @@ read -r workspace run closed elapsed < <(db "SELECT w.public_id,r.public_id,
     JOIN veriq_runs r ON r.id=j.run_id WHERE a.public_id='$target'")
 [[ $elapsed =~ ^[0-9]+$ ]]
 check_report(){
-    [[ $(db "SELECT DATE_FORMAT(closed_at,'%Y-%m-%dT%H:%i:%s.%fZ') FROM veriq_attempts WHERE public_id='$target'") = "$closed" ]]
+    [[ $(db "SELECT DATE_FORMAT(closed_at,'%Y-%m-%dT%H:%i:%s.%fZ') \
+FROM veriq_attempts WHERE public_id='$target'") = "$closed" ]]
     if [[ -n ${VERIQ_B:-} ]]; then
-        node tests/integration/distributed/retention.mjs "$target" "$receipt" "${keys##*/}" "$1" "$workspace" "$run" "$closed" "$elapsed"
+        node tests/integration/distributed/retention.mjs "$target" "$receipt" "${keys##*/}" "$1" \
+            "$workspace" "$run" "$closed" "$elapsed"
     fi
 }
 state(){ db "SELECT evidence FROM veriq_attempts WHERE public_id='$target'"; }
 retire(){ "$admin" retire-evidence --attempt "$1" --receipt "$2" --days 30 "${@:3}"; }
 deny(){ if retire "$@" >/dev/null 2>&1; then echo 'Unsafe retirement accepted' >&2; exit 1; fi; }
 deny "$target" "$receipt" --apply
-db "UPDATE veriq_completion_receipts SET created_at=UTC_TIMESTAMP(6)-INTERVAL 31 DAY WHERE public_id IN ('$receipt','$original','$newer')"
+db "UPDATE veriq_completion_receipts SET created_at=UTC_TIMESTAMP(6)-INTERVAL 31 DAY \
+WHERE public_id IN ('$receipt','$original','$newer')"
 deny "$target" "$original" --apply
 deny "$cited" "$original" --apply
 deny "$retest" "$newer" --apply
 retire "$target" "$receipt" | grep -q ELIGIBLE
 [[ $(state) = ACKNOWLEDGED ]]
-keys=$(db "SELECT f.object_key FROM veriq_artifacts f JOIN veriq_attempts a ON a.id=f.attempt_id WHERE a.public_id='$target' AND f.deleted=0")
+keys=$(db "SELECT f.object_key FROM veriq_artifacts f JOIN veriq_attempts a ON a.id=f.attempt_id \
+WHERE a.public_id='$target' AND f.deleted=0")
 [[ -n $keys ]]
 for key in $keys; do
     [[ $key =~ ^[0-9]+/$target/[a-f0-9]{64}$ ]]
@@ -94,7 +99,10 @@ retire "$target" "$receipt" --apply | grep -q RETIRED
 [[ $(state) = RETIRED ]]
 check_report RETIRED
 removed
-[[ $(db "SELECT COUNT(*) FROM veriq_audit_events WHERE target='$target' AND operation IN ('evidence.retiring','evidence.retired')") = 2 ]]
-[[ $(db "SELECT COUNT(*) FROM veriq_attempts WHERE public_id IN ('$cited','$retest') AND evidence='ACKNOWLEDGED'") = 2 ]]
-[[ $(db "SELECT COUNT(*) FROM veriq_artifacts f JOIN veriq_attempts a ON a.id=f.attempt_id WHERE a.public_id='$target' AND f.deleted=0") = 0 ]]
+[[ $(db "SELECT COUNT(*) FROM veriq_audit_events WHERE target='$target' \
+AND operation IN ('evidence.retiring','evidence.retired')") = 2 ]]
+[[ $(db "SELECT COUNT(*) FROM veriq_attempts WHERE public_id IN ('$cited','$retest') \
+AND evidence='ACKNOWLEDGED'") = 2 ]]
+[[ $(db "SELECT COUNT(*) FROM veriq_artifacts f JOIN veriq_attempts a ON a.id=f.attempt_id \
+WHERE a.public_id='$target' AND f.deleted=0") = 0 ]]
 echo 'PASS aged evidence retirement, reference protection and idempotent recovery after object removal'

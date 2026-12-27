@@ -39,8 +39,10 @@ struct Page {
     workspace: Option<Uuid>,
 }
 
-const JOIN: &str = " FROM veriq_skills s JOIN veriq_skill_versions v ON v.skill_id=s.id LEFT JOIN veriq_workspace_skills g ON g.version_id=v.id AND g.workspace_id=? ";
-const VISIBLE: &str = "s.deleted=0 AND s.enabled=1 AND (s.created_by=? OR g.shared=1) AND COALESCE(g.enabled,1)=1 AND (v.scripted=0 OR (g.approved=1 AND (g.shared=1 OR g.review_requested=1)))";
+const JOIN: &str = " FROM veriq_skills s JOIN veriq_skill_versions v ON v.skill_id=s.id LEFT JOIN \
+        veriq_workspace_skills g ON g.version_id=v.id AND g.workspace_id=? ";
+const VISIBLE: &str = "s.deleted=0 AND s.enabled=1 AND (s.created_by=? OR g.shared=1) AND COALESCE(g.enabled,\
+        1)=1 AND (v.scripted=0 OR (g.approved=1 AND (g.shared=1 OR g.review_requested=1)))";
 async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -> Result<Response> {
     let p: Page = serde_urlencoded::from_str(r.query).map_err(|_| INVALID)?;
     checked(p.q.chars().count() <= 200 && r.body.is_empty(), INVALID)?;
@@ -106,7 +108,8 @@ async fn list(db: &mut Db, r: &Request<'_>, uid: i64, access: Option<&Access>) -
     let sql = format!(
         "SELECT s.public_id AS skill,s.code,s.enabled,s.created_by,
         v.public_id,v.revision,v.name,v.description,v.scripted,v.created_at,
-        g.enabled as permitted,g.shared,IF(g.shared=1 OR g.review_requested=1,g.approved,NULL) as approved,g.review_requested,
+        g.enabled as permitted,g.shared,IF(g.shared=1 OR g.review_requested=1,g.approved,NULL) as approved,\
+                g.review_requested,
         (SELECT COUNT(*) FROM veriq_skill_executions x WHERE x.version_id=v.id
             AND (x.created_by=? OR x.workspace_id=?)) AS uses_count {eligibility}
         {scope} ORDER BY {order}{limit}"
@@ -205,7 +208,9 @@ pub(super) async fn account(r: &Request<'_>, user: i64, tail: &[&str]) -> Result
             .execute(&mut *tx)
             .await?;
         if c.action != "ENABLE" {
-            query("UPDATE veriq_workspace_skills g JOIN veriq_skill_versions v ON g.version_id=v.id SET g.approved=0,g.shared=0,g.review_requested=0,g.updated_by=? WHERE v.skill_id=?").bind(user).bind(pk).execute(&mut *tx).await?;
+            query("UPDATE veriq_workspace_skills g JOIN veriq_skill_versions v ON g.version_id=v.id SET \
+                    g.approved=0,g.shared=0,g.review_requested=0,g.updated_by=? WHERE \
+                    v.skill_id=?").bind(user).bind(pk).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         return Ok(response(json!({"action":c.action})));
@@ -235,7 +240,27 @@ struct Profile {
     default_skills: Vec<Uuid>,
 }
 pub(crate) async fn current(db: &mut Db, w: i64) -> Result<Value> {
-    Ok(query_scalar("SELECT settings FROM veriq_agent_profiles WHERE workspace_id=? FOR SHARE").bind(w).fetch_optional(db).await?.unwrap_or_else(||json!({"revision":0,"name":"VeriQ","definition":"","prompt":"","autoAnalyze":false,"autoReport":true,"logs":false,"repositories":false,"database":false,"defaultSkills":[]})))
+    Ok(query_scalar(
+        "SELECT settings FROM veriq_agent_profiles WHERE workspace_id=? FOR \
+            SHARE",
+    )
+    .bind(w)
+    .fetch_optional(db)
+    .await?
+    .unwrap_or_else(|| {
+        json!({
+            "revision": 0,
+            "name": "VeriQ",
+            "definition": "",
+            "prompt": "",
+            "autoAnalyze": false,
+            "autoReport": true,
+            "logs": false,
+            "repositories": false,
+            "database": false,
+            "defaultSkills": []
+        })
+    }))
 }
 pub(super) async fn profile(
     db: &mut Db,
@@ -273,9 +298,32 @@ pub(super) async fn profile(
     p.revision += 1;
     let value = json!(p);
     if p.revision == 1 {
-        query("INSERT INTO veriq_agent_profiles(workspace_id,revision,settings,created_by,updated_by) VALUES(?,1,?,?,?)").bind(a.w).bind(&value).bind(a.uid).bind(a.uid).execute(&mut *db).await.map_err(|e|if e.as_database_error().is_some_and(|d|d.is_unique_violation()){CONFLICT}else{e.into()})?;
+        query("INSERT INTO veriq_agent_profiles(workspace_id,revision,settings,created_by,updated_by) VALUES(?,\
+                1,?,?,?)")
+            .bind(a
+                    .w)
+            .bind(&value)
+            .bind(a
+                    .uid)
+            .bind(a
+                    .uid)
+            .execute(&mut *db).await
+            .map_err(|e|if e
+                    .as_database_error()
+                    .is_some_and(|d|d
+                    .is_unique_violation()){CONFLICT}else{e
+                    .into()})?;
     } else {
-        let change=query("UPDATE veriq_agent_profiles SET revision=revision+1,settings=?,updated_by=? WHERE workspace_id=? AND revision=?").bind(&value).bind(a.uid).bind(a.w).bind(p.revision-1).execute(&mut *db).await?;
+        let change = query(
+            "UPDATE veriq_agent_profiles SET revision=revision+1,settings=?,updated_by=? WHERE \
+                workspace_id=? AND revision=?",
+        )
+        .bind(&value)
+        .bind(a.uid)
+        .bind(a.w)
+        .bind(p.revision - 1)
+        .execute(&mut *db)
+        .await?;
         checked(change.rows_affected() == 1, CONFLICT)?;
     }
     audit(
@@ -292,12 +340,14 @@ pub(super) async fn profile(
 
 async fn version(db: &mut Db, a: &Access, v: &str, review: bool) -> Result<MySqlRow> {
     let allow = if review {
-        "s.deleted=0 AND (s.created_by=? OR (s.enabled=1 AND g.shared=1 AND g.enabled=1 AND (v.scripted=0 OR g.approved=1)) OR (s.enabled=1 AND (g.shared=1 OR g.review_requested=1) AND ?))"
+        "s.deleted=0 AND (s.created_by=? OR (s.enabled=1 AND g.shared=1 AND g.enabled=1 AND (v.scripted=0 OR \
+                g.approved=1)) OR (s.enabled=1 AND (g.shared=1 OR g.review_requested=1) AND ?))"
     } else {
         VISIBLE
     };
     let sql = format!(
-        "SELECT v.id,v.manifest,v.storage_kind,v.content_hash,s.code,v.revision,v.scripted {JOIN} WHERE {allow} AND v.public_id=? FOR SHARE"
+        "SELECT v.id,v.manifest,v.storage_kind,v.content_hash,s.code,v.revision,v.scripted {JOIN} WHERE {allow} \
+                AND v.public_id=? FOR SHARE"
     );
     let mut q = query(&sql).bind(a.w).bind(a.uid);
     if review {
@@ -385,7 +435,9 @@ pub(super) async fn workspace(
         let uid = auth::actor(&mut tx, r).await?;
         checked(uid == a.uid, FORBIDDEN)?;
         let now = auth::access(&mut tx, uid, wid).await?;
-        let row=query("SELECT v.id,s.created_by,v.scripted FROM veriq_skill_versions v JOIN veriq_skills s ON s.id=v.skill_id WHERE v.public_id=? AND s.deleted=0 AND s.enabled=1 FOR UPDATE").bind(vid).fetch_one(&mut *tx).await?;
+        let row=query("SELECT v.id,s.created_by,v.scripted FROM veriq_skill_versions v JOIN veriq_skills s ON \
+                s.id=v.skill_id WHERE v.public_id=? AND s.deleted=0 AND s.enabled=1 FOR \
+                UPDATE").bind(vid).fetch_one(&mut *tx).await?;
         let pk: i64 = row.get("id");
         let action = change.action.as_str();
         let event = match action {
@@ -401,15 +453,31 @@ pub(super) async fn workspace(
                 // A historical grant is not permission to review a private package.
                 // Keep workspace disablement in force across revocation and re-sharing.
                 if action == "UNSHARE" {
-                    query("UPDATE veriq_workspace_skills SET shared=0,review_requested=0,approved=0,updated_by=? WHERE workspace_id=? AND version_id=?")
-                        .bind(uid).bind(now.w).bind(pk).execute(&mut *tx).await?;
+                    query(
+                        "UPDATE veriq_workspace_skills SET shared=0,review_requested=0,approved=0,\
+                            updated_by=? WHERE workspace_id=? AND version_id=?",
+                    )
+                    .bind(uid)
+                    .bind(now.w)
+                    .bind(pk)
+                    .execute(&mut *tx)
+                    .await?;
                 } else {
-                    query("INSERT INTO veriq_workspace_skills(workspace_id,version_id,shared,review_requested,created_by,updated_by)
+                    query("INSERT INTO veriq_workspace_skills(workspace_id,version_id,shared,review_requested,\
+                            created_by,updated_by)
                         VALUES(?,?,?,?,?,?) AS new ON DUPLICATE KEY UPDATE
-                        approved=IF(veriq_workspace_skills.shared=1 OR veriq_workspace_skills.review_requested=1,veriq_workspace_skills.approved,0),
+                        approved=IF(veriq_workspace_skills.shared=1 OR \
+                            veriq_workspace_skills.review_requested=1,veriq_workspace_skills.approved,0),
                         shared=IF(new.review_requested=1,veriq_workspace_skills.shared,new.shared),
                         review_requested=new.review_requested,updated_by=new.updated_by")
-                        .bind(now.w).bind(pk).bind(action=="SHARE").bind(action=="REQUEST").bind(uid).bind(uid).execute(&mut *tx).await?;
+                        .bind(now
+                            .w)
+                        .bind(pk)
+                        .bind(action=="SHARE")
+                        .bind(action=="REQUEST")
+                        .bind(uid)
+                        .bind(uid)
+                        .execute(&mut *tx).await?;
                 }
                 match action {
                     "SHARE" => "skill.share",
@@ -423,8 +491,17 @@ pub(super) async fn workspace(
                     action != "APPROVE" || row.get::<i8, _>("scripted") == 1,
                     INVALID,
                 )?;
-                let row=query("UPDATE veriq_workspace_skills SET enabled=?,approved=?,updated_by=? WHERE workspace_id=? AND version_id=? AND (shared=1 OR review_requested=1)")
-                    .bind(action!="DISABLE").bind(action=="APPROVE").bind(now.uid).bind(now.w).bind(pk).execute(&mut *tx).await?;
+                let row = query(
+                    "UPDATE veriq_workspace_skills SET enabled=?,approved=?,updated_by=? WHERE \
+                        workspace_id=? AND version_id=? AND (shared=1 OR review_requested=1)",
+                )
+                .bind(action != "DISABLE")
+                .bind(action == "APPROVE")
+                .bind(now.uid)
+                .bind(now.w)
+                .bind(pk)
+                .execute(&mut *tx)
+                .await?;
                 checked(row.rows_affected() == 1, MISSING)?;
                 match action {
                     "APPROVE" => "skill.approve",
@@ -496,7 +573,17 @@ pub(super) async fn workspace(
         INVALID,
     )?;
     let code = package.files.get(&input.script).ok_or(INVALID)?.clone();
-    let receipt=query("INSERT INTO veriq_skill_executions(workspace_id,version_id,state,created_by,updated_by) VALUES(?,?,'RUNNING',?,?)").bind(a.w).bind(row.get::<i64,_>("id")).bind(uid).bind(uid).execute(&mut *tx).await?.last_insert_id();
+    let receipt = query(
+        "INSERT INTO veriq_skill_executions(workspace_id,version_id,state,created_by,updated_by) \
+            VALUES(?,?,'RUNNING',?,?)",
+    )
+    .bind(a.w)
+    .bind(row.get::<i64, _>("id"))
+    .bind(uid)
+    .bind(uid)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
     audit(&mut tx, a.w, &uid.to_string(), "skill.execute", vid, r.rid).await?;
     // Dropping this HTTP waiter detaches the registered task. It still owns
     // the transaction, the single invocation and its conditional writeback.
@@ -526,7 +613,17 @@ pub(crate) async fn prepare(
     let keys = match ids {
         Some(ids) => ids.clone(),
         None => {
-            let defaults:Option<Value>=query_scalar("SELECT p.settings FROM veriq_conversation_profiles p JOIN veriq_conversations c ON p.conversation_id=c.id WHERE c.workspace_id=? AND c.public_id=? AND c.created_by=? AND c.archived=0 AND c.deleted=0").bind(a.w).bind(sid).bind(a.uid).fetch_optional(&r.app.pool).await?;
+            let defaults:Option<Value>=query_scalar("SELECT p.settings FROM veriq_conversation_profiles p JOIN \
+                    veriq_conversations c ON p.conversation_id=c.id WHERE c.workspace_id=? AND c.public_id=? \
+                    AND c.created_by=? AND c.archived=0 AND c.deleted=0")
+                .bind(a
+                        .w)
+                .bind(sid)
+                .bind(a
+                        .uid)
+                .fetch_optional(&r
+                        .app
+                        .pool).await?;
             defaults
                 .map(|v| serde_json::from_value(v["defaultSkills"].clone()))
                 .transpose()
@@ -559,7 +656,12 @@ pub(crate) async fn apply(
             .fetch_optional(&mut *db)
             .await?;
     if let Some(p) = profile {
-        inputs["workspaceAgent"] = json!({"name":p["name"],"definition":p["definition"],"prompt":p["prompt"],"revision":p["revision"]});
+        inputs["workspaceAgent"] = json!({
+            "name": p["name"],
+            "definition": p["definition"],
+            "prompt": p["prompt"],
+            "revision": p["revision"]
+        });
     }
     let mut refs = vec![];
     let mut instructions = vec![];
@@ -582,7 +684,18 @@ pub(crate) async fn apply(
             json!({"code":row.get::<String,_>("code"),"instructions":main,"references":pages}),
         );
         refs.push(vid);
-        query("INSERT INTO veriq_skill_executions(workspace_id,version_id,conversation_id,state,created_by,updated_by) VALUES(?,?,?,'CONTEXT',?,?)").bind(a.w).bind(row.get::<i64,_>("id")).bind(c).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+        query("INSERT INTO veriq_skill_executions(workspace_id,version_id,conversation_id,state,created_by,\
+                updated_by) VALUES(?,?,?,'CONTEXT',?,?)")
+            .bind(a
+                    .w)
+            .bind(row
+                    .get::<i64,_>("id"))
+            .bind(c)
+            .bind(a
+                    .uid)
+            .bind(a
+                    .uid)
+            .execute(&mut *db).await?;
     }
     if !refs.is_empty() {
         inputs["skills"] = json!(instructions);

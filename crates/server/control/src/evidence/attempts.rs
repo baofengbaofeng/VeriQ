@@ -77,12 +77,31 @@ pub(crate) async fn attach(
     )?;
     let mut retained = dirs.iter();
     for s in sources {
-        let source = query("INSERT INTO veriq_attempt_sources(workspace_id,attempt_id,connection_id,connection_revision,state,evidence) VALUES(?,?,?,?,?,?)")
-            .bind(w).bind(pk).bind(s.pk).bind(s.revision).bind(if s.data.is_some(){"READY"}else{"WAITING"}).bind(s.data).execute(&mut *db).await?.last_insert_id();
+        let source = query(
+            "INSERT INTO veriq_attempt_sources(workspace_id,attempt_id,connection_id,\
+                connection_revision,state,evidence) VALUES(?,?,?,?,?,?)",
+        )
+        .bind(w)
+        .bind(pk)
+        .bind(s.pk)
+        .bind(s.revision)
+        .bind(if s.data.is_some() { "READY" } else { "WAITING" })
+        .bind(s.data)
+        .execute(&mut *db)
+        .await?
+        .last_insert_id();
         if s.kind == "GIT" {
             let snap = retained.next().ok_or(BUSY)?;
             query("INSERT INTO veriq_repository_snapshots(source_id,storage_key,size_bytes,node_name) VALUES(?,?,?,?)")
-              .bind(source).bind(&snap.key).bind(snap.bytes).bind(std::env::var("VERIQ_NODE_NAME").unwrap_or_else(|_|"local".into())).execute(&mut *db).await?;
+              .bind(source)
+                .bind(&snap
+                  .key)
+                .bind(snap
+                  .bytes)
+                .bind(std::env::var("VERIQ_NODE_NAME")
+                  .unwrap_or_else(|_|"local"
+                  .into()))
+                .execute(&mut *db).await?;
         }
     }
     Ok(())
@@ -98,9 +117,11 @@ pub(super) async fn collect_one(pool: &MySqlPool, target: Option<i64>) -> Result
         JOIN veriq_workspaces w ON w.id=a.workspace_id AND w.deleted=0
         JOIN veriq_evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id
         LEFT JOIN veriq_attempt_evidence_policies p ON p.workspace_id=s.workspace_id AND p.attempt_id=s.attempt_id
-        WHERE c.kind IN ('LOCAL','SSH','ELK') AND ((? IS NULL AND (s.state='WAITING' OR (s.state='READING' AND s.updated_at<UTC_TIMESTAMP(6)-INTERVAL 60 SECOND)))
+        WHERE c.kind IN ('LOCAL','SSH','ELK') AND ((? IS NULL AND (s.state='WAITING' OR (s.state='READING' AND \
+            s.updated_at<UTC_TIMESTAMP(6)-INTERVAL 60 SECOND)))
         OR (s.id=? AND s.state IN ('WAITING','FAILED','READY')))
-        AND a.capacity='RELEASED' AND a.phase IN ('SETTLING','CLOSED') ORDER BY s.id LIMIT 1 FOR UPDATE SKIP LOCKED")
+        AND a.capacity='RELEASED' AND a.phase IN ('SETTLING','CLOSED') ORDER BY s.id LIMIT 1 FOR UPDATE SKIP \
+            LOCKED")
         .bind(target).bind(target).fetch_optional(&mut *tx).await? else{return Ok(None)};
     let pk = row.get::<i64, _>("id");
     let lease = id();
@@ -144,10 +165,13 @@ pub(super) async fn collect_one(pool: &MySqlPool, target: Option<i64>) -> Result
         .as_ref()
         .and_then(|v| v["records"].as_array())
         .map(Vec::len);
-    let changed=query("UPDATE veriq_attempt_sources s JOIN veriq_evidence_connections c ON c.workspace_id=s.workspace_id AND c.id=s.connection_id
+    let changed=query("UPDATE veriq_attempt_sources s JOIN veriq_evidence_connections c ON \
+            c.workspace_id=s.workspace_id AND c.id=s.connection_id
         JOIN veriq_workspaces w ON w.id=s.workspace_id
-        SET s.evidence=IF(c.revision=s.connection_revision AND c.enabled=1 AND c.deleted=0 AND w.deleted=0,COALESCE(?,s.evidence),NULL),
-        s.state=IF(c.revision=s.connection_revision AND c.enabled=1 AND c.deleted=0 AND w.deleted=0,?,'FAILED'),s.lease_key=NULL
+        SET s.evidence=IF(c.revision=s.connection_revision AND c.enabled=1 AND c.deleted=0 AND w.deleted=0,\
+            COALESCE(?,s.evidence),NULL),
+        s.state=IF(c.revision=s.connection_revision AND c.enabled=1 AND c.deleted=0 AND w.deleted=0,?,'FAILED'),\
+            s.lease_key=NULL
         WHERE s.id=? AND s.state='READING' AND s.lease_key=?")
         .bind(&data).bind(if data.is_some(){"READY"}else{"FAILED"}).bind(pk).bind(lease).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -162,18 +186,43 @@ struct Page {
 pub(crate) async fn list(db: &mut Db, w: i64, aid: &str, raw: &str) -> Result<Response> {
     let p: Page = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     let (page, size) = collection::pagination(p.page, p.size.or(Some(25)), "")?;
-    let pk:i64=query_scalar("SELECT a.id FROM veriq_attempts a JOIN veriq_jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id
-        JOIN veriq_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id WHERE a.workspace_id=? AND a.public_id=? AND a.deleted=0 AND j.deleted=0 AND r.deleted=0
+    let pk:i64=query_scalar("SELECT a.id FROM veriq_attempts a JOIN veriq_jobs j ON \
+            j.workspace_id=a.workspace_id AND j.id=a.job_id
+        JOIN veriq_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id WHERE a.workspace_id=? AND \
+            a.public_id=? AND a.deleted=0 AND j.deleted=0 AND r.deleted=0
         AND a.evidence NOT IN ('RETIRING','RETIRED') FOR SHARE")
         .bind(w).bind(aid).fetch_one(&mut *db).await?;
-    let filter="FROM veriq_attempt_sources s JOIN veriq_evidence_connections c ON s.workspace_id=c.workspace_id AND s.connection_id=c.id AND s.connection_revision=c.revision
+    let filter="FROM veriq_attempt_sources s JOIN veriq_evidence_connections c ON s.workspace_id=c.workspace_id \
+            AND s.connection_id=c.id AND s.connection_revision=c.revision
         WHERE s.workspace_id=? AND s.attempt_id=? AND c.enabled=1 AND c.deleted=0";
     let total: i64 = query_scalar(&format!("SELECT COUNT(*) {filter}"))
         .bind(w)
         .bind(pk)
         .fetch_one(&mut *db)
         .await?;
-    let rows=query(&format!("SELECT c.name,c.kind,s.state,JSON_REMOVE(s.evidence,'$.display') AS evidence {filter} ORDER BY s.id DESC LIMIT ? OFFSET ? FOR SHARE"))
-        .bind(w).bind(pk).bind(size).bind((page-1)*size).fetch_all(db).await?;
-    Ok(response(collection::envelope(rows.iter().map(|r|json!({"name":r.get::<String,_>("name"),"kind":r.get::<String,_>("kind"),"state":r.get::<String,_>("state"),"evidence":r.get::<Option<Value>,_>("evidence")})).collect(),page,size,total)))
+    let rows = query(&format!(
+        "SELECT c.name,c.kind,s.state,JSON_REMOVE(s.evidence,'$.display') AS evidence \
+            {filter} ORDER BY s.id DESC LIMIT ? OFFSET ? FOR SHARE"
+    ))
+    .bind(w)
+    .bind(pk)
+    .bind(size)
+    .bind((page - 1) * size)
+    .fetch_all(db)
+    .await?;
+    Ok(response(collection::envelope(
+        rows.iter()
+            .map(|r| {
+                json!({
+                    "name": r.get::<String,_>("name"),
+                    "kind": r.get::<String,_>("kind"),
+                    "state": r.get::<String,_>("state"),
+                    "evidence": r.get::<Option<Value>,_>("evidence")
+                })
+            })
+            .collect(),
+        page,
+        size,
+        total,
+    )))
 }

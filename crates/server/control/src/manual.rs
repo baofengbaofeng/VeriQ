@@ -87,14 +87,24 @@ async fn assign(db: &mut Db, a: &Access, r: &Request<'_>) -> Result<String> {
                 .await?
         }
     };
-    let document:Option<i64>=match input.document_id{
-        Some(id)=>Some(query_scalar("SELECT id FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND kind='REQUIREMENT' AND deleted=0 FOR SHARE")
-            .bind(a.w).bind(id.to_string()).fetch_one(&mut *db).await?),None=>None,
+    let document: Option<i64> = match input.document_id {
+        Some(id) => Some(
+            query_scalar(
+                "SELECT id FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? \
+                AND kind='REQUIREMENT' AND deleted=0 FOR SHARE",
+            )
+            .bind(a.w)
+            .bind(id.to_string())
+            .fetch_one(&mut *db)
+            .await?,
+        ),
+        None => None,
     };
     let version = input.case_version_id.map(|id| id.to_string());
     if let Some(id) = &version {
         query("SELECT p.id FROM veriq_publications p WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0
-            AND NOT EXISTS(SELECT 1 FROM veriq_resource_versions v JOIN veriq_authoring_resources ar ON ar.workspace_id=v.workspace_id AND ar.id=v.resource_id
+            AND NOT EXISTS(SELECT 1 FROM veriq_resource_versions v JOIN veriq_authoring_resources ar ON \
+                ar.workspace_id=v.workspace_id AND ar.id=v.resource_id
             WHERE v.workspace_id=p.workspace_id AND v.public_id=p.public_id AND ar.kind<>'CASE') FOR SHARE")
             .bind(a.w).bind(id).fetch_one(&mut *db).await?;
     }
@@ -132,8 +142,10 @@ async fn assign(db: &mut Db, a: &Access, r: &Request<'_>) -> Result<String> {
     )
     .await?;
     let id = created["id"].as_str().ok_or(BUSY)?;
-    let saved=query("UPDATE veriq_manual_sources s JOIN veriq_manual_tests m ON m.workspace_id=s.workspace_id AND m.public_id=?
-        SET s.manual_id=m.id,s.document_id=?,s.parent_id=? WHERE s.workspace_id=? AND s.id=? AND s.manual_id IS NULL")
+    let saved=query("UPDATE veriq_manual_sources s JOIN veriq_manual_tests m ON m.workspace_id=s.workspace_id \
+            AND m.public_id=?
+        SET s.manual_id=m.id,s.document_id=?,s.parent_id=? WHERE s.workspace_id=? AND s.id=? AND s.manual_id IS \
+            NULL")
         .bind(id).bind(document).bind(parent).bind(a.w).bind(receipt.try_get::<i64,_>("id")?).execute(&mut *db).await?;
     checked(saved.rows_affected() == 1, BUSY)?;
     audit(db, a.w, &a.uid.to_string(), "assign-manual", id, r.rid).await?;
@@ -147,8 +159,10 @@ const SOURCE: &str = " FROM veriq_manual_tests m JOIN veriq_accounts u ON u.id=m
     LEFT JOIN veriq_manual_tests parent ON parent.workspace_id=m.workspace_id AND parent.id=s.parent_id
     LEFT JOIN veriq_asset_versions v ON v.workspace_id=m.workspace_id AND v.id=s.document_id";
 const STATE: &str = "COALESCE(m.outcome,IF(JSON_LENGTH(m.observations)=0,'PENDING','IN_PROGRESS'))";
-const FIELDS:&str="m.public_id,m.title,m.revision,m.created_at,u.public_id AS assignee,COALESCE(profile.display_name,u.email) AS label,
-    JSON_LENGTH(m.steps) AS step_count,v.public_id AS document,CONCAT(v.asset_key,' v',v.revision) AS document_label,
+const FIELDS:&str="m.public_id,m.title,m.revision,m.created_at,u.public_id AS assignee,\
+        COALESCE(profile.display_name,u.email) AS label,
+    JSON_LENGTH(m.steps) AS step_count,v.public_id AS document,CONCAT(v.asset_key,' v',v.revision) AS \
+        document_label,
     p.public_id AS version,CONCAT(p.title,' v',p.revision) AS version_label,parent.public_id AS parent";
 
 fn project(row: &sqlx::mysql::MySqlRow, full: bool) -> Result<Value> {
@@ -244,11 +258,14 @@ async fn list(db: &mut Db, w: i64, raw: &str) -> Result<Value> {
         WHERE m.workspace_id=? AND m.deleted=0 AND (?='' OR FIND_IN_SET(u.public_id,?)>0)
         AND (?='' OR FIND_IN_SET({STATE},?)>0)
         AND (? IS NULL OR m.created_at>=?) AND (? IS NULL OR m.created_at<?)
-        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',m.public_id,m.title,COALESCE(profile.display_name,u.email),u.public_id,
+        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',m.public_id,m.title,COALESCE(profile.display_name,u.email),\
+            u.public_id,
             p.title,p.public_id,v.asset_key,v.public_id,{STATE})))>0),
-        selected AS (SELECT id,state,ROW_NUMBER() OVER(ORDER BY {sort}) AS pos FROM matches ORDER BY {sort} LIMIT ? OFFSET ?),
+        selected AS (SELECT id,state,ROW_NUMBER() OVER(ORDER BY {sort}) AS pos FROM matches ORDER BY {sort} \
+            LIMIT ? OFFSET ?),
         details AS (SELECT x.pos,x.state,{FIELDS} {SOURCE} JOIN selected x ON x.id=m.id)
-        SELECT counts.n,d.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN details d ON TRUE ORDER BY d.pos"))
+        SELECT counts.n,d.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN details d ON TRUE ORDER \
+            BY d.pos"))
         .bind(w).bind(&owners).bind(&owners).bind(&states).bind(&states).bind(from).bind(from).bind(to).bind(to)
         .bind(f.q).bind(size).bind((page-1)*size).fetch_all(&mut *db).await?;
     let total = rows.first().ok_or(BUSY)?.try_get("n")?;
@@ -286,7 +303,13 @@ pub(super) async fn handle(
                 checked(step.revision > 0, INVALID)?;
                 (
                     "record-step",
-                    json!({"id":id,"index":index-1,"expectedRevision":step.revision,"outcome":step.outcome,"observation":step.observation}),
+                    json!({
+                        "id": id,
+                        "index": index-1,
+                        "expectedRevision": step.revision,
+                        "outcome": step.outcome,
+                        "observation": step.observation
+                    }),
                 )
             } else {
                 let done: Complete = parse(r.body)?;

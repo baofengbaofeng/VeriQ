@@ -139,6 +139,7 @@ export async function workspaceGeneration({ a, b, session, providerId, workspace
     assert.equal(cancelled.costUsd, 0.000026);
     assert.equal(cancelled.output, undefined);
     console.log(
-        "PASS approved redacted context, history, UTC usage, concurrent review, stale draft rejection and charged cancellation",
+        "PASS approved redacted context, history, UTC usage, concurrent review, stale draft " +
+            "rejection and charged cancellation",
     );
 }

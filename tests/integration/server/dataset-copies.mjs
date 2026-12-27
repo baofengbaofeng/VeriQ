@@ -29,7 +29,8 @@ const { token } = session,
         })
     ).workspaceId,
     root = "workspaces/" + ws + "/";
-const target = (await call(b, "workspaces", token, { requestId: randomUUID(), name: "Copy destination" })).workspaceId;
+const target = (await call(b, "workspaces", token, { requestId: randomUUID(), name: "Copy destination" }))
+    .workspaceId;
 const dest = "workspaces/" + target + "/",
     endpoint = dest + "resources/dataset-copies",
     catalog = endpoint + "?sourceWorkspaceId=" + ws;
@@ -77,12 +78,22 @@ const list = await call(
 assert.deepEqual(list.items, [from]);
 await call(a, "workspaces?role=OWNER,OWNER", token, undefined, 422);
 assert.equal((await call(b, "workspaces?excludeId=" + ws + "&q=" + encodeURIComponent(from.name), token)).total, 0);
-const entry = { resourceId: original.id, key: resource.key, name: resource.name, versionId: version.id, versionNo: 1 };
+const entry = {
+    resourceId: original.id,
+    key: resource.key,
+    name: resource.name,
+    versionId: version.id,
+    versionNo: 1,
+};
 for (const q of ["Original", "ORIGINAL_DATA", version.id, "1"])
     assert.deepEqual((await call(a, catalog + "&size=1&q=" + q, token)).items, [entry]);
 assert.equal((await call(a, catalog + "&page=2&size=1", token)).total, 1);
 assert.equal((await call(a, catalog + "&q=missing", token)).total, 0);
 const request = { sourceWorkspaceId: ws, sourceDatasetVersionId: version.id, key: "MY_COPY", name: "My copy" };
+for (const invalid of [{ name: "   " }, { name: "🌱".repeat(201) }, { key: ".COPY" }]) {
+    await call(b, endpoint, token, { ...request, ...invalid }, 422);
+    assert.equal((await call(a, dest + "resources?kind=DATASET", token)).total, 0);
+}
 await call(b, endpoint, token, { ...request, content: changed }, 422);
 await call(b, endpoint, token, { ...request, sourceWorkspaceId: target }, 404);
 await call(b, endpoint, token, { ...request, sourceDatasetVersionId: original.id }, 404);
@@ -126,7 +137,8 @@ await check(copied.id);
 await call(b, endpoint, token, request, 409);
 assert.deepEqual((await call(a, detail + "/draft", token)).content, changed);
 console.log(
-    "PASS published-only dataset directory, copied frozen rows, duplicate conflict, target edit and revoked source download",
+    "PASS published-only dataset directory, copied frozen rows, duplicate conflict, target edit and " +
+        "revoked source download",
 );
 if (process.env.VERIQ_TEST_WORKSPACE_UI === "1")
     await check(await (await import("../../e2e/browser/journeys/rust-copies.mjs")).checkCopies(target, from.name));

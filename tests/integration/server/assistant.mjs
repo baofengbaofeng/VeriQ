@@ -112,6 +112,7 @@ export async function privateAssistant({
     assert.equal(last.errorCode, "AI_OUTPUT_WITHHELD");
     assert.equal(last.reply, undefined);
     console.log(
-        "PASS private assistant sessions, settings, committed SSE start, disconnect and recovery, idempotency and withheld reply after settings withdrawal",
+        "PASS private assistant sessions, settings, committed SSE start, disconnect and recovery, " +
+            "idempotency and withheld reply after settings withdrawal",
     );
 }

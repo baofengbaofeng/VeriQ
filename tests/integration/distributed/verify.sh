@@ -2,10 +2,12 @@
 # Only run on a fresh, disposable MySQL 8.4 test database.
 set -euo pipefail
 umask 077
-[[ ${VERIQ_DATABASE_URL##*/} =~ ^veriq_[a-z0-9_]*test$ ]] || { echo 'Dedicated veriq_*test database required' >&2; exit 2; }
+[[ ${VERIQ_DATABASE_URL##*/} =~ ^veriq_[a-z0-9_]*test$ ]] || \
+    { echo 'Dedicated veriq_*test database required' >&2; exit 2; }
 bin="${CARGO_TARGET_DIR:-target}/debug"
 export VERIQ_NODE=$(command -v node)
-export VERIQ_A=http://127.0.0.1:${TEST_PORT_A:-13000} VERIQ_B=http://127.0.0.1:${TEST_PORT_B:-13001} VERIQ_ORIGIN=http://127.0.0.1:${TEST_PORT_A:-13000}
+export VERIQ_A=http://127.0.0.1:${TEST_PORT_A:-13000} VERIQ_B=http://127.0.0.1:${TEST_PORT_B:-13001} \
+    VERIQ_ORIGIN=http://127.0.0.1:${TEST_PORT_A:-13000}
 export VERIQ_STORE=${VERIQ_STORE:-$(mktemp -d)}
 : "${VERIQ_ADMIN_PASSWORD:?}"
 "$bin/veriq-admin" migrate
@@ -61,14 +63,17 @@ node tests/integration/assets/http-preview.mjs "$bin/veriq-server"
 node tests/integration/server/dataset-copies.mjs
 node tests/integration/server/tables.mjs
 if [[ -n ${VERIQ_TEST_RETENTION_DEFAULTS:-} ]]; then
-    MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" node tests/integration/assets/database-evidence.mjs "$bin/veriq-server"
+    MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" \
+        node tests/integration/assets/database-evidence.mjs "$bin/veriq-server"
     MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" bash tests/integration/distributed/editor-plan.sh
     MYSQL_DEFAULTS="$VERIQ_TEST_RETENTION_DEFAULTS" bash tests/integration/distributed/editor-expiry.sh
 fi
 node tests/integration/server/invitations.mjs
 node tests/integration/server/reviews.mjs
+node tests/integration/server/cli-retry.mjs
 if [[ ${VERIQ_TEST_WORKSPACE_UI:-} == 1 ]]; then
     node tests/e2e/browser/journeys/rust-workspaces.mjs
+    node tests/e2e/browser/journeys/rust-device-authorization.mjs
     node tests/e2e/browser/journeys/rust-requirements.mjs
     node tests/e2e/browser/journeys/rust-resources.mjs
     node tests/e2e/browser/journeys/rust-environment.mjs

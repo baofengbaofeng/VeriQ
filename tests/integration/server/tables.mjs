@@ -22,7 +22,8 @@ const session = await call(a, "login", null, {
     password: process.env.VERIQ_ADMIN_PASSWORD,
 });
 const { token } = session,
-    ws = (await call(a, "workspaces", token, { requestId: randomUUID(), name: "Tables " + randomUUID() })).workspaceId,
+    ws = (await call(a, "workspaces", token, { requestId: randomUUID(), name: "Tables " + randomUUID() }))
+        .workspaceId,
     root = "workspaces/" + ws + "/";
 const route = root + "table-queries";
 const create = (kind, rows, status) => call(a, route, token, { kind, rows }, status);
@@ -75,7 +76,8 @@ assert.deepEqual((await read(table.id, "", 2)).items, req.rows);
 await close(table.id);
 await read(table.id, "", 2, token, 404);
 console.log(
-    "PASS private table multiblock paging, stable numeric sorting, editor isolation, concurrent replacement and deletion",
+    "PASS private table multiblock paging, stable numeric sorting, editor isolation, concurrent " +
+        "replacement and deletion",
 );
 const forms = await create("FORM_ROWS", [
     row("one", { terms: ["Alpha"], type: "aria", exact: true }),
@@ -83,7 +85,9 @@ const forms = await create("FORM_ROWS", [
 ]);
 assert.equal((await read(forms.id, "&rowType=aria&q=alpha")).items[0].id, "one");
 assert.equal((await read(forms.id, "&sort=exact:asc")).items[0].id, "two");
-const names = await create("V1_UNDECLARED_FIELDS", [row("source", { keys: ["keep", "remove"], declared: ["remove"] })]);
+const names = await create("V1_UNDECLARED_FIELDS", [
+    row("source", { keys: ["keep", "remove"], declared: ["remove"] }),
+]);
 assert.equal((await read(names.id)).items[0].value.name, "keep");
 const fields = await create("DATASET_FIELDS", [row("a", ["amount", { type: "number" }])]);
 assert.equal((await read(fields.id, "&q=number")).total, 1);
@@ -163,7 +167,9 @@ await call(a, route, token, { ...pinned, rows: [] }, 400);
 await call(b, route + "/" + copy.id, token, { revision: 1, rows: [entries[3]] }, 200, "PUT");
 assert.deepEqual((await read(copy.id, "", 2)).items, [entries[3]]);
 assert.deepEqual((await call(a, root + "resources/" + saved.id + "/draft", token)).content, registration.content);
-console.log("PASS static draft snapshot, invalid tree and cell diagnostics, direct save rejection and isolated edits");
+console.log(
+    "PASS static draft snapshot, invalid tree and cell diagnostics, direct save rejection and isolated edits",
+);
 const blank = { kind: "FORM_ROWS", rows: [] };
 const reserved = [];
 for (let i = 0; i < 31; i++) reserved.push(await call(a, route, peer.token, blank));

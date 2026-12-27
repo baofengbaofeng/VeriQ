@@ -3,7 +3,16 @@
 use super::*;
 use std::collections::BTreeSet;
 
-pub(super) const GUIDE: &str = r#"Return only the visible answer. For an explicit draft request only, you may instead return a JSON object with reply and proposal. Set proposal.type to SAVE_RESOURCE_DRAFT, include resource {kind,key,name,content} where key must use uppercase ASCII letters, digits, underscores, dots or hyphens and content is a complete VeriQ resource draft. For an edit include resourceId and revision together. For a batch use SAVE_RESOURCE_DRAFTS with 2 to 5 single drafts in items. Never invent references. All drafts require human review. For an explicit execution-plan request you may also propose SAVE_PLAN with plan {name,suiteVersionId,environmentVersionId,browsers,runtimeIds,roleKeys,variables,overlapPolicy,maxCaseRetries}, SAVE_PLAN with planId and plan {name,revision} to rename, or TRIGGER_PLAN with planId and planRevision. Use only supplied identifiers. Do not include receipts or previous values. Nothing is executed until the employee confirms."#;
+pub(super) const GUIDE: &str = "Return only the visible answer. For an explicit draft request only, you may \
+        instead return a JSON object with reply and proposal. Set proposal.type to SAVE_RESOURCE_DRAFT, include \
+        resource {kind,key,name,content} where key must use uppercase ASCII letters, digits, underscores, dots \
+        or hyphens and content is a complete VeriQ resource draft. For an edit include resourceId and revision \
+        together. For a batch use SAVE_RESOURCE_DRAFTS with 2 to 5 single drafts in items. Never invent \
+        references. All drafts require human review. For an explicit execution-plan request you may also \
+        propose SAVE_PLAN with plan {name,suiteVersionId,environmentVersionId,browsers,runtimeIds,roleKeys,\
+        variables,overlapPolicy,maxCaseRetries}, SAVE_PLAN with planId and plan {name,revision} to rename, or \
+        TRIGGER_PLAN with planId and planRevision. Use only supplied identifiers. Do not include receipts or \
+        previous values. Nothing is executed until the employee confirms.";
 const COLLISION: Fault = Fault(409, "IDEMPOTENCY_CONFLICT");
 const STALE: Fault = Fault(409, "AGENT_PROPOSAL_SUPERSEDED");
 pub(super) fn draft_phrase(text: &str) -> bool {
@@ -194,7 +203,12 @@ async fn apply(db: &mut Db, a: &Access, wid: &str, rid: &str, batch: Vec<Write>)
         }
         let resource =
             resources::apply(db, a, wid, rid, item.target.as_deref(), item.submission).await?;
-        receipts[i] = json!({"type":"SAVE_RESOURCE_DRAFT","kind":item.kind,"resourceId":resource,"revision":item.revision+1});
+        receipts[i] = json!({
+            "type": "SAVE_RESOURCE_DRAFT",
+            "kind": item.kind,
+            "resourceId": resource,
+            "revision": item.revision+1
+        });
     }
     Ok(if receipts.len() == 1 {
         receipts.remove(0)
@@ -247,7 +261,8 @@ pub(super) async fn confirm(
         Fault(409, "AGENT_SESSION_ARCHIVED"),
     )?;
     let row=query("SELECT id,routing,provider_id,provider_revision,settings_revision FROM veriq_assistant_turns
-        WHERE workspace_id=? AND conversation_id=? AND public_id=? AND created_by=? AND state='COMPLETED' AND deleted=0 FOR UPDATE")
+        WHERE workspace_id=? AND conversation_id=? AND public_id=? AND created_by=? AND state='COMPLETED' AND \
+            deleted=0 FOR UPDATE")
         .bind(w).bind(c).bind(tid).bind(u).fetch_one(&mut *tx).await?;
     let pk: i64 = row.get("id");
     let routing: Value = row.try_get("routing")?;
@@ -262,23 +277,52 @@ pub(super) async fn confirm(
                 .is_none(),
             COLLISION,
         )?;
-        if let Some(other)=query("SELECT turn_id,request_hash FROM veriq_assistant_approvals WHERE conversation_id=? AND request_key=?").bind(c).bind(key).fetch_optional(&mut *tx).await?{
-            checked(other.get::<i64,_>("turn_id")==pk && other.get::<Vec<u8>,_>("request_hash")==*body,COLLISION)?;
+        if let Some(other) = query(
+            "SELECT turn_id,request_hash FROM veriq_assistant_approvals WHERE \
+                conversation_id=? AND request_key=?",
+        )
+        .bind(c)
+        .bind(key)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            checked(
+                other.get::<i64, _>("turn_id") == pk
+                    && other.get::<Vec<u8>, _>("request_hash") == *body,
+                COLLISION,
+            )?;
         }
     }
-    let existing=query("SELECT proposal_hash FROM veriq_assistant_approvals WHERE workspace_id=? AND turn_id=? AND conversation_id=? AND created_by=? AND deleted=0 FOR UPDATE")
-        .bind(w).bind(pk).bind(c).bind(u).fetch_optional(&mut *tx).await?;
+    let existing = query(
+        "SELECT proposal_hash FROM veriq_assistant_approvals WHERE workspace_id=? AND turn_id=? \
+            AND conversation_id=? AND created_by=? AND deleted=0 FOR UPDATE",
+    )
+    .bind(w)
+    .bind(pk)
+    .bind(c)
+    .bind(u)
+    .fetch_optional(&mut *tx)
+    .await?;
     if let Some(record) = existing {
         checked(record.get::<Vec<u8>, _>("proposal_hash") == hash, STALE)?;
     } else {
         checked(plan || !batch.is_empty(), STALE)?;
-        let last:i64=query_scalar("SELECT id FROM veriq_assistant_turns WHERE workspace_id=? AND conversation_id=? AND deleted=0 AND routing->'$.taskId' IS NULL ORDER BY id DESC LIMIT 1")
+        let last:i64=query_scalar("SELECT id FROM veriq_assistant_turns WHERE workspace_id=? AND \
+                conversation_id=? AND deleted=0 AND routing->'$.taskId' IS NULL ORDER BY id DESC LIMIT 1")
             .bind(w).bind(c).fetch_one(&mut *tx).await?;
         checked(pk == last, STALE)?;
-        let settings:Value=query_scalar("SELECT p.settings FROM veriq_assistant_settings s JOIN veriq_workspace_providers p
+        let settings:Value=query_scalar("SELECT p.settings FROM veriq_assistant_settings s JOIN \
+                veriq_workspace_providers p
             ON p.workspace_id=s.workspace_id AND p.public_id=COALESCE(s.agent_provider,s.default_provider)
-            WHERE s.workspace_id=? AND s.deleted=0 AND s.revision=? AND p.id=? AND p.revision=? AND p.enabled=1 AND p.deleted=0 FOR SHARE")
-            .bind(w).bind(row.get::<i64,_>("settings_revision")).bind(row.get::<i64,_>("provider_id")).bind(row.get::<i64,_>("provider_revision"))
+            WHERE s.workspace_id=? AND s.deleted=0 AND s.revision=? AND p.id=? AND p.revision=? AND p.enabled=1 \
+                AND p.deleted=0 FOR SHARE")
+            .bind(w)
+            .bind(row
+                .get::<i64,_>("settings_revision"))
+            .bind(row
+                .get::<i64,_>("provider_id"))
+            .bind(row
+                .get::<i64,_>("provider_revision"))
             .fetch_optional(&mut *tx).await?.ok_or(Fault(409,"AI_PROVIDER_CHANGED"))?;
         transport::approved(wid, &settings)?;
         let receipt = if plan {
@@ -288,8 +332,18 @@ pub(super) async fn confirm(
             apply(&mut tx, &current, wid, r.rid, batch).await?
         };
         let (key, body) = phrase.unzip();
-        query("INSERT INTO veriq_assistant_approvals(workspace_id,conversation_id,turn_id,request_key,request_hash,proposal_hash,receipt,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
-            .bind(w).bind(c).bind(pk).bind(key).bind(body).bind(hash).bind(receipt).bind(u).bind(u).execute(&mut *tx).await?;
+        query("INSERT INTO veriq_assistant_approvals(workspace_id,conversation_id,turn_id,request_key,\
+                request_hash,proposal_hash,receipt,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)")
+            .bind(w)
+            .bind(c)
+            .bind(pk)
+            .bind(key)
+            .bind(body)
+            .bind(hash)
+            .bind(receipt)
+            .bind(u)
+            .bind(u)
+            .execute(&mut *tx).await?;
         audit(
             &mut tx,
             w,
@@ -341,7 +395,15 @@ mod tests {
         for action in [
             json!({"type":"PUBLISH_RESOURCE"}),
             json!({"type":"SAVE_RESOURCE_DRAFTS","items":[]}),
-            json!({"type":"SAVE_RESOURCE_DRAFT","resource":{"kind":"ENVIRONMENT","key":"test","name":"test","content":{"kind":"ENVIRONMENT"}}}),
+            json!({
+                "type": "SAVE_RESOURCE_DRAFT",
+                "resource": {
+                    "kind": "ENVIRONMENT",
+                    "key": "test",
+                    "name": "test",
+                    "content": {"kind":"ENVIRONMENT"}
+                }
+            }),
         ] {
             for key in ["receipt", "proposal"] {
                 let mut output = json!({"reply":"test","proposal":action});

@@ -31,6 +31,10 @@ struct Filters {
 fn midnight(date: Date) -> PlainDateTime {
     date.midnight()
 }
+// The caller supplies the clock once so that the same upper bound applies
+// to results, facet counts and trends. Absolute timestamps and UTC dates
+// are alternate representations of each endpoint, never simultaneous ones.
+// A year follows calendar months and clamps leap day to the target month.
 fn window(f: &mut Filters, now: PlainDateTime) -> Result<()> {
     checked(
         !(f.from.is_some() && f.from_at.is_some() || f.to.is_some() && f.to_at.is_some()),
@@ -71,6 +75,10 @@ fn window(f: &mut Filters, now: PlainDateTime) -> Result<()> {
         INVALID,
     )
 }
+// Validate the entire comma-separated field before constructing SQL.
+// A singular value cannot contain a second choice. Actor filters have
+// an open UUID domain while outcomes and sources have closed vocabularies.
+// Never discard an invalid term, since that can widen the selected set.
 fn choices<'a>(
     single: &'a Option<String>,
     many: &'a Option<String>,
@@ -98,6 +106,8 @@ fn choices<'a>(
 
 // Never return database keys, request fingerprints, delivery identifiers or
 // raw request context. Some system actions have no public account principal.
+// Only an acknowledged delivery is a success. Unrecognized worker states
+// also stay out of the ordinary audit view until they can be classified.
 const RECORDS:&str="WITH records AS (
  SELECT o.public_id AS pid,o.workspace_id,o.source,o.action,o.occurred_at AS seen,
  CASE SUBSTRING_INDEX(o.action,'.',2) WHEN 'ui.403' THEN 'denied' WHEN 'desktop.403' THEN 'denied'
@@ -106,10 +116,15 @@ const RECORDS:&str="WITH records AS (
  o.account_id,NULL AS device,NULL AS target FROM veriq_client_observations o WHERE o.deleted=0
  UNION ALL
  SELECT e.public_id,e.workspace_id,'domain',e.operation,e.created_at,
- CASE WHEN e.operation IN ('FAILED','attempt.expired') THEN 'failure' ELSE 'success' END,
+ CASE WHEN e.operation IN ('FAILED','attempt.expired','delivery.DEAD') THEN 'failure'
+ WHEN e.operation IN ('delivery.SENDING','delivery.RETRY') THEN 'pending'
+ WHEN e.operation='delivery.SENT' THEN 'success'
+ WHEN e.operation LIKE 'delivery.%' THEN 'unknown'
+ ELSE 'success' END,
  COALESCE(a.id,internal_actor.id),d.public_id,IF(IS_UUID(e.target),e.target,NULL)
  FROM veriq_audit_events e LEFT JOIN veriq_accounts a ON a.public_id=e.actor
- LEFT JOIN veriq_accounts internal_actor ON internal_actor.id=CAST(IF(e.actor REGEXP '^[0-9]{1,18}$',e.actor,NULL) AS UNSIGNED)
+ LEFT JOIN veriq_accounts internal_actor ON internal_actor.id=CAST(IF(e.actor REGEXP '^[0-9]{1,18}$',e.actor,\
+        NULL) AS UNSIGNED)
  LEFT JOIN veriq_runtimes d ON d.workspace_id=e.workspace_id AND d.public_id=e.actor WHERE e.deleted=0
  UNION ALL
  SELECT e.public_id,NULL,'domain',e.operation,e.created_at,'success',e.actor_id,NULL,t.public_id
@@ -118,8 +133,15 @@ const RECORDS:&str="WITH records AS (
  SELECT r.pid,r.source,r.action,r.seen,r.outcome,r.target,COALESCE(a.public_id,r.device) AS actor,
  p.display_name AS actor_name,w.name AS workspace_name,w.public_id AS wid
  FROM records r LEFT JOIN veriq_workspaces w ON w.id=r.workspace_id
- LEFT JOIN veriq_accounts a ON a.id=r.account_id LEFT JOIN veriq_account_profiles p ON p.account_id=a.id AND p.deleted=0
+ LEFT JOIN veriq_accounts a ON a.id=r.account_id LEFT JOIN veriq_account_profiles p ON p.account_id=a.id AND \
+        p.deleted=0
  WHERE TRUE";
+
+// The read model also exposes worker delivery states. The client event
+// endpoint keeps its own input vocabulary and cannot submit those states.
+const OUTCOMES: &[&str] = &[
+    "success", "failure", "denied", "aborted", "pending", "unknown",
+];
 
 struct View<'a> {
     f: &'a Filters,
@@ -181,7 +203,10 @@ async fn series(
         "month" => "%Y-%m-01 00:00:00",
         _ => "%Y-%m-%d 00:00:00",
     };
-    let mut q=view.sql(&format!("SELECT CAST(DATE_FORMAT(seen,'{format}') AS DATETIME) AS bucket,COUNT(*) AS n FROM filtered WHERE TRUE"));
+    let mut q = view.sql(&format!(
+        "SELECT CAST(DATE_FORMAT(seen,'{format}') AS DATETIME) AS bucket,COUNT(*) AS n \
+            FROM filtered WHERE TRUE"
+    ));
     if let Some(t) = first {
         q.push(" AND seen>=").push_bind(t);
     }
@@ -223,6 +248,10 @@ async fn series(
         .collect())
 }
 
+/// Resolve audit scope from the authenticated employee and requested route.
+/// All query variants, including distinct suggestions and chart bins, use
+/// the same authorization predicates. An event whose delivery status is
+/// uncertain must not become a visible success for ordinary members.
 pub(super) async fn read(
     db: &mut Db,
     r: &Request<'_>,
@@ -239,8 +268,18 @@ pub(super) async fn read(
         checked(f.workspace_id.is_none(), INVALID)?;
         Some(id.to_string())
     } else {
-        checked(r.employee.is_none() && query("SELECT id FROM veriq_account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
-            .bind(uid).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
+        checked(
+            r.employee.is_none()
+                && query(
+                    "SELECT id FROM veriq_account_profiles WHERE account_id=? AND \
+                system_admin=1 AND deleted=0 FOR SHARE",
+                )
+                .bind(uid)
+                .fetch_optional(&mut *db)
+                .await?
+                .is_some(),
+            FORBIDDEN,
+        )?;
         f.workspace_id.map(|u| u.to_string())
     };
     let (page, size) = (f.page.unwrap_or(1), f.size.unwrap_or(25));
@@ -260,32 +299,27 @@ pub(super) async fn read(
         .fetch_one(&mut *db)
         .await?;
     window(&mut f, now)?;
+    let allowed_sources = if scope.is_some() {
+        routes::WORKSPACE_AUDIT_SOURCES
+    } else {
+        routes::SYSTEM_AUDIT_SOURCES
+    };
+    let sources = choices(&f.source, &f.sources, allowed_sources)?;
+    checked(
+        sources.len() <= allowed_sources.len()
+            && sources
+                .iter()
+                .enumerate()
+                .all(|(i, source)| !sources[..i].contains(source)),
+        INVALID,
+    )?;
     let view = View {
         f: &f,
         security,
         scope,
         actors: choices(&f.actor_id, &f.actor_ids, &[])?,
-        sources: choices(
-            &f.source,
-            &f.sources,
-            &[
-                "domain",
-                "anonymous",
-                "cookie",
-                "oauth",
-                "device",
-                "service",
-                "mcp",
-                "desktop",
-                "cli",
-                "ui",
-            ],
-        )?,
-        outcomes: choices(
-            &f.outcome,
-            &f.outcomes,
-            &["success", "failure", "denied", "aborted"],
-        )?,
+        sources,
+        outcomes: choices(&f.outcome, &f.outcomes, OUTCOMES)?,
     };
     let mut items = Vec::new();
     let offset = (page - 1) * size;
@@ -339,7 +373,18 @@ pub(super) async fn read(
         .await?;
     for row in rows {
         let optional = |key: &str| row.get::<Option<String>, _>(key);
-        items.push(json!({"id":row.get::<String,_>("pid"),"actorId":optional("actor"),"actorName":optional("actor_name"),"targetId":optional("target"),"action":row.get::<String,_>("action"),"createdAt":timestamp(row.get("seen")),"source":row.get::<String,_>("source"),"outcome":row.get::<String,_>("outcome"),"workspaceId":optional("wid"),"workspaceName":optional("workspace_name")}));
+        items.push(json!({
+            "id": row.get::<String,_>("pid"),
+            "actorId": optional("actor"),
+            "actorName": optional("actor_name"),
+            "targetId": optional("target"),
+            "action": row.get::<String,_>("action"),
+            "createdAt": timestamp(row.get("seen")),
+            "source": row.get::<String,_>("source"),
+            "outcome": row.get::<String,_>("outcome"),
+            "workspaceId": optional("wid"),
+            "workspaceName": optional("workspace_name")
+        }));
     }
     let start = f.from_at.map(veriq_clock::plain);
     let end = f.to_at.map(veriq_clock::plain);
@@ -366,7 +411,14 @@ pub(super) async fn read(
         )
         .await?
     };
-    let mut data = json!({"items":items,"total":total,"page":page,"size":size,"totalPages":(total+size-1)/size,"daily":daily});
+    let mut data = json!({
+        "items": items,
+        "total": total,
+        "page": page,
+        "size": size,
+        "totalPages": (total+size-1)/size,
+        "daily": daily
+    });
     if let Some(period) = f.period.as_deref() {
         let unit = match period {
             "24H" => "hour",
@@ -385,4 +437,80 @@ pub(super) async fn read(
         data["trend"] = json!({"unit":unit,"points":points});
     }
     Ok(response(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choice_fields_reject_conflicts_and_never_drop_invalid_terms() {
+        let values = Some(OUTCOMES.join(","));
+        let single = Some("pending".to_string());
+        assert_eq!(choices(&None, &values, OUTCOMES).unwrap(), OUTCOMES);
+        assert!(choices(&single, &values, OUTCOMES).is_err());
+        assert!(choices(&values, &None, OUTCOMES).is_err());
+        for item in ["", "success,", ",failure", "pending, invalid", "UNKNOWN"] {
+            assert!(choices(&None, &Some(item.into()), OUTCOMES).is_err());
+        }
+        let repeated = Some(vec!["pending"; 100].join(","));
+        assert_eq!(choices(&None, &repeated, OUTCOMES).unwrap().len(), 100);
+        let excess = Some(vec!["success"; 101].join(","));
+        assert!(choices(&None, &excess, OUTCOMES).is_err());
+        assert!(choices(&Some(Uuid::new_v4().to_string()), &None, &[]).is_ok());
+        assert!(choices(&Some("employee".into()), &None, &[]).is_err());
+    }
+
+    #[test]
+    fn relative_periods_apply_once_and_preserve_leap_day_boundaries() {
+        let now = Date::from_calendar_date(2024, time::Month::February, 29)
+            .unwrap()
+            .with_hms(12, 30, 15)
+            .unwrap();
+        for (period, days) in [("24H", 1), ("7D", 7), ("30D", 30), ("12M", 366)] {
+            let mut query = Filters {
+                period: Some(period.into()),
+                ..Default::default()
+            };
+            window(&mut query, now).unwrap();
+            assert_eq!(
+                query.from_at,
+                Some((now - TimeDelta::days(days)).assume_utc())
+            );
+            assert_eq!(query.to_at, Some(now.assume_utc()));
+        }
+    }
+
+    #[test]
+    fn ambiguous_and_inverted_audit_windows_fail_closed() {
+        let now = OffsetDateTime::UNIX_EPOCH;
+        for mut query in [
+            Filters {
+                from: Some(now.date()),
+                from_at: Some(now),
+                ..Default::default()
+            },
+            Filters {
+                to: Some(now.date()),
+                to_at: Some(now),
+                ..Default::default()
+            },
+            Filters {
+                from_at: Some(now),
+                to_at: Some(now),
+                ..Default::default()
+            },
+            Filters {
+                period: Some("1Y".into()),
+                ..Default::default()
+            },
+            Filters {
+                period: Some("24H".into()),
+                from_at: Some(now - TimeDelta::hours(25)),
+                ..Default::default()
+            },
+        ] {
+            assert!(window(&mut query, veriq_clock::plain(now)).is_err());
+        }
+    }
 }

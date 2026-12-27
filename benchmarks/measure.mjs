@@ -137,7 +137,7 @@ export function sample(pid, extras = {}) {
                 try {
                     program = readlinkSync(`${dir}/exe`).split("/").at(-1);
                 } catch {
-                    // Exited or hidden process.
+                    // A process can exit between enumeration and sampling.
                 }
             }
             const name =
@@ -187,7 +187,8 @@ export function sample(pid, extras = {}) {
 export function database(file) {
     if (!file) return null;
     const sql =
-        "SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected','Innodb_row_lock_time','Innodb_row_lock_waits')";
+        "SHOW GLOBAL STATUS WHERE Variable_name IN " +
+        "('Threads_connected','Innodb_row_lock_time','Innodb_row_lock_waits')";
     const lines = execFileSync(
         "mysql",
         [`--defaults-extra-file=${file}`, "--batch", "--skip-column-names", "--execute", sql],

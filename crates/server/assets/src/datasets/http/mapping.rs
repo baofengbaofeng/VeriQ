@@ -101,9 +101,25 @@ mod tests {
     #[test]
     fn cross_page_tree_only_discloses_present_columns() {
         let doc = json!({"shape":"TREE","fields":{"name":{"type":"string","required":false,"nullable":false}},
-        "source":{"mapping":{"rows":"/items","key":"/id","parentKey":"/parent","order":"/order","values":{"name":"/full~1name"}},
+        "source":{
+            "mapping": {
+                "rows": "/items",
+                "key": "/id",
+                "parentKey": "/parent",
+                "order": "/order",
+                "values": {"name":"/full~1name"}
+            },
         "pagination":{"kind":"CURSOR","next":"/next"}}});
-        let child = json!({"items":[{"id":"child","parent":"root","order":1,"full/name":"Private","extra":"ignored"}],"next":"again"});
+        let child = json!({
+            "items": [{
+            "id": "child",
+            "parent": "root",
+            "order": 1,
+            "full/name": "Private",
+            "extra": "ignored"
+        }],
+            "next": "again"
+        });
         let parent = json!({"items":[{"id":"root","parent":null,"order":0}],"next":null});
         let mut m = Mapper::new();
         assert_eq!(m.append(&doc, &child).unwrap().as_deref(), Some("again"));

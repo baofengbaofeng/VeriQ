@@ -28,7 +28,8 @@ const mind = archive("flow.xmind", {
 });
 const legacy = archive("old.xmind", {
     "content.xml":
-        "<xmap-content><sheet><topic><title>撤销</title><notes><plain>24 小时</plain></notes></topic></sheet></xmap-content>",
+        "<xmap-content><sheet><topic><title>撤销</title><notes><plain>24 " +
+        "小时</plain></notes></topic></sheet></xmap-content>",
 });
 
 export async function checkDocuments(asset) {
@@ -58,7 +59,10 @@ export async function checkDocuments(asset) {
     const mib = 2 ** 20;
     const limit = async (batch) => assert.equal((await save(batch, 1, 400)).code, "IMPORT_LIMIT");
     await limit(Array.from({ length: 11 }, (_, i) => file(i + ".md", "x")));
-    await limit([text, word("x", Object.fromEntries(Array.from({ length: 256 }, (_, i) => [String(i), "x"])))]);
+    await limit([
+        text,
+        word("x", Object.fromEntries(Array.from({ length: 256 }, (_, i) => [String(i), "x"]))),
+    ]);
     await limit([text, file("long.md", "x\n".repeat(9999))]);
     await limit([text, file("large.md", Buffer.alloc(2 * mib, 97))]);
     await limit([text, file("raw.txt", Buffer.alloc(10 * mib + 1, 32))]);
@@ -92,10 +96,14 @@ export async function checkDocuments(asset) {
             file("full.txt", index.join("\n")),
             file("full.md", index.join("\n")),
             archive("full.docx", {
-                "word/document.xml": `<document><body>${index.map((i) => `<p><r><t>${i}</t></r></p>`).join("")}</body></document>`,
+                "word/document.xml": `<document><body>${index
+                    .map((i) => `<p><r><t>${i}</t></r></p>`)
+                    .join("")}</body></document>`,
             }),
             archive("full.xlsx", {
-                "xl/worksheets/sheet1.xml": `<worksheet><sheetData>${index.map((i) => `<row r="${i}"><c r="A${i}"><v>${i}</v></c></row>`).join("")}</sheetData></worksheet>`,
+                "xl/worksheets/sheet1.xml": `<worksheet><sheetData>${index
+                    .map((i) => `<row r="${i}"><c r="A${i}"><v>${i}</v></c></row>`)
+                    .join("")}</sheetData></worksheet>`,
             }),
             archive("full.xmind", {
                 "content.json": JSON.stringify([
@@ -121,5 +129,7 @@ export async function checkDocuments(asset) {
     ]) {
         assert.equal(all[location], "2000");
     }
-    console.log("PASS mixed requirement formats, original downloads, revision isolation, ZIP and citation limits");
+    console.log(
+        "PASS mixed requirement formats, original downloads, revision isolation, ZIP and citation limits",
+    );
 }

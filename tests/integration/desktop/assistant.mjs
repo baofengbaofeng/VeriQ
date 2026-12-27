@@ -90,7 +90,11 @@ export async function assistant(req, res, workspaceId) {
             })
             .end(downloads === 1 ? "changed" : bytes);
     }
-    if (req.method === "GET" && url.pathname === `${workspace}/resources` && url.searchParams.get("q") === "A & 中") {
+    if (
+        req.method === "GET" &&
+        url.pathname === `${workspace}/resources` &&
+        url.searchParams.get("q") === "A & 中"
+    ) {
         assert.equal(url.searchParams.get("size"), "2");
         assert.equal(url.searchParams.get("page"), "2");
         return reply({ items: [{ id }], page: 2, size: 2, total: 3, totalPages: 2 });
@@ -146,9 +150,11 @@ export function verifyStreams() {
     assert.equal(passwordAttempts, 2);
     assert.equal(revocations, 2);
     console.log(
-        "PASS Tauri single and all-session revocation, active stream closure, rejected and successful password rotation",
+        "PASS Tauri single and all-session revocation, active stream closure, rejected and " +
+            "successful password rotation",
     );
     console.log(
-        "PASS Tauri resources, device projection, revision guard, report stream, private sessions, split UTF-8 SSE, scope checks, handle reuse and pending cancellation",
+        "PASS Tauri resources, device projection, revision guard, report stream, private sessions, " +
+            "split UTF-8 SSE, scope checks, handle reuse and pending cancellation",
     );
 }

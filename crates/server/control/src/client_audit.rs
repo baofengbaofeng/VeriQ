@@ -94,12 +94,20 @@ pub(super) async fn ingest(
         } else {
             None
         };
-        query("INSERT INTO veriq_client_observations(public_id,account_id,workspace_id,source,event_id,action,occurred_at,fingerprint,created_by,updated_by)
+        query("INSERT INTO veriq_client_observations(public_id,account_id,workspace_id,source,event_id,action,\
+                occurred_at,fingerprint,created_by,updated_by)
             VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=veriq_client_observations.id")
             .bind(id()).bind(uid).bind(workspace).bind(source).bind(e.id.to_string()).bind(action)
             .bind(occurred).bind(&fingerprint).bind(uid).bind(uid).execute(&mut *db).await?;
-        let saved:Vec<u8>=query_scalar("SELECT fingerprint FROM veriq_client_observations WHERE account_id=? AND source=? AND event_id=? FOR UPDATE")
-            .bind(uid).bind(source).bind(e.id.to_string()).fetch_one(&mut *db).await?;
+        let saved: Vec<u8> = query_scalar(
+            "SELECT fingerprint FROM veriq_client_observations WHERE account_id=? \
+                AND source=? AND event_id=? FOR UPDATE",
+        )
+        .bind(uid)
+        .bind(source)
+        .bind(e.id.to_string())
+        .fetch_one(&mut *db)
+        .await?;
         checked(saved == fingerprint, CONFLICT)?;
     }
     Ok(response(json!({"accepted":accepted})))

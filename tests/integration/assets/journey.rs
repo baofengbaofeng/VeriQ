@@ -482,9 +482,18 @@ async fn credential_requires_live_sealed_attempt_and_matching_identity() {
     .await
     .unwrap()
     .last_insert_id();
-    let job=sqlx::query("INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,payload,state,fence)
-        VALUES (?,UUID(),?,?,0,JSON_OBJECT('identity','buyer'),'RUNNING',1)")
-        .bind(w).bind(run).bind(pid).execute(&mut *tx).await.unwrap().last_insert_id();
+    let job = sqlx::query(
+        "INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,\
+            payload,state,fence)
+        VALUES (?,UUID(),?,?,0,JSON_OBJECT('identity','buyer'),'RUNNING',1)",
+    )
+    .bind(w)
+    .bind(run)
+    .bind(pid)
+    .execute(&mut *tx)
+    .await
+    .unwrap()
+    .last_insert_id();
     let attempt=sqlx::query("INSERT INTO veriq_attempts(workspace_id,public_id,runtime_id,job_id,epoch,fence,
         lease_hash,nonce,expires_at,phase,capacity,evidence) VALUES (?,UUID(),?,?,1,1,UNHEX(SHA2('lease',256)),
         UUID(),UTC_TIMESTAMP(6)+INTERVAL 60 SECOND,'ACTIVATED','HELD','PENDING')")

@@ -13,7 +13,10 @@ async function call(base, path, token, body, status = 200, method = body ? "POST
     return reply.json();
 }
 const admin = await call(a, "login", null, { email: "admin@example.test", password });
-const space = await call(a, "workspaces", admin.token, { name: "Policies " + randomUUID(), requestId: randomUUID() });
+const space = await call(a, "workspaces", admin.token, {
+    name: "Policies " + randomUUID(),
+    requestId: randomUUID(),
+});
 const path = "workspaces/" + space.workspaceId;
 const route = path + "/role-policy";
 const manager = admin.token;
@@ -126,7 +129,14 @@ for (const field of ["trust", "sharing", "lastSeenAt", "createdAt", "name"]) {
         assert.equal(page.items[0].runtimeId, device.runtimeId);
     }
 }
-for (const sort of ["unknown:asc", "trust:asc,trust:desc", "name:asc,sharing:asc", "trust:ASC"]) {
+for (const sort of [
+    "unknown:asc",
+    "trust:asc,trust:desc",
+    "name:asc,sharing:asc",
+    "trust:ASC",
+    "createdAt:desc,createdAt:asc",
+    "createdAt:asc&sort=createdAt:asc",
+]) {
     await call(a, path + "/devices?sort=" + sort, manager, undefined, 422);
 }
 const replacement = {
@@ -190,10 +200,52 @@ assert.deepEqual(
     new Set(directory.map((page) => page.items[0].runtimeId)),
     new Set([device.runtimeId, fresh.runtimeId]),
 );
+if (process.env.VERIQ_TEST_RETENTION_DEFAULTS) {
+    // Simulate an imported device created a microsecond before the first row.
+    // Equal times must still give distinct and repeatable single-row pages.
+    const { execFileSync } = await import("node:child_process");
+    const db = new URL(process.env.VERIQ_DATABASE_URL);
+    assert.equal(db.hostname, "127.0.0.1");
+    assert.match(db.pathname, /^\/veriq_(retention_[0-9]+|ci|review_[0-9]+)_test$/);
+    const first = device.runtimeId;
+    const second = fresh.runtimeId;
+    for (const id of [space.workspaceId, first, second]) assert.match(id, /^[0-9a-f-]{36}$/);
+    const seedCreationTimes = (tie) => {
+        const input = `UPDATE veriq_runtimes
+            SET created_at=TIMESTAMPADD(MICROSECOND,IF(public_id='${first}',0,${tie ? 0 : -1}),UTC_TIMESTAMP(6))
+            WHERE workspace_id=(SELECT id FROM veriq_workspaces WHERE public_id='${space.workspaceId}')
+              AND public_id IN ('${first}','${second}')`;
+        execFileSync(
+            "mysql",
+            [
+                "--defaults-extra-file=" + process.env.VERIQ_TEST_RETENTION_DEFAULTS,
+                "--protocol=TCP",
+                "--host=127.0.0.1",
+                "--port=" + (db.port || 3306),
+                "--database=" + db.pathname.slice(1),
+            ],
+            { input },
+        );
+    };
+    const order = async (sort) => {
+        const base = path + "/devices?size=1" + (sort ? "&sort=" + sort : "");
+        const pages = [await call(a, base + "&page=1", manager), await call(b, base + "&page=2", manager)];
+        assert.ok(pages.every((page) => page.total === 2));
+        return pages.map((page) => page.items[0].runtimeId);
+    };
+    seedCreationTimes(false);
+    assert.deepEqual(await order(""), [first, second]);
+    assert.deepEqual(await order("createdAt:desc"), [first, second]);
+    assert.deepEqual(await order("createdAt:asc"), [second, first]);
+    seedCreationTimes(true);
+    assert.deepEqual(await order(""), [second, first]);
+    assert.deepEqual(await order("createdAt:asc"), [second, first]);
+}
 console.log("PASS role revocation blocks outstanding device enrollment even after permissions are restored");
 await call(a, path + "/runs", viewer.token, launch, 403);
 await call(a, path, editor.token);
 await call(a, "identity/accept-invite", null, { token: staged.token, password: randomUUID() }, 403);
 console.log(
-    "PASS owner fixed recovery, policy compare-and-swap, cross-node grants and revocation, no stale invitation resurrection",
+    "PASS owner fixed recovery, policy compare-and-swap, cross-node grants and revocation, no stale " +
+        "invitation resurrection",
 );

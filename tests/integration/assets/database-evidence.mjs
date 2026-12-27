@@ -24,13 +24,14 @@ const db = (sql) =>
     execFileSync("mysql", flags, { input: sql + ";\n", encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
 const [workspaceId, environmentId, run, attemptId, job] =
     db(`SELECT w.public_id,e.public_id,r.public_id,a.public_id,j.public_id
- FROM veriq_jobs j JOIN veriq_workspaces w ON j.workspace_id=w.id JOIN veriq_attempts a ON a.job_id=j.id JOIN veriq_runs r ON r.id=j.run_id
- JOIN veriq_attempt_evidence_policies safe ON safe.workspace_id=j.workspace_id AND safe.attempt_id=a.id AND safe.is_sensitive=0
+ FROM veriq_jobs j JOIN veriq_workspaces w ON j.workspace_id=w.id \
+JOIN veriq_attempts a ON a.job_id=j.id JOIN veriq_runs r ON r.id=j.run_id
+ JOIN veriq_attempt_evidence_policies safe ON safe.workspace_id=j.workspace_id \
+AND safe.attempt_id=a.id AND safe.is_sensitive=0
  JOIN veriq_execution_bindings b ON b.job_id=j.id JOIN veriq_resource_versions v ON v.id=b.environment_version
  JOIN veriq_authoring_resources e ON e.id=v.resource_id
- WHERE e.archived=0 AND e.deleted=0 AND v.deleted=0 AND b.deleted=0 AND a.deleted=0 AND j.deleted=0 ORDER BY a.id LIMIT 1`).split(
-        "\t",
-    );
+ WHERE e.archived=0 AND e.deleted=0 AND v.deleted=0 AND b.deleted=0 AND a.deleted=0 AND j.deleted=0 \
+ORDER BY a.id LIMIT 1`).split("\t");
 for (const value of [workspaceId, environmentId, run, attemptId, job]) assert.match(value, /^[a-f0-9-]{36}$/);
 const username = "vq_reader_" + randomUUID().slice(0, 8);
 const database = "veriq_" + username + "_test";
@@ -53,7 +54,8 @@ try {
     db("CREATE USER " + user + " IDENTIFIED BY '" + secret + "'");
     granted = true;
     db(`CREATE TABLE ${database}.orders(run_id VARCHAR(50),tenant VARCHAR(30),state VARCHAR(20),token VARCHAR(80));
- INSERT INTO ${database}.orders VALUES ('${run}','ours','paid','${privateValue}'),('${run}','other','private-tenant','${privateValue}');
+ INSERT INTO ${database}.orders VALUES ('${run}','ours','paid','${privateValue}'),\
+('${run}','other','private-tenant','${privateValue}');
  GRANT SELECT ON ${database}.orders TO ${user}`);
     const env = { ...process.env, VERIQ_ORIGIN: api };
     delete env.VERIQ_ADMIN_PASSWORD;
@@ -120,7 +122,8 @@ try {
     const list = root + "?attemptId=" + attemptId + "&includeObservedAt=true&caseExecutionId=" + job;
     // Restoring the workspace policy must not expose earlier protected attempts.
     const [protectedRun, protectedAttempt] = db(`SELECT r.public_id,a.public_id FROM veriq_attempts a
-        JOIN veriq_attempt_evidence_policies p ON p.workspace_id=a.workspace_id AND p.attempt_id=a.id AND p.is_sensitive=1
+        JOIN veriq_attempt_evidence_policies p ON p.workspace_id=a.workspace_id \
+AND p.attempt_id=a.id AND p.is_sensitive=1
         JOIN veriq_jobs j ON j.id=a.job_id JOIN veriq_runs r ON r.id=j.run_id
         JOIN veriq_execution_bindings b ON b.job_id=j.id JOIN veriq_resource_versions v ON v.id=b.environment_version
         JOIN veriq_authoring_resources e ON e.id=v.resource_id
@@ -289,7 +292,8 @@ try {
         "1",
     );
     console.log(
-        "PASS approved MySQL evidence, pooled sessions, frozen correlation, tenant projection, masked replay, session revocation, fenced recovery, credential rotation and revision withdrawal",
+        "PASS approved MySQL evidence, pooled sessions, frozen correlation, tenant projection, " +
+            "masked replay, session revocation, fenced recovery, credential rotation and revision withdrawal",
     );
 } finally {
     if (child && child.exitCode === null) {

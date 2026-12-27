@@ -239,7 +239,8 @@ try {
     }, checkLog);
     assert.equal(logged, false);
     console.log(
-        "PASS two model protocols, pooled HTTP, single SQL slot, concurrent idempotency, budget holds, revocation, no redirect or retry and key rotation",
+        "PASS two model protocols, pooled HTTP, single SQL slot, concurrent idempotency, budget " +
+            "holds, revocation, no redirect or retry and key rotation",
     );
 } finally {
     resume();

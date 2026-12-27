@@ -77,22 +77,29 @@ pub(super) async fn run_pk(db: &mut Db, w: i64, run: &str) -> Result<i64> {
 }
 const BINDING:&str="FROM veriq_jobs j
  JOIN veriq_attempts a ON a.workspace_id=j.workspace_id AND a.job_id=j.id AND a.deleted=0
- JOIN veriq_attempt_evidence_policies safe ON safe.workspace_id=a.workspace_id AND safe.attempt_id=a.id AND safe.is_sensitive=0
+ JOIN veriq_attempt_evidence_policies safe ON safe.workspace_id=a.workspace_id AND safe.attempt_id=a.id AND \
+        safe.is_sensitive=0
  JOIN veriq_execution_bindings b ON b.workspace_id=j.workspace_id AND b.job_id=j.id AND b.deleted=0
  JOIN veriq_resource_versions v ON v.workspace_id=b.workspace_id AND v.id=b.environment_version AND v.deleted=0
- JOIN veriq_authoring_resources e ON e.workspace_id=v.workspace_id AND e.id=v.resource_id AND e.archived=0 AND e.deleted=0 AND e.kind='ENVIRONMENT'
- JOIN veriq_evidence_connections c ON c.workspace_id=j.workspace_id AND c.kind='DATABASE' AND c.enabled=1 AND c.deleted=0
+ JOIN veriq_authoring_resources e ON e.workspace_id=v.workspace_id AND e.id=v.resource_id AND e.archived=0 AND \
+        e.deleted=0 AND e.kind='ENVIRONMENT'
+ JOIN veriq_evidence_connections c ON c.workspace_id=j.workspace_id AND c.kind='DATABASE' AND c.enabled=1 AND \
+        c.deleted=0
  AND c.settings->>'$.environmentId'=e.public_id";
-const FILTER: &str = " WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND (? IS NULL OR a.public_id=?) AND (? IS NULL OR j.public_id=?)";
+const FILTER: &str = " WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND (? IS NULL OR a.public_id=?) \
+        AND (? IS NULL OR j.public_id=?)";
 
 /// Reuse only verdict fields, never model inputs from observed business rows.
 pub(crate) async fn verdicts(db: &mut Db, a: &Access, run: i64) -> Result<Vec<Value>> {
     if !a.database_view || policy::sensitive(db, a.w).await? {
         return Ok(vec![]);
     }
-    let sql=format!("SELECT c.settings,JSON_OBJECT('attemptId',a.public_id,'object',o.result->>'$.object','outcome',o.result->>'$.outcome','truncated',o.result->'$.truncated') verdict {BINDING}
- JOIN veriq_database_observations o ON o.workspace_id=c.workspace_id AND o.run_id=j.run_id AND o.attempt_id=a.id AND o.connection_id=c.id AND o.revision=c.revision
- WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND o.deleted=0 AND o.result IS NOT NULL ORDER BY o.id DESC LIMIT 12 FOR SHARE");
+    let sql=format!("SELECT c.settings,JSON_OBJECT('attemptId',a.public_id,'object',o.result->>'$.object',\
+            'outcome',o.result->>'$.outcome','truncated',o.result->'$.truncated') verdict {BINDING}
+ JOIN veriq_database_observations o ON o.workspace_id=c.workspace_id AND o.run_id=j.run_id AND \
+            o.attempt_id=a.id AND o.connection_id=c.id AND o.revision=c.revision
+ WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND o.deleted=0 AND o.result IS NOT NULL ORDER BY o.id \
+            DESC LIMIT 12 FOR SHARE");
     let mut results = vec![];
     for row in query(&sql).bind(a.w).bind(run).fetch_all(db).await? {
         DatabasePolicy::parse(&row.get("settings"))?;
@@ -199,7 +206,8 @@ pub(crate) async fn list(
     }
     if a.database_query {
         let sql = format!(
-            "SELECT a.public_id AS attempt,c.public_id,c.name,c.settings,c.revision {BINDING} {FILTER} ORDER BY a.id DESC,c.id LIMIT 64 FOR SHARE"
+            "SELECT a.public_id AS attempt,c.public_id,c.name,c.settings,c.revision {BINDING} {FILTER} ORDER BY \
+                    a.id DESC,c.id LIMIT 64 FOR SHARE"
         );
         'outer: for row in read(&sql).fetch_all(db).await? {
             let p = DatabasePolicy::parse(&row.get("settings"))?;
@@ -211,7 +219,14 @@ pub(crate) async fn list(
                     .map(|r| &r.name)
                     .collect();
                 if !rules.is_empty() || p.allow_exploration {
-                    let mut plan = json!({"attemptId":row.get::<String,_>("attempt"),"connectionId":row.get::<String,_>("public_id"),"connectionRevision":row.get::<i64,_>("revision"),"object":obj.name,"rules":rules,"allowExploration":p.allow_exploration});
+                    let mut plan = json!({
+                        "attemptId": row.get::<String,_>("attempt"),
+                        "connectionId": row.get::<String,_>("public_id"),
+                        "connectionRevision": row.get::<i64,_>("revision"),
+                        "object": obj.name,
+                        "rules": rules,
+                        "allowExploration": p.allow_exploration
+                    });
                     if f.include_labels {
                         plan["connectionName"] = json!(row.try_get::<&str, _>("name")?);
                     }
@@ -294,7 +309,8 @@ impl Scope<'_> {
         )?;
         let run = run_pk(db, now.w, self.run).await?;
         let i = &self.input;
-        let sql=format!("SELECT j.public_id,j.payload,a.id AS attempt,b.context_hash,c.id AS connection_pk,c.settings,c.sealed_secret,c.revision,v.public_id AS env {BINDING}
+        let sql=format!("SELECT j.public_id,j.payload,a.id AS attempt,b.context_hash,c.id AS connection_pk,\
+                c.settings,c.sealed_secret,c.revision,v.public_id AS env {BINDING}
        WHERE j.workspace_id=? AND j.run_id=? AND j.deleted=0 AND a.public_id=? AND c.public_id=? FOR SHARE");
         let row = query(&sql)
             .bind(now.w)
@@ -351,10 +367,32 @@ impl Scope<'_> {
         let hash = veriq_assets::editor_hash(
             &json!({"runId":self.run,"request":self.input,"context":hex::encode(&t.hash)}),
         );
-        query("INSERT INTO veriq_database_observations(workspace_id,public_id,run_id,attempt_id,connection_id,revision,request_key,request_hash,fence,deadline,created_by,updated_by)
+        query("INSERT INTO veriq_database_observations(workspace_id,public_id,run_id,attempt_id,connection_id,\
+                revision,request_key,request_hash,fence,deadline,created_by,updated_by)
     VALUES(?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 30 SECOND,?,?) ON DUPLICATE KEY UPDATE id=id")
-    .bind(a.w).bind(id()).bind(t.run).bind(t.attempt).bind(t.connection).bind(self.input.connection_revision).bind(&key).bind(&hash).bind(&fence).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
-        let row=query("SELECT id,public_id,created_at,request_hash,fence,result,CAST(deadline<=UTC_TIMESTAMP(6) AS SIGNED) AS available FROM veriq_database_observations WHERE workspace_id=? AND created_by=? AND request_key=? AND deleted=0 FOR UPDATE")
+    .bind(a
+        .w)
+            .bind(id())
+            .bind(t
+        .run)
+            .bind(t
+        .attempt)
+            .bind(t
+        .connection)
+            .bind(self
+        .input
+        .connection_revision)
+            .bind(&key)
+            .bind(&hash)
+            .bind(&fence)
+            .bind(a
+        .uid)
+            .bind(a
+        .uid)
+            .execute(&mut *db).await?;
+        let row=query("SELECT id,public_id,created_at,request_hash,fence,result,CAST(deadline<=UTC_TIMESTAMP(6) \
+                AS SIGNED) AS available FROM veriq_database_observations WHERE workspace_id=? AND created_by=? \
+                AND request_key=? AND deleted=0 FOR UPDATE")
      .bind(a.w).bind(a.uid).bind(key).fetch_one(&mut *db).await?;
         checked(row.get::<Vec<u8>, _>("request_hash") == hash, STALE)?;
         if let Some(value) = row.try_get::<Option<Value>, _>("result")? {
@@ -366,7 +404,8 @@ impl Scope<'_> {
                 row.get::<i64, _>("available") == 1,
                 Fault(409, "DATABASE_REQUEST_PENDING"),
             )?;
-            query("UPDATE veriq_database_observations SET fence=?,deadline=UTC_TIMESTAMP(6)+INTERVAL 30 SECOND WHERE id=?").bind(&fence).bind(pk).execute(&mut *db).await?;
+            query("UPDATE veriq_database_observations SET fence=?,deadline=UTC_TIMESTAMP(6)+INTERVAL 30 SECOND \
+                    WHERE id=?").bind(&fence).bind(pk).execute(&mut *db).await?;
         }
         let snapshot: String = row.try_get("public_id")?;
         audit(
@@ -450,7 +489,8 @@ pub(crate) async fn verify(r: &Request<'_>, a: &Access, wid: &str, run: &str) ->
     let mut snapshot = match result {
         Ok(v) => v,
         Err(err) => {
-            query("UPDATE veriq_database_observations SET deadline=UTC_TIMESTAMP(6) WHERE id=? AND fence=? AND result IS NULL").bind(ticket.pk).bind(&ticket.fence).execute(&mut *tx).await?;
+            query("UPDATE veriq_database_observations SET deadline=UTC_TIMESTAMP(6) WHERE id=? AND fence=? AND \
+                    result IS NULL").bind(ticket.pk).bind(&ticket.fence).execute(&mut *tx).await?;
             tx.commit().await?;
             return Err(err);
         }
@@ -473,8 +513,18 @@ pub(crate) async fn verify(r: &Request<'_>, a: &Access, wid: &str, run: &str) ->
     ] {
         output.insert(k.into(), v);
     }
-    let n=query("UPDATE veriq_database_observations SET observed_at=?,result=? WHERE workspace_id=? AND id=? AND fence=? AND result IS NULL AND deleted=0 AND deadline>UTC_TIMESTAMP(6)")
-    .bind(observed).bind(&snapshot).bind(a.w).bind(ticket.pk).bind(ticket.fence).execute(&mut *tx).await?.rows_affected();
+    let n=query("UPDATE veriq_database_observations SET observed_at=?,result=? WHERE workspace_id=? AND id=? \
+            AND fence=? AND result IS NULL AND deleted=0 AND deadline>UTC_TIMESTAMP(6)")
+    .bind(observed)
+        .bind(&snapshot)
+        .bind(a
+        .w)
+        .bind(ticket
+        .pk)
+        .bind(ticket
+        .fence)
+        .execute(&mut *tx).await?
+        .rows_affected();
     checked(n == 1, STALE)?;
     audit(
         &mut tx,
@@ -550,7 +600,10 @@ mod tests {
 
     #[test]
     fn ambiguous_correlation_is_never_used() {
-        let value = json!({"variables":{"key":123,"runId":"untrusted","mixed":1},"dataRow":{"values":{"key":"123","mixed":"2","invalid":true}}});
+        let value = json!({
+            "variables": {"key":123,"runId":"untrusted","mixed":1},
+            "dataRow": {"values":{"key":"123","mixed":"2","invalid":true}}
+        });
         let lookup = |k| correlate(k, "run", "at", "case", &value);
         assert_eq!(lookup("runId").as_deref(), Some("run"));
         assert_eq!(lookup("key").as_deref(), Some("123"));

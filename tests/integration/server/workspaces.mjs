@@ -47,6 +47,8 @@ await call(a, "workspaces", admin, { ...create, name: "different" }, 409);
 const path = "workspaces/" + one.workspaceId;
 const rename = { requestId: randomUUID(), expectedRevision: 1, name: "新版 " + randomUUID() };
 const edit = (base, actor, input, status) => call(base, path, actor, input, status, "PATCH");
+await edit(a, admin, { ...rename, name: "  　" }, 422);
+assert.deepEqual(await call(b, path, admin), one);
 const changed = await edit(b, admin, rename);
 assert.equal(changed.revision, 2);
 assert.equal(changed.key, create.key);

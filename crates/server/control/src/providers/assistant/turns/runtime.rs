@@ -254,9 +254,18 @@ impl Call {
                     blocks.push(
                         json!({"type":"tool_use","id":call.id,"name":call.name,"input":input}),
                     );
-                    results.push(json!({"type":"tool_result","tool_use_id":call.id,"content":result.to_string(),"is_error":result.get("errorCode").is_some()}));
+                    results.push(json!({
+                        "type": "tool_result",
+                        "tool_use_id": call.id,
+                        "content": result.to_string(),
+                        "is_error": result.get("errorCode").is_some()
+                    }));
                 } else {
-                    blocks.push(json!({"type":"function","id":call.id,"function":{"name":call.name,"arguments":call.args}}));
+                    blocks.push(json!({
+                        "type": "function",
+                        "id": call.id,
+                        "function": {"name":call.name,"arguments":call.args}
+                    }));
                     results.push(
                         json!({"role":"tool","tool_call_id":call.id,"content":result.to_string()}),
                     );

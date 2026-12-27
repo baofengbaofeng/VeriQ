@@ -7,7 +7,8 @@ port=${VERIQ_DATABASE_URL##*@127.0.0.1:}
 port=${port%%/*}
 [[ $port =~ ^[0-9]{1,5}$ && -f ${MYSQL_DEFAULTS:?} ]]
 db() {
-    mysql --defaults-extra-file="$MYSQL_DEFAULTS" --host=127.0.0.1 --port="$port" --protocol=TCP --database="$schema" -N -B -e "$1"
+    mysql --defaults-extra-file="$MYSQL_DEFAULTS" --host=127.0.0.1 --port="$port" \
+        --protocol=TCP --database="$schema" -N -B -e "$1"
 }
 # Use the retained, private message table from tables.mjs. Advance only its
 # deadline so the normal worker sweeper must remove its blocks too.

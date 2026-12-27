@@ -17,7 +17,12 @@ fn event() -> Notice {
 
 #[test]
 fn targets_are_opt_in_and_reject_credentials_or_injected_fields() {
-    let mut config = json!({"channel":"WEBHOOK","workspaceId":Uuid::new_v4(),"since":veriq_clock::stamp(OffsetDateTime::now_utc()),"secret":"x".repeat(32)});
+    let mut config = json!({
+        "channel": "WEBHOOK",
+        "workspaceId": Uuid::new_v4(),
+        "since": veriq_clock::stamp(OffsetDateTime::now_utc()),
+        "secret": "x".repeat(32)
+    });
     for url in [
         "http://example.org/",
         "https://user:secret@example.org/",
@@ -180,7 +185,8 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     .await
     .unwrap()
     .last_insert_id();
-    query("INSERT INTO veriq_outbox(workspace_id,event_id,topic,state,next_at) VALUES(?,?,'workspace','PENDING',UTC_TIMESTAMP(6))")
+    query("INSERT INTO veriq_outbox(workspace_id,event_id,topic,state,next_at) VALUES(?,?,'workspace','PENDING',\
+            UTC_TIMESTAMP(6))")
         .bind(w).bind(eid).execute(&pool).await.unwrap();
     let route = Route {
         workspace: wid,
@@ -232,8 +238,14 @@ async fn concurrent_claims_fence_retries_and_audit_expiry() {
     assert!(expire(&pool).await.unwrap());
     finish(&pool, &late, Outcome::Sent).await.unwrap();
     assert!(claim(&pool, &route).await.unwrap().is_none());
-    let facts:i64=query_scalar("SELECT COUNT(*) FROM veriq_audit_events WHERE workspace_id=? AND operation IN ('delivery.UNKNOWN','delivery.DEAD')")
-        .bind(w).fetch_one(&pool).await.unwrap();
+    let facts: i64 = query_scalar(
+        "SELECT COUNT(*) FROM veriq_audit_events WHERE workspace_id=? AND operation IN \
+            ('delivery.UNKNOWN','delivery.DEAD')",
+    )
+    .bind(w)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(facts, 2);
 
     // Exercise the full worker path with a third recipient. The receiver drops the response

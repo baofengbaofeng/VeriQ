@@ -62,8 +62,14 @@ async fn inspect(
             *key == format!("{workspace}/{aid}/{}", hex::encode(sha)),
             "Unexpected object ownership"
         );
-        let other=query("SELECT id FROM veriq_artifacts WHERE object_key=? AND attempt_id<>? AND deleted=0 LIMIT 1 FOR SHARE")
-            .bind(key).bind(attempt).fetch_optional(&mut *db).await?;
+        let other = query(
+            "SELECT id FROM veriq_artifacts WHERE object_key=? AND attempt_id<>? AND deleted=0 \
+                LIMIT 1 FOR SHARE",
+        )
+        .bind(key)
+        .bind(attempt)
+        .fetch_optional(&mut *db)
+        .await?;
         ensure!(other.is_none(), "Object is shared");
     }
     let fingerprint = hex::encode(digest(

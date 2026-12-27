@@ -72,7 +72,9 @@ async function prepare(devices, active, sql) {
     assert.equal(sql("SELECT public_id FROM veriq_workspaces"), admin.workspace);
     assert.equal(
         sql(
-            "SELECT (SELECT count(*) FROM veriq_accounts),(SELECT count(*) FROM veriq_runtimes),(SELECT count(*) FROM veriq_jobs),(SELECT count(*) FROM veriq_capacity_pools)",
+            "SELECT (SELECT count(*) FROM veriq_accounts)," +
+                "(SELECT count(*) FROM veriq_runtimes),(SELECT count(*) FROM veriq_jobs)," +
+                "(SELECT count(*) FROM veriq_capacity_pools)",
         ),
         "1\t0\t0\t0",
     );
@@ -82,13 +84,15 @@ async function prepare(devices, active, sql) {
     for (const id of scopes.slice(1)) {
         setup.push(
             `INSERT INTO veriq_workspaces(public_id,name) VALUES('${id}','Synthetic control load')`,
-            "INSERT INTO veriq_memberships(workspace_id,account_id,role) SELECT LAST_INSERT_ID(),id,'ADMIN' FROM veriq_accounts",
+            "INSERT INTO veriq_memberships(workspace_id,account_id,role) " +
+                "SELECT LAST_INSERT_ID(),id,'ADMIN' FROM veriq_accounts",
         );
     }
     setup.push(
         `INSERT INTO veriq_capacity_pools(pool_key,ceiling) VALUES ('0:browser',${active})`,
         "INSERT INTO veriq_capacity_pools(pool_key,ceiling) SELECT CONCAT('1:',id),100 FROM veriq_workspaces",
-        "INSERT INTO veriq_capacity_pools(pool_key,ceiling) SELECT CONCAT('3:',id,':default'),100 FROM veriq_workspaces",
+        "INSERT INTO veriq_capacity_pools(pool_key,ceiling) " +
+            "SELECT CONCAT('3:',id,':default'),100 FROM veriq_workspaces",
         "COMMIT",
     );
     sql(setup.join(";"));
@@ -424,7 +428,13 @@ async function round(state, write, sql, i, tasks, windows, parallelism) {
         assert.ok(stats.request.query.successMs?.count >= windows);
         assert.ok(requests.every((r) => r.status < 400));
         const totals = sql(
-            "SELECT (SELECT COUNT(*) FROM veriq_completion_receipts),(SELECT COUNT(*) FROM veriq_attempts WHERE phase='CLOSED' AND capacity='RELEASED' AND outcome='PASSED'),(SELECT COALESCE(SUM(occupied),0) FROM veriq_capacity_pools),(SELECT SUM(frozen) FROM veriq_capacity_pools),(SELECT COUNT(*) FROM veriq_capacity_reservations WHERE state='RELEASED'),(SELECT COALESCE(SUM(size_bytes),0) FROM veriq_artifacts)",
+            "SELECT (SELECT COUNT(*) FROM veriq_completion_receipts)," +
+                "(SELECT COUNT(*) FROM veriq_attempts WHERE phase='CLOSED' " +
+                "AND capacity='RELEASED' AND outcome='PASSED')," +
+                "(SELECT COALESCE(SUM(occupied),0) FROM veriq_capacity_pools)," +
+                "(SELECT SUM(frozen) FROM veriq_capacity_pools)," +
+                "(SELECT COUNT(*) FROM veriq_capacity_reservations WHERE state='RELEASED')," +
+                "(SELECT COALESCE(SUM(size_bytes),0) FROM veriq_artifacts)",
         )
             .split("\t")
             .map(Number);

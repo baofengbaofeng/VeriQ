@@ -101,7 +101,9 @@ pub(super) async fn save(r: &Request<'_>, user: i64, upload: Upload) -> Result<R
                     .bind(id()).bind(&member.code).bind(user).bind(user)
                     .execute(&mut *tx).await?.last_insert_id() as i64
             };
-            query("INSERT INTO veriq_skill_versions(skill_id,public_id,revision,name,description,manifest,storage_kind,content,content_hash,scripted,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+            query("INSERT INTO veriq_skill_versions(skill_id,public_id,revision,name,description,manifest,\
+                    storage_kind,content,content_hash,scripted,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,\
+                    ?,?,?)")
                 .bind(sid).bind(&member.version).bind(revision+1).bind(&member.name).bind(&description)
                 .bind(&member.manifest).bind(if s3{"S3"}else{"MYSQL"}).bind((!s3).then_some(member.bytes.as_slice()))
                 .bind(&member.hash).bind(member.scripted).bind(user).bind(user).execute(&mut *tx).await?;

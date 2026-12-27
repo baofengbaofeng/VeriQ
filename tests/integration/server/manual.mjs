@@ -22,7 +22,8 @@ const session = await call(a, "login", null, {
     password: process.env.VERIQ_ADMIN_PASSWORD,
 });
 const { token } = session,
-    ws = (await call(a, "workspaces", token, { requestId: randomUUID(), name: "Manual " + randomUUID() })).workspaceId,
+    ws = (await call(a, "workspaces", token, { requestId: randomUUID(), name: "Manual " + randomUUID() }))
+        .workspaceId,
     root = "workspaces/" + ws + "/";
 const route = root + "manual-tests";
 const document = await call(a, root + "requirement-documents", token, {
@@ -74,7 +75,9 @@ assert.deepEqual(await call(b, path, token), original);
 async function checkDateBounds(endpoint, record) {
     const at = encodeURIComponent(record.createdAt);
     const matches = async (query) =>
-        (await call(b, endpoint + "?q=" + record.id + "&" + query, token)).items.some((item) => item.id === record.id);
+        (await call(b, endpoint + "?q=" + record.id + "&" + query, token)).items.some(
+            (item) => item.id === record.id,
+        );
     assert.equal(await matches("fromAt=" + at), true);
     assert.equal(await matches("toAt=" + at), false);
     for (const query of [
@@ -155,7 +158,8 @@ assert.deepEqual(await call(b, path, token), failed);
 assert.equal((await list("?states=FAILED&q=review")).total, 1);
 assert.equal((await list("?page=3&size=1")).items.length, 0);
 console.log(
-    "PASS manual assignee authorization, step revisions, terminal lock, frozen retest instructions and preserved failure",
+    "PASS manual assignee authorization, step revisions, terminal lock, frozen retest instructions " +
+        "and preserved failure",
 );
 const paused = await call(b, route, token, { ...fixture, requestId: randomUUID(), documentId: undefined });
 const pausedPath = route + "/" + paused.id;
@@ -163,7 +167,10 @@ await save(b, pausedPath, { revision: 1, outcome: "BLOCKED", observation: "Offli
 const stopped = await call(a, pausedPath + "/complete", token, { revision: 2 });
 assert.equal(stopped.state, "BLOCKED");
 assert.equal(stopped.steps[1].outcome, undefined);
-const defect = await call(a, root + "assets/open-defect", token, { manualId: failed.id, title: "Missing approval" });
+const defect = await call(a, root + "assets/open-defect", token, {
+    manualId: failed.id,
+    title: "Missing approval",
+});
 const unrelated = await call(b, route, token, {
     title: "Unrelated",
     requestId: randomUUID(),

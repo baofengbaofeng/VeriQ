@@ -50,9 +50,11 @@ SET @w=LAST_INSERT_ID(), @file=UUID(), @sha=SHA2('offline proof',256);
 INSERT INTO veriq_runtimes(workspace_id,public_id,name,token_hash,engine)
     VALUES(@w,UUID(),'offline',UNHEX(SHA2(UUID(),256)),'fixture');
 SET @d=LAST_INSERT_ID();
-INSERT INTO veriq_offline_reports(workspace_id,public_id,runtime_id,package_key,attempt_key,manifest,proof,outcome,digest)
+INSERT INTO veriq_offline_reports(workspace_id,public_id,runtime_id,package_key,\
+attempt_key,manifest,proof,outcome,digest)
     VALUES(@w,UUID(),@d,UUID(),UUID(),JSON_OBJECT(),JSON_OBJECT(),'PASSED',UNHEX(@sha));
-INSERT INTO veriq_offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,confirmed_bytes,chunks,sealed,object_key,created_by,updated_by)
+INSERT INTO veriq_offline_uploads(workspace_id,public_id,report_id,digest,size_bytes,\
+confirmed_bytes,chunks,sealed,object_key,created_by,updated_by)
     VALUES(@w,@file,LAST_INSERT_ID(),UNHEX(@sha),13,13,JSON_ARRAY(@sha),1,CONCAT(@w,'/',@file,'/',@sha),@d,@d);
 SQL
 mkdir "$root/kit" "$root/store"
@@ -81,7 +83,8 @@ if replay "$root/full"; then exit 1; fi
 [[ $(target_db -N -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='veriq_restore_check'") = 0 ]]
 replay "$root/point"
 if [[ $destination = s3://* ]]; then
-    "$recovery" backup "$root/target.cnf" veriq_restore_check "$destination" "$root/kit" "$root/sign.pem" "$root/recaptured"
+    "$recovery" backup "$root/target.cnf" veriq_restore_check "$destination" \
+        "$root/kit" "$root/sign.pem" "$root/recaptured"
     "$recovery" verify "$root/verify.pem" "$root/recaptured"
     cmp "$root/store/$offline_key" "$root/recaptured/objects/$offline_key"
     grep -Fq "$offline_key" "$root/recaptured/versions.tsv"

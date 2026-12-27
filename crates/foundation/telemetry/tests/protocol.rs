@@ -72,7 +72,14 @@ fn protocol() {
             .lines()
             .map(|line| {
                 let header = prefix.captures(line).unwrap_or_else(|| panic!("{line}"));
-                OffsetDateTime::parse(&header[2], time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3][offset_hour sign:mandatory][offset_minute]")).unwrap();
+                OffsetDateTime::parse(
+                    &header[2],
+                    time::macros::format_description!(
+                        "[year]-[month]-[day]T[hour]:[minute]:[second].\
+                    [subsecond digits:3][offset_hour sign:mandatory][offset_minute]"
+                    ),
+                )
+                .unwrap();
                 let mut line = prefix.replace(line, "$1 ").into_owned();
                 if !line.contains("||request_id=") && line.contains("||traceid=") {
                     let ids = runtime.captures(&line).unwrap();

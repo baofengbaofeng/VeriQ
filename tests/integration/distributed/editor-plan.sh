@@ -7,7 +7,8 @@ port=${VERIQ_DATABASE_URL##*@127.0.0.1:}
 port=${port%%/*}
 [[ $port =~ ^[0-9]{1,5}$ && -f ${MYSQL_DEFAULTS:?} ]]
 db() {
-    mysql --defaults-extra-file="$MYSQL_DEFAULTS" --host=127.0.0.1 --port="$port" --protocol=TCP --database="$schema" -N -B -e "$1"
+    mysql --defaults-extra-file="$MYSQL_DEFAULTS" --host=127.0.0.1 --port="$port" \
+        --protocol=TCP --database="$schema" -N -B -e "$1"
 }
 # Exercise the two-entry editor plan independently of the single-entry retry plan.
 plan=$(db "SELECT DISTINCT p.public_id FROM veriq_execution_plans p

@@ -67,7 +67,8 @@ const publish = async (source, title = "case") => {
 };
 assert.equal((await publish('export default async function test() {const x:number="bad";}')).state, "FAILED");
 const pub = await publish(
-    'export default async function test({page,expect,data}) {await page.setContent("<p>ok</p>"); await expect(page.locator("p")).toHaveText(data.expected);}',
+    'export default async function test({page,expect,data}) {await page.setContent("<p>ok</p>"); ' +
+        'await expect(page.locator("p")).toHaveText(data.expected);}',
 );
 assert.equal(pub.state, "PUBLISHED", JSON.stringify(pub));
 await call(a, "runtime/presence", device.token, {});
@@ -90,8 +91,17 @@ await isolatedApi(
     { commitFault: true },
 );
 await call(a, root + "runs", token, { ...run, matrix: [{}] }, 409);
-const result = await call(b, root + "runs", token, run);
-assert.deepEqual(await call(a, root + "runs", token, run), result);
+const [result, replayed] = await Promise.all([a, b].map((base) => call(base, root + "runs", token, run)));
+assert.deepEqual(replayed, result);
+const runPath = root + "runs/" + result.runId;
+assert.deepEqual(await call(b, runPath + "/step-files", token), { files: {} });
+await call(a, root + "runs/" + randomUUID() + "/step-files", token, undefined, 404);
+await call(b, runPath + "/system-logs/collect", token, { extra: true }, 422);
+assert.deepEqual(await call(a, runPath + "/system-logs/collect", token, {}), {
+    matched: 0,
+    saved: 0,
+    failedSources: 0,
+});
 await call(a, root + "runs", token, { ...run, matrix: [{}] }, 409);
 await post(b, claim, 204);
 await post(a, { ...claim, availableSlots: 1 }, 409);
@@ -122,6 +132,16 @@ const act = (base, op, extra = {}, status = 200) =>
     call(base, "runtime/attempts/" + attemptId + "/" + op, device.token, { ...auth, ...extra }, status);
 await act(b, "activate", { leaseToken: old.leaseToken }, 409);
 await act(a, "activate");
+await act(b, "reconcile", { fencingToken: "0" }, 409);
+const active = await act(b, "reconcile");
+assert.equal(active.capacity, "HELD");
+assert.equal(active.phase, "ACTIVATED");
+// This assignment has no managed credential delivery or bound files.
+// It cannot use guessed references to read another job's inputs.
+const part = { versionId: randomUUID(), part: 0 };
+const dataset = { versionId: randomUUID(), requestId: randomUUID(), parameters: {} };
+await act(b, "step-files", part, 403);
+await act(b, "datasets", dataset, 409);
 await post(a, requests[i], 409);
 await act(b, "heartbeat");
 await act(b, "events", { sequence: 1, event: { seq: 1, type: "STEP_FINISHED", outcome: "FAILED" } });
@@ -161,6 +181,11 @@ assert.equal(stopped.capacity, "RELEASED");
 assert.equal((await act(a, "stop", { proof })).capacity, "RELEASED");
 const finalized = await act(a, "complete", done);
 assert(finalized.receipt);
+const closed = await act(b, "reconcile");
+assert.equal(closed.receipt, finalized.receipt);
+assert.equal(closed.capacity, "RELEASED");
+await act(a, "datasets", dataset, 409);
+await act(b, "step-files", part, 403);
 assert.equal((await act(b, "complete", done)).receipt, finalized.receipt);
 await act(b, "complete", { ...done, outcome: "PASSED" }, 409);
 const failedReport = await call(a, "reports/" + attemptId, token);
@@ -450,7 +475,13 @@ const measurements = Object.fromEntries(
 for (const metric of ["quarantine_age_seconds", "claim_seconds_count", "claim_seconds_sum", "claim_empty_total"]) {
     assert.ok(+measurements["veriq_" + metric] > 0, metric);
 }
-await call(a, root + "attempts/" + sibling.attemptId + "/retry", token, { fencingToken: sibling.fencingToken }, 409);
+await call(
+    a,
+    root + "attempts/" + sibling.attemptId + "/retry",
+    token,
+    { fencingToken: sibling.fencingToken },
+    409,
+);
 await call(b, verify, token, { ...review, confirmedStopped: false }, 422);
 assert.equal((await details()).capacity, "QUARANTINED");
 assert.equal((await call(a, verify, token, review)).capacity, "RELEASED");

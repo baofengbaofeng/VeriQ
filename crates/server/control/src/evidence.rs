@@ -32,11 +32,18 @@ struct Target {
 impl Capture {
     async fn target(&self, db: &mut Db, a: &auth::Access) -> Result<Target> {
         // Serialize concurrent captures for the same defect, even across API instances.
-        let (pk,revision):(i64,i64)=sqlx::query_as("SELECT id,revision FROM veriq_defects WHERE workspace_id=? AND public_id=? AND deleted=0 FOR UPDATE")
-        .bind(a.w).bind(self.defect_id.to_string()).fetch_one(&mut *db).await?;
+        let (pk, revision): (i64, i64) = sqlx::query_as(
+            "SELECT id,revision FROM veriq_defects WHERE workspace_id=? \
+                AND public_id=? AND deleted=0 FOR UPDATE",
+        )
+        .bind(a.w)
+        .bind(self.defect_id.to_string())
+        .fetch_one(&mut *db)
+        .await?;
         let fingerprint = digest(serde_json::to_vec(self).map_err(|_| INVALID)?);
         let old=query("SELECT r.request_hash,r.content_hash,f.public_id,f.defect_id,f.deleted
-          FROM veriq_source_receipts r JOIN veriq_defect_attachments f ON f.workspace_id=r.workspace_id AND f.id=r.attachment_id
+          FROM veriq_source_receipts r JOIN veriq_defect_attachments f ON f.workspace_id=r.workspace_id AND \
+                f.id=r.attachment_id
           WHERE r.workspace_id=? AND r.created_by=? AND r.request_key=? AND r.deleted=0 FOR SHARE")
           .bind(a.w).bind(a.uid).bind(self.request_id.to_string()).fetch_optional(&mut *db).await?;
         let replay = if let Some(row) = old {
@@ -140,7 +147,17 @@ pub(super) async fn handle(
         .execute(&mut *tx).await?.last_insert_id();
     query("INSERT INTO veriq_source_receipts
        (workspace_id,attachment_id,request_key,request_hash,content_hash,created_by,updated_by) VALUES (?,?,?,?,?,?,?)")
-       .bind(a.w).bind(attachment).bind(c.request_id.to_string()).bind(target.fingerprint).bind(&hash).bind(uid).bind(uid)
+       .bind(a
+           .w)
+        .bind(attachment)
+        .bind(c
+           .request_id
+           .to_string())
+        .bind(target
+           .fingerprint)
+        .bind(&hash)
+        .bind(uid)
+        .bind(uid)
        .execute(&mut *tx).await?;
     audit(
         &mut tx,

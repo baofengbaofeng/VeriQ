@@ -94,8 +94,17 @@ pub(super) async fn change(
         checked(auth::access(db, uid, wid).await?.workspace, FORBIDDEN)?;
         Some(w)
     } else {
-        checked(query("SELECT id FROM veriq_account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR UPDATE")
-            .bind(uid).fetch_optional(&mut *db).await?.is_some(),FORBIDDEN)?;
+        checked(
+            query(
+                "SELECT id FROM veriq_account_profiles WHERE account_id=? AND system_admin=1 AND \
+                deleted=0 FOR UPDATE",
+            )
+            .bind(uid)
+            .fetch_optional(&mut *db)
+            .await?
+            .is_some(),
+            FORBIDDEN,
+        )?;
         None
     };
     if let Some(prior) = query(
@@ -116,8 +125,13 @@ pub(super) async fn change(
 
     let (w, wid) = if let (Some(w), Some(wid)) = (workspace, target) {
         // Databases upgraded from v4 and the bootstrap workspace start at 1.
-        let latest:Option<i64>=query_scalar("SELECT revision FROM veriq_workspace_changes WHERE workspace_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
-            .bind(w).fetch_optional(&mut *db).await?;
+        let latest: Option<i64> = query_scalar(
+            "SELECT revision FROM veriq_workspace_changes WHERE workspace_id=? \
+                ORDER BY revision DESC LIMIT 1 FOR UPDATE",
+        )
+        .bind(w)
+        .fetch_optional(&mut *db)
+        .await?;
         checked(latest.unwrap_or(1) == base, CONFLICT)?;
         query("UPDATE veriq_workspaces SET name=?,updated_by=? WHERE id=?")
             .bind(name)
@@ -154,7 +168,8 @@ pub(super) async fn change(
         }
         (w, wid)
     };
-    query("INSERT INTO veriq_workspace_changes(workspace_id,revision,request_key,request_hash,name,created_by,updated_by)
+    query("INSERT INTO veriq_workspace_changes(workspace_id,revision,request_key,request_hash,name,created_by,\
+            updated_by)
         VALUES(?,?,?,?,?,?,?)")
         .bind(w).bind(base+1).bind(key).bind(hash).bind(name).bind(uid).bind(uid).execute(&mut *db).await?;
     audit(db, w, &uid.to_string(), action, &wid, r.rid).await?;
@@ -182,14 +197,22 @@ pub(super) async fn archive(db: &mut Db, r: &Request<'_>, uid: i64, wid: &str) -
             .ok_or(FORBIDDEN)?;
     let a = auth::access(db, uid, wid).await?;
     checked(a.owner && !a.archived, FORBIDDEN)?;
-    let revision:Option<i64>=query_scalar("SELECT revision FROM veriq_workspace_changes WHERE workspace_id=? ORDER BY revision DESC LIMIT 1 FOR UPDATE")
-        .bind(a.w).fetch_optional(&mut *db).await?;
+    let revision: Option<i64> = query_scalar(
+        "SELECT revision FROM veriq_workspace_changes WHERE workspace_id=? \
+            ORDER BY revision DESC LIMIT 1 FOR UPDATE",
+    )
+    .bind(a.w)
+    .fetch_optional(&mut *db)
+    .await?;
     checked(data.expected_revision == revision.unwrap_or(1), CONFLICT)?;
     // Never retire authority required to stop an attempt, reconcile a model call or upload evidence.
     for sql in [
-        "SELECT id FROM veriq_jobs WHERE workspace_id=? AND state NOT IN ('CLOSED','SKIPPED') AND deleted=0 LIMIT 1 FOR SHARE",
-        "SELECT id FROM veriq_attempts WHERE workspace_id=? AND (capacity<>'RELEASED' OR phase<>'CLOSED' OR evidence NOT IN ('ACKNOWLEDGED','RETIRED')) LIMIT 1 FOR SHARE",
-        "SELECT id FROM veriq_assistant_tasks WHERE workspace_id=? AND deleted=0 AND state IN ('QUEUED','ANALYZING','FOLLOWING') LIMIT 1 FOR SHARE",
+        "SELECT id FROM veriq_jobs WHERE workspace_id=? AND state NOT IN ('CLOSED','SKIPPED') AND deleted=0 \
+                LIMIT 1 FOR SHARE",
+        "SELECT id FROM veriq_attempts WHERE workspace_id=? AND (capacity<>'RELEASED' OR phase<>'CLOSED' OR \
+                evidence NOT IN ('ACKNOWLEDGED','RETIRED')) LIMIT 1 FOR SHARE",
+        "SELECT id FROM veriq_assistant_tasks WHERE workspace_id=? AND deleted=0 AND state IN ('QUEUED',\
+                'ANALYZING','FOLLOWING') LIMIT 1 FOR SHARE",
         "SELECT id FROM veriq_assistant_turns WHERE workspace_id=? AND state='RUNNING' LIMIT 1 FOR SHARE",
         "SELECT id FROM veriq_workspace_generations WHERE workspace_id=? AND state='RUNNING' LIMIT 1 FOR SHARE",
     ] {
@@ -202,15 +225,24 @@ pub(super) async fn archive(db: &mut Db, r: &Request<'_>, uid: i64, wid: &str) -
             CONFLICT,
         )?;
     }
-    query("UPDATE veriq_execution_plans SET enabled=0,revision=revision+1,updated_by=? WHERE workspace_id=? AND enabled=1 AND deleted=0")
+    query("UPDATE veriq_execution_plans SET enabled=0,revision=revision+1,updated_by=? WHERE workspace_id=? AND \
+            enabled=1 AND deleted=0")
         .bind(uid).bind(a.w).execute(&mut *db).await?;
-    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE workspace_id=? AND purpose='INVITE' AND consumed_at IS NULL AND deleted=0")
+    query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE workspace_id=? AND purpose='INVITE' AND \
+            consumed_at IS NULL AND deleted=0")
         .bind(uid).bind(a.w).execute(&mut *db).await?;
     let next = data.expected_revision + 1;
     query("INSERT INTO veriq_workspace_archives(workspace_id,revision,created_by,updated_by) VALUES(?,?,?,?)")
         .bind(a.w).bind(next).bind(uid).bind(uid).execute(&mut *db).await?;
-    query("INSERT INTO veriq_workspace_changes(workspace_id,revision,request_key,request_hash,name,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
-        .bind(a.w).bind(next).bind(Uuid::new_v4().to_string()).bind(digest(json!(["workspace.archive",wid,next]).to_string()))
+    query("INSERT INTO veriq_workspace_changes(workspace_id,revision,request_key,request_hash,name,created_by,\
+            updated_by) VALUES(?,?,?,?,?,?,?)")
+        .bind(a
+            .w)
+        .bind(next)
+        .bind(Uuid::new_v4()
+            .to_string())
+        .bind(digest(json!(["workspace.archive",wid,next])
+            .to_string()))
         .bind(row.get::<String,_>("name")).bind(uid).bind(uid).execute(&mut *db).await?;
     providers::assistant::forms::record(db, r, &a, "WORKSPACE_ARCHIVE", "workspace.archive", wid)
         .await?;

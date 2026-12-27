@@ -168,7 +168,9 @@ async fn require_admin(db: &mut Db, w: i64, actor: i64) -> Result<i64> {
     query_scalar(
         "SELECT m.revision FROM veriq_effective_memberships m JOIN veriq_accounts a ON a.id=m.account_id
         JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? AND m.account_id=?
-        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND JSON_CONTAINS(m.permissions,JSON_QUOTE('manage_members')) AND NOT EXISTS(SELECT 1 FROM veriq_account_security s WHERE s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
+        AND m.deleted=0 AND w.deleted=0 AND a.deleted=0 AND JSON_CONTAINS(m.permissions,\
+                JSON_QUOTE('manage_members')) AND NOT EXISTS(SELECT 1 FROM veriq_account_security s WHERE \
+                s.account_id=a.id AND s.disabled=1 FOR SHARE) FOR SHARE",
     )
     .bind(w)
     .bind(actor)
@@ -271,8 +273,10 @@ async fn issue(
         role(&request.role)?;
         let member: Option<i64> = query_scalar(
             "SELECT m.id FROM veriq_memberships m JOIN veriq_accounts a ON a.id=m.account_id
-            WHERE m.workspace_id=? AND a.email=? AND (m.deleted=0 OR EXISTS(SELECT 1 FROM veriq_membership_suspensions ms
-            WHERE ms.membership_id=m.id AND ms.workspace_id=m.workspace_id AND ms.revision=m.revision AND ms.deleted=0 FOR SHARE)) FOR SHARE",
+            WHERE m.workspace_id=? AND a.email=? AND (m.deleted=0 OR EXISTS(SELECT 1 FROM \
+                    veriq_membership_suspensions ms
+            WHERE ms.membership_id=m.id AND ms.workspace_id=m.workspace_id AND ms.revision=m.revision AND \
+                    ms.deleted=0 FOR SHARE)) FOR SHARE",
         )
         .bind(w)
         .bind(&email)
@@ -533,8 +537,13 @@ pub async fn invalidate(db: &mut Db, uid: i64, actor: i64, clear_reset: bool) ->
     VALUES(?,UTC_TIMESTAMP(6),?,?) ON DUPLICATE KEY UPDATE revoked_at=UTC_TIMESTAMP(6),updated_by=?")
     .bind(uid).bind(actor).bind(actor).bind(actor).execute(&mut *db).await?;
     if clear_reset {
-        query("UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,mail_requested_at=NULL WHERE account_id=?")
-        .bind(uid).execute(&mut *db).await?;
+        query(
+            "UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,\
+                mail_requested_at=NULL WHERE account_id=?",
+        )
+        .bind(uid)
+        .execute(&mut *db)
+        .await?;
     }
     query("UPDATE veriq_sessions SET deleted=1,updated_by=? WHERE account_id=? AND deleted=0")
         .bind(actor)

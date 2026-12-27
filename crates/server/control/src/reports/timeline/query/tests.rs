@@ -4,14 +4,17 @@ use super::*;
 fn event_sample_preserves_order_and_detects_overflow() {
     for count in [0, 30, 31, 100, 101] {
         let all: Vec<_> = (1..=count).map(|n| json!({"sequence": n})).collect();
-        let sample = Events {
-            items: all.iter().take(31).cloned().collect(),
-            next: count.min(31) as i64,
-            more: count > 31,
+        let (sample, more) = page_rows(&all, 0, SAMPLE_SIZE).unwrap();
+        assert_eq!(sample, &all[..count.min(30)]);
+        assert_eq!(more, count > 30);
+        let resumed = page_rows(&all, 1, SAMPLE_SIZE);
+        if count == 0 {
+            assert!(matches!(resumed, Err(Fault(422, _))));
+        } else {
+            let (sample, more) = resumed.unwrap();
+            assert_eq!(sample, &all[1..count.min(31)]);
+            assert_eq!(more, count > 31);
         }
-        .into_sample();
-        assert_eq!(sample.items, all[..count.min(30)]);
-        assert_eq!(sample.more, count > 30);
     }
 }
 
@@ -26,7 +29,7 @@ async fn redacted_samples_match_history_across_page_boundaries() -> anyhow::Resu
         .fetch_one(&mut *tx)
         .await?;
     let mut inserted = 0;
-    for count in [0, 30, 31, 100, 101] {
+    for count in [0, 30, 31, 100, 101, 200, 201] {
         while inserted < count {
             inserted += 1;
             query(
@@ -47,6 +50,43 @@ async fn redacted_samples_match_history_across_page_boundaries() -> anyhow::Resu
         assert_eq!(first.items, page[..count.min(30)]);
         assert_eq!(first.more, count > 30);
         assert!(!history.to_string().contains("sensitive"));
+        // Reaching the end is a valid empty page. Advancing past it must fail
+        // even if the requested offset exceeds the database's signed row count.
+        for after in [
+            0,
+            count.min(1),
+            count.min(100),
+            count.saturating_sub(1),
+            count,
+        ] {
+            let page = super::super::events(&mut tx, pk, &aid, &format!("after={after}"))
+                .await
+                .unwrap();
+            let end = count.min(after + 100);
+            assert_eq!(page["nextSequence"], end);
+            assert_eq!(page["hasMore"], end < count);
+            let rows = page["items"].as_array().unwrap();
+            assert_eq!(rows.len(), end - after);
+            for (index, item) in rows.iter().enumerate() {
+                assert_eq!(item["sequence"], after + index + 1);
+                assert_eq!(item["attemptId"], aid);
+                assert_eq!(item["payload"], json!({"withheld":true}));
+                assert_eq!(item["valuesAvailable"], false);
+            }
+        }
+        for invalid in [
+            "after=-1".to_owned(),
+            "after=0&after=1".to_owned(),
+            "size=10".to_owned(),
+            format!("after={}", count + 1),
+            format!("after={}", i64::MAX),
+        ] {
+            let result = super::super::events(&mut tx, pk, &aid, &invalid).await;
+            assert!(
+                matches!(result, Err(Fault(422, _))),
+                "invalid cursor: {invalid}"
+            );
+        }
         assert!(trace_ids(&mut tx, f.w, run).await.unwrap().is_empty());
     }
     tx.rollback().await?;

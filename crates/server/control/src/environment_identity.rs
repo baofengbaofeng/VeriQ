@@ -90,13 +90,21 @@ fn project(row: &MySqlRow, wid: &str, adapter: bool) -> Result<Value> {
     let revoked: bool = row.try_get("deleted")?;
     let body: Value = row.try_get("body")?;
     if adapter {
-        Ok(
-            json!({"workspaceId":wid,"versionId":public,"contentHash":hex::encode(veriq_assets::editor_hash(&body)),"configuration":body,"revoked":revoked}),
-        )
+        Ok(json!({
+            "workspaceId": wid,
+            "versionId": public,
+            "contentHash": hex::encode(veriq_assets::editor_hash(&body)),
+            "configuration": body,
+            "revoked": revoked
+        }))
     } else {
-        Ok(
-            json!({"secretRef":row.try_get::<String,_>("asset_key")?,"versionId":public,"allowedIdentityIds":body["allowedIdentities"],"revoked":revoked,"createdAt":timestamp(row.try_get("created_at")?)}),
-        )
+        Ok(json!({
+            "secretRef": row.try_get::<String,_>("asset_key")?,
+            "versionId": public,
+            "allowedIdentityIds": body["allowedIdentities"],
+            "revoked": revoked,
+            "createdAt": timestamp(row.try_get("created_at")?)
+        }))
     }
 }
 async fn list(db: &mut Db, w: i64, wid: &str, adapter: bool, f: Filter) -> Result<Response> {
@@ -108,10 +116,14 @@ async fn list(db: &mut Db, w: i64, wid: &str, adapter: bool, f: Filter) -> Resul
         WHERE workspace_id=? AND kind=? AND (? IS NULL OR deleted=?) AND (? IS NULL OR public_id=?)
         AND (? IS NULL OR asset_key=?) AND (? IS NULL OR body->>'$.kind'=?)
         AND (? IS NULL OR JSON_CONTAINS(body,JSON_QUOTE(?),'$.allowedIdentities'))
-        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',asset_key,public_id,body->>'$.kind',body->>'$.allowedIdentities',body->>'$.identityPath',body->>'$.identityPointer',body->>'$.loginPath')))>0),
+        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',asset_key,public_id,body->>'$.kind',\
+            body->>'$.allowedIdentities',body->>'$.identityPath',body->>'$.identityPointer',\
+            body->>'$.loginPath')))>0),
         filtered AS (SELECT * FROM matches WHERE ?=0 OR rn=1),
-        chosen AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {order}) AS pos FROM filtered ORDER BY {order} LIMIT ? OFFSET ?)
-        SELECT totals.n,h.* FROM (SELECT COUNT(*) AS n FROM filtered) totals LEFT JOIN chosen h ON TRUE ORDER BY h.pos"))
+        chosen AS (SELECT *,ROW_NUMBER() OVER(ORDER BY {order}) AS pos FROM filtered ORDER BY {order} LIMIT ? \
+            OFFSET ?)
+        SELECT totals.n,h.* FROM (SELECT COUNT(*) AS n FROM filtered) totals LEFT JOIN chosen h ON TRUE ORDER \
+            BY h.pos"))
         .bind(w).bind(if adapter{ADAPTER}else{CREDENTIAL}).bind(f.revoked).bind(f.revoked).bind(&vid).bind(&vid)
         .bind(&f.secret_ref).bind(&f.secret_ref).bind(&f.kind).bind(&f.kind).bind(&f.identity_id).bind(&f.identity_id)
         .bind(f.q.trim()).bind(f.distinct_ref.unwrap_or(false)).bind(size).bind((page-1)*size).fetch_all(db).await?;
@@ -155,11 +167,32 @@ async fn rotate(db: &mut Db, a: &Access, input: Secret, path: Option<&str>) -> R
         INVALID,
     )?;
     let rev = if path.is_some() {
-        query_scalar::<_,i64>("SELECT revision FROM veriq_asset_versions WHERE workspace_id=? AND asset_key=? AND kind='CREDENTIAL' ORDER BY revision DESC LIMIT 1 FOR UPDATE").bind(a.w).bind(key).fetch_one(&mut *db).await?
+        query_scalar::<_, i64>(
+            "SELECT revision FROM veriq_asset_versions WHERE workspace_id=? AND asset_key=? \
+                AND kind='CREDENTIAL' ORDER BY revision DESC LIMIT 1 FOR UPDATE",
+        )
+        .bind(a.w)
+        .bind(key)
+        .fetch_one(&mut *db)
+        .await?
     } else {
         0
     };
-    let data=veriq_assets::dispatch(db,a.w,a.uid,"rotate-credential",json!({"key":key,"title":key,"expectedRevision":rev,"allowedIdentities":input.allowed_identity_ids,"secret":input.value})).await.map_err(fault)?;
+    let data = veriq_assets::dispatch(
+        db,
+        a.w,
+        a.uid,
+        "rotate-credential",
+        json!({
+            "key": key,
+            "title": key,
+            "expectedRevision": rev,
+            "allowedIdentities": input.allowed_identity_ids,
+            "secret": input.value
+        }),
+    )
+    .await
+    .map_err(fault)?;
     Ok(data["id"].as_str().ok_or(BUSY)?.to_owned())
 }
 pub(super) async fn handle(
@@ -196,8 +229,23 @@ pub(super) async fn handle(
             let hash = digest(veriq_crypto::canonical_json(
                 json!({"kind":ADAPTER,"body":configuration,"dependencies":[]}),
             ));
-            query("INSERT INTO veriq_asset_versions(workspace_id,public_id,asset_key,title,kind,revision,body,digest,created_by,updated_by) VALUES(?,?,?,?,?,1,?,?,?,?)")
-            .bind(a.w).bind(&public).bind(format!("adapter_{public}")).bind(configuration["kind"].as_str().ok_or(INVALID)?).bind(ADAPTER).bind(&configuration).bind(hash).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+            query("INSERT INTO veriq_asset_versions(workspace_id,public_id,asset_key,title,kind,revision,body,\
+                    digest,created_by,updated_by) VALUES(?,?,?,?,?,1,?,?,?,?)")
+            .bind(a
+                .w)
+                .bind(&public)
+                .bind(format!("adapter_{public}"))
+                .bind(configuration["kind"]
+                .as_str()
+                .ok_or(INVALID)?)
+                .bind(ADAPTER)
+                .bind(&configuration)
+                .bind(hash)
+                .bind(a
+                .uid)
+                .bind(a
+                .uid)
+                .execute(&mut *db).await?;
             (public, "adapter.create", true)
         }
         (false, []) => (
@@ -214,8 +262,18 @@ pub(super) async fn handle(
             checked(parse::<Value>(r.body)? == json!({}), INVALID)?;
             let public = Uuid::parse_str(vid).map_err(|_| INVALID)?.to_string();
             let key = if adapter { None } else { Some(tail[0]) };
-            let result=query("UPDATE veriq_asset_versions SET deleted=1,updated_by=? WHERE workspace_id=? AND public_id=? AND kind=? AND (? IS NULL OR asset_key=?) AND deleted=0")
-            .bind(a.uid).bind(a.w).bind(&public).bind(if adapter{ADAPTER}else{CREDENTIAL}).bind(key).bind(key).execute(&mut *db).await?;
+            let result = query(
+                "UPDATE veriq_asset_versions SET deleted=1,updated_by=? WHERE workspace_id=? AND \
+                    public_id=? AND kind=? AND (? IS NULL OR asset_key=?) AND deleted=0",
+            )
+            .bind(a.uid)
+            .bind(a.w)
+            .bind(&public)
+            .bind(if adapter { ADAPTER } else { CREDENTIAL })
+            .bind(key)
+            .bind(key)
+            .execute(&mut *db)
+            .await?;
             checked(result.rows_affected() == 1, MISSING)?;
             (
                 public,
@@ -229,7 +287,14 @@ pub(super) async fn handle(
         }
         _ => return Err(MISSING),
     };
-    let row=query("SELECT asset_key,public_id,body,deleted,created_at FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? FOR SHARE").bind(a.w).bind(&public).fetch_one(&mut *db).await?;
+    let row = query(
+        "SELECT asset_key,public_id,body,deleted,created_at FROM veriq_asset_versions WHERE \
+            workspace_id=? AND public_id=? FOR SHARE",
+    )
+    .bind(a.w)
+    .bind(&public)
+    .fetch_one(&mut *db)
+    .await?;
     audit(db, a.w, &a.uid.to_string(), action, &public, r.rid).await?;
     let mut result = response(project(&row, wid, adapter)?);
     if created {

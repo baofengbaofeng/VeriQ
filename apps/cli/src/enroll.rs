@@ -67,10 +67,22 @@ pub(super) async fn run(name: String, shared: bool, server_node: bool) -> Result
         .or_else(|| text.strip_suffix('\n'))
         .unwrap_or(text);
     ensure!(valid(token), "Invalid enrollment token");
-    let reply=client()?.post(url.join("/api/v1/runtime/enrollments/service")?)
-        .bearer_auth(token).json(&json!({"name":name,"sharedWithWorkspace":shared,"serverNode":server_node,
-            "capabilities":{"engineVersion":env!("CARGO_PKG_VERSION"),"os":env::consts::OS,"arch":env::consts::ARCH,"browsers":["chromium"]}}))
-        .send().await.context("Device enrollment failed")?;
+    let reply = client()?
+        .post(url.join("/api/v1/runtime/enrollments/service")?)
+        .bearer_auth(token)
+        .json(
+            &json!({"name":name,"sharedWithWorkspace":shared,"serverNode":server_node,
+                "capabilities": {
+                    "engineVersion": env!("CARGO_PKG_VERSION"),
+                    "os": env::consts::OS,
+                    "arch": env::consts::ARCH,
+                    "browsers": ["chromium"]
+                }
+            }),
+        )
+        .send()
+        .await
+        .context("Device enrollment failed")?;
     ensure!(
         reply.status() == reqwest::StatusCode::CREATED,
         "Enrollment refused (HTTP {})",
@@ -110,9 +122,17 @@ pub(super) async fn login(name: String) -> Result<Value> {
     let path = destination()?;
     let base = origin()?.join("/api/v1/runtime/enrollments")?;
     let http = client()?;
-    let result=http.post(base.clone()).json(&json!({"name":name,"capabilities":{
-        "engineVersion":env!("CARGO_PKG_VERSION"),"os":env::consts::OS,"arch":env::consts::ARCH,"browsers":["chromium"]}}))
-        .send().await?;
+    let result = http
+        .post(base.clone())
+        .json(&json!({"name":name,"capabilities":{
+            "engineVersion": env!("CARGO_PKG_VERSION"),
+                "os": env::consts::OS,
+                "arch": env::consts::ARCH,
+                "browsers": ["chromium"]
+            }
+        }))
+        .send()
+        .await?;
     ensure!(
         result.status() == reqwest::StatusCode::CREATED,
         "Device login refused"
@@ -184,7 +204,10 @@ pub(super) async fn identity(logout: bool, scope: Option<DeviceWorkspace>) -> Re
         .context("Invalid device trust")?;
     if logout {
         ensure!(status == "REVOKED", "Device revocation unconfirmed");
-        credential.remove(&path).context("Device revoked remotely. Local cleanup failed. Check the credential file before removing it manually")?;
+        credential.remove(&path).context(
+            "Device revoked remotely. Local cleanup failed. Check the credential \
+                file before removing it manually",
+        )?;
     }
     match scope {
         Some(DeviceWorkspace::Use { workspace }) => {

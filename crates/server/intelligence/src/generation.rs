@@ -93,9 +93,23 @@ pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Re
     .await
     .map_err(|e| error(e.status, e.code))?;
     let target = draft["id"].as_str().ok_or(STORAGE)?;
-    let saved=query("INSERT INTO veriq_generated_cases(workspace_id,turn_id,version_id,request_key,request_hash,answer_hash,created_by,updated_by)
-        SELECT workspace_id,?,id,?,?,?,?,? FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND kind='CASE' AND deleted=0")
-        .bind(id).bind(s.request_id.to_string()).bind(fingerprint).bind(digest).bind(a.user).bind(a.user).bind(a.w).bind(target)
+    let saved=query("INSERT INTO veriq_generated_cases(workspace_id,turn_id,version_id,request_key,request_hash,\
+            answer_hash,created_by,updated_by)
+        SELECT workspace_id,?,id,?,?,?,?,? FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND \
+            kind='CASE' AND deleted=0")
+        .bind(id)
+        .bind(s
+            .request_id
+            .to_string())
+        .bind(fingerprint)
+        .bind(digest)
+        .bind(a
+            .user)
+        .bind(a
+            .user)
+        .bind(a
+            .w)
+        .bind(target)
         .execute(&mut *db).await?;
     check(saved.rows_affected() == 1, STALE)?;
     a.audit(db, "ai.save-generated-case", target).await?;

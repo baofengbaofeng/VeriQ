@@ -70,8 +70,10 @@ fn fields(f: &Filter, matrix: bool) -> Result<(i64, i64, String)> {
     }
     Ok((page, size, sort.join(",")))
 }
-const FROM:&str=" FROM veriq_execution_plans p JOIN veriq_console_plans cp ON cp.workspace_id=p.workspace_id AND cp.plan_id=p.id
- JOIN veriq_publications v ON v.id=p.publication_id AND v.workspace_id=p.workspace_id WHERE p.workspace_id=? AND cp.deleted=0";
+const FROM:&str=" FROM veriq_execution_plans p JOIN veriq_console_plans cp ON cp.workspace_id=p.workspace_id \
+        AND cp.plan_id=p.id
+ JOIN veriq_publications v ON v.id=p.publication_id AND v.workspace_id=p.workspace_id WHERE p.workspace_id=? \
+        AND cp.deleted=0";
 const SELECT: &str = "SELECT p.*,v.public_id AS suite,v.revision AS suite_no,cp.overlap_policy,cp.retries,cp.devices";
 fn project(row: &MySqlRow, wid: &str) -> Result<Value> {
     let axes: Value = row.try_get("matrix")?;
@@ -79,9 +81,14 @@ fn project(row: &MySqlRow, wid: &str) -> Result<Value> {
     Ok(
         json!({"workspaceId":wid,"id":row.try_get::<&str,_>("public_id")?,"name":row.try_get::<&str,_>("name")?,
         "suiteVersionId":row.try_get::<&str,_>("suite")?,"suiteVersionNo":row.try_get::<i64,_>("suite_no")?,
-        "environmentVersionId":axes["environmentVersionId"],"browsers":axes["browsers"],"roleKeys":axes["roleKeys"],"variables":axes["variables"],
+        "environmentVersionId": axes["environmentVersionId"],
+        "browsers": axes["browsers"],
+        "roleKeys": axes["roleKeys"],
+        "variables": axes["variables"],
         "runtimeIds":row.try_get::<Value,_>("devices")?,"maxCaseRetries":row.try_get::<i32,_>("retries")?,
-        "enabled":row.try_get::<bool,_>("enabled")?,"archived":row.try_get::<bool,_>("deleted")?,"overlapPolicy":row.try_get::<&str,_>("overlap_policy")?,
+        "enabled": row.try_get::<bool,_>("enabled")?,
+        "archived": row.try_get::<bool,_>("deleted")?,
+        "overlapPolicy": row.try_get::<&str,_>("overlap_policy")?,
         "revision":row.try_get::<i64,_>("revision")?}),
     )
 }
@@ -201,25 +208,79 @@ async fn write_plan(
         eligible(db, a, &devices).await?.len() == input.runtime_ids.len(),
         FORBIDDEN,
     )?;
-    let publication:i64=query_scalar("SELECT p.id FROM veriq_publications p JOIN veriq_resource_versions v ON v.public_id=p.public_id AND v.workspace_id=p.workspace_id
+    let publication:i64=query_scalar("SELECT p.id FROM veriq_publications p JOIN veriq_resource_versions v ON \
+            v.public_id=p.public_id AND v.workspace_id=p.workspace_id
         JOIN veriq_authoring_resources ar ON ar.id=v.resource_id AND ar.workspace_id=v.workspace_id
-        WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0 AND ar.kind='SUITE' AND ar.archived=0 AND ar.deleted=0 AND v.deleted=0 FOR SHARE")
+        WHERE p.workspace_id=? AND p.public_id=? AND p.deleted=0 AND ar.kind='SUITE' AND ar.archived=0 AND \
+            ar.deleted=0 AND v.deleted=0 FOR SHARE")
         .bind(a.w).bind(input.suite_version_id.to_string()).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
-    let matrix = json!([{"environmentVersionId":input.environment_version_id,"roleKeys":input.role_keys,"browsers":input.browsers,"variables":input.variables}]);
+    let matrix = json!([{
+        "environmentVersionId": input.environment_version_id,
+        "roleKeys": input.role_keys,
+        "browsers": input.browsers,
+        "variables": input.variables
+    }]);
     checked(matrix.to_string().len() <= 131072, INVALID)?;
     let key = pid.map_or_else(id, str::to_owned);
     veriq_assets::execution::prepare(db, a.w, publication, &key, &matrix).await?;
     if let Some(pk) = existing {
-        query("UPDATE veriq_execution_plans SET name=?,publication_id=?,matrix=?,revision=revision+1,updated_by=? WHERE id=? AND workspace_id=?")
-            .bind(input.name).bind(publication).bind(matrix).bind(a.uid).bind(pk).bind(a.w).execute(&mut *db).await?;
-        query("UPDATE veriq_console_plans SET devices=?,overlap_policy=?,retries=?,updated_by=? WHERE workspace_id=? AND plan_id=?")
-            .bind(devices).bind(input.overlap_policy).bind(input.max_case_retries).bind(a.uid).bind(a.w).bind(pk).execute(&mut *db).await?;
+        query(
+            "UPDATE veriq_execution_plans SET name=?,publication_id=?,matrix=?,revision=revision+1,\
+                updated_by=? WHERE id=? AND workspace_id=?",
+        )
+        .bind(input.name)
+        .bind(publication)
+        .bind(matrix)
+        .bind(a.uid)
+        .bind(pk)
+        .bind(a.w)
+        .execute(&mut *db)
+        .await?;
+        query("UPDATE veriq_console_plans SET devices=?,overlap_policy=?,retries=?,updated_by=? WHERE \
+                workspace_id=? AND plan_id=?")
+            .bind(devices)
+            .bind(input
+                .overlap_policy)
+            .bind(input
+                .max_case_retries)
+            .bind(a
+                .uid)
+            .bind(a
+                .w)
+            .bind(pk)
+            .execute(&mut *db).await?;
     } else {
-        let pk=query("INSERT INTO veriq_execution_plans(public_id,workspace_id,publication_id,name,matrix,sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by)
+        let pk=query("INSERT INTO veriq_execution_plans(public_id,workspace_id,publication_id,name,matrix,\
+                sequential,zone_name,wall_time,fold_policy,missed_policy,next_at,created_by,updated_by)
             VALUES(?,?,?,?,?,0,'UTC','00:00:00','FIRST','SKIP',NULL,?,?)")
-            .bind(&key).bind(a.w).bind(publication).bind(input.name).bind(matrix).bind(a.uid).bind(a.uid).execute(&mut *db).await?.last_insert_id() as i64;
-        query("INSERT INTO veriq_console_plans(workspace_id,plan_id,devices,overlap_policy,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
-            .bind(a.w).bind(pk).bind(devices).bind(input.overlap_policy).bind(input.max_case_retries).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+            .bind(&key)
+            .bind(a
+                .w)
+            .bind(publication)
+            .bind(input
+                .name)
+            .bind(matrix)
+            .bind(a
+                .uid)
+            .bind(a
+                .uid)
+            .execute(&mut *db).await?
+            .last_insert_id() as i64;
+        query("INSERT INTO veriq_console_plans(workspace_id,plan_id,devices,overlap_policy,retries,created_by,\
+                updated_by) VALUES(?,?,?,?,?,?,?)")
+            .bind(a
+                .w)
+            .bind(pk)
+            .bind(devices)
+            .bind(input
+                .overlap_policy)
+            .bind(input
+                .max_case_retries)
+            .bind(a
+                .uid)
+            .bind(a
+                .uid)
+            .execute(&mut *db).await?;
     }
     audit(
         db,
@@ -267,12 +328,17 @@ async fn preview(db: &mut Db, r: &Request<'_>, a: &Access, pid: &str) -> Result<
     let total = jobs.len() as i64;
     let items:Vec<_>=jobs.iter().skip(((page-1)*size) as usize).take(size as usize).map(|job|{
         let v=&job.payload()["execution"];
-        json!({"suiteEntryIndex":v["suiteEntryIndex"],"caseVersionId":v["caseVersionId"],"datasetVersionId":v["datasetVersionId"],
+        json!({
+            "suiteEntryIndex": v["suiteEntryIndex"],
+            "caseVersionId": v["caseVersionId"],
+            "datasetVersionId": v["datasetVersionId"],
             "rowKey":v["dataRow"]["key"],"roleKey":v["roleKey"],"browser":v["browser"],"compatibleRuntimeIds":devices})
     }).collect();
     Ok(response(
         json!({"planId":pid,"revision":f.revision,"suiteVersionId":plan.try_get::<&str,_>("suite")?,
-        "environmentVersionId":matrix[0]["environmentVersionId"],"executionLocation":"CONNECTED_LOCAL","engineVersion":editor_engine(),
+        "environmentVersionId": matrix[0]["environmentVersionId"],
+        "executionLocation": "CONNECTED_LOCAL",
+        "engineVersion": editor_engine(),
         "items":items,"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size}),
     ))
 }
@@ -365,8 +431,15 @@ async fn start_plan(
             Fault(409, "PLAN_REVISION_CONFLICT"),
         )?;
     }
-    let receipt = |decision: &str, rid: &str| json!({"decision":decision,"runId":rid,"statusUrl":format!("/api/v1/workspaces/{wid}/runs/{rid}")});
-    let prior=query("SELECT t.request_hash,t.devices,r.public_id FROM veriq_console_triggers t JOIN veriq_runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id
+    let receipt = |decision: &str, rid: &str| {
+        json!({
+            "decision": decision,
+            "runId": rid,
+            "statusUrl": format!("/api/v1/workspaces/{wid}/runs/{rid}")
+        })
+    };
+    let prior=query("SELECT t.request_hash,t.devices,r.public_id FROM veriq_console_triggers t JOIN veriq_runs \
+            r ON r.workspace_id=t.workspace_id AND r.id=t.run_id
         WHERE t.workspace_id=? AND t.request_key=? FOR SHARE").bind(a.w).bind(request).fetch_optional(&mut *db).await?;
     if let Some(row) = prior {
         checked(hash == row.try_get::<Vec<u8>, _>("request_hash")?, CONFLICT)?;
@@ -383,7 +456,8 @@ async fn start_plan(
         FORBIDDEN,
     )?;
     let pk: i64 = plan.try_get("id")?;
-    let busy=query("SELECT t.id FROM veriq_console_triggers t JOIN veriq_jobs j ON j.workspace_id=t.workspace_id AND j.run_id=t.run_id
+    let busy=query("SELECT t.id FROM veriq_console_triggers t JOIN veriq_jobs j ON \
+            j.workspace_id=t.workspace_id AND j.run_id=t.run_id
         WHERE t.workspace_id=? AND t.plan_id=? AND j.state NOT IN ('CLOSED','SKIPPED') LIMIT 1 FOR SHARE")
         .bind(a.w).bind(pk).fetch_optional(&mut *db).await?.is_some();
     let overlap: &str = plan.try_get("overlap_policy")?;
@@ -416,10 +490,26 @@ async fn start_plan(
         .execute(&mut *db)
         .await?;
     }
-    query("INSERT INTO veriq_console_triggers(workspace_id,plan_id,run_id,request_key,request_hash,decision,devices,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)")
-        .bind(a.w).bind(pk).bind(run).bind(request).bind(hash).bind(decision).bind(devices).bind(plan.try_get::<i32,_>("retries")?).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
+    query("INSERT INTO veriq_console_triggers(workspace_id,plan_id,run_id,request_key,request_hash,decision,\
+            devices,retries,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(a
+            .w)
+        .bind(pk)
+        .bind(run)
+        .bind(request)
+        .bind(hash)
+        .bind(decision)
+        .bind(devices)
+        .bind(plan
+            .try_get::<i32,_>("retries")?)
+        .bind(a
+            .uid)
+        .bind(a
+            .uid)
+        .execute(&mut *db).await?;
     if let Some((authority, _)) = delegation {
-        query("INSERT INTO veriq_execution_delegations(workspace_id,run_id,token_id,created_by,updated_by) VALUES(?,?,?,?,?)")
+        query("INSERT INTO veriq_execution_delegations(workspace_id,run_id,token_id,created_by,updated_by) \
+                VALUES(?,?,?,?,?)")
             .bind(a.w).bind(run).bind(authority).bind(a.uid).bind(a.uid).execute(&mut *db).await?;
     }
     Ok(receipt(decision, rid))
@@ -560,13 +650,24 @@ pub(crate) async fn apply_action(
         &Default::default(),
     )
     .await?;
-    Ok(
-        json!({"type":"TRIGGER_PLAN","planId":pid,"planRevision":plan_revision,"decision":receipt["decision"],"runId":receipt["runId"]}),
-    )
+    Ok(json!({
+        "type": "TRIGGER_PLAN",
+        "planId": pid,
+        "planRevision": plan_revision,
+        "decision": receipt["decision"],
+        "runId": receipt["runId"]
+    }))
 }
 
 pub(super) async fn request_stop(db: &mut Db, w: i64, pk: i64, actor: i64) -> Result<bool> {
-    let jobs=query("SELECT id FROM veriq_jobs WHERE workspace_id=? AND run_id=? AND state NOT IN ('CLOSED','SKIPPED') ORDER BY id FOR UPDATE").bind(w).bind(pk).fetch_all(&mut *db).await?;
+    let jobs = query(
+        "SELECT id FROM veriq_jobs WHERE workspace_id=? AND run_id=? AND state NOT IN ('CLOSED',\
+            'SKIPPED') ORDER BY id FOR UPDATE",
+    )
+    .bind(w)
+    .bind(pk)
+    .fetch_all(&mut *db)
+    .await?;
     if jobs.is_empty() {
         return Ok(false);
     }
@@ -584,8 +685,11 @@ pub(super) async fn request_stop(db: &mut Db, w: i64, pk: i64, actor: i64) -> Re
     .bind(pk)
     .execute(&mut *db)
     .await?;
-    query("UPDATE veriq_jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state IN ('QUEUED','WAITING')").bind(w).bind(pk).execute(&mut *db).await?;
-    query("UPDATE veriq_attempts a JOIN veriq_jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND j.fence=a.fence SET a.cancel=1 WHERE j.workspace_id=? AND j.run_id=? AND a.phase IN ('CLAIMED','ACTIVATED','RUNNING')").bind(w).bind(pk).execute(&mut *db).await?;
+    query("UPDATE veriq_jobs SET state='SKIPPED' WHERE workspace_id=? AND run_id=? AND state IN ('QUEUED',\
+            'WAITING')").bind(w).bind(pk).execute(&mut *db).await?;
+    query("UPDATE veriq_attempts a JOIN veriq_jobs j ON j.workspace_id=a.workspace_id AND j.id=a.job_id AND \
+            j.fence=a.fence SET a.cancel=1 WHERE j.workspace_id=? AND j.run_id=? AND a.phase IN ('CLAIMED',\
+            'ACTIVATED','RUNNING')").bind(w).bind(pk).execute(&mut *db).await?;
 
     Ok(true)
 }
@@ -668,7 +772,8 @@ pub(super) async fn handle(
                     && !plan.try_get::<bool, _>("deleted")?,
                 CONFLICT,
             )?;
-            query("UPDATE veriq_execution_plans SET deleted=1,enabled=0,revision=revision+1,updated_by=? WHERE workspace_id=? AND public_id=?")
+            query("UPDATE veriq_execution_plans SET deleted=1,enabled=0,revision=revision+1,updated_by=? WHERE \
+                    workspace_id=? AND public_id=?")
                 .bind(a.uid).bind(a.w).bind(key).execute(&mut *db).await?;
             audit(db, a.w, &a.uid.to_string(), "plan.archive", key, r.rid).await?;
             Ok(response(project(&one(db, a.w, key, false).await?, wid)?))
@@ -713,3 +818,6 @@ mod proposal_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

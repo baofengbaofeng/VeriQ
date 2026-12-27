@@ -49,6 +49,7 @@ enum Command {
     Publish {
         title: String,
         source: PathBuf,
+        /// Reuse one ID for every retry of the same title and source.
         #[arg(long)]
         request_id: Option<Uuid>,
     },
@@ -228,9 +229,12 @@ async fn execute(op: Command) -> Result<Value> {
             export = Some(output);
             (
                 format!("workspaces/{}/offline-packages", workspace()?),
-                Some(
-                    json!({"requestId":request_id,"publicationId":publication,"runtimeId":runtime,"validSeconds":valid_seconds}),
-                ),
+                Some(json!({
+                    "requestId": request_id,
+                    "publicationId": publication,
+                    "runtimeId": runtime,
+                    "validSeconds": valid_seconds
+                })),
             )
         }
         Command::OfflineReport { package } => (
@@ -290,20 +294,35 @@ async fn execute(op: Command) -> Result<Value> {
                 "workspaces/{}/compilations/{compilation}/review",
                 workspace()?
             ),
-            Some(
-                json!({"decision":match decision {ReviewDecision::Approve=>"APPROVED",ReviewDecision::Reject=>"REJECTED"},"requestId":request_id,"expectedSha256":sha256}),
-            ),
+            Some(json!({
+                "decision": match decision {
+                    ReviewDecision::Approve=>"APPROVED",ReviewDecision::Reject=>"REJECTED"
+                },
+                "requestId": request_id,
+                "expectedSha256": sha256
+            })),
         ),
         Command::Publish {
             title,
             source,
             request_id,
-        } => (
-            format!("workspaces/{}/publications", workspace()?),
-            Some(
-                json!({"title":title,"source":std::fs::read_to_string(source)?,"requestId":request_id.unwrap_or_else(Uuid::new_v4)}),
-            ),
-        ),
+        } => {
+            let route = format!("workspaces/{}/publications", workspace()?);
+            let source = std::fs::read_to_string(source)?;
+            // A lost response can follow a committed submission. Expose the
+            // retry key before sending, leaving stdout exclusively for JSON.
+            let id = request_id.unwrap_or_else(|| {
+                let generated = Uuid::new_v4();
+                eprintln!(
+                    "To retry this publication with the same input, add --request-id {generated}"
+                );
+                generated
+            });
+            (
+                route,
+                Some(json!({"title":title,"source":source,"requestId":id})),
+            )
+        }
         Command::Compilation { id } => (
             format!("workspaces/{}/compilations/{id}", workspace()?),
             None,

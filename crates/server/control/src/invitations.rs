@@ -127,17 +127,36 @@ async fn list(db: &mut Db, w: i64, args: &str) -> Result<Response> {
     // Count and page the same snapshot even when another node redeems a link.
     let rows=query(&format!("WITH candidates AS (
       SELECT l.id,l.public_id,l.email,l.role,l.created_at,l.expires_at,{status} AS state
-      FROM veriq_access_links l LEFT JOIN veriq_effective_memberships issuer ON issuer.workspace_id=l.workspace_id AND issuer.account_id=l.created_by
-      WHERE l.workspace_id=? AND l.purpose='INVITE' AND LOCATE(LOWER(?),LOWER(l.email))>0 AND (?='' OR FIND_IN_SET(l.role,?)>0)
+      FROM veriq_access_links l LEFT JOIN veriq_effective_memberships issuer ON \
+            issuer.workspace_id=l.workspace_id AND issuer.account_id=l.created_by
+      WHERE l.workspace_id=? AND l.purpose='INVITE' AND LOCATE(LOWER(?),LOWER(l.email))>0 AND (?='' OR \
+            FIND_IN_SET(l.role,?)>0)
     ), matching AS (SELECT * FROM candidates WHERE ?='' OR state=?),
-    windowed AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {order}) AS position_no FROM matching ORDER BY {order} LIMIT ? OFFSET ?)
-    SELECT totals.n,windowed.* FROM (SELECT COUNT(*) AS n FROM matching) totals LEFT JOIN windowed ON TRUE ORDER BY position_no"))
-        .bind(w).bind(p.q.trim()).bind(&p.role).bind(&p.role).bind(&p.status).bind(&p.status).bind(size).bind((page-1)*size)
+    windowed AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {order}) AS position_no FROM matching ORDER BY {order} \
+            LIMIT ? OFFSET ?)
+    SELECT totals.n,windowed.* FROM (SELECT COUNT(*) AS n FROM matching) totals LEFT JOIN windowed ON TRUE \
+            ORDER BY position_no"))
+        .bind(w)
+        .bind(p
+            .q
+            .trim())
+        .bind(&p
+            .role)
+        .bind(&p
+            .role)
+        .bind(&p
+            .status)
+        .bind(&p
+            .status)
+        .bind(size)
+        .bind((page-1)*size)
         .fetch_all(db).await?;
     let total: i64 = rows.first().ok_or(BUSY)?.try_get("n")?;
     let items:Vec<_>=rows.iter().filter(|row|row.get::<Option<i64>,_>("id").is_some()).map(|row|json!({
         "id":row.get::<String,_>("public_id"),"email":row.get::<String,_>("email"),"role":row.get::<String,_>("role"),
-        "status":row.get::<String,_>("state"),"createdAt":timestamp(row.get("created_at")),"expiresAt":timestamp(row.get("expires_at"))
+        "status": row.get::<String,_>("state"),
+        "createdAt": timestamp(row.get("created_at")),
+        "expiresAt": timestamp(row.get("expires_at"))
     })).collect();
     Ok(response(
         json!({"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size,"items":items}),
@@ -167,7 +186,8 @@ pub(super) async fn handle(r: &Request<'_>, wid: &str, rest: &[&str]) -> Result<
             checked(r.body.is_empty(), INVALID)?;
             let key = Uuid::parse_str(target).map_err(|_| INVALID)?;
             let changed=query("UPDATE veriq_access_links SET deleted=1,updated_by=?
-                WHERE workspace_id=? AND public_id=? AND purpose='INVITE' AND deleted=0 AND consumed_at IS NULL AND expires_at>UTC_TIMESTAMP(6)")
+                WHERE workspace_id=? AND public_id=? AND purpose='INVITE' AND deleted=0 AND consumed_at IS NULL \
+                    AND expires_at>UTC_TIMESTAMP(6)")
                 .bind(uid).bind(a.w).bind(key.to_string()).execute(&mut *tx).await?;
             checked(changed.rows_affected() == 1, MISSING)?;
             audit(
@@ -216,7 +236,16 @@ pub(super) async fn handle(r: &Request<'_>, wid: &str, rest: &[&str]) -> Result<
             } else {
                 "FAILED"
             };
-            Ok((StatusCode::CREATED,Json(json!({"id":id,"invitationUrl":url,"expiresAt":timestamp(expiry),"delivery":delivery}))).into_response())
+            Ok((
+                StatusCode::CREATED,
+                Json(json!({
+                    "id": id,
+                    "invitationUrl": url,
+                    "expiresAt": timestamp(expiry),
+                    "delivery": delivery
+                })),
+            )
+                .into_response())
         }
         _ => Err(MISSING),
     }

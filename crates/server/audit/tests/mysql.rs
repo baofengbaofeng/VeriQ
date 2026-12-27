@@ -36,11 +36,17 @@ async fn paired_events_and_rollback() -> Result<(), sqlx::Error> {
     )
     .await?;
     tx.commit().await?;
-    let count:i64=query_scalar("SELECT COUNT(*) FROM veriq_audit_events a JOIN veriq_outbox o ON o.event_id=a.id AND o.workspace_id=a.workspace_id
+    let count: i64 = query_scalar(
+        "SELECT COUNT(*) FROM veriq_audit_events a JOIN veriq_outbox o ON \
+            o.event_id=a.id AND o.workspace_id=a.workspace_id
         WHERE o.topic='workspace' AND o.state='PENDING' AND a.actor='7' AND
         ((operation='plan.create' AND target='plan' AND request_key='plan') OR
          (operation='create' AND target='workspace' AND request_key='request') OR
-         (operation='invitation.accept' AND public_id<>request_key AND IS_UUID(request_key)))").fetch_one(&mut db).await?;
+         (operation='invitation.accept' AND public_id<>request_key AND \
+            IS_UUID(request_key)))",
+    )
+    .fetch_one(&mut db)
+    .await?;
     assert_eq!(count, 3);
     let mut tx = db.begin().await?;
     assert!(
