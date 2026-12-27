@@ -1,7 +1,8 @@
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { ErrorState, requestErrorMessage } from "../../components/ErrorState";
-import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
+import { parseInputJson } from "../../components/inline-form-validation";
+import { canExportWorkspaceTable, canPreviewStepFiles, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { VersionSelectionScope } from "./version-selection";
 import { useQueries } from "@tanstack/react-query";
 import { TemporaryTableScope } from "../temporary-tables/temporary-table";
@@ -44,7 +45,6 @@ import { ResourceForms } from "./ResourceForms";
 import { additionalResourceKinds } from "./resource-routes";
 import { SourceEditor, SourceDiff } from "../../components/SourceEditor";
 import { FormDialog } from "../../components/FormDialog";
-import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { useEditorTranslationOptions } from "./i18n";
 import { sameDocument } from "./same-document";
 import type { EditorValues, VersionOption } from "./fields";
@@ -64,6 +64,7 @@ import {
     pretty,
     editableRole,
     ResourceLifetime,
+    resourceNamePattern,
     usesLocalizedHeading,
     diagnosticRows,
     invalidInlineJson,
@@ -107,6 +108,7 @@ type DraftLoaderProps = {
     onResource: (r: Resource) => void;
     webConsole: boolean;
     standalone?: boolean;
+    inResourceDrawer?: boolean;
 };
 
 export function DraftLoader(props: DraftLoaderProps) {
@@ -153,6 +155,7 @@ type ResourceEditorViewProps = {
     onResource: (r: Resource) => void;
     webConsole?: boolean;
     standalone?: boolean;
+    inResourceDrawer?: boolean;
 };
 
 /**
@@ -186,6 +189,7 @@ function ScopedResourceEditor({
     onResource,
     webConsole = false,
     standalone = false,
+    inResourceDrawer = false,
 }: ResourceEditorViewProps & { signal: AbortSignal }) {
     const hasRouter = useInRouterContext();
     const { language } = useAppLocale();
@@ -201,6 +205,7 @@ function ScopedResourceEditor({
     const compileOnPublish =
         tableDetail || (webConsole && standalone && (resource.kind === "CASE" || resource.kind === "SUITE"));
     const standaloneSourceEditor = standalone;
+    const dialogFeedback = standalone || inResourceDrawer;
     const inlineDraftValidation =
         webConsole && standalone && additionalResourceKinds.some((kind) => kind === resource.kind);
     const [defaultValues] = useState(() => ({ content: formJson(initial.content) }));
@@ -232,6 +237,7 @@ function ScopedResourceEditor({
         [receiptRetry, setReceiptRetry] = useState(0),
         [rename, setRename] = useState(resource.name),
         [archivePrompt, setArchivePrompt] = useState(false);
+    const renameInput = useRef<HTMLInputElement>(null);
     const archiveButton = useRef<HTMLButtonElement>(null);
     const archiveConfirmed = useRef(false);
     const validationGeneration = useRef(0),
@@ -239,7 +245,14 @@ function ScopedResourceEditor({
     const validationDialog = useRef<PendingOperation | null>(null);
     const publicationRequest = useRef<AbortController | null>(null);
     const publicationWaiter = useRef<PublicationWaiter | null>(null);
-    const importSaveButton = useRef<HTMLButtonElement>(null);
+    const saveButton = useRef<HTMLButtonElement>(null);
+    const reloadDraftButton = useRef<HTMLButtonElement>(null);
+    const resolvingConflict = useRef(false);
+    useLayoutEffect(() => {
+        if (conflict || !resolvingConflict.current) return;
+        resolvingConflict.current = false;
+        if (document.activeElement === document.body) saveButton.current?.focus();
+    }, [conflict]);
     const formFields = useRef<HTMLFieldSetElement>(null);
     const reportedValidation = useRef<number>();
     const reportedReceiptError = useRef<{ generation: number; attempt: number }>();
@@ -335,15 +348,12 @@ function ScopedResourceEditor({
         queryKey: ["workspace", workspace.id, "validation-job", jobId],
         queryFn: ({ signal: querySignal }) => adapter.job(jobId, AbortSignal.any([signal, querySignal])),
         enabled: !!jobId,
-        refetchOnWindowFocus: !standaloneSourceEditor,
-        refetchOnReconnect: !standaloneSourceEditor,
+        refetchOnWindowFocus: !dialogFeedback,
+        refetchOnReconnect: !dialogFeedback,
         refetchInterval: (query) =>
-            query.state.data?.state === "FINISHED" || (standaloneSourceEditor && query.state.status === "error")
-                ? false
-                : 1000,
+            query.state.data?.state === "FINISHED" || (dialogFeedback && query.state.status === "error") ? false : 1000,
     });
-    // The standalone detail renders job status in a single result window; a read failure pauses polling until the
-    // user retries the corresponding job, after which it waits for the receipt again.
+    // The detail page and drawer share one result dialog. A failed job read pauses polling until the user retries.
     useEffect(() => {
         const dialog = validationDialog.current;
         if (!dialog || !validation || !candidateIsCurrent || signal.aborted) return;
@@ -393,7 +403,7 @@ function ScopedResourceEditor({
         if (finishedJob.outcome !== "PASSED") {
             reportedValidation.current = validation.generation;
             const message = t(finishedJob.outcome === "CANCELLED" ? "validationCancelled" : "validationFailed");
-            if (standaloneSourceEditor) {
+            if (dialogFeedback) {
                 const diagnostics = finishedJob.diagnostics;
                 validationDialog.current?.complete(
                     "failure",
@@ -427,7 +437,7 @@ function ScopedResourceEditor({
                 setReceiptError(null);
                 const waiting = publicationWaiter.current;
                 if (waiting?.generation === generation) waiting.resolve(r);
-                else if (standaloneSourceEditor) {
+                else if (dialogFeedback) {
                     validationDialog.current?.complete("success", t("success"));
                 } else showSuccess(t("success"));
             })
@@ -440,7 +450,7 @@ function ScopedResourceEditor({
                 }
                 reportedReceiptError.current = { generation, attempt: receiptRetry };
                 const message = requestErrorMessage(reason);
-                if (standaloneSourceEditor) {
+                if (dialogFeedback) {
                     const text = t("validationReceiptFailed");
                     validationDialog.current?.complete(
                         "failure",
@@ -470,7 +480,7 @@ function ScopedResourceEditor({
         showFailure,
         showSuccess,
         receiptRetry,
-        standaloneSourceEditor,
+        dialogFeedback,
     ]);
     const run = (action: () => Promise<void>, feedback?: PendingOperation) => {
         setBusy(true);
@@ -481,6 +491,7 @@ function ScopedResourceEditor({
             .catch(async (e) => {
                 if (signal.aborted) return;
                 let message = requestErrorMessage(e);
+                let afterDismiss: (() => void) | undefined;
                 if (!feedback) showFailure(message);
                 if (
                     e instanceof ApiError &&
@@ -489,13 +500,16 @@ function ScopedResourceEditor({
                 ) {
                     try {
                         const remote = await adapter.draft(resource.id, signal);
-                        if (!signal.aborted) setConflict(remote);
+                        if (signal.aborted) return;
+                        setConflict(remote);
+                        // The comparison can be above the visible drawer. Wait for the error dialog to release focus.
+                        if (inResourceDrawer) afterDismiss = () => reloadDraftButton.current?.focus();
                     } catch (readError) {
                         if (feedback) message += `\n${requestErrorMessage(readError)}`;
                         else if (!signal.aborted) setError(readError as Error);
                     }
                 }
-                if (!signal.aborted) feedback?.complete("failure", message);
+                if (!signal.aborted) feedback?.complete("failure", message, undefined, afterDismiss);
             })
             .finally(() => {
                 signal.removeEventListener("abort", dismiss);
@@ -512,6 +526,7 @@ function ScopedResourceEditor({
         setJsonBaseline(serialized);
     };
     const restore = (remote: Draft) => {
+        resolvingConflict.current = true;
         invalidateValidation();
         form.reset({ content: formJson(remote.content) });
         setFormLifetime((previous) => previous + 1);
@@ -546,7 +561,11 @@ function ScopedResourceEditor({
         const invalid = invalidInlineJson(formFields.current);
         if (!invalid) return true;
         if (selectedDatasetTab !== "form") activateDatasetTab("form");
-        requestAnimationFrame(() => invalid.scrollIntoView({ block: "center" }));
+        requestAnimationFrame(() => {
+            if (!invalid.isConnected || invalidInlineJson(formFields.current) !== invalid) return;
+            invalid.scrollIntoView({ block: "center" });
+            invalid.focus({ preventScroll: true });
+        });
         return false;
     }
     function checkDraftFields() {
@@ -620,7 +639,11 @@ function ScopedResourceEditor({
     // receipts; on failure, keep the original draft and the current source content.
     const applyJson = () => {
         try {
-            const next: unknown = JSON.parse(buffer);
+            const next = parseInputJson(buffer);
+            if (next === undefined) {
+                showFailure(tx("Schema object required"));
+                return;
+            }
             const problems = validateSchema("ResourceDocumentV1", next);
             if (problems.length && invalidSignatureInput(next as ResourceDocumentV1)) {
                 throw new Error(tx("Signature invalid"));
@@ -712,11 +735,21 @@ function ScopedResourceEditor({
             {conflict && (
                 <Section title={t("conflict")}>
                     <SourceDiff original={pretty(conflict.content)} modified={serialized} />
-                    <ConfirmDialog title={t("reload")} trigger={t("reload")} onConfirm={() => restore(conflict)}>
+                    <ConfirmDialog
+                        title={t("reload")}
+                        trigger={
+                            <Button ref={reloadDraftButton} tone="secondary">
+                                {t("reload")}
+                            </Button>
+                        }
+                        confirmAfterClose
+                        onConfirm={() => restore(conflict)}
+                    >
                         <p>{tx("远端内容将替换本地草稿 / Replace local content with the remote draft.")}</p>
                     </ConfirmDialog>
                     <Button
                         onClick={() => {
+                            resolvingConflict.current = true;
                             invalidateValidation();
                             setSaved(conflict);
                             setConflict(null);
@@ -736,9 +769,7 @@ function ScopedResourceEditor({
     // the receipt matching the current document digest and revision.
     function compileDraft(event: MouseEvent<HTMLButtonElement>) {
         if (!checkDraftFields()) return;
-        const feedback = standaloneSourceEditor
-            ? startFeedback(t("preparingValidation"), event.currentTarget)
-            : undefined;
+        const feedback = dialogFeedback ? startFeedback(t("preparingValidation"), event.currentTarget) : undefined;
         run(async () => {
             guard(true);
             await queueDraftValidation(invalidateValidation(), feedback, signal);
@@ -835,7 +866,7 @@ function ScopedResourceEditor({
         const controller = new AbortController();
         publicationRequest.current = controller;
         const needsValidation = compileOnPublish || (showJsonDraftActions && !currentReceipt);
-        const feedback = standaloneSourceEditor
+        const feedback = dialogFeedback
             ? showPending(t(needsValidation ? "preparingValidation" : "publishing"), {
                   trigger: event.currentTarget,
                   onClose: () => controller.abort(),
@@ -903,17 +934,15 @@ function ScopedResourceEditor({
             }
         }, feedback);
     }
-    const draftButtons = (
+    const draftButtons = (active: boolean) => (
         <>
             <Button
                 tone="secondary"
-                ref={selectedDatasetTab === "import" ? importSaveButton : undefined}
+                ref={active ? saveButton : undefined}
                 disabled={!writable || busy || bindingPending}
                 onClick={(event) => {
                     if (!checkDraftFields()) return;
-                    const feedback = standaloneSourceEditor
-                        ? startFeedback(t("saving"), event.currentTarget)
-                        : undefined;
+                    const feedback = dialogFeedback ? startFeedback(t("saving"), event.currentTarget) : undefined;
                     run(async () => {
                         guard();
                         checkDatasetWrites(content);
@@ -952,7 +981,7 @@ function ScopedResourceEditor({
                 readOnly={!writable}
                 allowTableExport={allowDatasetExport}
                 standalone
-                draftActions={draftButtons}
+                draftActions={draftButtons(selectedDatasetTab === "import")}
                 apply={(rows, fields) => {
                     if (!writable || busy) return;
                     // Write imported fields and data rows to the draft together, then rebuild row controls, avoiding
@@ -965,7 +994,7 @@ function ScopedResourceEditor({
                     );
                     setDatasetImportGeneration((previous) => previous + 1);
                     showSuccess(tx("Import applied to the draft. Save the draft to keep the changes."), () =>
-                        importSaveButton.current?.focus(),
+                        saveButton.current?.focus(),
                     );
                 }}
             />
@@ -985,10 +1014,10 @@ function ScopedResourceEditor({
                                 : "vq-actions"
                     }
                 >
-                    {draftButtons}
+                    {draftButtons(true)}
                 </div>
             )}
-            {!standaloneSourceEditor && (
+            {!dialogFeedback && (
                 <>
                     {candidateIsCurrent && !finishedJob && jobPending && <Spinner label={t("queued")} />}
                     {candidateIsCurrent && finishedJob && (
@@ -1016,6 +1045,7 @@ function ScopedResourceEditor({
             }
         >
             <VersionSelectionScope
+                canPreviewFiles={canPreviewStepFiles(workspace)}
                 onBindingPendingChange={setBindingPending}
                 workspaceId={workspace.id}
                 adapter={adapter}
@@ -1069,6 +1099,7 @@ function ScopedResourceEditor({
             </FormProvider>
         );
     }
+    const canRename = writable && !busy && rename !== resource.name;
     const settings = (
         <>
             <form
@@ -1076,11 +1107,11 @@ function ScopedResourceEditor({
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (!writable || busy) return;
+                    if (!canRename) return;
                     const feedback =
-                        standalone && !dataset
+                        (standalone && !dataset) || inResourceDrawer
                             ? showPending(tx("Updating resource…"), {
-                                  trigger: (event.nativeEvent as SubmitEvent).submitter as HTMLElement,
+                                  trigger: renameInput.current ?? event.currentTarget,
                                   dismissible: false,
                                   onClose() {},
                               })
@@ -1098,15 +1129,16 @@ function ScopedResourceEditor({
                 <div className="vq-resource-settings-row" ref={settingsRow}>
                     <input
                         id={renameId}
+                        ref={renameInput}
                         aria-label={t("columnName")}
                         aria-describedby={`${renameId}-hint`}
                         value={rename}
                         disabled={!writable}
                         required
-                        pattern={nonBlankTextPattern(160)}
+                        pattern={resourceNamePattern.source}
                         onChange={(e) => setRename(e.target.value)}
                     />
-                    <Button disabled={!writable || busy} type="submit">
+                    <Button disabled={!canRename} type="submit">
                         {tx("更新名称 / Rename")}
                     </Button>
                     {!adapter.readOnly && editableRole(workspace, resource.kind) && (
@@ -1139,7 +1171,7 @@ function ScopedResourceEditor({
                     if (busy || signal.aborted || adapter.readOnly || !editableRole(workspace, resource.kind)) return;
                     const trigger = archiveButton.current;
                     const feedback =
-                        standalone && !dataset && trigger
+                        ((standalone && !dataset) || inResourceDrawer) && trigger
                             ? showPending(tx("Updating resource…"), {
                                   trigger,
                                   dismissible: false,
@@ -1221,9 +1253,7 @@ function ScopedResourceEditor({
             {!inlineDraftValidation && !tableDetail && (
                 <div className="vq-actions vq-resource-editor-heading">
                     {!standalone && (
-                        <h2>
-                            {resource.name} · {kindLabel}
-                        </h2>
+                        <h2>{inResourceDrawer ? t(`kinds.${resource.kind}`) : `${resource.name} · ${kindLabel}`}</h2>
                     )}
                     <span>
                         {t("draftRevision", { revision: saved.revision })} · {t(`roles.${workspace.role}`)}

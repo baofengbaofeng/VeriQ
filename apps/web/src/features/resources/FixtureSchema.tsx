@@ -232,7 +232,7 @@ export function FixtureSchema({ path, label, locked }: { path: string; label: st
                                     input.value = key;
                                     return;
                                 }
-                                // Keep the clicked control mounted across blur. Swap keys so the old name can be reused.
+                                // Swap keys on blur so the clicked control stays mounted and the old name is free.
                                 setRowKeys((keys) =>
                                     new Map(keys).set(next, keys.get(key) ?? key).set(key, keys.get(next) ?? next),
                                 );

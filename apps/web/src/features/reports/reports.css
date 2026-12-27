@@ -135,6 +135,18 @@
     gap: 12px;
 }
 
+:is(.report-attempt-drawer, .report-diagnostic-page, .report-evidence-drawer) [role="alert"]:has(> .vq-btn) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    overflow-wrap: anywhere;
+}
+
+:is(.report-inline-evidence, .report-evidence-drawer) > [role="alert"] {
+    margin-block-end: 12px;
+}
+
 .report-evidence-tools {
     display: flex;
     align-items: center;

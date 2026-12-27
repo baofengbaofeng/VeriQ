@@ -1,4 +1,5 @@
 import { LibraryPreview } from "../../components/attachments/PreviewButton";
+import { ErrorState } from "../../components/ErrorState";
 import { useQuery } from "@tanstack/react-query";
 import { UuidText } from "@veriq/ui";
 import { Table, TableBody, TableViewport } from "../../components/table-view";
@@ -6,7 +7,7 @@ import { tx } from "../../i18n/locale";
 import { request } from "../../transport/api";
 import { stepFilePrefix, type StepManifest } from "../../transport/step-files";
 
-export function RunStepFiles({ workspace, run }: { workspace: string; run: string }) {
+export function RunStepFiles({ workspace, run, canPreview }: { workspace: string; run: string; canPreview: boolean }) {
     const files = useQuery({
         queryKey: ["workspace", workspace, "run-step-files", run],
         queryFn: ({ signal }) =>
@@ -17,7 +18,8 @@ export function RunStepFiles({ workspace, run }: { workspace: string; run: strin
                 signal,
             ),
     });
-    if (files.isError) return <p role="alert">{tx("File history unavailable")}</p>;
+    if (files.isError)
+        return <ErrorState error={new Error(tx("File history unavailable"))} retry={() => void files.refetch()} />;
     const rows = Object.entries(files.data?.files ?? {});
     if (!rows.length) return null;
     const title = tx("Execution input files");
@@ -39,7 +41,13 @@ export function RunStepFiles({ workspace, run }: { workspace: string; run: strin
                             <tr key={path}>
                                 <td>
                                     {file.name}
-                                    <LibraryPreview workspace={workspace} name={file.name} version={file.versionId} />
+                                    {canPreview && (
+                                        <LibraryPreview
+                                            workspace={workspace}
+                                            name={file.name}
+                                            version={file.versionId}
+                                        />
+                                    )}
                                 </td>
                                 <td>
                                     <UuidText>{file.versionId}</UuidText>

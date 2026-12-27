@@ -84,7 +84,7 @@ export function ReportFilterDialog({
         from: localTime(value.from, timeZone),
         to: localTime(value.to, timeZone),
     }));
-    const [invalid, setInvalid] = useState({ from: false, to: false });
+    const [invalid, setInvalid] = useState({ from: false, to: false, reversed: false });
     function set<Key extends keyof ReportFilters>(key: Key, value: ReportFilters[Key]) {
         setDraft((current) => ({ ...current, [key]: value }));
     }
@@ -105,7 +105,7 @@ export function ReportFilterDialog({
                     const to = reportInstant(draft.to, timeZone, value.to);
                     const reversed = Boolean(from && to && from >= to);
                     if (from === null || to === null || reversed) {
-                        setInvalid({ from: from === null || reversed, to: to === null || reversed });
+                        setInvalid({ from: from === null || reversed, to: to === null || reversed, reversed });
                         return;
                     }
                     onApply({ ...draft, from, to });
@@ -169,9 +169,14 @@ export function ReportFilterDialog({
                     endDate={draft.to}
                     onStartChange={(date) => set("from", date)}
                     onEndChange={(date) => set("to", date)}
-                    onFocus={() => setInvalid({ from: false, to: false })}
+                    onFocus={() => setInvalid({ from: false, to: false, reversed: false })}
                     invalid={{ start: invalid.from, end: invalid.to }}
                 />
+                {(invalid.from || invalid.to) && (
+                    <span role="alert">
+                        {invalid.reversed ? t("reversedTimeRange") : t("invalidLocalTime", { timeZone })}
+                    </span>
+                )}
                 <DialogActions>
                     <Button tone="secondary" onClick={onClose}>
                         {tx("Cancel")}

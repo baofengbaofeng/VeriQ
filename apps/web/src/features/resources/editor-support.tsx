@@ -14,6 +14,9 @@ export const resourceStatusTones = {
 
 export const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+// Native pattern validation and explicit dialog validation count Unicode code points, matching the resource API.
+export const resourceNamePattern = /^(?=.*\S)[^\p{Cc}]{1,200}$/u;
+
 export const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 export function invalidInlineJson(scope: Element | null) {

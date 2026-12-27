@@ -396,7 +396,9 @@
     z-index: 4000;
     margin: 0;
 }
-/* Radix can set inline pointer events inside a modal. Non-interactive hints must not block paging. */
+/*
+ * Radix can set inline pointer events inside a modal. Non-interactive hints must not block paging.
+ */
 [data-radix-popper-content-wrapper]:has(> .vq-combobox-tooltip),
 .vq-tooltip.vq-combobox-tooltip {
     pointer-events: none !important;

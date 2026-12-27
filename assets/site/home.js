@@ -1,4 +1,7 @@
-/* global siteCopy */
+// Load the translated site copy before binding controls to language changes.
+/*
+ * global siteCopy -- Defined by the locale script loaded before this entry.
+ */
 (() => {
     const root = document.documentElement;
     const language = document.querySelector("#language");
@@ -58,7 +61,7 @@
     try {
         initial = localStorage.getItem("veriq-language") || initial;
     } catch {
-        // Fall back to the browser language.
+        // Use the browser language when storage is unavailable.
     }
     language.value = Object.hasOwn(siteCopy, initial) ? initial : "en";
     translate();

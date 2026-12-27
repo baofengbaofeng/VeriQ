@@ -50,3 +50,20 @@ export function hasWorkspacePermission(
 export function canExportWorkspaceTable(workspace: WorkspaceAccess | string | null | undefined) {
     return hasWorkspacePermission(workspace, "download");
 }
+
+/**
+ * Reading a cloud original requires both grants even when its metadata is visible.
+ */
+export function canReadCloudEvidence(workspace: WorkspaceAccess | null | undefined) {
+    return hasWorkspacePermission(workspace, "manage_environment") && hasWorkspacePermission(workspace, "download");
+}
+
+/**
+ * Input metadata can be visible even when the attachment library denies access to its contents.
+ */
+export function canPreviewStepFiles(workspace: WorkspaceAccess) {
+    return (
+        hasWorkspacePermission(workspace, "download") &&
+        (hasWorkspacePermission(workspace, "edit") || hasWorkspacePermission(workspace, "execute"))
+    );
+}

@@ -2,11 +2,10 @@ import { PreviewButton } from "../../../components/attachments/PreviewButton";
 import type { PlatformComponents } from "@veriq/contracts";
 import { UuidText } from "@veriq/ui";
 
-import { useContext } from "react";
+import { type Ref, useContext } from "react";
 import { Link } from "react-router-dom";
 import { Check, Download } from "lucide-react";
 import { Button, IconButton, Tooltip } from "../../../components";
-import { FormDialog } from "../../../components/FormDialog";
 import { Sheet } from "../../../components/Sheet";
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { useCollectionPage } from "../../../components/collection-page";
@@ -55,6 +54,31 @@ export function FileActions({ workspaceId, signal, file }: Scope & { file: Entry
     );
 }
 
+/**
+ * Keep the sheet mounted through close so its focus scope can return to the invoking row.
+ */
+export function FileDrawer({
+    details,
+    close,
+    ...scope
+}: Scope & {
+    details?: { file: S["LibraryFile"]; history: boolean };
+    download: boolean;
+    close: () => void;
+}) {
+    return (
+        <Sheet
+            open={!!details}
+            title={tx(details?.history ? "File history" : "File references")}
+            description={details?.file.name}
+            onOpenChange={(open) => !open && close()}
+            resizable
+        >
+            {details && <FileDetails {...scope} {...details} close={close} />}
+        </Sheet>
+    );
+}
+
 export function FileDetails({
     workspaceId,
     signal,
@@ -62,12 +86,14 @@ export function FileDetails({
     history,
     download,
     choose,
+    back,
     close,
 }: Scope & {
     file: S["LibraryFile"];
     history: boolean;
     download: boolean;
     choose?: (row: Version) => void;
+    back?: Ref<HTMLButtonElement>;
     close: () => void;
 }) {
     const { user } = useContext(Auth);
@@ -84,7 +110,7 @@ export function FileDetails({
     const rows: (Version | S["LibraryReference"])[] = list.isError ? [] : (list.data?.items ?? []);
     const actions = history && !!(download || choose);
     const columns = history ? 4 + Number(actions) : 3;
-    const content = (
+    return (
         <div className="vq-library-details">
             {list.isError && (
                 <p role="alert">
@@ -94,20 +120,31 @@ export function FileDetails({
                     </Button>
                 </p>
             )}
-            <DataTable label={title} view={{ ...list.view, rows }} busy={list.isFetching}>
+            <DataTable
+                label={title}
+                view={{ ...list.view, rows }}
+                busy={list.isFetching}
+                actions={
+                    choose && (
+                        <Button ref={back} tone="secondary" onClick={close}>
+                            {tx("Back to attachments")}
+                        </Button>
+                    )
+                }
+            >
                 <TableViewport>
                     <Table aria-label={title} appearance="standard">
                         <thead>
                             <tr>
-                                <th>{tx("File version")}</th>
+                                <th className="vq-table-center vq-table-compact">{tx("File version")}</th>
                                 <th>{tx(history ? "Library filename" : "Reference target")}</th>
                                 {history ? (
                                     <>
                                         <th>{tx("Uploaded by")}</th>
-                                        <th>{tx("Upload date")}</th>
+                                        <th className="vq-table-compact">{tx("Upload date")}</th>
                                     </>
                                 ) : (
-                                    <th>{tx("Reference type")}</th>
+                                    <th className="vq-table-compact">{tx("Reference type")}</th>
                                 )}
                                 {actions && <TableActionHeader />}
                             </tr>
@@ -115,32 +152,37 @@ export function FileDetails({
                         <TableBody columns={columns} loading={list.isPending}>
                             {!rows.length && !list.isError && (
                                 <tr>
-                                    <TableStateCell colSpan={columns}>{tx("No file references")}</TableStateCell>
+                                    <TableStateCell colSpan={columns} />
                                 </tr>
                             )}
                             {rows.map((row) =>
                                 "targetId" in row ? (
                                     <tr key={[row.id, row.targetId, row.revision].join("/")}>
-                                        <td>V{row.version}</td>
+                                        <td className="vq-table-center vq-table-compact">V{row.version}</td>
                                         <td>
-                                            <Link
-                                                to={
-                                                    row.kind === "RUN"
-                                                        ? "/reports?workspaceId=" +
-                                                          workspaceId +
-                                                          "&runId=" +
-                                                          row.targetId
-                                                        : resourceDetailHref(row.kind, workspaceId, row.targetId)
-                                                }
-                                            >
-                                                {row.kind === "RUN" ? (
-                                                    <UuidText>{row.targetId}</UuidText>
-                                                ) : (
-                                                    row.name + " · " + (row.revision ? "v" + row.revision : tx("Draft"))
-                                                )}
-                                            </Link>
+                                            {row.kind === "RUN" ? (
+                                                <Tooltip content={row.targetId} disableHoverableContent>
+                                                    <Link
+                                                        to={`/reports?workspaceId=${workspaceId}&runId=${row.targetId}`}
+                                                        target={choose && "_blank"}
+                                                        rel="noopener"
+                                                    >
+                                                        <UuidText withTooltip={false}>{row.targetId}</UuidText>
+                                                    </Link>
+                                                </Tooltip>
+                                            ) : (
+                                                <Link
+                                                    to={resourceDetailHref(row.kind, workspaceId, row.targetId)}
+                                                    target={choose && "_blank"}
+                                                    rel="noopener"
+                                                >
+                                                    {row.name +
+                                                        " · " +
+                                                        (row.revision ? "v" + row.revision : tx("Draft"))}
+                                                </Link>
+                                            )}
                                         </td>
-                                        <td>
+                                        <td className="vq-table-compact">
                                             {tx(
                                                 {
                                                     CASE: "Case reference",
@@ -152,14 +194,14 @@ export function FileDetails({
                                     </tr>
                                 ) : (
                                     <tr key={row.id}>
-                                        <td>V{row.version}</td>
+                                        <td className="vq-table-center vq-table-compact">V{row.version}</td>
                                         <td>
                                             <Tooltip focusable content={row.name}>
                                                 <span className="vq-library-filename">{row.name}</span>
                                             </Tooltip>
                                         </td>
                                         <td>{row.uploader}</td>
-                                        <td>
+                                        <td className="vq-table-compact">
                                             <time dateTime={row.createdAt}>{timestamp(row.createdAt)}</time>
                                         </td>
                                         {actions && (
@@ -192,16 +234,5 @@ export function FileDetails({
                 </TableViewport>
             </DataTable>
         </div>
-    );
-    const dialog = { open: true, title, description: file.name, onOpenChange: (open: boolean) => !open && close() };
-    // The picker already lives in a modal above the step drawer.
-    return choose ? (
-        <FormDialog {...dialog} size="extra-wide">
-            {content}
-        </FormDialog>
-    ) : (
-        <Sheet {...dialog} resizable>
-            {content}
-        </Sheet>
     );
 }

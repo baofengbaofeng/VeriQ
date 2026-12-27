@@ -1,12 +1,11 @@
 import { DialogActions } from "@veriq/ui";
-import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Field, Input } from "../../../components";
 import { ErrorState } from "../../../components/ErrorState";
-import { Sheet } from "../../../components/Sheet";
 import { SearchCombobox } from "../../../components/SearchCombobox";
 import { usePagedOptions } from "../../../components/PagedSearchCombobox";
 import { nonBlankTextPattern } from "../../../components/inline-form-validation";
-import { useAction } from "../../../components/ui";
+import type { useAction } from "../../../components/ui";
 import { tx } from "../../../i18n/locale";
 import { workspaceApi } from "../../workspaces/adapters";
 import { ManualSourceChoices } from "./ManualSourceChoices";
@@ -70,7 +69,9 @@ function AssigneeField({
                 onChange={(next) => onChange(next, available.find((item) => item.id === next)?.label)}
                 more={members.more}
                 loadingMore={members.loadingMore}
+                less={members.less}
                 onMore={members.loadMore}
+                onLess={members.loadLess}
                 busy={members.busy}
                 error={members.error}
                 errorContent={members.error && <ErrorState error={members.error} retry={members.retry} />}
@@ -86,9 +87,9 @@ function AssigneeField({
     );
 }
 
-export function ManualAssignmentDialog({
-    open,
-    fallbackFocus,
+export function ManualAssignmentForm({
+    action,
+    heading,
     api,
     workspaceId,
     signal,
@@ -96,11 +97,10 @@ export function ManualAssignmentDialog({
     linkedDocument,
     retest,
     close,
-    afterClose,
     saved,
 }: {
-    open: boolean;
-    fallbackFocus: RefObject<HTMLButtonElement>;
+    action: ReturnType<typeof useAction>;
+    heading: string;
     api: ManualTestsApi;
     workspaceId: string;
     signal: AbortSignal;
@@ -108,18 +108,19 @@ export function ManualAssignmentDialog({
     linkedDocument?: string;
     retest?: ManualTest;
     close: () => void;
-    afterClose: () => void;
     saved: (test: ManualTest) => void;
 }) {
     const id = useId();
-    const action = useAction();
+    const titleField = useRef<HTMLInputElement>(null);
+    useLayoutEffect(() => {
+        if (retest) titleField.current?.focus();
+    }, [retest]);
     const [assignee, setAssignee] = useState({ id: canSelfAssign ? self : "", label: undefined as string | undefined });
     const [stepIds, setStepIds] = useState<string[]>(() => [crypto.randomUUID()]);
     const [documentChoice, setDocumentChoice] = useState(linkedDocument ?? "");
     const [caseVersionChoice, setCaseVersionChoice] = useState("");
     const [invalid, setInvalid] = useState(new Set<string>());
     const replay = useRef<{ key: string; id: string }>();
-    const heading = retest ? "Assign retest" : "Assign manual test";
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -175,78 +176,70 @@ export function ManualAssignmentDialog({
     }
 
     return (
-        <Sheet
-            open={open}
-            onOpenChange={(next) => !next && !action.busy && close()}
-            title={tx(heading)}
-            resizable
-            fallbackFocus={fallbackFocus}
-            onAfterClose={afterClose}
-        >
-            <form className="vq-manual-form" onSubmit={(event) => void submit(event)}>
-                <Field
-                    label={tx("Manual test title")}
-                    htmlFor={`${id}-title`}
-                    hint={tx("Enter a title for the manual test.")}
-                    invalid={invalid.has("title")}
+        <form className="vq-manual-form" onSubmit={(event) => void submit(event)}>
+            <Field
+                label={tx("Manual test title")}
+                htmlFor={`${id}-title`}
+                hint={tx("Enter a title for the manual test.")}
+                invalid={invalid.has("title")}
+                required
+            >
+                <Input
+                    id={`${id}-title`}
+                    ref={titleField}
+                    name="title"
+                    pattern={nonBlankTextPattern(200)}
+                    maxLength={200}
+                    defaultValue={retest?.title}
+                    onFocus={() => clear("title")}
                     required
-                >
-                    <Input
-                        id={`${id}-title`}
-                        name="title"
-                        pattern={nonBlankTextPattern(200)}
-                        maxLength={200}
-                        defaultValue={retest?.title}
-                        onFocus={() => clear("title")}
-                        required
-                    />
-                </Field>
-                <AssigneeField
-                    workspaceId={workspaceId}
-                    signal={signal}
-                    value={assignee.id}
-                    label={assignee.label}
-                    onChange={(id, label) => {
-                        clear("assignee");
-                        setAssignee({ id, label });
-                    }}
-                    canSelfAssign={canSelfAssign}
-                    disabled={action.busy}
-                    invalid={invalid.has("assignee")}
                 />
-                {retest ? (
-                    <p>{tx("This retest uses the original test steps and linked sources.")}</p>
-                ) : (
-                    <>
-                        <ManualSourceChoices
-                            id={id}
-                            workspaceId={workspaceId}
-                            signal={signal}
-                            documentId={documentChoice}
-                            caseVersionId={caseVersionChoice}
-                            disabled={action.busy}
-                            setDocumentId={setDocumentChoice}
-                            setCaseVersionId={setCaseVersionChoice}
-                        />
-                        <ManualStepBoard
-                            formId={id}
-                            steps={stepIds}
-                            disabled={action.busy}
-                            invalid={invalid}
-                            clearError={clear}
-                            onChange={setStepIds}
-                        />
-                    </>
-                )}
-                <DialogActions>
-                    <Button tone="secondary" onClick={close} disabled={action.busy}>
-                        {tx("Cancel")}
-                    </Button>
-                    <Button type="submit" disabled={action.busy || (!retest && stepIds.length === 0)}>
-                        {tx(heading)}
-                    </Button>
-                </DialogActions>
-            </form>
-        </Sheet>
+            </Field>
+            <AssigneeField
+                workspaceId={workspaceId}
+                signal={signal}
+                value={assignee.id}
+                label={assignee.label}
+                onChange={(id, label) => {
+                    clear("assignee");
+                    setAssignee({ id, label });
+                }}
+                canSelfAssign={canSelfAssign}
+                disabled={action.busy}
+                invalid={invalid.has("assignee")}
+            />
+            {retest ? (
+                <p>{tx("This retest uses the original test steps and linked sources.")}</p>
+            ) : (
+                <>
+                    <ManualSourceChoices
+                        id={id}
+                        workspaceId={workspaceId}
+                        signal={signal}
+                        documentId={documentChoice}
+                        caseVersionId={caseVersionChoice}
+                        disabled={action.busy}
+                        setDocumentId={setDocumentChoice}
+                        setCaseVersionId={setCaseVersionChoice}
+                    />
+                    <ManualStepBoard
+                        formId={id}
+                        steps={stepIds}
+                        disabled={action.busy}
+                        invalid={invalid}
+                        clearError={clear}
+                        onChange={setStepIds}
+                    />
+                </>
+            )}
+            <DialogActions>
+                <Button tone="secondary" onClick={close} disabled={action.busy}>
+                    {tx("Cancel")}
+                </Button>
+                <Button type="submit" disabled={action.busy || (!retest && stepIds.length === 0)}>
+                    {heading}
+                </Button>
+            </DialogActions>
+        </form>
     );
 }

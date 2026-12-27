@@ -25,7 +25,8 @@ import {
     TableBody,
     type TableExportColumn,
 } from "../../../components/table-view";
-import { Notice, Panel, useAction, values } from "../../../components/ui";
+import { ErrorState } from "../../../components/ErrorState";
+import { Panel, useAction, values } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { useDisplayTimeZone, useTableTimestamp } from "../../../i18n/display-time-zone";
 import { dateRangeInstants } from "../../../components/collection-dates";
@@ -284,7 +285,7 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                                     <tr>
                                         <TableStateCell colSpan={columns.length + 1}>
                                             {list.error ? (
-                                                <Notice error={list.error.message} />
+                                                <ErrorState error={list.error} retry={() => void list.refetch()} />
                                             ) : (
                                                 tx(hasFilters ? "No matching test defects." : "No test defects yet.")
                                             )}
@@ -518,7 +519,7 @@ function DefectDetailsDrawer({
                 if (!next && !action.busy) close();
             }}
         >
-            {detail.error && <Notice error={detail.error.message} />}
+            {detail.error && <ErrorState error={detail.error} retry={() => void detail.refetch()} />}
             {!defect && !detail.error && <Spinner label={tx("Loading VeriQ…")} />}
             {defect &&
                 (showEdit && editing ? (
@@ -705,6 +706,7 @@ function EditDefectForm({
         const form = values(event);
         if (busy || signal?.aborted) return;
         if (showRetest && (closing || retestId) && !uuid.test(retestId)) {
+            document.getElementById(`${id}-retest`)?.focus();
             setInvalidRetest(true);
             return;
         }
@@ -723,7 +725,13 @@ function EditDefectForm({
     }
 
     return (
-        <form className="vq-form" onSubmit={save}>
+        <form
+            className="vq-form"
+            onSubmit={save}
+            onInput={({ target }) => {
+                if (target instanceof HTMLInputElement && target.id === `${id}-retest`) setInvalidRetest(false);
+            }}
+        >
             <Field
                 label={tx("External issue Key")}
                 htmlFor={`${id}-issue`}

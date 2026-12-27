@@ -1,5 +1,5 @@
 import type { PlatformComponents } from "@veriq/contracts";
-import { useId, useLayoutEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton } from "../../../components/Button";
 import { FormDialog } from "../../../components/FormDialog";
@@ -69,11 +69,38 @@ const objectColumns = [...objectFields.map((field) => field.label), "Verificatio
 const ruleFields = ["name", "object", "field", "expected"] as const;
 const ruleColumns = ["Rule name", "Rule object", "Rule field", "Expected value"];
 
-function EditableCell({ children, edit }: { children: ReactNode; edit: () => void }) {
+// Saving can change a row's key, so return to the newly mounted cell by its new name.
+function useCellReturn() {
+    const pending = useRef<{ name: string; column: string }>();
+    return {
+        remember(name: string, column: string) {
+            pending.current = { name, column };
+        },
+        ref(name: string, column: string) {
+            return (cell: HTMLTableCellElement | null) => {
+                if (cell && pending.current?.name === name && pending.current.column === column) {
+                    pending.current = undefined;
+                    cell.focus();
+                }
+            };
+        },
+    };
+}
+
+function EditableCell({
+    children,
+    edit,
+    cellRef,
+}: {
+    children: ReactNode;
+    edit: () => void;
+    cellRef: (cell: HTMLTableCellElement | null) => void;
+}) {
     return (
         <td
             // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users can edit the cell with Enter or F2.
             tabIndex={0}
+            ref={cellRef}
             onDoubleClick={edit}
             onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === "F2") {
@@ -187,6 +214,8 @@ function FormActions({ cancel }: { cancel: () => void }) {
 function invalidate(form: HTMLFormElement, name: string, message: string) {
     const field = form.elements.namedItem(name);
     if (field instanceof HTMLInputElement) {
+        // Move focus before inline validation marks the field. Focusing it afterwards clears the mark.
+        field.focus();
         field.setCustomValidity(tx(message));
         field.reportValidity();
     }
@@ -325,6 +354,7 @@ function RuleEditorCells({
     initial,
     rules,
     save,
+    cancel,
 }: {
     object: EvidenceObject;
     objects: EvidenceObject[];
@@ -332,6 +362,7 @@ function RuleEditorCells({
     initial?: Rule;
     rules: Rule[];
     save: (rule: Rule) => void;
+    cancel?: () => void;
 }) {
     const id = useId();
     useCellFocus(id, column);
@@ -446,6 +477,13 @@ function RuleEditorCells({
                             <use href={`${icons}#check`} />
                         </svg>
                     </IconButton>
+                    {cancel && (
+                        <IconButton onClick={cancel} aria-label={tx("Cancel")} tooltip={tx("Cancel")}>
+                            <svg aria-hidden="true" width="16" height="16">
+                                <use href={`${icons}#close`} />
+                            </svg>
+                        </IconButton>
+                    )}
                 </form>
             </TableActionCell>
         </>
@@ -464,6 +502,7 @@ function RuleTable({
     onChange: (rules: Rule[]) => void;
 }) {
     const [editing, setEditing] = useState<{ rule: Rule; column: string }>();
+    const focus = useCellReturn();
     return (
         <PolicyTable
             title={tx("Verification rules")}
@@ -490,7 +529,12 @@ function RuleTable({
                                 column={editing.column}
                                 initial={rule}
                                 rules={rules}
+                                cancel={() => {
+                                    focus.remember(rule.name, editing.column);
+                                    setEditing(undefined);
+                                }}
                                 save={(updated) => {
+                                    if (updated.object === object.name) focus.remember(updated.name, editing.column);
                                     onChange(rules.map((entry) => (entry === rule ? updated : entry)));
                                     setEditing(undefined);
                                 }}
@@ -498,7 +542,11 @@ function RuleTable({
                         ) : (
                             <>
                                 {ruleFields.map((column) => (
-                                    <EditableCell key={column} edit={() => setEditing({ rule, column })}>
+                                    <EditableCell
+                                        key={column}
+                                        cellRef={focus.ref(rule.name, column)}
+                                        edit={() => !editing && setEditing({ rule, column })}
+                                    >
                                         {rule[column]}
                                     </EditableCell>
                                 ))}
@@ -527,8 +575,12 @@ export function DatabaseEvidencePolicy({
 }) {
     const [panel, setPanel] = useState<Panel>();
     const { objects, rules } = value;
+    const addObject = useRef<HTMLButtonElement>(null);
+    const lastRules = useRef<HTMLButtonElement>(null);
     const [editing, setEditing] = useState<{ object: EvidenceObject; column: string }>();
-    function finishEditing() {
+    const focus = useCellReturn();
+    function finishEditing(name: string) {
+        if (editing) focus.remember(name, editing.column);
         setEditing(undefined);
         onEditingChange(false);
     }
@@ -554,6 +606,7 @@ export function DatabaseEvidencePolicy({
                 <div className="vq-database-policy-heading">
                     <strong>{tx("Evidence objects")}</strong>
                     <IconButton
+                        ref={addObject}
                         data-add-evidence-object
                         aria-label={tx("Add evidence object")}
                         tooltip={tx("Add evidence object")}
@@ -574,7 +627,7 @@ export function DatabaseEvidencePolicy({
                                     column={editing.column}
                                     policy={value}
                                     count={rulesFor(obj.name).length}
-                                    cancel={finishEditing}
+                                    cancel={() => finishEditing(obj.name)}
                                     save={(updated) => {
                                         onChange({
                                             objects: objects.map((entry) => (entry === obj ? updated : entry)),
@@ -587,7 +640,7 @@ export function DatabaseEvidencePolicy({
                                                               : rule,
                                                       ),
                                         });
-                                        finishEditing();
+                                        finishEditing(updated.name);
                                     }}
                                 />
                             ) : (
@@ -597,6 +650,7 @@ export function DatabaseEvidencePolicy({
                                         return (
                                             <EditableCell
                                                 key={name}
+                                                cellRef={focus.ref(obj.name, name)}
                                                 edit={() => {
                                                     if (editing) return;
                                                     setEditing({ object: obj, column: name });
@@ -609,6 +663,7 @@ export function DatabaseEvidencePolicy({
                                     })}
                                     <td>
                                         <Button
+                                            ref={obj === objects.at(-1) ? lastRules : undefined}
                                             tone="ghost"
                                             aria-label={tx("Verification rules for {{name}}", { name: obj.name })}
                                             onClick={() => setPanel({ kind: "rules", object: obj })}
@@ -636,6 +691,12 @@ export function DatabaseEvidencePolicy({
                 open={!!panel}
                 onOpenChange={(open) => {
                     if (!open) close();
+                }}
+                onAfterClose={() => {
+                    // A saved or removed object can leave focus on the drawer instead of a usable control.
+                    const button = addObject.current?.disabled ? lastRules.current : addObject.current;
+                    const active = document.activeElement;
+                    if (active === document.body || active === button?.closest('[role="dialog"]')) button?.focus();
                 }}
                 title={tx(title)}
                 description={description}

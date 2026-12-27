@@ -1,7 +1,9 @@
 import { useId, type ReactNode } from "react";
 import { NavigationIcon as Icon } from "./NavigationIcon";
 
-/** The owner supplies authorized destinations and controls disclosure independently of routing. */
+/**
+ * The owner supplies authorized destinations and controls disclosure independently of routing.
+ */
 export function NavigationGroup({
     label,
     icon,

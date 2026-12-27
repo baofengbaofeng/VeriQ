@@ -16,10 +16,9 @@ export async function uploadStepFile(
     library?: { previous?: string },
 ) {
     const staged = await uploadAttachment(workspace, "STEP_FILE", file, signal);
+    const suffix = library?.previous ? `/${library.previous}/versions` : "";
     const version = await request<StepFile>(
-        library
-            ? `/workspaces/${workspace}/attachment-library${library.previous ? "/" + library.previous + "/versions" : ""}`
-            : `/workspaces/${workspace}/step-files`,
+        library ? `/workspaces/${workspace}/attachment-library${suffix}` : `/workspaces/${workspace}/step-files`,
         "POST",
         {
             ...staged,
@@ -27,6 +26,8 @@ export async function uploadStepFile(
         },
         signal,
     );
+    // Staging acknowledges bytes only. Bind the returned version to those
+    // bytes before a case or plan can reference it as an execution input.
     if (!version?.versionId || version.sha256 !== staged.sha256 || version.sizeBytes !== file.size)
         throw new Error("INVALID_STEP_FILE_RECEIPT");
     return version;

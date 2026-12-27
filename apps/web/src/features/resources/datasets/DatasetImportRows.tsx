@@ -47,6 +47,18 @@ type ImportSource = { file: File; format: FileFormat } | { text: string; format:
 const formatOptions = ["CSV", "JSON", "EXCEL", "TEXT"] as const;
 const importSizeMiB = datasetImportLimit / (1024 * 1024);
 
+function previewIssues(decision: { issues: DatasetImportIssue[] }) {
+    if (
+        !Array.isArray(decision?.issues) ||
+        decision.issues.some(
+            (issue) =>
+                !Number.isInteger(issue?.row) || typeof issue.field !== "string" || typeof issue.code !== "string",
+        )
+    )
+        throw new Error(tx("Incomplete import preview"));
+    return decision.issues;
+}
+
 function ImportIssues({ issues, inline = false }: { issues: DatasetImportIssue[]; inline?: boolean }) {
     const messages = new Set(
         issues.map(({ row, field, code }) =>
@@ -89,6 +101,7 @@ type ImportPreviewColumn = TableExportColumn<ImportPreviewRow> & {
 };
 
 function ImportPreviewSearch({
+    id,
     label,
     view,
     options,
@@ -96,6 +109,7 @@ function ImportPreviewSearch({
     error,
     emptyLabel,
 }: {
+    id: string;
     label: string;
     view: Pick<TableDataView<never>, "search" | "setSearch">;
     options: { id: string; label: string }[];
@@ -103,7 +117,6 @@ function ImportPreviewSearch({
     error: unknown;
     emptyLabel: string;
 }) {
-    const id = useId();
     return (
         <div className="vq-dataset-import-search">
             <SearchCombobox
@@ -279,6 +292,7 @@ function ImportRowPreview({
     onRename,
     editing,
     setEditing,
+    onReadyChange,
 }: {
     rows: DataRowV2[];
     plan?: DatasetImportPlan;
@@ -290,7 +304,10 @@ function ImportRowPreview({
     onRename: (previous: string, name: string) => Promise<boolean>;
     editing: string | undefined;
     setEditing: React.Dispatch<React.SetStateAction<string | undefined>>;
+    onReadyChange: (ready: boolean) => void;
 }) {
+    const rowSearchId = useId();
+    const columnSearchId = useId();
     const indexed = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
     const state = useTemporaryTable(indexed, {
         kind: "DATASET_ROWS",
@@ -298,6 +315,13 @@ function ImportRowPreview({
     });
     const mappings = useMemo(() => datasetImportColumns(plan, fields), [plan, fields]);
     const mapped = useTemporaryTable(mappings, { kind: "IMPORT_MAPPING", enabled: mappings.length > 0 });
+    // Preflight does not guarantee that either preview page can be read. Keep the action outside the table
+    // disabled while a query is pending, has failed or belongs to a preview that has been closed.
+    const ready = !state.busy && !mapped.busy && !state.error && !mapped.error;
+    useLayoutEffect(() => {
+        onReadyChange(ready);
+        return () => onReadyChange(false);
+    }, [onReadyChange, ready]);
     const editedColumnVisible = mapped.view.rows.some(({ header }) => `field:${header}` === editing);
     useEffect(() => {
         if (editing && !mapped.busy && !editedColumnVisible) setEditing(undefined);
@@ -365,6 +389,7 @@ function ImportRowPreview({
             beforeDownload={
                 <>
                     <ImportPreviewSearch
+                        id={rowSearchId}
                         label={tx("Search row keys")}
                         view={state.view}
                         options={state.view.rows.map(({ row }) => ({ id: row.key, label: row.key }))}
@@ -374,6 +399,7 @@ function ImportRowPreview({
                     />
                     {mappings.length > 0 && (
                         <ImportPreviewSearch
+                            id={columnSearchId}
                             label={tx("Search column mappings")}
                             view={mapped.view}
                             options={mapped.view.rows.map(({ header, field }) => ({
@@ -408,8 +434,16 @@ function ImportRowPreview({
                 )
             }
         >
-            {state.error && <TemporaryTableStatus state={state} />}
-            {mapped.error && <TemporaryTableStatus state={mapped} />}
+            {state.error && (
+                <TemporaryTableStatus state={state} retryLabel={tx("Retry row preview")} retryFocusId={rowSearchId} />
+            )}
+            {mapped.error && (
+                <TemporaryTableStatus
+                    state={mapped}
+                    retryLabel={tx("Retry column mappings")}
+                    retryFocusId={columnSearchId}
+                />
+            )}
             <TableViewport className="vq-dataset-import-preview" pinEdges={false}>
                 <Table aria-label={tx("Import preview")}>
                     <thead>
@@ -527,6 +561,7 @@ export function ImportRows({
     const [fileProgress, setFileProgress] = useState<number>();
     const [dragging, setDragging] = useState(false);
     const [preview, setPreview] = useState<{ baseline: string; result: DatasetImportResult }>();
+    const [previewReady, setPreviewReady] = useState(false);
     const [error, setError] = useState(""),
         [pending, setPending] = useState<"preview" | "rename">(),
         [editingColumn, setEditingColumn] = useState<string>();
@@ -659,7 +694,8 @@ export function ImportRows({
                     candidate.plan?.columns ?? [],
                     signal,
                 );
-                if (decision.issues.length) candidate = { rows: [], issues: decision.issues };
+                const issues = previewIssues(decision);
+                if (issues.length) candidate = { rows: [], issues };
             }
             if (signal.aborted) return;
             // A file selection is a discrete action. Keep live text feedback inline while the user is typing.
@@ -702,7 +738,7 @@ export function ImportRows({
                 candidate.plan?.columns ?? [],
                 controller.signal,
             );
-            if (controller.signal.aborted || decision.issues.length) return false;
+            if (controller.signal.aborted || previewIssues(decision).length) return false;
             setPreview((latest) => (latest?.result === result ? { baseline, result: candidate } : latest));
             return true;
         } catch (failure) {
@@ -714,9 +750,9 @@ export function ImportRows({
     }
     const applyButton = (
         <Button
-            disabled={readOnly || !!pending || !!editingColumn || !result || !!result.issues.length}
+            disabled={readOnly || !!pending || !!editingColumn || !previewReady || !result || !!result.issues.length}
             onClick={() => {
-                if (isLocked() || pending || editingColumn || !result || result.issues.length) return;
+                if (isLocked() || pending || editingColumn || !previewReady || !result || result.issues.length) return;
                 apply(result.rows, result.plan?.fields ?? dataset.fields);
                 clear();
                 setText("");
@@ -917,6 +953,7 @@ export function ImportRows({
                             onRename={renameField}
                             editing={editingColumn}
                             setEditing={setEditingColumn}
+                            onReadyChange={setPreviewReady}
                         />
                     </>
                 ))}

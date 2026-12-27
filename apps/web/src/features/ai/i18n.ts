@@ -59,6 +59,7 @@ const en = {
     cancel: "Cancel local result",
     history: "Call history",
     refresh: "Refresh",
+    historyRefreshFailed: "Could not refresh call history. Select Refresh to try again",
     context: "Exact sanitized context",
     apply: "Accept as DRAFT",
     reject: "Reject",
@@ -70,7 +71,8 @@ const en = {
     unknown: "Unknown cost / reservation retained",
     edit: "Open draft editor: validate, debug, publish",
     openCase: "Open case details",
-    readonly: "Editor is required to generate/review; Owner/Admin is required to configure providers.",
+    readonly: "Edit permission is required to generate or review AI output.",
+    archivedWorkspace: "This workspace is archived. You can still view call history.",
     requirement: "Requirement / expected-result basis",
     versions: "Reference versions",
     openapi: "Supplied OpenAPI JSON",
@@ -100,7 +102,8 @@ const en = {
     providerNameHint: "Use a name that identifies this configuration in the provider list.",
     adapterHint: "Choose the API protocol your provider supports.",
     endpointHint:
-        "Enter any provider base URL, including the version path if needed. HTTP sends keys and model data in plain text. Use HTTPS on untrusted networks.",
+        "Enter any provider base URL, including the version path if needed. " +
+        "HTTP sends keys and model data in plain text. Use HTTPS on untrusted networks.",
     modelHint: "Enter the model ID supplied by your provider.",
     monthlyHint: "Limit this provider's monthly spending in the workspace.",
     inputRateHint: "Used to estimate the cost of tokens sent to the model.",
@@ -117,6 +120,7 @@ const en = {
     used: "Estimated used",
     noWorkspace: "Create or join a Workspace first.",
     pending: "Refresh history to inspect or cancel the durable reservation.",
+    pendingReadOnly: "Refresh call history to check the latest status.",
     diagnostics: "Diagnostics",
     generationErrors: {
         AI_REQUEST_LIMIT: "The request exceeds the model request limit",
@@ -124,14 +128,17 @@ const en = {
         AI_BUDGET_EXHAUSTED: "The available model budget has been used up",
         AI_CANCELLED_UPSTREAM_UNKNOWN: "The call was cancelled locally. The provider’s final usage is unknown",
         AI_PROVIDER_ERROR:
-            "The reason for this failure was not recorded. Check the provider’s request and usage history before retrying",
+            "The reason for this failure was not recorded. Check the provider’s request and usage " +
+            "history before retrying",
         AI_PROVIDER_TIMEOUT:
-            "The model response timed out. Check provider usage before retrying. Try requesting one case or fewer suggestions",
+            "The model response timed out. Check provider usage before retrying. " +
+            "Try requesting one case or fewer suggestions",
         AI_PROVIDER_USAGE:
             "Token usage was missing or outside the request limits. Check the adapter and provider usage",
         AI_PROVIDER_REJECTED: "The provider rejected the request. Check the API base URL, adapter and provider logs",
         AI_OUTPUT_INVALID:
-            "The model output failed validation. Request one case per draft, or use Boundary suggestions for a list of scenarios",
+            "The model output failed validation. Request one case per draft, or use Boundary " +
+            "suggestions for a list of scenarios",
         AI_PROVIDER_DISABLED: "The model provider is disabled",
         AI_PROVIDER_CHANGED: "The provider configuration changed during the call",
         AI_RESPONSE_LIMIT: "The response exceeded the permitted size",
@@ -162,11 +169,13 @@ const en = {
     providerDeleted: "Provider deleted",
     connectionSucceeded: "Connection test succeeded",
     connectionFailed:
-        "The test returned no specific failure reason. Check the call history and ask an administrator to review server logs",
+        "The test returned no specific failure reason. Check the call history and ask an " +
+        "administrator to review server logs",
     connectionNetwork: "VeriQ did not return a test result. Check your network and review call history before retrying",
     connectionErrors: {
         AI_DNS_BENCHMARK:
-            "DNS returned only benchmark addresses (198.18.0.0/15). VeriQ blocked the connection. Check server DNS and exclude this host from proxy Fake-IP if enabled",
+            "DNS returned only benchmark addresses (198.18.0.0/15). VeriQ blocked the connection. " +
+            "Check server DNS and exclude this host from proxy Fake-IP if enabled",
         AI_DNS_RESTRICTED: "DNS returned no usable addresses. Check the provider hostname and server DNS",
         AI_DNS_FAILED: "VeriQ could not resolve the provider host. Check the base URL and server DNS settings",
         AI_ENDPOINT_DENIED: "VeriQ blocked this address. Check the base URL and use a reachable service address",
@@ -177,15 +186,18 @@ const en = {
             "VeriQ could not connect to the model service. Check the host, port, proxy routing and outbound access",
         AI_PROVIDER_TLS: "TLS negotiation failed. Check HTTPS settings, certificate validity, hostname and trust chain",
         AI_PROVIDER_TIMEOUT:
-            "The provider request timed out. Check network access and service load. Review call history before retrying",
+            "The provider request timed out. Check network access and service load. " +
+            "Review call history before retrying",
         AI_PROVIDER_INTERRUPTED:
-            "Communication with the provider was interrupted. Check the server network, gateway and call history before retrying",
+            "Communication with the provider was interrupted. " +
+            "Check the server network, gateway and call history before retrying",
         AI_PROVIDER_REDIRECT:
             "The provider returned a redirect. VeriQ does not follow redirects. Use the final API base URL",
         AI_PROVIDER_REQUEST:
             "The provider rejected the request parameters. Check the adapter, model name and output token limit",
         AI_PROVIDER_AUTH:
-            "Provider authentication failed (HTTP 401). Check the API key and its expiry, then save a valid key before testing",
+            "Provider authentication failed (HTTP 401). Check the API key and its expiry, then save a " +
+            "valid key before testing",
         AI_PROVIDER_PAYMENT:
             "The provider requires payment (HTTP 402). Check the provider account balance and billing status",
         AI_PROVIDER_FORBIDDEN:
@@ -195,9 +207,11 @@ const en = {
         AI_PROVIDER_QUOTA:
             "The provider quota is exhausted. Check the provider account’s usage limit and billing settings",
         AI_PROVIDER_NOT_FOUND:
-            "The endpoint or model was not found (HTTP 404). Check the base URL, adapter and model name. Remove any duplicate API path",
+            "The endpoint or model was not found (HTTP 404). " +
+            "Check the base URL, adapter and model name. Remove any duplicate API path",
         AI_PROVIDER_RATE_LIMIT:
-            "The provider limited requests (HTTP 429). Check the provider quota, reduce request frequency and try later",
+            "The provider limited requests (HTTP 429). Check the provider quota, reduce request " +
+            "frequency and try later",
         AI_PROVIDER_UNAVAILABLE:
             "The provider or gateway reported a server error (HTTP 5xx). Check provider status and try later",
         AI_PROVIDER_REJECTED:
@@ -205,11 +219,13 @@ const en = {
         AI_RESPONSE_LIMIT:
             "The response exceeded 1 MiB. Check the API base URL and whether a gateway added extra content",
         AI_INVALID_JSON:
-            "The provider response was not valid JSON. Check the API base URL and whether a gateway returned a web page",
+            "The provider response was not valid JSON. Check the API base URL and whether a gateway " +
+            "returned a web page",
         AI_PROVIDER_USAGE:
             "Token usage was missing or outside test limits. Check the adapter and the provider’s token usage format",
         AI_OUTPUT_INVALID:
-            "The provider responded, but the model did not return the required JSON. Check JSON output support and the output token limit",
+            "The provider responded, but the model did not return the required JSON. " +
+            "Check JSON output support and the output token limit",
         AI_KEY_INVALID: "The API key format is invalid. Remove line breaks and save the key again",
         AI_REQUEST_LIMIT:
             "The estimated test cost exceeds the per-request limit. Check model prices and the request spending limit",
@@ -225,7 +241,8 @@ const en = {
         AUTHENTICATION_REQUIRED: "Your session expired. Sign in again before testing",
         NOT_FOUND: "The provider or test record was not found. Refresh and check the provider still exists",
         UNAVAILABLE:
-            "VeriQ cannot process the test right now. Try later or ask an administrator to check service health and trusted targets",
+            "VeriQ cannot process the test right now. Try later or ask an administrator to check " +
+            "service health and trusted targets",
         AI_PROVIDER_METHOD:
             "The endpoint does not accept POST (HTTP 405). Check the API base URL for the selected adapter",
     },
@@ -237,14 +254,17 @@ const en = {
     callCostRange: "Cost range (USD)",
     costMin: "Minimum cost",
     costMax: "Maximum cost",
+    costOrder: "Maximum cost must be at least the minimum cost",
+    costLimit: "Enter a cost of {{limit}} USD or less",
     noMatchingCalls: "No matching calls.",
     callPages: "Call history pagination",
     generationUnavailable: "Details of this model call are unavailable",
     generationFailed: "Generation failed",
+    generationCancelled: "This result was cancelled locally. Check provider usage before retrying.",
     generationResult: "Generation result",
     viewGenerationResult: "View generation result",
     editProvider: "Edit",
-    removeHint: "This permanently deletes the provider configuration. Historical generation records are retained.",
+    removeHint: "This permanently deletes “{{name}}”. Historical generation records are retained.",
     time: "Time",
     caller: "Caller",
     analysisTask: "Report analysis task",
@@ -316,6 +336,7 @@ const zh: typeof en = {
     cancel: "取消本地结果",
     history: "调用历史",
     refresh: "刷新",
+    historyRefreshFailed: "调用历史刷新失败，请点击“刷新”重试",
     context: "实际脱敏上下文",
     apply: "接受为草稿",
     reject: "拒绝",
@@ -325,7 +346,8 @@ const zh: typeof en = {
     unknown: "费用未知 / 保留预算",
     edit: "打开草稿编辑器：校验、调试、发布",
     openCase: "打开用例详情",
-    readonly: "生成与审核需编辑者；配置需所有者或管理员。",
+    readonly: "生成或审核 AI 结果需要编辑权限。",
+    archivedWorkspace: "此工作区已归档，仍可查看调用历史。",
     requirement: "需求 / 预期结果依据",
     versions: "参考版本",
     openapi: "提供的 OpenAPI JSON",
@@ -372,6 +394,7 @@ const zh: typeof en = {
     used: "估算已用",
     noWorkspace: "请先创建或加入空间。",
     pending: "刷新历史可查看或取消持久预算预留。",
+    pendingReadOnly: "请刷新调用历史，查看最新状态。",
     diagnostics: "诊断",
     generationErrors: {
         AI_REQUEST_LIMIT: "本次请求超出模型的请求限制",
@@ -415,7 +438,8 @@ const zh: typeof en = {
     connectionNetwork: "未收到 VeriQ 的测试结果。请检查网络连接，重试前先核对调用记录",
     connectionErrors: {
         AI_DNS_BENCHMARK:
-            "域名只解析到网络测试保留地址（198.18.0.0/15），VeriQ 已阻止连接。请检查服务端 DNS，若代理启用了 Fake-IP，请将该域名加入例外列表后重试",
+            "域名只解析到网络测试保留地址（198.18.0.0/15），VeriQ 已阻止连接。请检查服务端 DNS，若" +
+            "代理启用了 Fake-IP，请将该域名加入例外列表后重试",
         AI_DNS_RESTRICTED: "域名未解析到可用地址，请检查服务地址和服务端 DNS",
         AI_DNS_FAILED: "VeriQ 服务器无法解析模型服务域名。请核对基础地址中的域名和服务器 DNS 设置",
         AI_ENDPOINT_DENIED: "VeriQ 已阻止访问该地址，请核对基础地址并使用可达的服务地址",
@@ -433,7 +457,8 @@ const zh: typeof en = {
         AI_PROVIDER_MODEL: "模型服务找不到指定模型。请核对模型 ID，并确认该密钥有权使用此模型",
         AI_PROVIDER_QUOTA: "提供方账户配额已用尽。请检查提供方的用量上限和计费设置",
         AI_PROVIDER_NOT_FOUND:
-            "模型服务找不到对应接口或模型（HTTP 404）。请核对基础地址、适配器和模型名称，勿在基础地址中重复填写接口路径",
+            "模型服务找不到对应接口或模型（HTTP 404）。请核对基础地址、适配器和模型名称，勿" +
+            "在基础地址中重复填写接口路径",
         AI_PROVIDER_RATE_LIMIT: "模型服务限制了请求（HTTP 429）。请检查提供方配额并降低请求频率，稍后再试",
         AI_PROVIDER_UNAVAILABLE: "模型服务或网关出现故障（HTTP 5xx）。请检查提供方服务状态，稍后再试",
         AI_PROVIDER_REJECTED: "模型服务未接受测试请求。请核对模型服务的 API 地址和适配器，并查看提供方的请求日志",
@@ -463,14 +488,17 @@ const zh: typeof en = {
     callCostRange: "费用区间（USD）",
     costMin: "最低费用",
     costMax: "最高费用",
+    costOrder: "最高费用不能低于最低费用",
+    costLimit: "费用不能超过 {{limit}} 美元",
     noMatchingCalls: "没有匹配的调用记录。",
     callPages: "调用历史分页",
     generationUnavailable: "暂时无法查看这次模型调用的详情",
     generationFailed: "生成失败",
+    generationCancelled: "本地结果已取消。再次尝试前，请先核对提供方用量。",
     generationResult: "生成结果",
     viewGenerationResult: "查看生成结果",
     editProvider: "编辑",
-    removeHint: "将永久删除该 Provider 配置，历史生成记录会保留。",
+    removeHint: "将永久删除“{{name}}”的配置，历史生成记录会保留。",
     time: "时间",
     caller: "调用人",
     analysisTask: "报告分析任务",

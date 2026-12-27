@@ -20,14 +20,6 @@
     list-style: none;
 }
 
-.vq-manual-steps.vq-manual-board,
-.vq-manual-detail > .vq-manual-steps {
-    padding: 12px;
-    background: var(--vq-rail);
-    border: 1px solid var(--vq-border);
-    border-radius: 12px;
-}
-
 .vq-manual-assign {
     margin-inline-start: auto;
 }
@@ -36,10 +28,8 @@
     display: grid;
     gap: 8px;
     min-inline-size: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
+    padding-block-start: 12px;
+    border-block-start: 1px solid var(--vq-border);
 }
 
 .vq-manual-step[data-drop-target] {
@@ -47,6 +37,7 @@
 }
 
 .vq-manual-step[data-dragging] {
+    background: var(--vq-surface);
     pointer-events: none;
     position: relative;
     z-index: 1;
@@ -84,8 +75,8 @@
     font-weight: 600;
 }
 
-.vq-manual-step-text .vq-manual-step-label {
-    margin: 0;
+.vq-manual-step-text dt {
+    color: var(--vq-muted);
 }
 
 .vq-manual-step-text {

@@ -170,7 +170,7 @@
     inline-size: 100%;
     margin-block-end: 4px;
 }
-.vq-preference-empty {
+.vq-preference-menu .vq-preference-options .vq-preference-empty {
     padding: 6px 8px;
     color: var(--vq-profile-muted);
 }
@@ -226,69 +226,47 @@
 }
 .vq-profile {
     display: grid;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
     min-width: 0;
+    container: profile / inline-size;
 }
-.vq-profile h2,
-.vq-profile h3 {
+.vq-profile h2 {
     font-weight: 600;
-    margin: 0;
-}
-.vq-profile-card > h3 {
-    margin-bottom: 20px;
+    margin: 0 0 12px;
 }
 .vq-profile-summary {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
-    text-align: center;
-}
-.vq-profile-meta {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-.vq-profile-meta p {
-    margin: 4px 0 0;
-    color: var(--vq-profile-muted);
-}
-.vq-profile-edit {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    border: 1px solid var(--vq-profile-border);
-    border-radius: 999px;
-    padding: 10px 16px;
-    background: var(--vq-surface);
-    color: var(--vq-profile-body);
-    box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
-}
-.vq-profile-edit:hover {
-    background: var(--vq-hover);
-}
-.vq-profile-card dl {
     display: grid;
-    gap: 16px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 20px;
+}
+.vq-profile-meta dl {
+    display: grid;
+    grid-template-columns: minmax(0, 160fr) minmax(0, 254fr) max-content;
+    gap: 12px 24px;
     margin: 0;
 }
-.vq-profile-card dt {
-    margin-bottom: 8px;
+.vq-profile-meta dt {
+    margin-bottom: 4px;
     color: var(--vq-profile-muted);
 }
-.vq-profile-card dd {
+.vq-profile-meta dd {
     margin: 0;
     overflow-wrap: anywhere;
 }
-.vq-profile-card > label {
-    max-width: 16rem;
-}
-.vq-profile-card form {
-    margin: 0;
-}
-.vq-profile-card form button[type="submit"] {
-    justify-self: start;
+@container profile (max-width: 740px) {
+    .vq-profile-summary {
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: start;
+    }
+    .vq-profile-meta dl {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .vq-profile-summary .vq-btn {
+        grid-column: 2;
+        justify-self: start;
+    }
 }
 .vq-password-form {
     display: grid;
@@ -301,24 +279,6 @@
 .vq-password-form > .vq-btn {
     max-inline-size: 100%;
     white-space: normal;
-}
-.vq-profile-card dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 28px;
-}
-.vq-profile-card > h3 {
-    margin-bottom: 24px;
-}
-.vq-profile-edit {
-    width: auto;
-}
-.vq-profile-summary {
-    flex-direction: row;
-    text-align: start;
-    gap: 20px;
-}
-.vq-profile-summary .vq-profile-edit {
-    margin-inline-start: auto;
 }
 
 /*
@@ -409,8 +369,7 @@
         .vq-input,
         .vq-secondary,
         .vq-btn-secondary,
-        :where(.vq-topbar-workspaces) button,
-        .vq-hint-icon
+        :where(.vq-topbar-workspaces) button
     ) {
     background: var(--vq-surface);
     color: var(--vq-secondary);
@@ -571,7 +530,9 @@
     border-bottom: 1px solid var(--vq-profile-border);
     --vq-tab-active: #465fff;
 }
-/* The breadcrumb supplies the full gap above page tabs, including inside grids and query containers. */
+/*
+ * The breadcrumb supplies the full gap above page tabs, including inside grids and query containers.
+ */
 :is(.vq-account, .vq-workspace-settings, .vq-runtime-workspace, .vq-plan-workspace) > .vq-settings-tabs,
 .vq-resource-editor[data-standalone] > .vq-settings-tabs:first-child {
     margin-block-start: 0;

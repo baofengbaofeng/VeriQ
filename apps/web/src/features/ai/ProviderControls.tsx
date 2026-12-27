@@ -1,21 +1,23 @@
 import { Checkbox } from "@veriq/ui";
 import { StatusTag } from "../../components/StatusTag";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
-import { ActionDialog } from "../../components/ActionDialog";
+import { ConfirmDialog } from "../../i18n/locale-ui";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, useSelectedOptions } from "../../components/collection-page";
 /**
  * Workspace settings and the full AI page share the same model directory and management form; the configuration
  * entry queries only providers, while call history and generation inputs are owned by the original page.
  */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlatformComponents } from "@veriq/contracts";
-import { ApiError, inheritAgentFormSignal } from "../../transport/api";
+import { ApiError } from "../../transport/api";
+import { useRequestLifetime } from "../../transport/request-lifetime";
 import type { Workspace } from "../workspaces/adapters";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import { Button, IconButton } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
+import { modalPageFocusFallback } from "../../components/modal-escape";
 import { Field } from "../../components/Field";
 import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { Select, SelectItem } from "../../components/Select";
@@ -79,18 +81,11 @@ const keyPattern = nonBlankTextPattern(4096);
 export function useProviderDirectory(
     workspace: Workspace,
     adapter: AiAdapter,
-    parent?: AbortSignal,
+    signal: AbortSignal,
     filters: { adapter?: Provider["adapter"]; enabled?: boolean } = {},
 ) {
     const { t } = useTranslation("ai", { i18n: aiI18n });
     const { showPending, showFailure } = useOperationFeedback();
-    const [controller] = useState(() => new AbortController());
-    const signal = useMemo(
-        () =>
-            parent ? inheritAgentFormSignal(AbortSignal.any([parent, controller.signal]), parent) : controller.signal,
-        [parent, controller],
-    );
-    useEffect(() => () => controller.abort(), [controller]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const providers = useCollectionPage({
@@ -101,7 +96,12 @@ export function useProviderDirectory(
     });
     // Reads keep inline failure and retry entries, while writes report uniformly after the server completes;
     // calls that judge the business result themselves pass an empty result to avoid duplicate notices.
-    const action = async <T,>(fn: () => Promise<T>, result?: string | null, onSuccess?: (value: T) => void) => {
+    const action = async <T,>(
+        fn: () => Promise<T>,
+        result?: string | null,
+        onSuccess?: (value: T) => void,
+        onDismiss?: () => void,
+    ) => {
         if (busy || signal.aborted) return;
         const trigger = document.activeElement;
         const feedback =
@@ -115,7 +115,7 @@ export function useProviderDirectory(
         try {
             const value = await fn();
             if (!signal.aborted) {
-                if (result) feedback?.complete("success", result);
+                if (result) feedback?.complete("success", result, undefined, onDismiss);
                 else feedback?.dismiss();
                 onSuccess?.(value);
             }
@@ -131,14 +131,20 @@ export function useProviderDirectory(
             if (!signal.aborted) setBusy(false);
         }
     };
-    const accessDenied = providers.error instanceof ApiError && [401, 403, 404].includes(providers.error.status);
+    // A failed retry must not expose the cached directory from before the last access denial.
+    const [deniedAt, setDeniedAt] = useState(0);
+    const denied = providers.error instanceof ApiError && [401, 403, 404].includes(providers.error.status);
+    const accessDenied = denied || (deniedAt > 0 && providers.dataUpdatedAt <= deniedAt);
+    useLayoutEffect(() => {
+        if (denied) setDeniedAt(providers.errorUpdatedAt);
+    }, [denied, providers.errorUpdatedAt]);
     const rows = accessDenied ? [] : (providers.data?.items ?? []);
     const refreshProviders = async () => {
         const result = await providers.refetch();
         return result.data?.items ?? [];
     };
-    const manage = hasWorkspacePermission(workspace, "manage_workspace") && !workspace.archived;
-    return { adapter, signal, providers, rows, refreshProviders, manage, busy, error, setError, action };
+    const manage = !accessDenied && hasWorkspacePermission(workspace, "manage_workspace") && !workspace.archived;
+    return { adapter, signal, providers, rows, refreshProviders, manage, accessDenied, busy, error, setError, action };
 }
 
 /**
@@ -183,13 +189,19 @@ export async function trackAiGeneration(
  * clears unsubmitted keys.
  */
 export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
+    const lifetime = useRequestLifetime(useWorkspace().signal);
+    return lifetime ? (
+        <ProviderDirectory key={workspace.id} workspace={workspace} parentSignal={lifetime.signal} />
+    ) : null;
+}
+
+function ProviderDirectory({ workspace, parentSignal }: { workspace: Workspace; parentSignal: AbortSignal }) {
     useAppLocale();
     const adapterId = useId();
     const enabledHintId = useId();
     const imageHintId = useId();
     const { showPending } = useOperationFeedback();
     const { t } = useTranslation("ai", { i18n: aiI18n });
-    const { signal: parentSignal } = useWorkspace();
     const adapter = useMemo(() => new CloudAiAdapter(workspace.id), [workspace.id]);
     const [adapterFilter, setAdapterFilter] = useState("");
     const [statusFilter, setStatusFilter] = useState("");
@@ -197,17 +209,18 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
         adapter: (adapterFilter || undefined) as Provider["adapter"] | undefined,
         enabled: statusFilter ? statusFilter === "true" : undefined,
     });
-    const { providers, rows, refreshProviders, manage, busy, error, action, signal } = directory;
+    const { providers, rows, refreshProviders, manage, accessDenied, busy, error, action, signal } = directory;
     const [form, setForm] = useState<ProviderForm>(defaults);
     const [editing, setEditing] = useState("");
     const [apiKey, setKey] = useState("");
-    const [deleteOpen, setDeleteOpen] = useState(false);
     const [formOpen, setFormOpen] = useState(false);
+    const createButton = useRef<HTMLButtonElement>(null);
+    const nameField = useRef<HTMLInputElement>(null);
     const testing = useRef<AbortController>();
 
     const options = useSelectedOptions(
         ["workspace", workspace.id, "ai-provider"],
-        [editing],
+        manage && formOpen ? [editing] : [],
         rows,
         (row) => row.id,
         (id, qs) => adapter.provider(id, AbortSignal.any([qs, signal])),
@@ -282,13 +295,27 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
         setFormOpen(true);
     };
 
-    const resetForm = () => {
+    const resetForm = useCallback(() => {
         setEditing("");
         setForm(defaults);
         setKey("");
-    };
+    }, []);
+    useLayoutEffect(() => {
+        if (manage) return;
+        setFormOpen(false);
+        resetForm();
+    }, [manage, resetForm]);
 
-    const view = { ...providers.view, rows };
+    // Deleting a provider removes both its delete button and the edit trigger in the table.
+    const focusAfterRemoval = (control: HTMLElement | null) => {
+        if (!control?.isConnected) return;
+        const active = document.activeElement;
+        // Result dismissal can park focus on the still-open form. Leave any field the user chose alone.
+        const formFallback = control === nameField.current && active === control.closest('[role="dialog"]');
+        if (active === document.body || active === modalPageFocusFallback() || formFallback)
+            control.focus({ preventScroll: true });
+    };
+    const view = { ...providers.view, rows, ...(accessDenied && { page: 1, pageCount: 1, filteredCount: 0 }) };
 
     /**
      * The budget column and downloaded file use the same summary, listing the estimated used amount and the
@@ -299,7 +326,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
 
     return (
         <div className="vq-ai">
-            {!manage && <p>{tx("Provider configuration is read-only.")}</p>}
+            {!manage && !accessDenied && <p>{tx("Provider configuration is read-only.")}</p>}
             {(error || providers.error) && <p role="alert">{tx(error || providers.error?.message || "")}</p>}
             {providers.error && (
                 <Button
@@ -316,6 +343,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                 <FormDialog
                     open={formOpen}
                     size="wide"
+                    onAfterClose={() => focusAfterRemoval(createButton.current)}
                     onOpenChange={(open) => {
                         setFormOpen(open);
                         if (!open) setKey("");
@@ -358,6 +386,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                 <h4>{t("connection")}</h4>
                                 <Field label={t("name")} hint={t("providerNameHint")} required>
                                     <input
+                                        ref={nameField}
                                         required
                                         pattern={namePattern}
                                         value={form.name}
@@ -448,6 +477,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                         <Checkbox
                                             aria-describedby={enabledHintId}
                                             checked={form.enabled}
+                                            disabled={busy}
                                             onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
                                         />
                                         {t("enabled")}
@@ -471,43 +501,36 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                             {t("test")}
                                         </Button>
                                     )}
-                                    {editing && (
-                                        <Button
-                                            tone="danger"
-                                            size="regular"
-                                            disabled={busy}
-                                            onClick={() => setDeleteOpen(true)}
-                                        >
-                                            {t("remove")}
-                                        </Button>
-                                    )}
-                                </div>
-                                {editing && (
-                                    <ActionDialog
-                                        open={deleteOpen}
-                                        onOpenChange={setDeleteOpen}
-                                        title={t("remove")}
-                                        description={t("removeHint")}
-                                        action={
-                                            <Button
-                                                tone="danger"
-                                                disabled={busy}
-                                                onClick={() =>
-                                                    void action(async () => {
-                                                        await adapter.remove(editing, signal);
+                                    {editingProvider && (
+                                        <ConfirmDialog
+                                            title={t("remove")}
+                                            trigger={
+                                                <Button tone="danger" size="regular" disabled={busy}>
+                                                    {t("remove")}
+                                                </Button>
+                                            }
+                                            confirmLabel={t("remove")}
+                                            confirmClassName="vq-btn-danger"
+                                            confirmAfterClose
+                                            onConfirm={() =>
+                                                void action(
+                                                    async () => {
+                                                        await adapter.remove(editingProvider.id, signal);
                                                         if (signal.aborted) return;
                                                         await refreshProviders();
                                                         signal.throwIfAborted();
                                                         resetForm();
-                                                        setDeleteOpen(false);
-                                                    }, t("providerDeleted"))
-                                                }
-                                            >
-                                                {t("remove")}
-                                            </Button>
-                                        }
-                                    />
-                                )}
+                                                    },
+                                                    t("providerDeleted"),
+                                                    undefined,
+                                                    () => focusAfterRemoval(nameField.current),
+                                                )
+                                            }
+                                        >
+                                            {t("removeHint", { name: editingProvider.name })}
+                                        </ConfirmDialog>
+                                    )}
+                                </div>
                             </div>
                         </form>
                     </div>
@@ -518,6 +541,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                 <header className="vq-workspace-table-heading">
                     {manage && (
                         <Button
+                            ref={createButton}
                             type="button"
                             size="regular"
                             aria-label={t("newProvider")}
@@ -546,7 +570,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                     searchLabel={t("searchProviders")}
                     searchMaxLength={254}
                     paginationLabel={t("providerPages")}
-                    exportAllowed={canExportWorkspaceTable(workspace)}
+                    exportAllowed={!accessDenied && canExportWorkspaceTable(workspace)}
                     busy={busy || providers.isFetching || providers.isError || signal.aborted}
                     exportColumns={[
                         { label: t("name"), value: (provider) => provider.name },

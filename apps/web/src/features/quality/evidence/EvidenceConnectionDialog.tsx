@@ -207,6 +207,7 @@ function ConnectionForm({
         rules: initialDatabase?.rules ?? [],
     }));
     const [editingObject, setEditingObject] = useState(false);
+    const [missingCredential, setMissingCredential] = useState(false);
     const [missingObject, setMissingObject] = useState(false);
     const initialGit = connection?.kind === "GIT" ? connection.settings : undefined;
     const [role, setRole] = useState<GitRole>(initialGit?.role ?? repositoryRole ?? "SOURCE");
@@ -239,9 +240,8 @@ function ConnectionForm({
         const sameTarget = connection ? sameCredentialTarget(connection, settings) : false;
         const keepSecret = connection?.credentialConfigured && sameTarget;
         if (!secret.trim() && needsSecret && !keepSecret) {
-            const control = credentialInput(form);
-            control?.setCustomValidity(tx("Enter a credential for this connection."));
-            control?.reportValidity();
+            credentialInput(form)?.focus();
+            setMissingCredential(true);
             return;
         }
         const submitter = (event.nativeEvent as SubmitEvent).submitter ?? form.querySelector("button[type=submit]");
@@ -262,7 +262,7 @@ function ConnectionForm({
         <form
             className="vq-evidence-form"
             autoComplete="off"
-            onChange={(event) => credentialInput(event.currentTarget)?.setCustomValidity("")}
+            onChange={() => setMissingCredential(false)}
             onSubmit={submit}
         >
             <fieldset className="vq-evidence-fields" disabled={busy}>
@@ -294,7 +294,12 @@ function ConnectionForm({
                         onEditingChange={setEditingObject}
                         missingObject={missingObject && !policy.objects.length}
                         passwordField={
-                            <CredentialField privateKey={false} label="Database password" required={required} />
+                            <CredentialField
+                                privateKey={false}
+                                label="Database password"
+                                required={required}
+                                invalid={missingCredential}
+                            />
                         }
                         busy={busy}
                     />
@@ -348,6 +353,7 @@ function ConnectionForm({
                                     : "Enter a token with read access to this repository."
                                 : undefined
                         }
+                        invalid={missingCredential}
                         privateKey={needsKey}
                         label={
                             kind === "ELK" ? (elkAuth === "BASIC" ? "Password" : "Elasticsearch API key") : undefined
@@ -607,11 +613,13 @@ function PrivateKeyInput(props: ComponentProps<typeof Textarea>) {
 }
 
 function CredentialField({
+    invalid,
     privateKey,
     label,
     hint,
     required,
 }: {
+    invalid: boolean;
     privateKey: boolean;
     label?: string;
     hint?: string;
@@ -628,7 +636,8 @@ function CredentialField({
         <Field
             label={tx(label ?? (privateKey ? "SSH private key" : "Access token"))}
             htmlFor={id}
-            hint={credentialHint}
+            invalid={invalid}
+            hint={invalid ? tx("Enter a credential for this connection.") : credentialHint}
             required={required}
         >
             {privateKey ? (

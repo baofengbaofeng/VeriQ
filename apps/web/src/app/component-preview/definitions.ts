@@ -2,7 +2,9 @@ import { libraryNotes } from "./library-definitions";
 type Notes = readonly [purpose: string, interaction: string, style: string, alignment: string, states: string];
 type Definition = { zh: Notes; en: Notes };
 
-/** Keep the contract for each numbered example independent of its position in the navigation. */
+/**
+ * Keep the contract for each numbered example independent of its position in the navigation.
+ */
 export const definitions = {
     ...libraryNotes,
     "VQ-C195": {
@@ -66,7 +68,8 @@ export const definitions = {
             "Jump to a number or use the first, previous, next and last buttons.",
             "The current page has white text on blue with an 8px radius.",
             "Center the row and each label on both axes. Leave 2px between buttons.",
-            "Disable out-of-range actions at either end. Show one number for one page and disable all buttons while busy.",
+            "Disable out-of-range actions at either end. Show one number for one page and disable all " +
+                "buttons while busy.",
         ],
     },
     "VQ-C199": {
@@ -96,8 +99,10 @@ export const definitions = {
         en: [
             "Read an attachment in place.",
             "Open the sample, maximize or restore, then press Escape to close.",
-            "Render locally in the browser. Limit window dimensions by file type and fit images and videos to their aspect ratio.",
-            "Show the type badge and filename at the top left, common actions at the top right, and page, size and file controls at the bottom right.",
+            "Render locally in the browser. Limit window dimensions by file type and fit images and " +
+                "videos to their aspect ratio.",
+            "Show the type badge and filename at the top left, common actions at the top right, and " +
+                "page, size and file controls at the bottom right.",
             "Center loading and error states and offer retry or download.",
         ],
     },
@@ -129,7 +134,8 @@ export const definitions = {
         en: [
             "Show a pending operation.",
             "Start the demo. After 1.4 seconds the same dialog shows the result. Dismissal is locked while waiting.",
-            "Waiting and result dialogs share a 420 × 252px frame with 24px padding. Keep the 5:3 ratio in smaller windows.",
+            "Waiting and result dialogs share a 420 × 252px frame with 24px padding. " +
+                "Keep the 5:3 ratio in smaller windows.",
             "Left heading, centered ring and single line. Longer text aligns left.",
             "Dismissal is locked until the green success mark and acknowledgement appear.",
         ],
@@ -145,7 +151,8 @@ export const definitions = {
         en: [
             "Offer a single action in a dialog.",
             "Add or remove the favorite. Cancel leaves the example unchanged.",
-            "Use a 240px height and a 5:3 frame with 24px padding and 8px row gaps. Long descriptions scroll independently.",
+            "Use a 240px height and a 5:3 frame with 24px padding and 8px row gaps. " +
+                "Long descriptions scroll independently.",
             "Left heading, centered single line, left-aligned wrapping and right-aligned actions.",
             "Reopen the dialog to reverse the previous action.",
         ],
@@ -161,7 +168,8 @@ export const definitions = {
         en: [
             "Collect a short form.",
             "Save an empty name to see validation. Reopen to see the saved name.",
-            "Use 24px padding and fit the height to the form. Mark required fields with an asterisk and show hints below inputs.",
+            "Use 24px padding and fit the height to the form. " +
+                "Mark required fields with an asterisk and show hints below inputs.",
             "Labels, inputs and hints align left, with a leading asterisk.",
             "An empty submission marks the field invalid. Saving a valid name closes the dialog.",
         ],
@@ -177,7 +185,8 @@ export const definitions = {
         en: [
             "Confirm the consequences of removal.",
             "Confirm to remove the sample, then restore it. Escape cancels.",
-            "Use a 400 × 240px frame with 24px padding. Keep the 5:3 ratio in smaller windows. Only long descriptions scroll.",
+            "Use a 400 × 240px frame with 24px padding. Keep the 5:3 ratio in smaller windows. " +
+                "Only long descriptions scroll.",
             "Left heading, short text centered and wrapped text left aligned.",
             "Cancel keeps the record. Removal disables the trigger and offers Restore.",
         ],
@@ -233,15 +242,18 @@ export const definitions = {
     "VQ-C008": {
         zh: [
             "查找并导出分页记录。",
-            "「查看全部」清空搜索和筛选，保留每页条数并回到首页。下载将全部匹配记录的授权列保存为 XLSX，文件名含下载时间。",
+            "「查看全部」清空搜索和筛选，保留每页条数并回到首页。下" +
+                "载将全部匹配记录的授权列保存为 XLSX，文件名含下载时间。",
             "每页默认 10 行，每列最窄 100px，左右固定列之间的内容可横向滚动。",
             "搜索文字靠左，行操作固定在右，空提示与加载环在表体居中。",
             "加载时保留表头，零匹配显示空提示，请求失败可重试。",
         ],
         en: [
             "Find and export paginated records.",
-            "All resets search, filters and page. Keep page size. Download permitted columns for all matches as an XLSX file with a timestamp in its name.",
-            "Defaults to 10 rows. Each column is at least 100px wide. Middle columns scroll between fixed edge columns.",
+            "All resets search, filters and page. Keep page size. " +
+                "Download permitted columns for all matches as an XLSX file with a timestamp in its name.",
+            "Defaults to 10 rows. Each column is at least 100px wide. " +
+                "Middle columns scroll between fixed edge columns.",
             "Search starts left, actions pin right and status rows center in the body.",
             "Loading keeps headers. Zero matches show a message. Retry a failed query.",
         ],
@@ -305,7 +317,8 @@ export const definitions = {
         en: [
             "Choose one option from a short list.",
             "Open, move with arrow keys, press Enter to select or Escape to close.",
-            "36px tall with 12px side padding. The menu and its options each add 6px per side. The check sits on the right.",
+            "36px tall with 12px side padding. The menu and its options each add 6px per side. " +
+                "The check sits on the right.",
             "Value starts left and centers vertically, leaving room for the arrow at right.",
             "A placeholder indicates no choice. Opening marks the value. Disabled prevents opening.",
         ],
@@ -753,7 +766,8 @@ export const definitions = {
         en: [
             "Explain a failure and how to recover.",
             "Open the failure message, review the retry guidance and dismiss.",
-            "Use a 420 × 252px frame with 24px padding. Omit the final period. Long guidance and details scroll above the actions.",
+            "Use a 420 × 252px frame with 24px padding. Omit the final period. " +
+                "Long guidance and details scroll above the actions.",
             "Red mark centered, heading left. Single lines center and wrapped text aligns left.",
             "Failure retains corrective guidance. Acknowledgement only dismisses.",
         ],
@@ -771,7 +785,8 @@ export const definitions = {
             "Press either action to see its active state. No authorization or desktop tool starts.",
             "A vertical 12px gap separates the blue sign-in action and transparent tools action.",
             "Guidance and errors wrap left. Both button labels center on both axes.",
-            "Initialization blocks sign-in. During sign-in a ring replaces the label and both actions are disabled. Failure shows the cause.",
+            "Initialization blocks sign-in. During sign-in a ring replaces the label and both actions " +
+                "are disabled. Failure shows the cause.",
         ],
     },
     "VQ-C042": {

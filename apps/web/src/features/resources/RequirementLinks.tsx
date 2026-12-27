@@ -11,7 +11,8 @@ import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../.
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useCollectionPage } from "../../components/collection-page";
 import { useOperationFeedback } from "../../components/operation-feedback";
-import { Notice, useAction } from "../../components/ui";
+import { useAction } from "../../components/ui";
+import { ErrorState } from "../../components/ErrorState";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import { tx } from "../../i18n/locale";
 import { pageQueryString } from "../../lib/page-query";
@@ -259,7 +260,7 @@ export function RequirementLinks({
                     )
                 }
             >
-                {links.error && <Notice error={links.error.message} />}
+                {links.error && <ErrorState error={links.error} retry={() => void links.refetch()} />}
                 <TableViewport pinEdges={false}>
                     <Table appearance="standard" aria-label={title}>
                         <thead>

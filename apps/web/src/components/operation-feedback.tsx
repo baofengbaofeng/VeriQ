@@ -126,15 +126,17 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
     const copy = current && feedbackCopy(current);
     const success = current?.variant === "success";
     const waiting = current?.variant === "pending";
+    const locked = waiting && current.pending?.dismissible === false;
     const genericWaiting = waiting && (!copy?.text || /^(?:Working|正在处理)[…]?$/u.test(copy.text));
     const retry = current?.variant === "failure" ? current.retry : undefined;
     const dismiss = () => {
-        if (!current || (waiting && current.pending?.dismissible === false)) return;
+        if (!current || locked) return;
         if (current.onDismiss) afterDismiss.current.push(current.onDismiss);
         if (waiting) current.pending?.onClose();
         setResults((queue) => queue.filter((entry) => entry.id !== current.id));
     };
-    useModalEscape(dialogContent, current ? dismiss : undefined);
+    // Only install the dismissal shortcut for dismissible results. The dialog layer owns Escape while locked.
+    useModalEscape(dialogContent, current && !locked ? dismiss : undefined);
     const previousResult = useRef<OperationResult>();
     useLayoutEffect(() => {
         const previous = previousResult.current;
@@ -164,9 +166,9 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                         tabIndex={-1}
                         data-result={current.variant}
                         onEscapeKeyDown={(event) => {
-                            if (waiting && current.pending?.dismissible === false) event.preventDefault();
+                            if (locked) event.preventDefault();
                         }}
-                        dismissOnOutsidePress={!waiting || current.pending?.dismissible !== false}
+                        dismissOnOutsidePress={!locked}
                         onOpenAutoFocus={() => {
                             const previous = current.trigger ?? current.pending?.trigger ?? document.activeElement;
                             returnFocus.current = previous instanceof HTMLElement ? previous : null;
@@ -177,18 +179,27 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                             // controls by then, keep the current position to avoid interrupting subsequent
                             // keyboard interaction.
                             const active = document.activeElement;
-                            const fallback = modalPageFocusFallback();
-                            const previous = returnFocus.current;
-                            if (
-                                (active === document.body || active === fallback) &&
-                                previous?.isConnected &&
-                                previous !== document.body &&
-                                !previous.matches(":disabled")
-                            ) {
-                                previous.focus({ preventScroll: true });
-                            }
-                            if (document.activeElement === document.body) {
-                                fallback?.focus({ preventScroll: true });
+                            const page = modalPageFocusFallback();
+                            if (active === document.body || active === page) {
+                                // A completed operation can remove its trigger while its details drawer stays open.
+                                const dialog = Array.from(
+                                    document.querySelectorAll<HTMLElement>(
+                                        ':is([role="dialog"], [role="alertdialog"])[data-state="open"]',
+                                    ),
+                                )
+                                    .reverse()
+                                    .find((layer) => !layer.closest('[aria-hidden="true"], [inert]'));
+                                const previous = returnFocus.current;
+                                if (
+                                    previous?.isConnected &&
+                                    previous !== document.body &&
+                                    !previous.matches(":disabled") &&
+                                    (!dialog || dialog.contains(previous))
+                                ) {
+                                    previous.focus({ preventScroll: true });
+                                }
+                                if (document.activeElement === document.body || document.activeElement === page)
+                                    (dialog ?? page)?.focus({ preventScroll: true });
                             }
                             returnFocus.current = null;
                             // Start subsequent drawers only after the result queue is empty and Radix has
@@ -260,11 +271,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                     {tx("Retry")}
                                 </button>
                             )}
-                            <Dialog.Close
-                                type="button"
-                                className="vq-operation-acknowledge"
-                                disabled={waiting && current.pending?.dismissible === false}
-                            >
+                            <Dialog.Close type="button" className="vq-operation-acknowledge" disabled={locked}>
                                 {tx(waiting ? "Close" : "OK")}
                             </Dialog.Close>
                         </div>

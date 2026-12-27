@@ -1,6 +1,6 @@
 import { pendingRequest, startRequest } from "../../lib/request-intent";
 import { requirePresent } from "@veriq/contracts/required";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { PlatformComponents } from "@veriq/contracts";
 import { tx } from "../../i18n/locale";
 import { Auth } from "../accounts/auth-context";
@@ -21,6 +21,7 @@ const TRIGGER_MESSAGES = {
 export function usePlanTrigger(
     workspace: string,
     signal: AbortSignal,
+    canExecute: boolean,
     act: ReturnType<typeof useAction>["submit"],
     onReceipt: (result: S["TriggerReceipt"]) => void,
 ) {
@@ -28,7 +29,11 @@ export function usePlanTrigger(
     const account = requirePresent(user).id;
     const target = (plan: Plan) => workspace + "/" + plan.id;
     const pending = (plan: Plan) => pendingRequest(account, target(plan));
-    const [selection, setSelection] = useState<{ plan: Plan; files: StepManifest }>();
+    const [selection, setSelection] = useState<{ plan: Plan; files: StepManifest; trigger: HTMLElement }>();
+    // A defaults request can settle after the directory has revoked execution access.
+    useEffect(() => {
+        if (!canExecute && selection) setSelection(undefined);
+    }, [canExecute, selection]);
     const trigger = (plan: Plan, waitingFrom: HTMLElement, replacements?: Map<string, StepFileReplacement>) =>
         act(
             async (complete) => {
@@ -45,7 +50,7 @@ export function usePlanTrigger(
                     if (defaults.revision !== plan.revision)
                         throw new ApiError("PLAN_REVISION_CONFLICT", tx("Refresh the plan and try again."), 409, "");
                     if (Object.keys(defaults.files).length) {
-                        setSelection({ plan, files: defaults.files });
+                        setSelection({ plan, files: defaults.files, trigger: waitingFrom });
                         return;
                     }
                 }

@@ -9,7 +9,9 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { ButtonBase } from "@veriq/ui";
 import "./spinner.css";
 
-/** Keep the icon and its box mounted while the operation runs. Paths use a 16 by 16 viewBox. */
+/**
+ * Keep the icon and its box mounted while the operation runs. Paths use a 16 by 16 viewBox.
+ */
 export function ButtonPath({ pending, d }: { pending: boolean; d?: string }) {
     return (
         <path
@@ -23,7 +25,9 @@ export function ButtonPath({ pending, d }: { pending: boolean; d?: string }) {
     );
 }
 
-/** Use the button's gap for spacing so the plus stays independent of the label font. */
+/**
+ * Use the button's gap for spacing so the plus stays independent of the label font.
+ */
 export function AddIcon() {
     return (
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -32,7 +36,9 @@ export function AddIcon() {
     );
 }
 
-/** Text-only actions retain the localized label for sizing and the accessible name. */
+/**
+ * Text-only actions retain the localized label for sizing and the accessible name.
+ */
 export function ButtonLabel({ pending, children }: { pending: boolean; children: ReactNode }) {
     if (!pending) return <>{children}</>;
     return (

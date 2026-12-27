@@ -1,4 +1,6 @@
-/** The accompanying legend provides the values even when colors cannot be distinguished. */
+/**
+ * The accompanying legend provides the values even when colors cannot be distinguished.
+ */
 export function BreakdownPie({
     slices,
     className,

@@ -48,7 +48,10 @@ function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize
                 elementRef={resizeHandle}
                 disableDoubleClick
                 onPointerDown={(event) => {
-                    if (event.isPrimary && event.button === 0) dragged.current = true;
+                    if (!event.isPrimary || event.button !== 0) return;
+                    // Keep the drag in this document when the pointer crosses an embedded guide or preview.
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    dragged.current = true;
                 }}
             />
             <Panel

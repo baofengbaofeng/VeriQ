@@ -17,7 +17,7 @@ import { useAction } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { pageQueryString } from "../../../lib/page-query";
 import icons from "../../../styles/admin-icons.svg?no-inline";
-import { ApiError, request } from "../../../transport/api";
+import { ApiError, request, usesHostTransport } from "../../../transport/api";
 import { qualityEvidenceMessages } from "./messages";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { CloudResourceAdapter } from "../../resources/adapters";
@@ -56,13 +56,17 @@ export function EvidenceConnections({
     const scope = `${path}/${lifetime?.generation ?? 0}/${archived}`;
     return (
         <div className="vq-workspace-secondary-layout">
-            {lifetime?.signal && (
-                <EvidencePolicy
-                    key={scope}
-                    path={`/workspaces/${encodeURIComponent(workspaceId)}/quality/evidence-policy`}
-                    signal={lifetime.signal}
-                    archived={archived}
-                />
+            {usesHostTransport() ? (
+                <p className="vq-field-hint">{tx("Manage test data sensitivity in the Web console")}</p>
+            ) : (
+                lifetime?.signal && (
+                    <EvidencePolicy
+                        key={scope}
+                        path={`/workspaces/${encodeURIComponent(workspaceId)}/quality/evidence-policy`}
+                        signal={lifetime.signal}
+                        archived={archived}
+                    />
+                )
             )}
             <SettingsTabHeader
                 actions={
@@ -118,6 +122,7 @@ type Policy = { sensitive: boolean; revision: number };
 
 function EvidencePolicy({ path, signal, archived }: { path: string; signal: AbortSignal; archived: boolean }) {
     const heading = useId();
+    const policyHeading = useRef<HTMLHeadingElement>(null);
     const description = useId();
     const client = useQueryClient();
     const action = useAction();
@@ -157,14 +162,22 @@ function EvidencePolicy({ path, signal, archived }: { path: string; signal: Abor
     };
     return (
         <section className="vq-test-evidence-policy" aria-labelledby={heading}>
-            <h3 id={heading}>{tx("Test data sensitivity")}</h3>
+            <h3 id={heading} ref={policyHeading} tabIndex={-1}>
+                {tx("Test data sensitivity")}
+            </h3>
             <div id={description}>
                 <p>{tx("Test evidence raw warning")}</p>
                 <p>{tx("Test evidence sensitive guidance")}</p>
                 <p>{tx("Test evidence policy scope")}</p>
             </div>
             {policy.isError ? (
-                <ErrorState error={policy.error} retry={() => void policy.refetch()} />
+                <ErrorState
+                    error={policy.error}
+                    retry={() => {
+                        policyHeading.current?.focus();
+                        void policy.refetch();
+                    }}
+                />
             ) : current ? (
                 <div className="vq-evidence-policy-actions">
                     <label className="check">

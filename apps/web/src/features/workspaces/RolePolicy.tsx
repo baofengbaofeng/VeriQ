@@ -84,7 +84,13 @@ export function RolePolicy({
         return (
             <div>
                 <Notice error={query.error.message} />
-                <Button tone="secondary" onClick={() => void query.refetch()}>
+                <Button
+                    tone="secondary"
+                    onClick={(event) => {
+                        event.currentTarget.closest<HTMLElement>('[role="tabpanel"]')?.focus({ preventScroll: true });
+                        void query.refetch();
+                    }}
+                >
                     {tx("Retry")}
                 </Button>
             </div>
@@ -204,7 +210,13 @@ function RoleEditor({
             {conflict && (
                 <div>
                     <Notice error={tx("Role permissions changed. Reload the current policy before editing again.")} />
-                    <Button tone="secondary" onClick={reload}>
+                    <Button
+                        tone="secondary"
+                        onClick={() => {
+                            document.getElementById(`${tabPrefix}-${role}-tab`)?.focus({ preventScroll: true });
+                            reload();
+                        }}
+                    >
                         {tx("Reload current policy")}
                     </Button>
                 </div>

@@ -433,11 +433,13 @@ export function DocumentContents({
                                 {x.plan === "ENVIRONMENT"
                                     ? t(
                                           "核对引擎版本、访问权限和网络连通性，修复后在原环境重跑。",
-                                          "Check engine compatibility, permissions and network connectivity. Rerun in the original environment.",
+                                          "Check engine compatibility, permissions and network connectivity. " +
+                                              "Rerun in the original environment.",
                                       )
                                     : t(
                                           "对照失败断言、请求响应和业务规则，定位差异并补充回归用例。",
-                                          "Compare the failed assertion against responses and requirements, then add regression coverage.",
+                                          "Compare the failed assertion against responses and requirements, " +
+                                              "then add regression coverage.",
                                       )}
                             </td>
                         </tr>
@@ -473,7 +475,8 @@ export function DocumentContents({
                         " · " +
                         t(
                             "参考 NIST Assurance Case 的证据追溯思路和 OECD 综合指标方法，按有效维度加权平均。",
-                            "Uses NIST Assurance Case evidence traceability and OECD composite indicators. Scores are weighted across available dimensions.",
+                            "Uses NIST Assurance Case evidence traceability and OECD composite indicators. " +
+                                "Scores are weighted across available dimensions.",
                         ),
                 ],
                 [
@@ -487,7 +490,8 @@ export function DocumentContents({
                     "warning",
                     t(
                         "关键证据或追溯为零时最高 59.99 分，可用权重不足 85% 时最高 79.99 分。",
-                        "The score is capped at 59.99 without evidence or traceability and at 79.99 below 85% available weight.",
+                        "The score is capped at 59.99 without evidence or traceability and at 79.99 below 85% " +
+                            "available weight.",
                     ),
                 ],
                 ["info", t("分数不代表通过率或概率。", "The score does not represent a pass rate or probability.")],

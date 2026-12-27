@@ -11,7 +11,9 @@ import { usePreviewCopy } from "./copy";
 import { getPreviewSelection, type PreviewExample } from "./preview-catalog";
 import icons from "../../styles/admin-icons.svg?no-inline";
 
-/** Keep drafts local to a single sample environment, including across the editor and diff tabs. */
+/**
+ * Keep drafts local to a single sample environment, including across the editor and diff tabs.
+ */
 function Samples({ example, state, reset }: { example: PreviewExample; state: PreviewState; reset: () => void }) {
     const { language } = useAppLocale();
     const originalSource = useOriginalSource();

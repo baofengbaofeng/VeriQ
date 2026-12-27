@@ -1,7 +1,8 @@
 import { UuidText } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
-import { useDisplayTimeZone } from "../../i18n/display-time-zone";
-import { TableViewport, Table } from "../../components/table-view";
+import { useTableTimestamp } from "../../i18n/display-time-zone";
+import { TableViewport, Table, TableBody } from "../../components/table-view";
+import { StatusTag, type StatusTone } from "../../components/StatusTag";
 import type { PlatformComponents } from "@veriq/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -24,8 +25,17 @@ const statusLabels: Record<State["status"], string> = {
     EXPIRED: "Approval expired",
     STALE: "Operation has changed. Request a new preview.",
 };
+const statusTones: Record<State["status"], StatusTone> = {
+    PENDING_APPROVAL: "warning",
+    APPROVED: "success",
+    APPLIED: "success",
+    REJECTED: "danger",
+    EXPIRED: "neutral",
+    STALE: "warning",
+};
 
 export function McpOperationReviewPage() {
+    useAppLocale();
     const [params] = useSearchParams();
     const workspaceId = params.get("workspaceId") ?? "";
     const operationId = params.get("operationId") ?? "";
@@ -49,8 +59,7 @@ export function McpOperationReviewPage() {
 }
 
 function ReviewView({ path }: { path: string }) {
-    const timeZone = useDisplayTimeZone();
-    const { language } = useAppLocale();
+    const timestamp = useTableTimestamp();
     const [review, setReview] = useState<Review>();
     const [failure, setFailure] = useState("");
     const [pending, setPending] = useState(false);
@@ -106,15 +115,13 @@ function ReviewView({ path }: { path: string }) {
                 <dd>{review.action}</dd>
                 <dt>{tx("Expires at")}</dt>
                 <dd>
-                    <time dateTime={review.expiresAt}>
-                        {new Date(review.expiresAt).toLocaleString(language, { timeZone })}
-                    </time>
+                    <time dateTime={review.expiresAt}>{timestamp(review.expiresAt)}</time>
                 </dd>
             </dl>
             <p>{review.summary}</p>
             {review.diff.length > 0 && (
                 <TableViewport>
-                    <Table>
+                    <Table aria-label={tx("Operation changes")}>
                         <thead>
                             <tr>
                                 <th scope="col">{tx("Field")}</th>
@@ -123,7 +130,7 @@ function ReviewView({ path }: { path: string }) {
                                 <th scope="col">{tx("After")}</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody columns={4}>
                             {review.diff.map((change, index) => (
                                 <tr key={change.path + String(index)}>
                                     <th scope="row">
@@ -134,7 +141,7 @@ function ReviewView({ path }: { path: string }) {
                                     <td>{showValue(change.after, change.redacted)}</td>
                                 </tr>
                             ))}
-                        </tbody>
+                        </TableBody>
                     </Table>
                 </TableViewport>
             )}
@@ -152,14 +159,18 @@ function ReviewView({ path }: { path: string }) {
                     </dd>
                 </dl>
             )}
-            <p role="status">{tx(statusLabels[review.status])}</p>
+            <p role="status">
+                <StatusTag tone={pending ? "accent" : statusTones[review.status]}>
+                    {tx(pending ? "Saving decision…" : statusLabels[review.status])}
+                </StatusTag>
+            </p>
             {failure && <p role="alert">{tx(failure)}</p>}
             {review.status === "PENDING_APPROVAL" && (
                 <div className="vq-action-row">
                     <Button type="button" disabled={pending} onClick={() => void decide("APPROVE")}>
                         {tx("Approve operation")}
                     </Button>
-                    <Button type="button" disabled={pending} onClick={() => void decide("REJECT")}>
+                    <Button type="button" tone="danger" disabled={pending} onClick={() => void decide("REJECT")}>
                         {tx("Reject operation")}
                     </Button>
                 </div>

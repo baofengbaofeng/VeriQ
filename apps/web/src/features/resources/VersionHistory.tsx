@@ -46,6 +46,7 @@ export function VersionHistory({
         if (!versionId && resource.latestVersionId) setVersionId(resource.latestVersionId);
     }, [resource.latestVersionId, versionId]);
     const [tab, setTab] = useState<"diff" | "source">("diff");
+    const [pickerOpen, setPickerOpen] = useState(false);
     const tabsId = useId();
     const baseId = useId(),
         compareId = useId();
@@ -103,7 +104,9 @@ export function VersionHistory({
                         <ErrorState key={selectedIds[i]} error={query.error} retry={() => void query.refetch()} />
                     ),
             )}
-            {versionError && <ErrorState error={versionError} retry={versions.retry} />}
+            {versionError && (!showPickers || !pickerOpen) && (
+                <ErrorState error={versionError} retry={versions.retry} />
+            )}
             {showPickers && (
                 <div className="vq-version-comparison" ref={tab === "source" ? sourceRow : undefined}>
                     {[
@@ -153,6 +156,7 @@ export function VersionHistory({
                                     search={versions.search}
                                     onSearch={versions.setSearch}
                                     onReset={versions.reset}
+                                    onOpenChange={setPickerOpen}
                                     onChange={picker.change}
                                     more={versions.more}
                                     loadingMore={versions.loadingMore}

@@ -8,6 +8,7 @@ import { Field, IconButton } from "../../components";
 import { DetailTable } from "../../components/DetailTable";
 import { ErrorState } from "../../components/ErrorState";
 import { PagedSearchCombobox } from "../../components/PagedSearchCombobox";
+import { Tooltip } from "../../components/Tooltip";
 import { TableFilters } from "../../components/TableFilters";
 import { useCollectionPage } from "../../components/collection-page";
 import { useOperationFeedback } from "../../components/operation-feedback";
@@ -108,16 +109,17 @@ function ExampleTable({
                                         <td>{labels.artifact(row)}</td>
                                         <TableActionCell>
                                             <RowActions>
-                                                <IconLink
-                                                    to="#status-labels"
-                                                    state={{ focusPreview: true }}
-                                                    aria-label={`${t("openExample")} ${row.id}`}
-                                                    title={t("openExample")}
-                                                >
-                                                    <svg aria-hidden="true" width="16" height="16">
-                                                        <use href={`${icons}#view`} />
-                                                    </svg>
-                                                </IconLink>
+                                                <Tooltip content={t("openExample")}>
+                                                    <IconLink
+                                                        to="#status-labels"
+                                                        state={{ focusPreview: true }}
+                                                        aria-label={`${t("openExample")} ${row.id}`}
+                                                    >
+                                                        <svg aria-hidden="true" width="16" height="16">
+                                                            <use href={`${icons}#view`} />
+                                                        </svg>
+                                                    </IconLink>
+                                                </Tooltip>
                                                 <IconButton
                                                     aria-label={t("details")}
                                                     tooltip={t("details")}

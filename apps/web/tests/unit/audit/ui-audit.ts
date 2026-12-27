@@ -79,3 +79,13 @@ test("route classification omits raw IDs, authentication URLs and unknown paths"
         }
     }
 });
+
+test("each worker delivery phase has a distinct bilingual operation label", () => {
+    const phases = ["SENDING", "SENT", "RETRY", "DEAD", "UNKNOWN"];
+    const labels = phases.map((phase) => auditMessages["Audit action delivery." + phase]);
+    for (const language of [0, 1]) {
+        const localized = labels.map((pair) => pair?.[language]);
+        assert.ok(localized.every((label) => label?.trim() && label !== auditMessages["Other operation"]?.[language]));
+        assert.equal(new Set(localized).size, phases.length);
+    }
+});

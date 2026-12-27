@@ -1,5 +1,6 @@
 import { useTableSort } from "../../components/table-sort";
 import { PageLoading } from "../../components/PageLoading";
+import { retryTable } from "../../components/ErrorState";
 /**
  * The user management page is owned by the current system administrator identity; the list keeps the submitted
  * filters and current page number, and operation results appear only after server confirmation.
@@ -13,7 +14,7 @@ import { accountApi, type ResetLink, type User, type UserListQuery } from "./ada
 import { ApiError } from "../../transport/api";
 import { Auth } from "./auth-context";
 import { copyForAudit, useUiAudit } from "../audit/audit-context";
-import { Avatar, Button, Field, Input, Select, SelectItem, ToggleSwitch } from "../../components";
+import { Avatar, Button, Field, IconButton, Input, Select, SelectItem, ToggleSwitch } from "../../components";
 import { TableFilters } from "../../components/TableFilters";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useDisplayTimestamp } from "../../i18n/display-time-zone";
@@ -160,7 +161,9 @@ function UserDirectory({ userId }: { userId: string }) {
         );
     }
 
-    /** Deliver the link directly to its dialog only while the requesting directory is still active. */
+    /**
+     * Deliver the link directly to its dialog only while the requesting directory is still active.
+     */
     function issueResetLink(targetId: string, trigger: HTMLButtonElement) {
         if (targetId === userId) return;
         const request = owner.current;
@@ -222,7 +225,6 @@ function UserDirectory({ userId }: { userId: string }) {
             >
                 <CreateUserForm busy={action.busy} onSubmit={createUser} onCancel={() => setCreateOpen(false)} />
             </FormDialog>
-            <Notice error={action.error} />
             {link && (
                 <FormDialog
                     open
@@ -287,9 +289,10 @@ function UserDirectory({ userId }: { userId: string }) {
                         sort,
                         exportSource: {
                             key,
+                            requireManifest: true,
                             read: (page, size, signal) =>
                                 accountApi.users(
-                                    { ...filters, page, size, sort: sort.value },
+                                    { ...filters, page, size, sort: sort.value, export: true },
                                     AbortSignal.any([signal, owner.current.controller.signal]),
                                 ),
                         },
@@ -373,7 +376,11 @@ function UserDirectory({ userId }: { userId: string }) {
                     {failure && (
                         <div className="vq-admin-user-query-error">
                             <Notice error={`${tx("Users could not be loaded.")} ${tx(failure.message)}`} />
-                            <Button tone="secondary" onClick={() => void load(failure.number)} disabled={listing}>
+                            <Button
+                                tone="secondary"
+                                onClick={(event) => retryTable(event.currentTarget, () => load(failure.number))}
+                                disabled={listing}
+                            >
                                 {tx("Retry users")}
                             </Button>
                         </div>
@@ -484,28 +491,47 @@ function UserDirectory({ userId }: { userId: string }) {
                                         </td>
                                         <TableActionCell>
                                             <RowActions className="vq-admin-user-actions">
-                                                <UserRowAction
-                                                    label={tx("Reset link")}
-                                                    icon="reset-password"
+                                                <IconButton
+                                                    className="vq-admin-user-row-action"
+                                                    aria-label={tx("Reset link")}
+                                                    tooltip={tx("Reset link")}
                                                     disabled={locked || target.id === userId || target.disabled}
                                                     onClick={(event) => issueResetLink(target.id, event.currentTarget)}
-                                                />
-                                                <UserRowAction
-                                                    label={tx("Revoke sessions")}
-                                                    icon="logout"
-                                                    tone="danger"
+                                                >
+                                                    <UserActionIcon icon="reset-password" />
+                                                </IconButton>
+                                                <ConfirmDialog
+                                                    title="Revoke sessions"
+                                                    trigger={
+                                                        <IconButton
+                                                            className="vq-admin-user-row-action"
+                                                            aria-label={tx("Revoke sessions")}
+                                                            tooltip={tx("Revoke sessions")}
+                                                            tone="danger"
+                                                        >
+                                                            <UserActionIcon icon="logout" />
+                                                        </IconButton>
+                                                    }
+                                                    confirmLabel={tx("Revoke sessions")}
+                                                    confirmClassName="vq-danger"
+                                                    confirmAfterClose
                                                     disabled={locked || target.id === userId}
-                                                    onClick={(event) => {
-                                                        if (target.id === userId) return;
+                                                    onConfirm={(trigger) => {
+                                                        if (!trigger || locked || target.id === userId) return;
                                                         void action.submit(
                                                             async (complete) => {
                                                                 await accountApi.revokeUser(target.id);
                                                                 complete("Sessions revoked.");
                                                             },
-                                                            { waitingFrom: event.currentTarget },
+                                                            {
+                                                                waitingFrom: trigger,
+                                                                signal: owner.current.controller.signal,
+                                                            },
                                                         );
                                                     }}
-                                                />
+                                                >
+                                                    {tx("Revoke user sessions hint", { name: target.displayName })}
+                                                </ConfirmDialog>
                                             </RowActions>
                                         </TableActionCell>
                                     </tr>
@@ -553,20 +579,11 @@ function UserAccessSwitch({
     );
 }
 
-function UserRowAction({
-    label,
-    icon,
-    ...props
-}: Pick<React.ComponentProps<typeof Button>, "tone" | "disabled" | "onClick"> & {
-    label: string;
-    icon: string;
-}) {
+function UserActionIcon({ icon }: { icon: string }) {
     return (
-        <Button className="vq-admin-user-row-action" tone="secondary" {...props} aria-label={label} tooltip={label}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
-                <use href={`${adminIcons}#${icon}`} />
-            </svg>
-        </Button>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+            <use href={`${adminIcons}#${icon}`} />
+        </svg>
     );
 }
 

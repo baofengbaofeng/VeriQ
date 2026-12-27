@@ -114,7 +114,7 @@ fieldset.vq-dataset-control-lock {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    margin-block-end: calc(12px + var(--vq-section-heading-extra-space, 0px));
+    margin-block-end: 12px;
 }
 .vq-resource-list-heading > h3 {
     margin: 0;
@@ -125,7 +125,7 @@ fieldset.vq-dataset-control-lock {
 .vq-dataset-field-header > .vq-dataset-add-action {
     flex: none;
 }
-.vq-dataset-field-grid {
+.vq-dataset-field-section > fieldset.vq-dataset-field-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, max(256px, calc((100% - 24px) / 4))), 1fr));
     gap: 8px;
@@ -133,15 +133,14 @@ fieldset.vq-dataset-control-lock {
     padding: 0;
     min-inline-size: 0;
     border: 0;
-}
-.vq-dataset-field-section > .vq-dataset-field-grid {
-    background-color: var(--vq-surface);
+    background: transparent;
 }
 .vq-dataset-field-card {
     min-width: 0;
     padding: 8px 10px;
     border: 1px solid var(--vq-border);
     border-radius: 8px;
+    background: var(--vq-surface);
 }
 .vq-dataset-field-pointer {
     display: block;
@@ -171,30 +170,21 @@ fieldset.vq-dataset-control-lock {
     display: grid;
     row-gap: inherit;
 }
-/* The HTTP editor groups field definitions, request settings, mapping and preview in matching panels. */
-.vq-dataset-field-section:has(+ .vq-http-dataset-configuration) > .vq-dataset-field-grid {
-    border: 0;
-    padding: 0;
-}
+/*
+ * The tables and field summaries keep their own surfaces, aligned with the HTTP controls.
+ */
 .vq-dataset-field-section:has(+ .vq-http-dataset-configuration),
 .vq-http-dataset-configuration > .vq-section,
 .vq-section.vq-http-dataset-preview {
     margin: 0;
-    padding: 16px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
+    padding: 0;
+    border: 0;
 }
-.vq-dataset-field-section:has(+ .vq-http-dataset-configuration) > .vq-dataset-field-header,
-.vq-http-dataset-configuration > .vq-section > h3,
-.vq-http-dataset-preview > .vq-dataset-row-header {
-    margin: -16px -16px 14px;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--vq-border);
+.vq-http-dataset-configuration > .vq-section > h3:not(:last-child) {
+    margin-block-end: 12px;
 }
-.vq-dataset-field-section:has(+ .vq-http-dataset-configuration) > .vq-dataset-field-header,
-.vq-http-dataset-preview > .vq-dataset-row-header {
-    padding-block: 6px;
+.vq-section.vq-http-dataset-preview {
+    padding-block-end: 16px;
 }
 .vq-http-dataset-grid {
     display: grid;
@@ -797,12 +787,25 @@ fieldset.vq-dataset-control-lock {
     margin-inline: 0;
 }
 .vq-data-table:has(> .vq-dataset-import-preview) > .vq-data-table-toolbar > .vq-data-table-controls {
-    flex: 0 1 32rem;
-    flex-wrap: nowrap;
+    container: import-controls / inline-size;
+    flex: 0 1 40rem;
 }
 .vq-dataset-import-search {
     flex: 1 1 11rem;
     min-inline-size: 0;
+}
+/*
+ * Move actions to their own line before either search field loses its prompt.
+ */
+@container import-controls (width < 40rem) {
+    .vq-dataset-import-search {
+        flex-basis: calc(50% - 4px);
+    }
+}
+@container import-controls (width < 25rem) {
+    .vq-dataset-import-search {
+        flex-basis: 100%;
+    }
 }
 .vq-dataset-import-preview :is(th, td:where(:not(.vq-table-empty))) {
     min-inline-size: 7.5rem;
@@ -900,7 +903,9 @@ fieldset.vq-dataset-control-lock {
     block-size: 32px;
     padding: 0;
 }
-/* Leave a flexible column so a short dataset cannot stretch the pinned row numbers. */
+/*
+ * Leave a flexible column so a short dataset cannot stretch the pinned row numbers.
+ */
 .vq-dataset-key-column:has(~ .vq-dataset-field-column) {
     width: 9rem;
 }
@@ -1061,8 +1066,21 @@ fieldset.vq-dataset-control-lock {
 }
 .vq-create {
     max-width: none;
-    grid-template-columns: 1.2fr 1fr 1.5fr auto;
-    align-items: end;
+    grid-template-columns: minmax(0, 1fr);
+}
+.vq-create-fields {
+    display: grid;
+    gap: inherit;
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    align-items: start;
+}
+.vq-create > button[type="submit"] {
+    justify-self: end;
+}
+.panel .vq-resources .vq-create {
+    border: 0;
+    padding: 0;
+    background: transparent;
 }
 .vq-drop {
     outline: 3px solid var(--vq-brand);
@@ -1076,7 +1094,6 @@ fieldset.vq-dataset-control-lock {
     white-space: pre-wrap;
 }
 @media (max-width: 800px) {
-    :where(:root:not([data-veriq-web])) .vq-create,
     :where(:root:not([data-veriq-web])) .vq-fields {
         grid-template-columns: 1fr;
     }

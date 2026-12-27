@@ -12,8 +12,12 @@ const languages: Record<string, string> = {
     txt: "plaintext",
     log: "plaintext",
 };
-const source =
-    /^(txt|log|json|jsonl|ndjson|xml|yaml|yml|sql|js|ts|jsx|tsx|py|rb|java|kt|rs|go|c|cpp|h|cs|css|scss|vue|sh|ps1|bash|ini|toml|conf|properties|diff|patch|env|graphql|md|markdown|html|htm|svg)$/;
+const source = new Set(
+    (
+        "txt log json jsonl ndjson xml yaml yml sql js ts jsx tsx py rb java kt rs go c cpp h cs css scss vue " +
+        "sh ps1 bash ini toml conf properties diff patch env graphql md markdown html htm svg"
+    ).split(" "),
+);
 export type Content = { file: File } & (
     | { kind: "office"; part?: File }
     | { kind: "audio" | "video" | "image" }
@@ -79,7 +83,7 @@ export async function prepare(file: File, signal: AbortSignal, nested = false): 
         (ascii.includes("ftyp") || /^(RIFF|OggS|ID3|fLaC)/.test(ascii) || starts(26, 69, 223, 163) || starts(255))
     )
         return { kind: /^(mp4|webm|mov|m4v)$/.test(ext) ? "video" : "audio", file };
-    if (!source.test(ext) && !["csv", "tsv"].includes(ext)) throw Error("unsupported");
+    if (!source.has(ext) && !["csv", "tsv"].includes(ext)) throw Error("unsupported");
     const markup = ["md", "markdown", "html", "htm"].includes(ext);
     if (file.size > (markup ? 512 * 1024 : 2 * 1024 * 1024)) throw Error("limit");
     const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());

@@ -9,28 +9,30 @@ import {
     getSystemAuditOptions,
     getWorkspaceAuditOptions,
     type GetWorkspaceAuditOutcome,
-    type GetWorkspaceAuditSource,
+    GetSystemAuditSource,
+    GetWorkspaceAuditSource,
 } from "../../generated/control-client";
 import { tx } from "../../i18n/locale";
 import type { PageQuery } from "../../lib/page-query";
 
-export const auditSources = [
-    ["domain", "Business operation"],
-    ["cookie", "Web session"],
-    ["oauth", "OAuth client"],
-    ["device", "Runtime device"],
-    ["service", "Service account"],
-    ["mcp", "MCP"],
-    ["anonymous", "Unauthenticated"],
-    ["desktop", "Desktop local"],
-    ["ui", "Browser interface"],
-    ["cli", "CLI"],
-] as const;
+const sourceLabels: Record<GetSystemAuditSource, string> = {
+    domain: "Business operation",
+    ui: "Browser interface",
+    desktop: "Desktop local",
+};
+export const auditSources = Object.values(GetSystemAuditSource).map((code) => [code, sourceLabels[code]] as const);
+
+export function isWorkspaceSource(source: GetSystemAuditSource): source is GetWorkspaceAuditSource {
+    return Object.hasOwn(GetWorkspaceAuditSource, source);
+}
+
 export const auditOutcomes = [
     ["success", "Succeeded"],
     ["failure", "Failed"],
     ["denied", "Denied"],
     ["aborted", "Aborted"],
+    ["pending", "Delivery pending"],
+    ["unknown", "Delivery unconfirmed"],
 ] as const;
 
 type OptionField = "workspace" | "actor";
@@ -39,7 +41,7 @@ export type AuditFilters = {
     actorIds: string[];
     startDate: string;
     endDate: string;
-    sources: GetWorkspaceAuditSource[];
+    sources: GetSystemAuditSource[];
     outcomes: GetWorkspaceAuditOutcome[];
     preset?: { period: CollectionPeriod; observedAt: string };
 };
@@ -95,6 +97,7 @@ export function AuditFilterDialog({
         };
     }
     const workspaceOptions = options("workspace");
+    const availableSources = workspaceId || draft.workspaceId ? GetWorkspaceAuditSource : GetSystemAuditSource;
     function changeDate(field: "startDate" | "endDate", date: string) {
         setDraft((current) => ({ ...current, [field]: date, preset: undefined }));
         setInvalidDates(false);
@@ -135,12 +138,19 @@ export function AuditFilterDialog({
                                 setDraft((current) =>
                                     current.workspaceId === workspaceId
                                         ? current
-                                        : { ...current, workspaceId, actorIds: [] },
+                                        : {
+                                              ...current,
+                                              workspaceId,
+                                              actorIds: [],
+                                              sources: workspaceId
+                                                  ? current.sources.filter(isWorkspaceSource)
+                                                  : current.sources,
+                                          },
                                 )
                             }
                         />
                     </Field>
-                    <Field label={tx("Audit filter actor")} htmlFor={`${id}-actor`}>
+                    <Field label={tx("Audit actor")} htmlFor={`${id}-actor`}>
                         <PagedSearchCombobox
                             {...options("actor")}
                             key={draft.workspaceId}
@@ -158,7 +168,7 @@ export function AuditFilterDialog({
                                 }))
                             }
                             multiple={{
-                                label: tx("Audit filter actor"),
+                                label: tx("Audit actor"),
                                 selected: draft.actorIds.map((id) => ({
                                     id,
                                     label: id,
@@ -182,13 +192,16 @@ export function AuditFilterDialog({
                     invalid={invalidDates}
                     onFocus={() => setInvalidDates(false)}
                 />
+                <span className="vq-audit-date-feedback" role={invalidDates ? "alert" : undefined}>
+                    {invalidDates && tx("Start date must be before the end date")}
+                </span>
                 <div className="vq-collection-filter-row">
                     <Field label={tx("Source")} htmlFor={`${id}-source`}>
                         <FilterMultiSelect
                             id={`${id}-source`}
                             label={tx("Source")}
                             value={draft.sources}
-                            choices={auditSources.map(([code, label]) => [code, tx(label)])}
+                            choices={Object.values(availableSources).map((code) => [code, tx(sourceLabels[code])])}
                             onChange={(sources) => setDraft((current) => ({ ...current, sources }))}
                         />
                     </Field>

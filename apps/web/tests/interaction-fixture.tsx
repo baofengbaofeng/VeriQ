@@ -41,6 +41,8 @@ import { useInlineFormValidation } from "../src/components/inline-form-validatio
 import { ResourceForms, newDocument } from "../src/features/resources/ResourceForms";
 import { DatasetFields, newStaticDataset } from "../src/features/resources/datasets/DatasetFields";
 import { CloudResourceAdapter } from "../src/features/resources/adapters";
+import { CloudBundleAdapter } from "../src/features/bundles/adapters";
+import { BundleWorkspaceView } from "../src/features/bundles/BundlePage";
 import { ChoiceFilter } from "../src/features/workspaces/ChoiceFilter";
 import { SettingsPanel, SettingsTabList } from "../src/components/SettingsTabs";
 import {
@@ -314,6 +316,25 @@ function PagedFormFixture({ catalog, wide }: { catalog: boolean; wide: boolean }
     );
 }
 
+function BundleFixture() {
+    const workspaceId = "00000000-0000-4000-8000-000000000001";
+    const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    const [adapter] = useState(() => new CloudBundleAdapter(workspaceId));
+    return (
+        <QueryClientProvider client={client}>
+            <OperationFeedbackProvider>
+                <BundleWorkspaceView
+                    workspaceId={workspaceId}
+                    adapter={adapter}
+                    signal={undefined}
+                    canDownload
+                    canEdit
+                />
+            </OperationFeedbackProvider>
+        </QueryClientProvider>
+    );
+}
+
 function ResourceDirectoryFixture() {
     const workspace = {
         id: "00000000-0000-4000-8000-000000000001",
@@ -584,6 +605,7 @@ function DataTableFixture({ exportAllowed }: { exportAllowed: boolean }) {
  */
 function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
     const [open, setOpen] = useState(false);
+    const readOnly = new URLSearchParams(location.search).has("readOnly");
     const [initial] = useState(() => {
         const document = newStaticDataset(shape);
         if (shape === "TREE" && new URLSearchParams(location.search).get("datasetRows") === "105")
@@ -618,7 +640,7 @@ function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
                         <SettingsPanel tab="form" selected="form" prefix={prefix}>
                             <fieldset className="vq-editor-fields">
                                 <TemporaryTableScope workspaceId="synthetic-dataset">
-                                    <DatasetFields dataset={dataset} />
+                                    <DatasetFields dataset={dataset} readOnly={readOnly} />
                                 </TemporaryTableScope>
                             </fieldset>
                         </SettingsPanel>
@@ -849,6 +871,7 @@ if (params.has("review-report"))
 if (params.has("binding-race")) content = <BindingFixture />;
 if (params.has("catalog-form")) content = <CatalogFormFixture />;
 if (params.has("resource-directory")) content = <ResourceDirectoryFixture />;
+if (params.has("bundle-workspace")) content = <BundleFixture />;
 if (params.has("model-settings") || params.has("agent-appearance")) {
     const appearance = params.get("agent-appearance");
     content = <AgentFixture conversation={params.has("agent-appearance")} panel={appearance === "panel"} />;

@@ -103,8 +103,8 @@ export function installHostTransport(transport: HostTransport): void {
 }
 /**
  * Binary reads keep the server's current permission checks and redirect prohibition; the desktop host
- * may read generated source and verified attachment bytes for a named download operation. The native save entries for raw evidence and signed
- * packages can keep bytes out of the renderer process.
+ * may read generated source and verified attachment bytes for a named download operation.
+ * Native saves for raw evidence and signed packages can keep bytes out of the renderer process.
  */
 export async function binaryRequest(path: string, signal?: AbortSignal): Promise<Response> {
     if (hostTransport) return hostTransport.binary(path, signal);

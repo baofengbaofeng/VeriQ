@@ -1,4 +1,6 @@
-/** Browser approval can return only a one-use code to a high port on IPv4 loopback. */
+/**
+ * Browser approval can return only a one-use code to a high port on IPv4 loopback.
+ */
 export function desktopChallenge(fragment: string) {
     const params = new URLSearchParams(fragment.replace(/^#/, ""));
     const challenge = params.get("desktopChallenge");

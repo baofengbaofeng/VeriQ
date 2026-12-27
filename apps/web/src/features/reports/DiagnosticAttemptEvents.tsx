@@ -1,6 +1,7 @@
 import { keyedItems } from "../../components/keyed-items";
 import { useLocalSort } from "../../components/table-sort";
 import { UuidText } from "@veriq/ui";
+import { createContext, memo, useContext, useLayoutEffect, useState } from "react";
 import { Button, Dialog, DialogTrigger, Heading, OverlayArrow, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { StatusTag, type StatusTone } from "../../components/StatusTag";
@@ -40,6 +41,8 @@ const requestFields = [
     ["requestId", "observerRequestId"],
 ] as const;
 
+export const AttemptDrawerDismissal = createContext<(() => void) | undefined>(undefined);
+
 function RequestCorrelation({
     payload,
     redacted,
@@ -50,6 +53,29 @@ function RequestCorrelation({
     rule?: string;
 }) {
     const { t } = useTranslation("reports", { i18n: reportI18n });
+    // Keep the popover inside the attempt drawer's focus scope so Escape only dismisses the topmost dialog.
+    const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+    const drawer = trigger?.closest<HTMLElement>("[data-vq-dialog]") ?? undefined;
+    const dismissAttempt = useContext(AttemptDrawerDismissal);
+    const [focused, setFocused] = useState(false);
+    const [hint, setHint] = useState(false);
+    useLayoutEffect(() => {
+        if (!focused || !trigger || !dismissAttempt) return;
+        // During focus restoration Radix can still be switching the active Escape listener
+        // between the sheet and the tooltip. Resolve each press against the visible layer.
+        const onEscape = (event: KeyboardEvent) => {
+            if (event.key !== "Escape" || event.defaultPrevented || event.target !== trigger) return;
+            if (trigger.getAttribute("aria-expanded") === "true") return;
+            if (!hint && document.querySelector('[role="tooltip"]')) return;
+            event.stopPropagation();
+            if (event.repeat || event.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            if (hint) setHint(false);
+            else if (event.isTrusted) dismissAttempt();
+        };
+        window.addEventListener("keydown", onEscape, true);
+        return () => window.removeEventListener("keydown", onEscape, true);
+    }, [focused, trigger, dismissAttempt, hint]);
     const requests = (Array.isArray(payload.requests) ? payload.requests : [])
         .map((item) => {
             const request = eventObject(item);
@@ -81,15 +107,33 @@ function RequestCorrelation({
         ] as const
     ).filter(([, value]) => value !== undefined);
     return (
-        <DialogTrigger>
-            <Tooltip content={t("viewObserver")}>
-                <Button aria-label={t("viewObserver")} className="vq-btn vq-btn-secondary vq-icon-button">
+        <DialogTrigger
+            onOpenChange={(open) => {
+                if (open || !drawer || !trigger) return;
+                requestAnimationFrame(() => {
+                    if (trigger.isConnected && document.activeElement === drawer)
+                        trigger.focus({ preventScroll: true });
+                });
+            }}
+        >
+            <Tooltip content={t("viewObserver")} open={hint} onOpenChange={setHint}>
+                <Button
+                    ref={setTrigger}
+                    onFocusChange={setFocused}
+                    aria-label={t("viewObserver")}
+                    className="vq-btn vq-btn-secondary vq-icon-button"
+                >
                     <svg aria-hidden="true" width="16" height="16">
                         <use href={`${icons}#view`} />
                     </svg>
                 </Button>
             </Tooltip>
-            <Popover className="report-request-popover" placement="top" offset={8}>
+            <Popover
+                className="report-request-popover"
+                placement={drawer ? "top end" : "top"}
+                offset={8}
+                UNSTABLE_portalContainer={drawer}
+            >
                 <OverlayArrow className="report-request-arrow" />
                 <Dialog className="report-request-dialog">
                     <Heading level={2} slot="title">
@@ -132,7 +176,10 @@ function RequestCorrelation({
     );
 }
 
-export function DiagnosticAttemptEvents({
+/**
+ * Opening a sibling evidence drawer must not rebuild an unchanged timeline of thousands of rows.
+ */
+export const DiagnosticAttemptEvents = memo(function DiagnosticAttemptEvents({
     events,
     display,
     busy,
@@ -342,4 +389,4 @@ export function DiagnosticAttemptEvents({
         </TableViewport>
     );
     return <DataTable label={t("steps")}>{table}</DataTable>;
-}
+});

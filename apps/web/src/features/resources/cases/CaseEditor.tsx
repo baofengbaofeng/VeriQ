@@ -40,6 +40,8 @@ import {
     Field,
     JsonTypeSelect,
     List,
+    OptionCheckContext,
+    type OptionChecks,
     TypeMap,
     StringList,
     VersionField,
@@ -589,6 +591,7 @@ export function RecordingStepConfiguration({
     onChange,
     bindings,
     recordingPages,
+    optionChecks,
 }: {
     step: StepV1;
     versions: VersionOption[];
@@ -596,6 +599,7 @@ export function RecordingStepConfiguration({
     onChange: (step: StepV1) => void;
     bindings: string[];
     recordingPages: { before: string[]; after: string[]; network: string[]; sources: NetworkSourcePages };
+    optionChecks: OptionChecks;
 }) {
     const form = useForm<{ step: object }>({ defaultValues: { step } });
     const { getValues, watch } = form;
@@ -605,13 +609,15 @@ export function RecordingStepConfiguration({
     }, [getValues, onChange, watch]);
     return (
         <FormProvider {...form}>
-            <StepFields
-                path="step"
-                versions={versions}
-                scope="CASE"
-                recordingBindings={bindings}
-                recordingPages={recordingPages}
-            />
+            <OptionCheckContext.Provider value={optionChecks}>
+                <StepFields
+                    path="step"
+                    versions={versions}
+                    scope="CASE"
+                    recordingBindings={bindings}
+                    recordingPages={recordingPages}
+                />
+            </OptionCheckContext.Provider>
         </FormProvider>
     );
 }
@@ -1008,20 +1014,8 @@ function StepFields({
                         {actionParameters}
                     </div>
                 </Section>
-                <Section title={tx("断言 / Assertions")}>
-                    <StepAssertionFlow
-                        scope={scope}
-                        name={`${path}.beforeAssertions`}
-                        phase="BEFORE"
-                        versions={versions}
-                    />
-                    <StepAssertionFlow
-                        scope={scope}
-                        name={`${path}.afterAssertions`}
-                        phase="AFTER"
-                        versions={versions}
-                    />
-                </Section>
+                <StepAssertionFlow scope={scope} name={`${path}.beforeAssertions`} phase="BEFORE" versions={versions} />
+                <StepAssertionFlow scope={scope} name={`${path}.afterAssertions`} phase="AFTER" versions={versions} />
                 <StepFieldFlow<ObserverV1>
                     name={`${path}.observers`}
                     title={tx("监听器 / Observers")}

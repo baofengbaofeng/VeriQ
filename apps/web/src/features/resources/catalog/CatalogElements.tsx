@@ -333,7 +333,7 @@ function ElementForm({
     const form = useForm({
         defaultValues: { content: { kind: "ELEMENT_CATALOG", document: { elements: [editing.element] } } },
     });
-    const [error, setError] = useState("");
+    const keyError = form.formState.errors.content?.document?.elements?.[0]?.key?.message;
     return (
         <FormProvider {...form}>
             <form
@@ -342,7 +342,6 @@ function ElementForm({
                     event.preventDefault();
                     event.stopPropagation();
                     form.clearErrors();
-                    setError("");
                     void form.handleSubmit((data) => {
                         const element = formJson(data.content.document.elements[0]);
                         const issues = validateSchema("CatalogElementV1", element, true);
@@ -353,28 +352,35 @@ function ElementForm({
                                 "/recordKey",
                                 element.locator.by === "role" ? "/locator/name" : "/locator/value",
                             ];
+                            let first = true;
                             for (const { path: pointer } of issues) {
                                 if (!fields.includes(pointer)) continue;
-                                const field = `${path}.0${pointer.replaceAll("/", ".")}`;
-                                form.setError(field as Parameters<typeof form.setError>[0], { type: "validate" });
+                                const field = `${path}.0${pointer.replaceAll("/", ".")}` as Parameters<
+                                    typeof form.setFocus
+                                >[0];
+                                if (first) form.setFocus(field);
+                                first = false;
+                                form.setError(field, { type: "validate" });
                             }
                             return;
                         }
                         if (duplicate(element.key)) {
-                            setError(tx("Element key already exists."));
+                            const key = `${path}.0.key` as const;
+                            form.setFocus(key);
+                            form.setError(key, { type: "duplicate", message: tx("Element key already exists.") });
                             return;
                         }
                         apply(element);
                     })(event);
                 }}
             >
-                <ElementFields path={`${path}.0`} error={error} close={close} />
+                <ElementFields path={`${path}.0`} error={keyError} close={close} />
             </form>
         </FormProvider>
     );
 }
 
-function ElementFields({ path, error, close }: { path: string; error: string; close(): void }) {
+function ElementFields({ path, error, close }: { path: string; error: string | undefined; close(): void }) {
     const element = useValue<CatalogElementV1>(path),
         set = useSet();
     const locator = element?.locator;
@@ -383,6 +389,7 @@ function ElementFields({ path, error, close }: { path: string; error: string; cl
     return (
         <>
             <Field name={`${path}.key`} label={tx("元素 Key / Element key")} hint={tx("Element key guidance")} />
+            {error && <p role="alert">{error}</p>}
             <Field
                 name={`${path}.scope`}
                 label={tx("父作用域 Key / Parent scope")}
@@ -451,7 +458,6 @@ function ElementFields({ path, error, close }: { path: string; error: string; cl
                     hint={by === "css" || by === "xpath" ? tx("Catalog selector hint") : tx("Locator value guidance")}
                 />
             )}
-            {error && <p role="alert">{error}</p>}
             <DialogActions>
                 {(textLocator || locator?.by === "role") && (
                     <Field

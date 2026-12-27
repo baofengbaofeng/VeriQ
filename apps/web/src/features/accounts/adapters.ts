@@ -28,8 +28,8 @@ export type AccountSessions = Schemas["AccountSessionsDTO"];
 export type ResetLink = Schemas["ResetLinkDTO"];
 /**
  * Page and filter query shape for the system administrator user list, bound to the GET /admin/users OpenAPI
- * parameters. The email filter uses prefix-matching semantics.
- * Changing page/size triggers an AdminUsers refetch, avoiding cross-page state bleed.
+ * parameters. Search covers email and display name. Keep raw directory rows
+ * in response field order until the download checks have verified their digests.
  */
 export type UserListQuery = NonNullable<PlatformPaths["/api/v1/admin/users"]["get"]["parameters"]["query"]>;
 /**
@@ -37,9 +37,6 @@ export type UserListQuery = NonNullable<PlatformPaths["/api/v1/admin/users"]["ge
  */
 export type SessionListQuery = NonNullable<PlatformPaths["/api/v1/account/sessions"]["get"]["parameters"]["query"]>;
 
-type Directory = Omit<Schemas["AdminUsersDTO"], "items"> & {
-    items: (Schemas["AdminUsersDTO"]["items"][number] & { membershipRevision: number | null })[];
-};
 export const accountApi = {
     setup: () => request<Schemas["SetupDTO"]>("/setup"),
     initialize: (data: Schemas["SetupRequest"]) =>
@@ -71,7 +68,7 @@ export const accountApi = {
             throw e;
         }),
     users: (options: UserListQuery = {}, signal?: AbortSignal) =>
-        request<Directory>("/admin/users" + pageQueryString(options), "GET", undefined, signal),
+        request<Schemas["AdminUsersDTO"]>("/admin/users" + pageQueryString(options), "GET", undefined, signal),
     createUser: (data: Schemas["CreateUserRequest"]) => request<User>("/admin/users", "POST", data),
     updateUser: (id: string, data: Schemas["UpdateUserRequest"]) => request<User>(`/admin/users/${id}`, "PATCH", data),
     resetLink: (id: string) => request<ResetLink>(`/admin/users/${id}/reset-link`, "POST", {}),

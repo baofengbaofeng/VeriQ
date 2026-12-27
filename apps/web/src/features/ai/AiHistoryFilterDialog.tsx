@@ -22,7 +22,8 @@ const purposes = [
 ] as const;
 const statuses = ["RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"] as const;
 const costPattern = "[0-9]{1,13}(?:\\.[0-9]{1,6})?";
-const maxCostMicros = 9_223_372_036_854_775_807n;
+const costLimit = "9223372036854.775807";
+const maxCostMicros = costMicros(costLimit);
 
 export type AiHistoryFilters = {
     purpose: (typeof purposes)[number][];
@@ -65,7 +66,10 @@ export function AiHistoryFilterDialog({
     const { t } = useTranslation("ai", { i18n: aiI18n });
     const [draft, setDraft] = useState(value);
     const [invalidDates, setInvalidDates] = useState(false);
-    const [invalidCost, setInvalidCost] = useState(false);
+    const [costError, setCostError] = useState<{
+        field: "costMin" | "costMax";
+        reason: "costOrder" | "costLimit";
+    }>();
     const id = useId();
     function set<Key extends keyof AiHistoryFilters>(key: Key, value: AiHistoryFilters[Key]) {
         setDraft((current) => ({ ...current, [key]: value }));
@@ -86,10 +90,16 @@ export function AiHistoryFilterDialog({
                     const dates = Boolean(draft.startDate && draft.endDate && draft.startDate > draft.endDate);
                     const min = draft.costMin ? costMicros(draft.costMin) : 0n;
                     const max = draft.costMax ? costMicros(draft.costMax) : maxCostMicros;
-                    const costs = min > max || max > maxCostMicros;
                     setInvalidDates(dates);
-                    setInvalidCost(costs);
-                    if (!dates && !costs) onApply(draft);
+                    if (min > max || max > maxCostMicros) {
+                        const field = min > maxCostMicros ? "costMin" : "costMax";
+                        const overflow = min > maxCostMicros || max > maxCostMicros;
+                        setCostError({ field, reason: overflow ? "costLimit" : "costOrder" });
+                        const input = event.currentTarget.elements.namedItem(`${id}-${field}`);
+                        if (!dates && input instanceof HTMLInputElement) input.focus();
+                        return;
+                    }
+                    if (!dates) onApply(draft);
                 }}
             >
                 <div className="vq-collection-filter-row">
@@ -157,16 +167,25 @@ export function AiHistoryFilterDialog({
                     <legend>{t("callCostRange")}</legend>
                     <div className="vq-collection-filter-row">
                         {(["costMin", "costMax"] as const).map((field) => (
-                            <Field key={field} label={t(field)} htmlFor={`${id}-${field}`}>
+                            <Field
+                                key={field}
+                                label={t(field)}
+                                htmlFor={`${id}-${field}`}
+                                invalid={costError?.field === field}
+                                hint={
+                                    costError?.field === field ? t(costError.reason, { limit: costLimit }) : undefined
+                                }
+                            >
                                 <Input
                                     id={`${id}-${field}`}
                                     inputMode="decimal"
                                     maxLength={20}
                                     pattern={costPattern}
                                     value={draft[field]}
-                                    aria-invalid={invalidCost || undefined}
-                                    onFocus={() => setInvalidCost(false)}
-                                    onChange={(event) => set(field, event.currentTarget.value)}
+                                    onChange={(event) => {
+                                        setCostError(undefined);
+                                        set(field, event.currentTarget.value);
+                                    }}
                                 />
                             </Field>
                         ))}

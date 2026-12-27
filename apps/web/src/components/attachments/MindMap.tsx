@@ -50,7 +50,7 @@ function Diagram({ root, zh }: { root: Topic; zh: boolean }) {
     const [fit, setFit] = useState(1);
     const zoom = scale ?? fit;
     // Measure actual wrapped labels. The nodes share a positioned ancestor so the paths stay in unscaled coordinates.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: Folding an inner branch can move nodes without resizing the outer box.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Folding can move nodes without resizing the box.
     useLayoutEffect(() => {
         const map = graph.current,
             area = viewport.current;

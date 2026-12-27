@@ -80,14 +80,13 @@ export function BundleWorkspaceView({
         [pending, setPending] = useState<"export" | { download: string }>();
     const busy = pending !== undefined;
     const retry = useRef<{ body: string; key: string }>();
-    const controller = useMemo(() => new AbortController(), []);
-    useEffect(() => () => controller.abort(), [controller]);
-    const combined = useMemo(
-        () => AbortSignal.any([...(signal ? [signal] : []), controller.signal]),
-        [signal, controller],
-    );
+    const activeOperation = useRef<AbortController>();
+    useEffect(() => () => activeOperation.current?.abort(), []);
+    // A query owns its own lifetime. StrictMode cancels and restarts subscriptions on mount.
+    const scoped = (request: AbortSignal) => (signal ? AbortSignal.any([signal, request]) : request);
     const list = useCollectionPage({
         queryKey: ["workspace", "bundle-resources", workspaceId, kind],
+        enabled: canDownload,
         queryFn: ({ pageParam, signal: querySignal }) =>
             resources.list(
                 {
@@ -96,28 +95,27 @@ export function BundleWorkspaceView({
                         ? { excludeKind: "ELEMENT_CATALOG,ASSERTION,DATASET,FLOW,FIXTURE,ENVIRONMENT" }
                         : { kind }),
                 },
-                AbortSignal.any([combined, querySignal]),
+                scoped(querySignal),
             ),
     });
     const environmentResources = useCollectionPage({
         queryKey: ["workspace", "bundle-environments", workspaceId],
-        queryFn: ({ pageParam, signal }) =>
-            resources.list({ ...pageParam, kind: "ENVIRONMENT" }, AbortSignal.any([combined, signal])),
+        enabled: canDownload,
+        queryFn: ({ pageParam, signal }) => resources.list({ ...pageParam, kind: "ENVIRONMENT" }, scoped(signal)),
     });
     const versions = useCollectionPage({
         queryKey: ["workspace", "bundle-versions", workspaceId, resource],
-        queryFn: ({ pageParam, signal: q }) => resources.versions(resource, pageParam, AbortSignal.any([combined, q])),
-        enabled: !!resource && kind !== "DRAFT",
+        queryFn: ({ pageParam, signal: q }) => resources.versions(resource, pageParam, scoped(q)),
+        enabled: canDownload && !!resource && kind !== "DRAFT",
     });
     const environments = useCollectionPage({
         queryKey: ["workspace", "bundle-environment", workspaceId, environment],
-        queryFn: ({ pageParam, signal: q }) =>
-            resources.versions(environment, pageParam, AbortSignal.any([combined, q])),
-        enabled: !!environment,
+        queryFn: ({ pageParam, signal: q }) => resources.versions(environment, pageParam, scoped(q)),
+        enabled: canDownload && !!environment,
     });
     const bundles = useCollectionPage({
         queryKey: ["workspace", "bundles", workspaceId, adapter],
-        queryFn: ({ pageParam, signal: q }) => adapter.list(pageParam, AbortSignal.any([combined, q])),
+        queryFn: ({ pageParam, signal: q }) => adapter.list(pageParam, scoped(q)),
         enabled: canDownload,
     });
     const items = useSelectedOptions(
@@ -125,41 +123,46 @@ export function BundleWorkspaceView({
         [resource],
         list.data?.items ?? [],
         (row) => row.id,
-        (id, qs) => resources.resource(id, AbortSignal.any([combined, qs])),
+        (id, qs) => resources.resource(id, scoped(qs)),
     );
     const environmentOptions = useSelectedOptions(
         ["workspace", workspaceId, "bundle-resource"],
         [environment],
         environmentResources.data?.items ?? [],
         (row) => row.id,
-        (id, qs) => resources.resource(id, AbortSignal.any([combined, qs])),
+        (id, qs) => resources.resource(id, scoped(qs)),
     );
     const versionChoices = useSelectedOptions(
         ["workspace", workspaceId, "bundle-version", resource],
         version.split(","),
         versions.data?.items ?? [],
         (row) => row.id,
-        (id, qs) => resources.version(resource, id, AbortSignal.any([combined, qs])),
+        (id, qs) => resources.version(resource, id, scoped(qs)),
     );
     const environmentChoices = useSelectedOptions(
         ["workspace", workspaceId, "bundle-version", environment],
         [environmentVersion],
         environments.data?.items ?? [],
         (row) => row.id,
-        (id, qs) => resources.version(environment, id, AbortSignal.any([combined, qs])),
+        (id, qs) => resources.version(environment, id, scoped(qs)),
     );
-    const operation = async (action: NonNullable<typeof pending>, run: () => Promise<void>) => {
+    const operation = async (action: NonNullable<typeof pending>, run: (request: AbortSignal) => Promise<void>) => {
+        const controller = new AbortController();
+        const combined = scoped(controller.signal);
+        if (combined.aborted || activeOperation.current) return;
+        activeOperation.current = controller;
         setPending(action);
         try {
-            await run();
+            await run(combined);
         } catch (e) {
-            if (!combined.aborted) feedback.showFailure(e instanceof Error ? e.message : "Export failed");
+            if (!combined.aborted) feedback.showFailure(e instanceof Error ? e.message : tx("Export failed"));
         } finally {
-            if (!combined.aborted) setPending(undefined);
+            activeOperation.current = undefined;
+            if (!controller.signal.aborted) setPending(undefined);
         }
     };
     const exportBundle = () =>
-        operation("export", async () => {
+        operation("export", async (combined) => {
             let selection: Parameters<BundleAdapter["export"]>[0];
             if (kind === "DRAFT") {
                 const preview = await resources.preview(resource, combined);
@@ -185,15 +188,15 @@ export function BundleWorkspaceView({
             if (retry.current?.body !== body) retry.current = { body, key: crypto.randomUUID() };
             await adapter.export(selection, retry.current.key, combined);
             if (!combined.aborted) {
-                feedback.showSuccess("已导出 / Exported");
+                feedback.showSuccess(tx("Bundle exported"));
                 await bundles.refetch();
             }
         });
     const download = (id: string) =>
-        operation({ download: id }, async () => {
+        operation({ download: id }, async (combined) => {
             if (adapter.install) {
                 await adapter.install(id, combined);
-                if (!combined.aborted) feedback.showSuccess("已下载并验签 / Downloaded and verified");
+                if (!combined.aborted) feedback.showSuccess(tx("Bundle downloaded and verified"));
                 return;
             }
             const blob = await adapter.download(id, combined);
@@ -204,7 +207,7 @@ export function BundleWorkspaceView({
                 a.href = url;
                 a.download = `veriq-${id}.zip`;
                 a.click();
-                feedback.showSuccess("已开始下载 / Download started");
+                feedback.showSuccess(tx("Bundle download started"));
             } finally {
                 URL.revokeObjectURL(url);
             }
@@ -296,7 +299,8 @@ export function BundleWorkspaceView({
                     )}
                     {kind === "CASE" && (
                         <>
-                            <button
+                            <Button
+                                tone="secondary"
                                 type="button"
                                 disabled={!version || basket.length >= 100}
                                 onClick={() => {
@@ -309,7 +313,7 @@ export function BundleWorkspaceView({
                                         (v) => !basket.some((item) => item.version.id === v.id),
                                     );
                                     if (basket.length + additions.length > 100) {
-                                        feedback.showFailure("最多100个用例版本 / At most 100 case versions");
+                                        feedback.showFailure(tx("Select at most 100 case versions"));
                                         return;
                                     }
                                     setBasket((current) => [
@@ -320,30 +324,37 @@ export function BundleWorkspaceView({
                                         })),
                                     ]);
                                     setVersion("");
+                                    document.getElementById(controlId + "-version")?.focus();
                                 }}
                             >
                                 {tx("添加用例 / Add case versions")}
-                            </button>
+                            </Button>
                             <ul aria-label={tx("Selected case versions")}>
                                 {basket.map((item) => (
                                     <li key={item.version.id}>
                                         {item.resource.name} · v{item.version.versionNo} ·{" "}
                                         <UuidText>{item.version.id}</UuidText>
-                                        <button
+                                        <Button
                                             type="button"
-                                            className="vq-text-control"
+                                            tone="ghost"
                                             aria-label={tx("Remove {{value0}} v{{value1}}", {
                                                 value0: item.resource.name,
                                                 value1: item.version.versionNo,
                                             })}
-                                            onClick={() =>
+                                            onClick={(event) => {
+                                                const row = event.currentTarget.closest("li");
+                                                const adjacent = row?.nextElementSibling ?? row?.previousElementSibling;
+                                                const target =
+                                                    adjacent?.querySelector("button") ??
+                                                    document.getElementById(controlId + "-version");
+                                                target?.focus();
                                                 setBasket((current) =>
                                                     current.filter((v) => v.version.id !== item.version.id),
-                                                )
-                                            }
+                                                );
+                                            }}
                                         >
                                             {tx("移除 / Remove")}
-                                        </button>
+                                        </Button>
                                     </li>
                                 ))}
                             </ul>
@@ -434,9 +445,10 @@ export function BundleWorkspaceView({
                     />
                 </>
             )}
-            {(list.error || versions.error || environments.error || bundles.error) && (
+            {(list.error || environmentResources.error || versions.error || environments.error || bundles.error) && (
                 <p role="alert">
                     {list.error?.message ||
+                        environmentResources.error?.message ||
                         versions.error?.message ||
                         environments.error?.message ||
                         bundles.error?.message}

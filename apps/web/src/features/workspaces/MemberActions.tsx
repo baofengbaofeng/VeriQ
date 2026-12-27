@@ -9,6 +9,7 @@ import { useCollectionPage } from "../../components/collection-page";
  * Workspace member management uses authorized member records; the user-selected role and membership status are
  * submitted together, and owner-related changes are re-verified by the server.
  */
+import { retryTable } from "../../components/ErrorState";
 import { useContext, useId, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 
@@ -98,18 +99,21 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                                 (role === member.role && status === member.status)
                             )
                                 return;
-                            void action.submit(async (complete) => {
-                                await workspaceApi.updateMember(
-                                    ws.id,
-                                    member.userId,
-                                    { role, status, expectedRevision: revision },
-                                    signal,
-                                );
-                                if (signal?.aborted) return;
-                                setOpen(false);
-                                complete("Membership updated");
-                                await refresh();
-                            });
+                            const submitter = (event.nativeEvent as SubmitEvent).submitter;
+                            void action.submit(
+                                async (complete) => {
+                                    await workspaceApi.updateMember(
+                                        ws.id,
+                                        member.userId,
+                                        { role, status, expectedRevision: revision },
+                                        signal,
+                                    );
+                                    if (signal?.aborted) return;
+                                    complete("Membership updated", () => setOpen(false));
+                                    await refresh();
+                                },
+                                { waitingFrom: submitter, signal, dismissible: false },
+                            );
                         }}
                     >
                         <Field htmlFor={roleId} label={tx("Role")} hint={tx("Member role guidance")} required>
@@ -239,7 +243,7 @@ export function MemberRoster({ ws, refresh }: Management) {
             ]}
         >
             {members.isError ? (
-                <Button tone="secondary" onClick={() => void members.refetch()}>
+                <Button tone="secondary" onClick={(event) => retryTable(event.currentTarget, members.refetch)}>
                     {tx("Retry members")}
                 </Button>
             ) : (

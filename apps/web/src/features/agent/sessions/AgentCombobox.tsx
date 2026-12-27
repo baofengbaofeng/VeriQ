@@ -7,10 +7,12 @@ import { SearchCombobox } from "../../../components/SearchCombobox";
 import { tx } from "../../../i18n/locale";
 import { AgentError } from "../feedback";
 
+type AgentSearchProps = Extract<ComponentProps<typeof SearchCombobox>, { onInputChange?: never }>;
+
 export function AgentCombobox({
     retry,
     ...props
-}: Omit<ComponentProps<typeof SearchCombobox>, "errorContent" | "emptyLabel"> & { retry(): void }) {
+}: Omit<AgentSearchProps, "errorContent" | "emptyLabel"> & { retry(): void }) {
     return (
         <SearchCombobox
             {...props}

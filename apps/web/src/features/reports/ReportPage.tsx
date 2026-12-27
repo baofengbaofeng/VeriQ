@@ -30,6 +30,7 @@ import { request } from "../../transport/api";
 import { ReportAnalysisButton } from "./ReportAnalysisButton";
 import { IconButton, Button } from "../../components/Button";
 import { Sheet } from "../../components/Sheet";
+import { useSheetDismissal } from "../../components/sheet-interaction";
 import { SourceEditor } from "../../components/SourceEditor";
 import { Panel } from "../../components/ui";
 import {
@@ -41,7 +42,12 @@ import {
     TablePagination,
     type TableDataView,
 } from "../../components/table-view";
-import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
+import {
+    canExportWorkspaceTable,
+    canPreviewStepFiles,
+    canReadCloudEvidence,
+    hasWorkspacePermission,
+} from "../workspaces/workspace-access";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { TableFilters, TableResetButton } from "../../components/TableFilters";
@@ -49,8 +55,10 @@ import { Tooltip } from "../../components/Tooltip";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import {
     CloudReportAdapter,
+    ReportSequenceError,
     reportAuthentication,
     reportFailureGroups,
+    reportHistoryBatches,
     type ReportAdapter,
     type ReportArtifact,
     type RunReport,
@@ -65,7 +73,7 @@ import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { reportDatabaseAccess, ReportDatabaseEvidence, type ReportDatabaseAccess } from "./ReportDatabaseEvidence";
 import { ReportSystemLogs } from "./ReportSystemLogs";
 import { EvidenceNumber, useReportEvidenceActions } from "./ReportEvidenceActions";
-import { DiagnosticAttemptEvents } from "./DiagnosticAttemptEvents";
+import { AttemptDrawerDismissal, DiagnosticAttemptEvents } from "./DiagnosticAttemptEvents";
 import { OperationAudit } from "../audit/OperationAudit";
 import { ReportFilterDialog, emptyReportFilters, reportFilterQuery, type ReportFilters } from "./ReportFilterDialog";
 import { FilterDialogButton } from "../../components/FilterDialogButton";
@@ -140,13 +148,9 @@ export function ReportPage({
                             adapter={adapter}
                             runId={initialRunId}
                             diagnosticTarget={diagnosticTarget}
+                            canPreviewFiles={canPreviewStepFiles(workspace)}
                             signal={signal}
-                            rawEvidenceAllowed={
-                                hasWorkspacePermission(workspace, "manage_environment") &&
-                                (!adapter.nativeArtifact ||
-                                    !adapter.cloudWorkspaceId ||
-                                    hasWorkspacePermission(workspace, "download"))
-                            }
+                            rawEvidenceAllowed={canReadCloudEvidence(workspace)}
                             sourceWorkspaceId={
                                 !reportAdapter && hasWorkspacePermission(workspace, "download")
                                     ? workspace.id
@@ -583,6 +587,7 @@ export function ReportView({
     databaseAccess,
     allowTableExport = false,
     showSystemLogs = false,
+    canPreviewFiles = false,
     canCollectSystemLogs = false,
     canAskAgent = false,
     defectWorkspaceId,
@@ -597,6 +602,7 @@ export function ReportView({
     databaseAccess?: ReportDatabaseAccess;
     allowTableExport?: boolean;
     showSystemLogs?: boolean;
+    canPreviewFiles?: boolean;
     canCollectSystemLogs?: boolean;
     canAskAgent?: boolean;
     defectWorkspaceId?: string;
@@ -610,10 +616,24 @@ export function ReportView({
         [restart, setRestart] = useState(0);
     const diagnosticKey = diagnosticTarget && JSON.stringify(diagnosticTarget);
     const diagnosticPage = useRef<HTMLElement>(null);
+    const reportPage = useRef<HTMLElement>(null);
+    const retryButton = useRef<HTMLButtonElement>(null);
+    const retryGeneration = useRef<number>();
+    useEffect(() => {
+        if (retryGeneration.current === undefined) return;
+        // The diagnostic section mounts while the header is still pending. Only a successful
+        // refresh advances its generation, while a failed retry restores the retry button.
+        if (!error && (diagnosticKey ? generation === retryGeneration.current : !report)) return;
+        const target = error ? retryButton.current : diagnosticKey ? diagnosticPage.current : reportPage.current;
+        if (!target) return;
+        retryGeneration.current = undefined;
+        if (document.activeElement === document.body) target.focus({ preventScroll: true });
+    }, [error, report, diagnosticKey, generation]);
     useEffect(() => {
         if (diagnosticKey) diagnosticPage.current?.closest("main")?.scrollTo({ top: 0 });
     }, [diagnosticKey]);
     const retry = () => {
+        retryGeneration.current = generation;
         setError("");
         setReport(undefined);
         setRestart((r) => r + 1);
@@ -633,6 +653,7 @@ export function ReportView({
             <>
                 <section
                     ref={diagnosticPage}
+                    tabIndex={-1}
                     className="report-diagnostic-page"
                     aria-label={tx("Diagnostic execution attempts")}
                 >
@@ -657,7 +678,7 @@ export function ReportView({
                 {error ? (
                     <div>
                         <p role="alert">{tx(error)}</p>
-                        <Button tone="secondary" onClick={retry}>
+                        <Button ref={retryButton} tone="secondary" onClick={retry}>
                             {t("retry")}
                         </Button>
                     </div>
@@ -670,7 +691,7 @@ export function ReportView({
     const formatCount = new Intl.NumberFormat(reportI18n.language);
     return (
         <>
-            <section className="report-detail" aria-label={tx("Run report")}>
+            <section ref={reportPage} tabIndex={-1} className="report-detail" aria-label={tx("Run report")}>
                 <section className="report-summary" aria-label={t("summary")}>
                     <header className="report-summary-heading">
                         <div className="report-summary-status">
@@ -748,6 +769,7 @@ export function ReportView({
                     </dl>
                 </section>
                 <ReportEvidenceTabs
+                    canPreviewFiles={canPreviewFiles}
                     allowTableExport={allowTableExport}
                     showSystemLogs={showSystemLogs}
                     databaseAccess={run.source === "OFFLINE_IMPORT" ? undefined : databaseAccess}
@@ -779,6 +801,7 @@ type ReportAttemptScope = {
 };
 
 function ReportEvidenceTabs({
+    canPreviewFiles,
     workspaceId,
     databaseAccess,
     showSystemLogs,
@@ -788,6 +811,7 @@ function ReportEvidenceTabs({
     ...scope
 }: ReportAttemptScope & {
     workspaceId?: string;
+    canPreviewFiles: boolean;
     showSystemLogs: boolean;
     allowTableExport: boolean;
     canCollect: boolean;
@@ -798,6 +822,11 @@ function ReportEvidenceTabs({
     const [active, setActive] = useState<EvidenceTab>(showSystemLogs && workspaceId ? "system-logs" : "document");
     const [hasLogPanel, setHasLogPanel] = useState(false);
     const [selection, setSelection] = useState<AttemptSelection>();
+    const onDismiss = useSheetDismissal();
+    const dismissAttempt = useCallback(() => {
+        onDismiss();
+        setSelection(undefined);
+    }, [onDismiss]);
     useEffect(() => {
         if (workspaceId && showSystemLogs) setActive("system-logs");
     }, [workspaceId, showSystemLogs]);
@@ -851,7 +880,7 @@ function ReportEvidenceTabs({
             {scope.adapter.runArtifacts && (
                 <SettingsPanel tab="evidence" prefix={prefix} selected={selected}>
                     {workspaceId && selected === "evidence" && (
-                        <RunStepFiles workspace={workspaceId} run={scope.runId} />
+                        <RunStepFiles canPreview={canPreviewFiles} workspace={workspaceId} run={scope.runId} />
                     )}
                     <ReportArtifactsTable
                         {...scope}
@@ -876,7 +905,9 @@ function ReportEvidenceTabs({
                     }}
                     resizable
                 >
-                    {selection && <SelectedAttempt key={selection.attemptId} {...scope} selection={selection} />}
+                    <AttemptDrawerDismissal.Provider value={dismissAttempt}>
+                        {selection && <SelectedAttempt key={selection.attemptId} {...scope} selection={selection} />}
+                    </AttemptDrawerDismissal.Provider>
                 </Sheet>
             )}
         </section>
@@ -900,8 +931,13 @@ function SelectedAttempt({ selection, ...scope }: ReportAttemptScope & { selecti
         previousGeneration.current = generation;
         void refetch();
     }, [generation, refetch]);
-    if (query.isPending) return <div aria-busy="true" />;
-    if (query.isError) return <p role="alert">{query.error.message}</p>;
+    if (query.isPending) return <Spinner label={tx("Loading page")} />;
+    if (query.isError)
+        return (
+            <section className="report-attempt-drawer" aria-label={tx("Attempt details")}>
+                <ErrorState error={query.error} retry={() => void refetch()} />
+            </section>
+        );
     const entry = query.data.items.find((item) => item.id === caseExecutionId);
     const attempt = entry?.attempts.find((item) => item.id === attemptId);
     if (!entry || !attempt) return <p>{t("noAttempt")}</p>;
@@ -1035,7 +1071,7 @@ function ReportArtifactsTable({
     const view = { ...evidence.view, rows };
     return (
         <>
-            {evidence.isError && <p role="alert">{evidence.error.message}</p>}
+            {evidence.isError && <ErrorState error={evidence.error} retry={() => void evidence.refetch()} />}
             <DataTable
                 label={label}
                 view={view}
@@ -1190,7 +1226,7 @@ function DiagnosticAttempts({
         void refetch();
     }, [generation, refetch]);
     if (cases.isPending) return <PageLoading />;
-    if (cases.isError) return <p role="alert">{cases.error.message}</p>;
+    if (cases.isError) return <ErrorState error={cases.error} retry={() => void cases.refetch()} />;
     const attempts = cases.data.items.flatMap((entry) => entry.attempts.map((attempt) => ({ entry, attempt })));
     if (filter.attemptId && !attempts.some(({ attempt }) => attempt.id === filter.attemptId)) {
         return <p>{t("noAttempt")}</p>;
@@ -1726,7 +1762,7 @@ function ScopedAttemptDetails({
     const diagnostic = presentation.kind === "diagnostic";
     const t = useLabels(),
         [events, setEvents] = useState<ReportEvent[]>([]),
-        [error, setError] = useState(""),
+        [error, setError] = useState<Error>(),
         [historyBusy, setHistoryBusy] = useState(true),
         [drawer, setDrawer] = useState<"technical" | "evidence">();
     const summary = presentation.kind === "drawer" ? presentation : presentation.summary;
@@ -1772,35 +1808,29 @@ function ScopedAttemptDetails({
         }
         loadingHistory.current = true;
         setHistoryBusy(true);
-        setError("");
+        setError(undefined);
         try {
-            let hasMore: boolean;
             do {
                 refreshHistory.current = false;
-                const after = cursor.current;
-                const page = await adapter.history({ runId, attemptId }, after, active);
-                if (active.aborted) return;
-                if (page.hasMore && page.nextSequence <= after) throw new Error("REPORT_RESYNC_REQUIRED");
-                if (page.items.length) {
-                    setEvents((previous) => {
-                        const merged = new Map(previous.map((event) => [event.sequence, event]));
-                        for (const event of page.items) merged.set(event.sequence, event);
-                        return [...merged.values()].sort((a, b) => a.sequence - b.sequence);
-                    });
+                const batches = reportHistoryBatches(adapter, { runId, attemptId }, cursor.current, active);
+                for await (const batch of batches) {
+                    if (active.aborted) return;
+                    // React may replay the state updater. Advance the committed
+                    // cursor once here so a retry never skips a pending suffix.
+                    setEvents((previous) => (previous.length ? previous.concat(batch) : batch));
+                    cursor.current += batch.length;
                 }
-                cursor.current = Math.max(after, page.nextSequence);
-                hasMore = page.hasMore;
-            } while (!active.aborted && (refreshHistory.current || hasMore));
+            } while (!active.aborted && refreshHistory.current);
         } catch (e) {
-            if (!active.aborted) setError(e instanceof Error ? e.message : String(e));
+            if (!active.aborted) setError(e instanceof Error ? e : new Error(String(e)));
         } finally {
             loadingHistory.current = false;
             if (!active.aborted) setHistoryBusy(false);
         }
     }, [adapter, runId, attemptId, active]);
     const display = metadata.data?.display;
-    const authentication = reportAuthentication(events);
-    const started = events.find((event) => event.type === "ATTEMPT_STARTED")?.payload;
+    const authentication = useMemo(() => reportAuthentication(events), [events]);
+    const started = useMemo(() => events.find((event) => event.type === "ATTEMPT_STARTED")?.payload, [events]);
     const observedVersion =
         started && typeof started === "object" && !Array.isArray(started) ? started.browserVersion : undefined;
     const browserVersion =
@@ -1830,6 +1860,7 @@ function ScopedAttemptDetails({
                 view={{ ...artifacts.view, rows: evidenceRows }}
                 loading={artifacts.isFetching}
                 error={artifacts.error}
+                retry={() => void refreshArtifacts()}
                 actions={evidenceActions}
             />
         </>
@@ -1891,8 +1922,13 @@ function ScopedAttemptDetails({
                     </p>
                 </section>
             )}
-            {error && <p role="alert">{tx(error)}</p>}
-            {metadata.error && <p role="alert">{metadata.error.message}</p>}
+            {error && (
+                <ErrorState
+                    error={error instanceof ReportSequenceError ? new Error(t("historySequence")) : error}
+                    retry={() => void load()}
+                />
+            )}
+            {metadata.error && <ErrorState error={metadata.error} retry={() => void metadata.refetch()} />}
             {metadata.isSuccess && !display && metadata.data.metadataStatus !== "REDACTED" && (
                 <p>{t("labelsAbsent")}</p>
             )}
@@ -2035,12 +2071,14 @@ function AttemptEvidenceTable({
     view,
     loading,
     error,
+    retry,
     actions,
 }: {
     filters?: ReactNode;
     view: TableDataView<ReportArtifact>;
     loading: boolean;
     error: Error | null;
+    retry: () => void;
     actions: (artifact: ReportArtifact) => ReactNode;
 }) {
     const t = useLabels();
@@ -2048,7 +2086,7 @@ function AttemptEvidenceTable({
     return (
         <>
             <p>{t("rawHelp")}</p>
-            {error && <p role="alert">{error.message}</p>}
+            {error && <ErrorState error={error} retry={retry} />}
             <DataTable
                 label={t("evidence")}
                 view={view}

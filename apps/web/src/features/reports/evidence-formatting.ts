@@ -6,6 +6,8 @@ const newLineAt = (depth: number) => `\n${indentation.repeat(depth)}`;
  * Change only the whitespace between tokens. Evidence can contain duplicate keys or numbers outside the safe range.
  */
 export function formatEvidenceJson(text: string): string {
+    // Parsing is a validity check only. Re-serializing its result would merge
+    // repeated keys, normalize exponents and round large integer identifiers.
     try {
         JSON.parse(text);
     } catch {

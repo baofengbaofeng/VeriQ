@@ -8,6 +8,7 @@ export const testDefectMessages = {
     "View test defect": ["查看测试缺陷", "View test defect"],
     "Filter test defects": ["筛选测试缺陷", "Filter test defects"],
     "Defect attachments": ["缺陷附件", "Defect attachments"],
+    "Continue without attachments": ["不添加附件", "Continue without attachments"],
     "Selected files": ["已选文件", "Selected files"],
     "Select up to ten files, each at most 10 MiB.": [
         "最多选择 10 个文件，每个文件不超过 10 MiB。",

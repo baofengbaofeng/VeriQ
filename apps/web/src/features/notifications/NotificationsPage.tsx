@@ -9,7 +9,8 @@ import { TopPopover } from "../../components/TopPopover";
 import { Spinner } from "../../components/Spinner";
 import { Markdown } from "../agent/conversation/Markdown";
 import type { InboxNotification } from "./model";
-import { useState } from "react";
+import { retryTable } from "../../components/ErrorState";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../transport/api";
@@ -34,7 +35,27 @@ import {
 import { notificationApi } from "./transport";
 import "./notifications.css";
 
-/** Fetch only while mounted in the open popover. Never mark an item read on hover. */
+/**
+ * Only a transient read failure offers another request under the same active account.
+ */
+function DetailError({ error, retry }: { error: unknown; retry?: () => void }) {
+    const temporary =
+        !(error instanceof ApiError) || error.status >= 500 || error.status === 408 || error.status === 429;
+    if (!retry || !temporary)
+        return <span role="alert">{tx("This notification or its target is no longer available.")}</span>;
+    return (
+        <div className="vq-notification-empty">
+            <p role="alert">{tx("Unable to load notifications.")}</p>
+            <Button tone="secondary" onClick={retry}>
+                {tx("Retry")}
+            </Button>
+        </div>
+    );
+}
+
+/**
+ * Fetch only while mounted in the open popover. Never mark an item read on hover.
+ */
 function ReplyContent({ row }: { row: Extract<InboxNotification, { kind: "AGENT_REPLY" }> }) {
     const { owner, signal, accessGeneration } = useInbox();
     const detail = useQuery({
@@ -46,12 +67,14 @@ function ReplyContent({ row }: { row: Extract<InboxNotification, { kind: "AGENT_
         retry: false,
         refetchOnMount: "always",
     });
-    if (!signal || signal.aborted || detail.isError)
-        return <span role="alert">{tx("This notification or its target is no longer available.")}</span>;
-    if (!detail.isFetchedAfterMount || !detail.data) return <Spinner size="compact" label={tx("Loading VeriQ…")} />;
+    if (!signal || signal.aborted) return <DetailError error={null} />;
+    if (detail.isError && !detail.isFetching)
+        return <DetailError error={detail.error} retry={() => void detail.refetch({ cancelRefetch: false })} />;
+    if (detail.isError || !detail.isFetchedAfterMount || !detail.data)
+        return <Spinner size="compact" label={tx("Loading VeriQ…")} />;
     const reply = detail.data;
     if (reply.kind !== "AGENT_REPLY" || reply.turnId !== row.turnId || reply.workspaceId !== row.workspaceId)
-        return <span role="alert">{tx("This notification or its target is no longer available.")}</span>;
+        return <DetailError error={null} />;
     return (
         <>
             <div>
@@ -70,11 +93,12 @@ const identifier = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  */
 function NotificationDetail({ id }: { id: string }) {
     const { owner, signal, opensDetail, liveUpdates, error, accessGeneration } = useInbox();
+    const back = useRef<HTMLAnchorElement>(null);
     const details = useQuery({
         queryKey: [...inboxKey(owner), "detail", id, accessGeneration],
         queryFn: ({ signal: request }) =>
             notificationApi.detail(id, signal ? AbortSignal.any([request, signal]) : request),
-        enabled: !!owner && !!signal && identifier.test(id),
+        enabled: !!owner && !!signal && !signal.aborted && identifier.test(id),
         refetchOnMount: "always",
         refetchInterval: ({ state }) =>
             inboxRefreshInterval(
@@ -84,13 +108,25 @@ function NotificationDetail({ id }: { id: string }) {
                 state.error instanceof ApiError ? state.error.status : undefined,
             ),
     });
-    const unavailable = !identifier.test(id) || details.isError || (!signal && error);
+    const unavailable = !identifier.test(id) || (details.isError && !details.isFetching) || (!signal && error);
     const authorized = !!signal && !signal.aborted && details.isSuccess && details.isFetchedAfterMount;
     return (
         <section className="vq-notification-detail" aria-label={tx("Notification details")}>
             <h2>{tx("Notification details")}</h2>
-            {unavailable && <p role="alert">{tx("This notification or its target is no longer available.")}</p>}
-            <PageLoading pending={!unavailable && !authorized} initialOnly />
+            {unavailable && (
+                <DetailError
+                    error={details.error}
+                    retry={
+                        signal && !signal.aborted && details.isError
+                            ? () => {
+                                  back.current?.focus({ preventScroll: true });
+                                  void details.refetch({ cancelRefetch: false });
+                              }
+                            : undefined
+                    }
+                />
+            )}
+            {!unavailable && !authorized && <Spinner size="compact" label={tx("Loading VeriQ…")} />}
             {authorized && (
                 <>
                     <NoticeTime stamp={details.data.occurredAt} />
@@ -98,7 +134,9 @@ function NotificationDetail({ id }: { id: string }) {
                     <NoticeActions row={details.data} details={opensDetail(details.data)} />
                 </>
             )}
-            <Link to="/notifications">{tx("Back to notifications")}</Link>
+            <Link ref={back} to="/notifications">
+                {tx("Back to notifications")}
+            </Link>
         </section>
     );
 }
@@ -247,7 +285,10 @@ export function NotificationsPage() {
                 {unavailable && (
                     <div className="vq-notification-empty">
                         <p role="alert">{tx("Unable to load notifications.")}</p>
-                        <Button tone="secondary" onClick={() => (signal ? void list.refetch() : retry())}>
+                        <Button
+                            tone="secondary"
+                            onClick={(event) => retryTable(event.currentTarget, signal ? list.refetch : retry)}
+                        >
                             {tx("Retry")}
                         </Button>
                     </div>

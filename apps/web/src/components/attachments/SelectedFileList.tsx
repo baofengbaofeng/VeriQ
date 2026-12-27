@@ -52,7 +52,7 @@ export function SelectedFileList({
             {files.map(({ id, name, preview, removeLabel }, index) => {
                 const remove = removeLabel ?? tx("Remove value at {{position}}", { position: index + 1 });
                 return (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: The same name or file version may be selected more than once.
+                    // The same file version may be selected more than once in this list.
                     <AttachmentFileRow key={id ?? name + "-" + index} name={name} preview={preview}>
                         <IconButton
                             type="button"

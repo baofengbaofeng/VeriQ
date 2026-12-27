@@ -44,6 +44,10 @@ export type TableDataView<Row> = PaginationView & {
     unpaged?: boolean;
     rows: readonly Row[];
     exportSource?: TableExportSource<Row> | undefined;
+    /**
+     * A host-owned save replaces the browser download and shares its cancellation and error state.
+     */
+    saveWorkbook?: ((signal: AbortSignal) => Promise<void>) | undefined;
     search: string;
     setSearch: (value: string) => void;
     pageSize: number;
@@ -242,7 +246,9 @@ export const TableViewport = forwardRef<
 );
 TableViewport.displayName = "TableViewport";
 
-/** Ordinary empty rows share one label. Keep explicit errors, retry controls and spinner nodes intact. */
+/**
+ * Ordinary empty rows share one label. Keep explicit errors, retry controls and spinner nodes intact.
+ */
 export function TableStateCell({ className, children, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
     useAppLocale();
     return (
@@ -252,7 +258,9 @@ export function TableStateCell({ className, children, ...props }: TdHTMLAttribut
     );
 }
 
-/** Cancel unfinished exports when the query, display preferences or access scope changes. */
+/**
+ * Cancel unfinished exports when the query, display preferences or access scope changes.
+ */
 function TableDownload<Row>({
     label,
     view,
@@ -285,6 +293,11 @@ function TableDownload<Row>({
         setPending(true);
         setError("");
         try {
+            // A denied or cancelled native save must never fall through to an unguarded Blob download.
+            if (view.saveWorkbook) {
+                await view.saveWorkbook(controller.signal);
+                return;
+            }
             const { tableWorkbook } = await import("./table-export");
             const file = await tableWorkbook(exportSource, columns, filteredCount, controller.signal);
             controller.signal.throwIfAborted();

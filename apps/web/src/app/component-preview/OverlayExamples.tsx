@@ -120,7 +120,7 @@ export function ActionExample({ active }: { active: boolean }) {
 export function FormExample({ active }: { active: boolean }) {
     const t = usePreviewCopy();
     const [open, setOpen] = useExampleDialog(active);
-    const [savedName, setSavedName] = useState("");
+    const [saved, setSaved] = useState({ name: "", enabled: true, paused: false });
     return (
         <>
             <Button size="regular" tone="secondary" onClick={() => setOpen(true)}>
@@ -136,14 +136,19 @@ export function FormExample({ active }: { active: boolean }) {
                     className="stack"
                     onSubmit={(event) => {
                         event.preventDefault();
-                        setSavedName(String(new FormData(event.currentTarget).get("name")).trim());
+                        const fields = new FormData(event.currentTarget);
+                        setSaved({
+                            name: String(fields.get("name")).trim(),
+                            enabled: fields.has("enabled"),
+                            paused: fields.get("example-status") === "paused",
+                        });
                         setOpen(false);
                     }}
                 >
                     <Field label={t("name")} hint={t("nameHint")} required>
                         <Input
                             name="name"
-                            defaultValue={savedName}
+                            defaultValue={saved.name}
                             required
                             pattern={nonBlankTextPattern(80)}
                             maxLength={80}
@@ -151,7 +156,7 @@ export function FormExample({ active }: { active: boolean }) {
                     </Field>
                     <fieldset className="vq-preview-controls" aria-label={t("checkboxInputs")}>
                         <label className="check">
-                            <Checkbox name="enabled" defaultChecked />
+                            <Checkbox name="enabled" defaultChecked={saved.enabled} />
                             {tx("Enabled")}
                         </label>
                         <label className="check">
@@ -161,11 +166,11 @@ export function FormExample({ active }: { active: boolean }) {
                     </fieldset>
                     <div className="vq-preview-controls" role="radiogroup" aria-label={t("radioButtons")}>
                         <label className="check">
-                            <Radio name="example-status" value="ready" defaultChecked />
+                            <Radio name="example-status" value="ready" defaultChecked={!saved.paused} />
                             {t("ready")}
                         </label>
                         <label className="check">
-                            <Radio name="example-status" value="paused" />
+                            <Radio name="example-status" value="paused" defaultChecked={saved.paused} />
                             {t("paused")}
                         </label>
                     </div>

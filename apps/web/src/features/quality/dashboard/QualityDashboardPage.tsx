@@ -1,7 +1,7 @@
 import { PageLoading } from "../../../components/PageLoading";
 import type { PlatformComponents } from "@veriq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useId, useState, type CSSProperties } from "react";
+import { useContext, useId, useRef, useState, type CSSProperties } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { ErrorState } from "../../../components/ErrorState";
 import type { CollectionPeriod } from "../../../components/collection-periods";
@@ -43,6 +43,7 @@ function DashboardWorkspace({ workspaceId, signal }: { workspaceId: string; sign
     const { language } = useAppLocale();
     const timeZone = useDisplayTimeZone();
     const [period, setPeriod] = useState<CollectionPeriod>("30D");
+    const panel = useRef<HTMLDivElement>(null);
     const dashboard = useQuery({
         queryKey: ["workspace", workspaceId, "quality-dashboard", period],
         queryFn: ({ signal: querySignal }) =>
@@ -80,7 +81,7 @@ function DashboardWorkspace({ workspaceId, signal }: { workspaceId: string; sign
             })
             .join(" · ");
     return (
-        <div className="vq-quality-dashboard">
+        <div className="vq-quality-dashboard" ref={panel}>
             <PageLoading pending={!data && !dashboard.error} initialOnly />
             <AnalyticsChart
                 title={tx("Automated run trend")}
@@ -101,7 +102,13 @@ function DashboardWorkspace({ workspaceId, signal }: { workspaceId: string; sign
                     (dashboard.error instanceof ApiError && [401, 403].includes(dashboard.error.status) ? (
                         <Notice error="Quality dashboard access denied." />
                     ) : (
-                        <ErrorState error={dashboard.error} retry={() => void dashboard.refetch()} />
+                        <ErrorState
+                            error={dashboard.error}
+                            retry={() => {
+                                panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+                                void dashboard.refetch();
+                            }}
+                        />
                     ))
                 }
                 footer={

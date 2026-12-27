@@ -2,25 +2,31 @@ import { Radio, Tooltip } from "@veriq/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 import { request } from "../../transport/api";
+import { ErrorState } from "../../components/ErrorState";
 import { Spinner } from "../../components/Spinner";
-import { Notice, useAction } from "../../components/ui";
+import { useAction } from "../../components/ui";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { RuntimeRadioField } from "./RuntimeRadioField";
 
 type Info = { headless?: boolean; health: string; headedAvailable: boolean; revision: number };
 
+/**
+ * Commits a browser preference independently of the drawer's unsaved device quota.
+ * A successful write means the server accepted the requested mode. Keep both radios
+ * disabled while polling for the device's acknowledgement.
+ */
 export function BrowserMode({ workspace, id, allowed }: { workspace: string; id: string; allowed: boolean }) {
     useAppLocale();
     const group = useId();
     const path = "/workspaces/" + workspace + "/devices/" + id + "/browser";
     const action = useAction();
     const cache = useQueryClient();
-    const { data, refetch } = useQuery({
+    const { data, error, refetch } = useQuery({
         queryKey: ["workspace", workspace, "browser", id],
         queryFn: ({ signal }) => request<Info>(path, "GET", undefined, signal),
         refetchInterval: 5000,
     });
-    const switching = data?.health === "SWITCHING";
+    const switching = !error && data?.health === "SWITCHING";
     const progress = switching
         ? tx(
               data.headless
@@ -28,15 +34,24 @@ export function BrowserMode({ workspace, id, allowed }: { workspace: string; id:
                   : "Waiting for the device to switch to windowed mode",
           )
         : undefined;
-    const disabled = !allowed || data?.headless == null || action.busy || switching;
-    function select(headless: boolean) {
+    const disabled = !allowed || !!error || data?.headless == null || action.busy || switching;
+    function select(headless: boolean, trigger: HTMLInputElement) {
         if (!data || disabled || headless === data.headless || (!headless && !data.headedAvailable)) return;
-        void action.submit(async (done) => {
-            await request(path, "PUT", { revision: data.revision, headless });
-            await refetch();
-            await cache.invalidateQueries({ queryKey: ["workspace", workspace] });
-            done(tx("Browser mode saved"));
-        });
+        void action.submit(
+            async (done) => {
+                // Use the revision displayed when the operator chose a mode. The server
+                // can reject a stale view or loss of a display even after the control was enabled.
+                await request(path, "PUT", { revision: data.revision, headless });
+                await refetch();
+                await cache.invalidateQueries({ queryKey: ["workspace", workspace] });
+                done(tx("Browser mode saved"), () => {
+                    // While the device switches modes neither radio can accept focus.
+                    if (trigger.isConnected && trigger.disabled)
+                        trigger.closest<HTMLElement>('[role="radiogroup"]')?.focus();
+                });
+            },
+            { waitingFrom: trigger, dismissible: false },
+        );
     }
     return (
         <section className="vq-runtime-browser-mode">
@@ -53,7 +68,7 @@ export function BrowserMode({ workspace, id, allowed }: { workspace: string; id:
                             checked={data?.headless === headless}
                             disabled={disabled || (!headless && !data?.headedAvailable)}
                             required
-                            onChange={() => select(headless)}
+                            onChange={(event) => select(headless, event.currentTarget)}
                         />
                         {tx(headless ? "Headless" : "Windowed")}
                     </label>
@@ -66,12 +81,12 @@ export function BrowserMode({ workspace, id, allowed }: { workspace: string; id:
                     </Tooltip>
                 )}
             </RuntimeRadioField>
-            {data && !switching && data.health !== "READY" && (
+            {error && <ErrorState error={error} retry={() => void refetch()} />}
+            {!error && data && !switching && data.health !== "READY" && (
                 <p role="status">
                     {tx("Check runtime connectivity, browser binaries and dependencies")} · {data.health}
                 </p>
             )}
-            <Notice error={action.error} />
         </section>
     );
 }

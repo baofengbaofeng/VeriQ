@@ -30,7 +30,10 @@ function openDocument(event: MessageEvent) {
     const { file, zh, dark } = event.data;
     const failed = () => port.postMessage("error");
     window.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") port.postMessage("close");
+        if (e.key !== "Escape" || e.repeat) return;
+        // The presenter handles its own Escape. Its node may already be detached when the event reaches window.
+        const presenting = e.composedPath().some((node) => node instanceof Element && node.matches(".de-present"));
+        port.postMessage(presenting ? "presentation-ended" : "close");
     });
     try {
         const root = document.getElementById("viewer");

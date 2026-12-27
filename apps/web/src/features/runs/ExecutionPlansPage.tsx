@@ -15,7 +15,7 @@ import { StatusTag } from "../../components/StatusTag";
 import { RowActions, RowActionSlot, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useAgentWindow } from "../agent/agent-window";
 import { DialogActions } from "@veriq/ui";
-import { canExportWorkspaceTable } from "../workspaces/workspace-access";
+import { canExportWorkspaceTable, canPreviewStepFiles } from "../workspaces/workspace-access";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
@@ -56,7 +56,7 @@ export function ExecutionPlansPage({ tokenForm = false }: { tokenForm?: boolean 
     if (tokenForm || (params.get("fromAgentForm") === "1" && params.get("tab") === "accounts")) {
         if (!workspace || !signal) return null;
         if (!planAccess(workspace).canIssueExecution) return null;
-        return <PlanTokenForm key={user.id + selected} workspaceId={workspace.id} signal={signal} />;
+        return <PlanTokenForm key={user.id + selected} workspace={workspace} signal={signal} />;
     }
     return (
         <section className="vq-execution-plans">
@@ -78,7 +78,7 @@ export function ExecutionPlansPage({ tokenForm = false }: { tokenForm?: boolean 
 /**
  * The Agent card reuses the account and token panels with the token purpose fixed to execution.
  */
-function PlanTokenForm({ workspaceId, signal }: { workspaceId: string; signal: AbortSignal }) {
+function PlanTokenForm({ workspace, signal }: { workspace: Workspace; signal: AbortSignal }) {
     const [tab, setTab] = useState<ServiceTab>("accounts");
     const prefix = useId();
     return (
@@ -95,7 +95,7 @@ function PlanTokenForm({ workspaceId, signal }: { workspaceId: string; signal: A
                 variant="icons"
             />
             <ServiceAccounts
-                workspace={workspaceId}
+                workspace={workspace}
                 signal={signal}
                 tab={tab}
                 activate={setTab}
@@ -136,6 +136,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
     const [closedRequestedPlanId, setClosedRequestedPlanId] = useState("");
     const [receiptOpen, setReceiptOpen] = useState(false);
+    const reportLink = useRef<HTMLAnchorElement>(null);
     useEffect(() => {
         if (!canEdit) setPlanOpen(false);
         if (!canExecute) setPreviewPlan(null);
@@ -146,11 +147,17 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     const createPlanTrigger = useRef<HTMLButtonElement>(null);
     const [editing, setEditing] = useState<Plan | null>(null);
     const [receipt, setReceipt] = useState<S["TriggerReceipt"] | null>(null);
-    const { pending, trigger, selection, closeSelection } = usePlanTrigger(workspace.id, signal, act, (result) => {
-        setReceipt(result);
-        closePlanDetail();
-        setReceiptOpen(true);
-    });
+    const { pending, trigger, selection, closeSelection } = usePlanTrigger(
+        workspace.id,
+        signal,
+        canExecute,
+        act,
+        (result) => {
+            setReceipt(result);
+            closePlanDetail();
+            setReceiptOpen(true);
+        },
+    );
     const plans = usePlanList(workspace.id, signal, {
         archived: planStatus ? planStatus === "archived" : undefined,
         overlapPolicy: planOverlap || undefined,
@@ -364,7 +371,8 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                     {tx(
                                         pending(p)?.revision === p.revision
                                             ? "The last result is unknown. Retry with the original request ID."
-                                            : "This plan has changed. Review its current revision before retrying with the original request ID.",
+                                            : "This plan has changed. Review its current revision before retrying " +
+                                                  "with the original request ID.",
                                     )}
                                 </ConfirmDialog>
                             ) : (
@@ -643,6 +651,9 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 </Sheet>
                 {selection && canExecute && (
                     <PlanStepFiles
+                        key={canEdit ? "editable" : "defaults"}
+                        canPreview={canPreviewStepFiles(workspace)}
+                        returnFocus={selection.trigger}
                         workspaceId={workspace.id}
                         signal={signal}
                         files={selection.files}
@@ -723,7 +734,10 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                     { reason: "Cancelled from execution plans" },
                                                     signal,
                                                 );
-                                                complete("Run cancellation requested.");
+                                                // The refreshed run may no longer have a cancel button.
+                                                complete("Run cancellation requested.", () => {
+                                                    reportLink.current?.focus({ preventScroll: true });
+                                                });
                                                 await status.refetch();
                                             },
                                             { waitingFrom: button, signal },
@@ -734,6 +748,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                 </ConfirmDialog>
                             )}
                             <Link
+                                ref={reportLink}
                                 className="vq-btn vq-btn-secondary"
                                 to={`/reports?runId=${receipt.runId}&workspaceId=${workspace.id}`}
                             >
@@ -769,7 +784,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 <ServiceAccounts
                     key={String(canIssueExecution)}
                     canIssueExecution={canIssueExecution}
-                    workspace={workspace.id}
+                    workspace={workspace}
                     signal={signal}
                     tab={tab}
                     activate={setTab}

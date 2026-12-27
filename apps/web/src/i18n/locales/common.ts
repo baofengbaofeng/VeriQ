@@ -24,7 +24,8 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     AI_KEY_REQUIRED: ["请输入模型服务的 API 密钥", "Enter the provider API key."],
     EVIDENCE_TARGET_NOT_APPROVED: [
         "该证据来源尚未获准访问。请联系部署管理员核对工作区和连接配置，或先关闭连接后保存",
-        "This evidence target is not approved. Check the workspace and settings with your administrator, or disable the connection before saving.",
+        "This evidence target is not approved. Check the workspace and settings with your " +
+            "administrator, or disable the connection before saving.",
     ],
     EVIDENCE_SOURCE_UNAVAILABLE: [
         "无法读取证据，请检查连接、凭证及读取权限",
@@ -306,12 +307,17 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "Showing {{first}} to {{last}} of {{count}} entries",
     ],
     "Allowed origin wildcard guidance": [
-        "填写完整来源，例如 https://*.example.com 可匹配 a.example.com、a.b.example.com 及更深的子域名。协议和端口必须一致，根域 https://example.com 需单独添加。请只授权可信域名。",
-        "Use a full origin. https://*.example.com allows a.example.com, a.b.example.com and deeper subdomains with the same scheme and port. Add https://example.com separately for the root. Allow only trusted domains.",
+        "填写完整来源，例如 https://*.example.com 可匹配 a.example.com、a.b.example.com " +
+            "及更深的子域名。协议和端口必须一致，根域 https://example.com 需单独添加。请" +
+            "只授权可信域名。",
+        "Use a full origin. https://*.example.com allows a.example.com, a.b.example.com and deeper " +
+            "subdomains with the same scheme and port. Add https://example.com separately for the " +
+            "root. Allow only trusted domains.",
     ],
     "Resource key format": [
         "以大写字母或下划线开头，最长 160 个字符。小写字母会自动转为大写。",
-        "Start with an uppercase letter or underscore. Lowercase letters are converted to uppercase. Maximum 160 characters.",
+        "Start with an uppercase letter or underscore. Lowercase letters are converted to " +
+            "uppercase. Maximum 160 characters.",
     ],
     Close: ["关闭", "Close"],
     OK: ["确定", "OK"],

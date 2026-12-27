@@ -13,12 +13,22 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
 
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useDisplayTimeZone, useTableTimestamp } from "../../i18n/display-time-zone";
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+    useCallback,
+    useContext,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
+} from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
-import { ApiError } from "../../transport/api";
+import { ErrorState } from "../../components/ErrorState";
 import type { Workspace } from "../workspaces/adapters";
 import { Auth } from "../accounts/auth-context";
 import { Button, Field, Select, SelectItem, Sheet, Textarea } from "../../components";
@@ -31,7 +41,8 @@ import { TableResetButton } from "../../components/TableFilters";
 import { dateRangeInstants } from "../../components/collection-dates";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
-import { ResourceEditorView } from "../resources/ResourceEditorView";
+import { DraftLoader } from "../resources/ResourceEditorView";
+import { useRequestLifetime } from "../../transport/request-lifetime";
 import { CloudResourceAdapter, resourceDraftQueryKey, type ResourceAdapter } from "../resources/adapters";
 import { resourceDetailHref } from "../resources/resource-routes";
 import {
@@ -63,10 +74,20 @@ const callTones = {
 } as const;
 type AiSection = "generation-analysis" | "history";
 type GenerationResult = { record: Generation; error?: never } | { record?: never; error: string };
-type ReviewDrawer = { source: "generation"; open: boolean } | { source: "history"; open: boolean; record: Generation };
+type ReviewDrawer = { open: boolean } & (
+    | { source: "generation" }
+    | { source: "history"; record: Generation }
+    | { source: "history-loading"; controller: AbortController }
+    | { source: "history-error"; id: string; error: Error }
+);
 
 function isAgentCall(record: Generation): boolean {
     return record.purpose === "AGENT_CHAT" || record.purpose === "AGENT_TASK";
+}
+
+function historyCost(record: Generation, t: ReturnType<typeof useLabels>): string {
+    if (record.costState === "UNKNOWN") return t("unknown");
+    return record.costUsd == null ? "" : `USD ${record.costUsd}`;
 }
 
 function historyPrompt(record: Generation, t: ReturnType<typeof useLabels>): string {
@@ -154,21 +175,29 @@ type RequestState = {
  * Output must be applied as a draft after human review, then separately validated and published through the
  * resource editor.
  */
-export function AiWorkspaceView({
-    workspace,
-    adapter,
-    resources,
-    signal: parent,
-    section,
-    onOpenCase,
-}: {
+type AiWorkspaceProps = {
     workspace: Workspace;
     adapter: AiAdapter;
     resources: ResourceAdapter;
     signal?: AbortSignal;
     section?: AiSection;
     onOpenCase?: (id: string) => void;
-}) {
+};
+
+export function AiWorkspaceView(props: AiWorkspaceProps) {
+    const lifetime = useRequestLifetime(props.signal);
+    if (!lifetime) return <PageLoading />;
+    return <AiWorkbench key={props.workspace.id} {...props} signal={lifetime.signal} />;
+}
+
+function AiWorkbench({
+    workspace,
+    adapter,
+    resources,
+    signal: parent,
+    section,
+    onOpenCase,
+}: AiWorkspaceProps & { signal: AbortSignal }) {
     useAppLocale();
     const timeZone = useDisplayTimeZone();
     const t = useLabels();
@@ -176,6 +205,8 @@ export function AiWorkspaceView({
     const showGeneration = section !== "history";
     const showHistory = section !== "generation-analysis";
     const edit = hasWorkspacePermission(workspace, "edit") && !workspace.archived;
+    const canCancel = (record: Generation) =>
+        edit && !record.taskId && !isAgentCall(record) && record.status === "RUNNING";
     const [generating, setGenerating] = useState(false);
     const [requestState, setRequestState] = useState<RequestState>({
         inputs: {
@@ -191,33 +222,76 @@ export function AiWorkspaceView({
     });
     const { inputs, preview, reviewedRequest, result } = requestState;
     const { providerId, purpose, prompt, versions, openapi, data, resourceId, runId } = inputs;
+    const requestForm = useRef<HTMLFormElement>(null);
+    const focusInvalid = useRef(false);
+    const [invalidInputs, setInvalidInputs] = useState<Partial<Record<keyof RequestInputs, boolean>>>({});
+    const clearInputError = useCallback((field: keyof RequestInputs) => {
+        setInvalidInputs((current) => (current[field] ? { ...current, [field]: false } : current));
+    }, []);
+    useLayoutEffect(() => {
+        if (!focusInvalid.current) return;
+        focusInvalid.current = false;
+        if (!Object.values(invalidInputs).some(Boolean)) return;
+        const field = requestForm.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+        (field?.querySelector<HTMLElement>('[role="textbox"], textarea') ?? field)?.focus();
+    }, [invalidInputs]);
     /**
      * All request field writes share one stable callback and compare raw values inside the functional update; an
      * edit to the same value keeps the original review object, while a real edit that later restores the original
      * value still requires a new preview. The state updater triggers no other state or cleanup side effects.
      */
-    const changeInput = useCallback(<K extends keyof RequestInputs>(field: K, value: RequestInputs[K]) => {
-        setRequestState((current) =>
-            Object.is(current.inputs[field], value)
-                ? current
-                : {
-                      inputs: { ...current.inputs, [field]: value },
-                  },
-        );
-    }, []);
+    const changeInput = useCallback(
+        <K extends keyof RequestInputs>(field: K, value: RequestInputs[K]) => {
+            clearInputError(field);
+            setRequestState((current) =>
+                Object.is(current.inputs[field], value)
+                    ? current
+                    : {
+                          inputs: { ...current.inputs, [field]: value },
+                      },
+            );
+        },
+        [clearInputError],
+    );
     const [drawer, setDrawer] = useState<ReviewDrawer>();
     const [editorId, setEditorId] = useState("");
     const hasResult = generating || !!result;
-    const openDraft = onOpenCase ?? setEditorId;
     const historyOpener = useRef<HTMLButtonElement | null>(null);
     const resultOpener = useRef<HTMLButtonElement | null>(null);
     const previewOpener = useRef<HTMLButtonElement | null>(null);
     const viewingResult = drawer?.source === "generation";
-    const drawerRecord = drawer?.source === "history" ? drawer.record : result?.record;
+    const drawerRecord = drawer?.source === "history" ? drawer.record : viewingResult ? result?.record : undefined;
     const drawerError = viewingResult ? result?.error : undefined;
     const drawerStatus = drawerRecord?.status ?? (drawerError ? "FAILED" : "RUNNING");
+    const drawerPurpose = drawerRecord && isAgentCall(drawerRecord) ? t(drawerRecord.purpose) : t("output");
     const openResult = () => setDrawer({ source: "generation", open: true });
-    const closeDrawer = () => setDrawer((current) => current && { ...current, open: false });
+    const closeDrawer = () => {
+        if (drawer?.source === "history-loading") drawer.controller.abort();
+        setEditorId("");
+        setDrawer((current) => current && { ...current, open: false });
+    };
+    // This read belongs to the open drawer. Closing it must never cancel the underlying generation.
+    const readHistory = async (id: string) => {
+        if (signal.aborted || busy) return;
+        const controller = new AbortController();
+        const request = AbortSignal.any([signal, controller.signal]);
+        const loading: ReviewDrawer = { source: "history-loading", open: true, controller };
+        setDrawer(loading);
+        const settle = (next: ReviewDrawer) => {
+            if (!request.aborted) setDrawer((current) => (current === loading ? next : current));
+        };
+        try {
+            const record = await adapter.get(id, request);
+            settle({ source: "history", open: true, record });
+        } catch (error) {
+            settle({
+                source: "history-error",
+                open: true,
+                id,
+                error: error instanceof Error ? error : new Error(t("failed")),
+            });
+        }
+    };
     const requestField = useId();
     const [historyFilters, setHistoryFilters] = useState(emptyAiHistoryFilters);
     const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
@@ -233,9 +307,6 @@ export function AiWorkspaceView({
     };
     const historyFiltered = Object.values(conditions).some((value) => value !== undefined) || period !== "ALL";
     const displayedTime = useTableTimestamp();
-    const [invalidInputs, setInvalidInputs] = useState<Partial<Record<keyof RequestInputs, boolean>>>({});
-    const clearInputError = (field: keyof RequestInputs) =>
-        setInvalidInputs((current) => (current[field] ? { ...current, [field]: false } : current));
     const history = useCollectionPage({
         sorting: {
             table: "calls",
@@ -261,8 +332,28 @@ export function AiWorkspaceView({
                       readUsage({ period, ...conditions, q: history.params.q }, AbortSignal.any([signal, request]))
                 : skipToken,
     });
-    const historyDenied = history.error instanceof ApiError && [401, 403, 404].includes(history.error.status);
-    const calls = historyDenied ? [] : (history.data?.items ?? []);
+    const calls = history.isSuccess ? history.data.items : [];
+    const historySection = useRef<HTMLElement>(null);
+    const historyFilter = useRef<HTMLButtonElement>(null);
+    const retryTarget = useRef<"table" | "chart" | "provider">();
+    const retry = (target: NonNullable<typeof retryTarget.current>) => {
+        retryTarget.current = target;
+        void (target === "table" ? history : target === "chart" ? usage : providers).refetch();
+    };
+    // A successful retry removes its button. Keep the user's place unless they have moved elsewhere.
+    useLayoutEffect(() => {
+        const target = retryTarget.current;
+        if (!target) return;
+        const query = target === "table" ? history : target === "chart" ? usage : providers;
+        if (query.isFetching || query.isPending || (target === "provider" && rows.length > 0 && !providerId)) return;
+        retryTarget.current = undefined;
+        if (!query.isSuccess || document.activeElement !== document.body) return;
+        if (target === "table") historyFilter.current?.focus();
+        if (target === "chart")
+            historySection.current?.querySelector<HTMLElement>('button[aria-pressed="true"]')?.focus();
+        if (target === "provider")
+            requestForm.current?.querySelector<HTMLElement>('[role="combobox"]:enabled')?.focus();
+    }, [history, usage, providers, providerId, rows.length]);
     const callView = { ...history.view, rows: calls };
     const caller = (entry: Generation) => (entry.taskId ? t("analysisTask") : entry.actorName);
     const choices = useSelectedOptions(
@@ -283,10 +374,7 @@ export function AiWorkspaceView({
     };
     const editor = useQuery({
         queryKey: ["workspace", workspace.id, "ai", "editor", editorId],
-        queryFn: async () => ({
-            resource: await adapter.resource(editorId, signal),
-            draft: await resources.draft(editorId, signal),
-        }),
+        queryFn: ({ signal: request }) => adapter.resource(editorId, AbortSignal.any([signal, request])),
         enabled: !!editorId,
     });
     const requestDisabled = !edit || busy || generating;
@@ -334,7 +422,10 @@ export function AiWorkspaceView({
             data: validateSchema("JsonValue", contextData).length > 0,
         };
         setInvalidInputs(invalid);
-        if (Object.values(invalid).some(Boolean)) return;
+        if (Object.values(invalid).some(Boolean)) {
+            focusInvalid.current = true;
+            return;
+        }
         const req: GenerationRequest = {
             requestId: crypto.randomUUID(),
             providerId,
@@ -358,9 +449,14 @@ export function AiWorkspaceView({
     };
     const generationForm = (
         <>
-            {!edit && <p className="vq-ai-request-note">{t("readonly")}</p>}
+            {!edit && (
+                <p className="vq-ai-request-note" role="status">
+                    {t(workspace.archived ? "archivedWorkspace" : "readonly")}
+                </p>
+            )}
             {providers.isPending && <Spinner label={t("loading")} />}
             <form
+                ref={requestForm}
                 className="vq-ai-request"
                 onSubmit={(event) => {
                     event.preventDefault();
@@ -426,7 +522,10 @@ export function AiWorkspaceView({
                                 disabled={requestDisabled}
                                 required
                                 value={purpose}
-                                onValueChange={(value) => changeInput("purpose", value as GenerationRequest["purpose"])}
+                                onValueChange={(value) => {
+                                    if (value !== purpose && !runId) clearInputError("runId");
+                                    changeInput("purpose", value as GenerationRequest["purpose"]);
+                                }}
                             >
                                 {generationPurposes.map((value) => (
                                     <SelectItem key={value} value={value}>
@@ -449,7 +548,6 @@ export function AiWorkspaceView({
                             required
                             maxLength={16000}
                             value={prompt}
-                            onFocus={() => clearInputError("prompt")}
                             onChange={(e) => changeInput("prompt", e.target.value)}
                         />
                     </Field>
@@ -472,7 +570,6 @@ export function AiWorkspaceView({
                         onVersionsChange={(items) => changeInput("versions", items)}
                         onCaseChange={(id) => changeInput("resourceId", id)}
                         onRunChange={(id) => changeInput("runId", id)}
-                        clearError={clearInputError}
                     />
                     <div className="vq-ai-request-fields vq-ai-request-json">
                         {(["openapi", "data"] as const).map((field) => {
@@ -492,7 +589,6 @@ export function AiWorkspaceView({
                                         value={inputs[field]}
                                         readOnly={requestDisabled}
                                         automaticTabNavigation
-                                        onFocus={() => clearInputError(field)}
                                         onChange={(value) => changeInput(field, value)}
                                     />
                                 </Field>
@@ -548,8 +644,6 @@ export function AiWorkspaceView({
             )}
         </>
     );
-    const relevantError =
-        error || (showGeneration && providers.error?.message) || (showHistory && history.error?.message);
     return (
         <div
             className={
@@ -562,10 +656,13 @@ export function AiWorkspaceView({
                 pending={(showGeneration && providers.isPending) || (showHistory && history.isPending)}
                 initialOnly
             />
-            {relevantError && <p role="alert">{relevantError}</p>}
+            {showGeneration && providers.error && (
+                <ErrorState error={providers.error} retry={() => retry("provider")} />
+            )}
             {showGeneration && generationForm}
             {showHistory && (
                 <section
+                    ref={historySection}
                     aria-label={t("history")}
                     className={section === "history" ? "vq-ai-standalone-history" : undefined}
                 >
@@ -574,7 +671,7 @@ export function AiWorkspaceView({
                             period={period}
                             points={usage.data?.points ?? []}
                             loading={usage.isPending && !usage.isError}
-                            error={usage.error?.message}
+                            error={usage.error && <ErrorState error={usage.error} retry={() => retry("chart")} />}
                             onPeriodChange={(next) => {
                                 setPeriod(next);
                                 callView.setPage(1);
@@ -607,6 +704,7 @@ export function AiWorkspaceView({
                             </IconButton>
                         </div>
                     )}
+                    {error && <p role="alert">{t("historyRefreshFailed")}</p>}
                     {historyFilterOpen && (
                         <AiHistoryFilterDialog
                             value={historyFilters}
@@ -631,10 +729,7 @@ export function AiWorkspaceView({
                             { label: t("purpose"), value: (call) => t(call.purpose) },
                             { label: t("caller"), value: caller },
                             { label: t("status"), value: (call) => t(call.status) },
-                            {
-                                label: t("cost"),
-                                value: (call) => (call.costState === "UNKNOWN" ? t("unknown") : "USD " + call.costUsd),
-                            },
+                            { label: t("cost"), value: (call) => historyCost(call, t) },
                             { label: t("tokensIn"), value: (call) => call.inputTokens },
                             { label: t("tokensOut"), value: (call) => call.outputTokens },
                             { label: t("time"), value: (call) => displayedTime(call.createdAt) },
@@ -645,6 +740,7 @@ export function AiWorkspaceView({
                                     tone="secondary"
                                     size="regular"
                                     className="vq-table-filter-button"
+                                    ref={historyFilter}
                                     aria-haspopup="dialog"
                                     onClick={() => setHistoryFilterOpen(true)}
                                 >
@@ -671,138 +767,133 @@ export function AiWorkspaceView({
                             </>
                         }
                     >
-                        {!history.isError && (
-                            <TableViewport>
-                                <Table appearance="standard" className="vq-ai-history-table" aria-label={t("history")}>
-                                    <thead>
+                        <TableViewport>
+                            <Table appearance="standard" className="vq-ai-history-table" aria-label={t("history")}>
+                                <thead>
+                                    <tr>
+                                        <th className="vq-table-compact">{t("purpose")}</th>
+                                        <th className="vq-table-compact">{t("caller")}</th>
+                                        <th className="vq-ai-history-prompt">{t("prompt")}</th>
+                                        <th className="vq-table-center vq-table-compact">{t("status")}</th>
+                                        <th className="vq-table-center vq-table-compact">{t("cost")}</th>
+                                        <th className="vq-table-center vq-table-compact">{t("tokensIn")}</th>
+                                        <th className="vq-table-center vq-table-compact">{t("tokensOut")}</th>
+                                        <th className="vq-table-compact">{t("time")}</th>
+                                        <TableActionHeader />
+                                    </tr>
+                                </thead>
+                                <TableBody
+                                    columns={9}
+                                    loading={history.isFetching && !callView.rows.length}
+                                    loadingLabel={t("loading")}
+                                >
+                                    {!callView.rows.length && (
                                         <tr>
-                                            <th className="vq-table-compact">{t("purpose")}</th>
-                                            <th className="vq-table-compact">{t("caller")}</th>
-                                            <th className="vq-ai-history-prompt">{t("prompt")}</th>
-                                            <th className="vq-table-center vq-table-compact">{t("status")}</th>
-                                            <th className="vq-table-center vq-table-compact">{t("cost")}</th>
-                                            <th className="vq-table-center vq-table-compact">{t("tokensIn")}</th>
-                                            <th className="vq-table-center vq-table-compact">{t("tokensOut")}</th>
-                                            <th className="vq-table-compact">{t("time")}</th>
-                                            <TableActionHeader />
-                                        </tr>
-                                    </thead>
-                                    <TableBody
-                                        columns={9}
-                                        loading={history.isFetching && !callView.rows.length}
-                                        loadingLabel={t("loading")}
-                                    >
-                                        {!callView.rows.length && (
-                                            <tr>
-                                                <TableStateCell colSpan={9}>
-                                                    {t(
+                                            <TableStateCell colSpan={9}>
+                                                {history.error ? (
+                                                    <ErrorState error={history.error} retry={() => retry("table")} />
+                                                ) : (
+                                                    t(
                                                         callView.search || historyFiltered
                                                             ? "noMatchingCalls"
                                                             : "noHistory",
-                                                    )}
-                                                </TableStateCell>
-                                            </tr>
-                                        )}
-                                        {callView.rows.map((g) => (
-                                            <tr key={g.id}>
-                                                <td>{t(g.purpose)}</td>
-                                                <td>
-                                                    <Tooltip content={g.taskId ?? g.actorId} disableHoverableContent>
-                                                        <span className="vq-ai-history-caller">{caller(g)}</span>
-                                                    </Tooltip>
-                                                </td>
-                                                <td className="vq-ai-history-prompt">{historyPrompt(g, t)}</td>
-                                                <td>
-                                                    <StatusTag tone={callTones[g.status]}>{t(g.status)}</StatusTag>
-                                                </td>
-                                                <td>{g.costState === "UNKNOWN" ? t("unknown") : "USD " + g.costUsd}</td>
-                                                <td>{g.inputTokens}</td>
-                                                <td>{g.outputTokens}</td>
-                                                <td>
-                                                    <time dateTime={g.createdAt}>{displayedTime(g.createdAt)}</time>
-                                                </td>
-                                                <TableActionCell className="vq-ai-history-actions">
-                                                    {!g.taskId && (
-                                                        <RowActions>
-                                                            <IconButton
-                                                                tone="secondary"
-                                                                aria-label={t("view")}
-                                                                tooltip={t("view")}
-                                                                onClick={(event) => {
-                                                                    const entry = event.currentTarget;
-                                                                    void action(async () => {
-                                                                        const value = await adapter.get(g.id, signal);
-                                                                        if (!signal.aborted) {
-                                                                            historyOpener.current = entry;
-                                                                            setDrawer({
-                                                                                source: "history",
-                                                                                open: true,
-                                                                                record: value,
-                                                                            });
-                                                                        }
-                                                                    });
-                                                                }}
+                                                    )
+                                                )}
+                                            </TableStateCell>
+                                        </tr>
+                                    )}
+                                    {callView.rows.map((g) => (
+                                        <tr key={g.id}>
+                                            <td>{t(g.purpose)}</td>
+                                            <td>
+                                                <Tooltip
+                                                    content={g.taskId ?? g.actorId}
+                                                    focusable={!!(g.taskId ?? g.actorId)}
+                                                    disableHoverableContent
+                                                >
+                                                    <span className="vq-ai-history-caller">{caller(g)}</span>
+                                                </Tooltip>
+                                            </td>
+                                            <td className="vq-ai-history-prompt">{historyPrompt(g, t)}</td>
+                                            <td>
+                                                <StatusTag tone={callTones[g.status]}>{t(g.status)}</StatusTag>
+                                            </td>
+                                            <td>{historyCost(g, t)}</td>
+                                            <td>{g.inputTokens}</td>
+                                            <td>{g.outputTokens}</td>
+                                            <td>
+                                                <time dateTime={g.createdAt}>{displayedTime(g.createdAt)}</time>
+                                            </td>
+                                            <TableActionCell className="vq-ai-history-actions">
+                                                {!g.taskId && (
+                                                    <RowActions>
+                                                        <IconButton
+                                                            tone="secondary"
+                                                            aria-label={t("view")}
+                                                            tooltip={t("view")}
+                                                            disabled={busy}
+                                                            onClick={(event) => {
+                                                                historyOpener.current = event.currentTarget;
+                                                                void readHistory(g.id);
+                                                            }}
+                                                        >
+                                                            <svg
+                                                                aria-hidden="true"
+                                                                width="16"
+                                                                height="16"
+                                                                viewBox="0 0 24 24"
                                                             >
-                                                                <svg
-                                                                    aria-hidden="true"
-                                                                    width="16"
-                                                                    height="16"
-                                                                    viewBox="0 0 24 24"
-                                                                >
-                                                                    <use href={`${icons}#view`} />
-                                                                </svg>
-                                                            </IconButton>
-                                                            <RowActionSlot reserve={edit}>
-                                                                {!isAgentCall(g) && g.status === "RUNNING" && edit && (
-                                                                    <IconButton
-                                                                        tone="danger"
-                                                                        aria-label={t("cancel")}
-                                                                        tooltip={t("cancel")}
-                                                                        disabled={busy}
-                                                                        onClick={() =>
-                                                                            void action(async () => {
+                                                                <use href={`${icons}#view`} />
+                                                            </svg>
+                                                        </IconButton>
+                                                        <RowActionSlot reserve={edit}>
+                                                            {canCancel(g) && (
+                                                                <IconButton
+                                                                    tone="danger"
+                                                                    aria-label={t("cancel")}
+                                                                    tooltip={t("cancel")}
+                                                                    disabled={busy}
+                                                                    onClick={(event) => {
+                                                                        const view = event.currentTarget
+                                                                            .closest("tr")
+                                                                            ?.querySelector("button");
+                                                                        void action(
+                                                                            async () => {
                                                                                 await adapter.cancel(g.id, signal);
                                                                                 await refresh();
-                                                                            }, t("CANCELLED"))
-                                                                        }
+                                                                            },
+                                                                            t("CANCELLED"),
+                                                                            undefined,
+                                                                            () => {
+                                                                                (view?.isConnected
+                                                                                    ? view
+                                                                                    : historyFilter.current
+                                                                                )?.focus();
+                                                                            },
+                                                                        );
+                                                                    }}
+                                                                >
+                                                                    <svg
+                                                                        aria-hidden="true"
+                                                                        width="16"
+                                                                        height="16"
+                                                                        viewBox="0 0 16 16"
                                                                     >
-                                                                        <svg
-                                                                            aria-hidden="true"
-                                                                            width="16"
-                                                                            height="16"
-                                                                            viewBox="0 0 16 16"
-                                                                        >
-                                                                            <use href={`${icons}#revoke`} />
-                                                                        </svg>
-                                                                    </IconButton>
-                                                                )}
-                                                            </RowActionSlot>
-                                                        </RowActions>
-                                                    )}
-                                                </TableActionCell>
-                                            </tr>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </TableViewport>
-                        )}
+                                                                        <use href={`${icons}#revoke`} />
+                                                                    </svg>
+                                                                </IconButton>
+                                                            )}
+                                                        </RowActionSlot>
+                                                    </RowActions>
+                                                )}
+                                            </TableActionCell>
+                                        </tr>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
                     </DataTable>
                 </section>
-            )}
-            {editor.error && <p role="alert">{editor.error.message}</p>}
-            {editor.data && (
-                <ResourceEditorView
-                    key={editorId}
-                    resource={editor.data.resource}
-                    initial={editor.data.draft}
-                    adapter={resources}
-                    workspace={workspace}
-                    signal={signal}
-                    refresh={async () => {
-                        await editor.refetch();
-                    }}
-                    onResource={() => void editor.refetch()}
-                />
             )}
             <Sheet
                 open={!!drawer?.open && (viewingResult ? showGeneration && hasResult : showHistory)}
@@ -816,21 +907,51 @@ export function AiWorkspaceView({
                 onOpenChange={(open) => {
                     if (!open && !busy) closeDrawer();
                 }}
-                title={`${drawerRecord && isAgentCall(drawerRecord) ? t(drawerRecord.purpose) : t("output")} · ${t(drawerStatus)}`}
+                title={
+                    editorId
+                        ? editor.isSuccess
+                            ? `${t("CASE_DRAFT")} · ${editor.data.name}`
+                            : t("CASE_DRAFT")
+                        : !viewingResult && !drawerRecord
+                          ? t("history")
+                          : `${drawerPurpose} · ${t(drawerStatus)}`
+                }
             >
                 <div
                     className={
                         viewingResult ? "vq-ai-generation-detail vq-ai-generation-result" : "vq-ai-generation-detail"
                     }
                 >
-                    {drawerError ? (
+                    {editorId ? (
+                        editor.error ? (
+                            <ErrorState error={editor.error} retry={() => void editor.refetch()} />
+                        ) : editor.data ? (
+                            <DraftLoader
+                                key={editorId}
+                                inResourceDrawer
+                                resource={editor.data}
+                                workspace={workspace}
+                                adapter={resources}
+                                signal={signal}
+                                refresh={refresh}
+                                onResource={() => void editor.refetch()}
+                                webConsole={false}
+                            />
+                        ) : (
+                            <Spinner label={t("loading")} />
+                        )
+                    ) : drawer?.source === "history-loading" ? (
+                        <Spinner label={t("loading")} />
+                    ) : drawer?.source === "history-error" ? (
+                        <ErrorState error={drawer.error} retry={() => void readHistory(drawer.id)} />
+                    ) : drawerError ? (
                         <p role="alert">{drawerError}</p>
                     ) : drawerStatus === "RUNNING" ? (
                         viewingResult && generating ? (
                             <Spinner label={t("RUNNING")} />
                         ) : (
                             <p className="vq-ai-generation-pending" role="status">
-                                {t("pending")}
+                                {t(drawerRecord && canCancel(drawerRecord) ? "pending" : "pendingReadOnly")}
                             </p>
                         )
                     ) : (
@@ -849,8 +970,12 @@ export function AiWorkspaceView({
                                     else setDrawer({ source: "history", open: true, record });
                                 }}
                                 onEdit={(id) => {
+                                    if (!onOpenCase) {
+                                        setEditorId(id);
+                                        return;
+                                    }
                                     closeDrawer();
-                                    openDraft(id);
+                                    onOpenCase(id);
                                 }}
                                 onOpenCase={onOpenCase}
                                 edit={edit}
@@ -922,6 +1047,14 @@ function GenerationDetail({
     const reviewField = useId();
     const [key, setResourceKey] = useState("");
     const [name, setName] = useState("");
+    const draftAction = useRef<HTMLButtonElement>(null);
+    // Successful review removes the submitting control before the feedback dialog closes.
+    const returnToResult = (trigger: HTMLElement) => {
+        const sheet = trigger.closest<HTMLElement>('[role="dialog"]');
+        return () => {
+            if (sheet?.isConnected) (draftAction.current ?? sheet).focus({ preventScroll: true });
+        };
+    };
     const errorCode = generation.errorCode;
     if (isAgentCall(generation)) {
         return (
@@ -934,7 +1067,7 @@ function GenerationDetail({
                     <dt>{t("tokensOut")}</dt>
                     <dd>{generation.outputTokens ?? t("unknown")}</dd>
                     <dt>{t("cost")}</dt>
-                    <dd>{generation.costState === "UNKNOWN" ? t("unknown") : "USD " + generation.costUsd}</dd>
+                    <dd>{historyCost(generation, t)}</dd>
                 </dl>
             </>
         );
@@ -950,7 +1083,7 @@ function GenerationDetail({
     const diagnosticNote =
         errorCode && diagnosticMessage !== errorCode ? (
             <p className="vq-ai-diagnostic-note">
-                <Tooltip content={errorCode} disableHoverableContent>
+                <Tooltip content={errorCode} focusable disableHoverableContent>
                     <span>{diagnosticMessage}</span>
                 </Tooltip>
             </p>
@@ -959,6 +1092,7 @@ function GenerationDetail({
         <>
             {generation.status === "SUCCEEDED" && <p>{t("review")}</p>}
             {generation.status === "FAILED" && !errorCode && <p role="alert">{t("generationFailed")}</p>}
+            {generation.status === "CANCELLED" && !errorCode && <p role="status">{t("generationCancelled")}</p>}
             {errorCode && !diagnosticNote && <p role="alert">{errorMessage}</p>}
             {generation.diagnostics ? (
                 <GenerationJson
@@ -1016,6 +1150,7 @@ function GenerationDetail({
                             (id) => {
                                 if (id) onOpenCase?.(id);
                             },
+                            returnToResult(event.currentTarget),
                         );
                     }}
                 >
@@ -1065,13 +1200,22 @@ function GenerationDetail({
                             <Button
                                 size="regular"
                                 tone="danger"
-                                onClick={() =>
-                                    void action(async () => {
-                                        const g = await adapter.review(generation.id, { decision: "REJECT" }, signal);
-                                        if (signal.aborted) return;
-                                        onReviewed(g);
-                                        await refresh();
-                                    }, t("reviewSaved"))
+                                onClick={(event) =>
+                                    void action(
+                                        async () => {
+                                            const g = await adapter.review(
+                                                generation.id,
+                                                { decision: "REJECT" },
+                                                signal,
+                                            );
+                                            if (signal.aborted) return;
+                                            onReviewed(g);
+                                            await refresh();
+                                        },
+                                        t("reviewSaved"),
+                                        undefined,
+                                        returnToResult(event.currentTarget),
+                                    )
                                 }
                             >
                                 {t("reject")}
@@ -1083,6 +1227,7 @@ function GenerationDetail({
             {generation.status === "REVIEWED" && generation.resourceId && (
                 <div className="vq-ai-actions">
                     <Button
+                        ref={draftAction}
                         size="regular"
                         tone="secondary"
                         onClick={() => onEdit(requirePresent(generation.resourceId))}

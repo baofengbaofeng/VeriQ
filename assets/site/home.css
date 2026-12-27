@@ -198,7 +198,9 @@ nav {
     display: none;
 }
 
-/* Intro and dashboard */
+/*
+ * Keep the dashboard and its caption aligned with the page introduction.
+ */
 .hero {
     overflow: hidden;
     background:
@@ -397,7 +399,9 @@ figcaption button:hover {
     text-decoration: underline;
 }
 
-/* Product details */
+/*
+ * Give each product section enough space for its anchored heading.
+ */
 .section {
     padding-block: 104px;
 }

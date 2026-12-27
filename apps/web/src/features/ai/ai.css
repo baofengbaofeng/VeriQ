@@ -34,6 +34,19 @@
     border: 0;
     padding: 0;
 }
+.vq-ai-workbench > div[role="alert"],
+.vq-ai-generation-detail > div[role="alert"],
+.vq-ai-workbench :is(.vq-analytics-message, .vq-table-empty) > [role="alert"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.vq-ai-workbench :is(.vq-analytics-message, .vq-table-empty) > [role="alert"] {
+    justify-content: center;
+}
 .vq-ai .vq-analytics {
     --vq-ai-usage-input: #089fc9;
     --vq-ai-usage-output: #9355eb;
@@ -64,14 +77,16 @@
 }
 .vq-ai-request-note,
 .vq-ai-request-note p,
+.vq-ai-request-group > h3,
 .vq-ai-context-preview :is(h3, h4, dl, dd) {
     margin: 0;
 }
-.vq-ai-request-note {
+.vq-ai-request-note,
+:root .vq-ai-request-note[role="status"] {
     color: var(--vq-muted);
 }
 .vq-ai-request,
-.vq-ai-generation-workbench .vq-ai-request-group,
+.vq-ai-workbench .vq-ai-request-group,
 .vq-ai-context-preview {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -207,24 +222,33 @@
 .vq-ai-validated-form {
     display: contents;
 }
-.vq-ai-form {
+/*
+ * The shared dialog supplies the only surface around the connection and budget fields.
+ */
+.vq-ai-provider-dialog .vq-ai-form {
     container-type: inline-size;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
-    padding: 1rem;
-    border: 1px solid var(--vq-border);
-    border-radius: 0.5rem;
-    background: var(--vq-surface);
-}
-.vq-ai-form-title {
     margin: 0;
-    font-weight: 600;
-    color: var(--vq-primary);
+    padding: 0;
+    border: 0;
+    background: transparent;
 }
-.vq-ai-form-row {
+.vq-ai-provider-dialog .vq-ai-form-row {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+@container (max-width: 19rem) {
+    .vq-ai-provider-dialog .vq-ai-form-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 /*
  * * Fields on the same row share the height of labels, inputs, and hints, so longer English labels or
@@ -246,15 +270,12 @@
  * * vertically centered in their cells when the row grows.
  */
 .vq-ai-form-row > .vq-field :is(input:not([type="checkbox"], [type="radio"]), .vq-select-trigger) {
-    box-sizing: border-box;
-    block-size: 34px;
+    inline-size: 100%;
+    min-inline-size: 0;
     align-self: center;
 }
 .vq-ai-form-row .vq-select-trigger[data-appearance="default-dropdown"] {
-    inline-size: 100%;
-    min-inline-size: 0;
     margin: 0;
-    padding-inline: 8px;
 }
 .vq-ai-form-row .vq-select-trigger > span:first-child {
     overflow: hidden;
@@ -284,39 +305,10 @@
     inline-size: max-content;
     max-inline-size: 100%;
 }
-/*
- * * Create and edit share bottom alignment on the last row; the card's padding still provides stable
- * * space between the buttons and the card edge.
- */
 .vq-ai-form-actions > .vq-ai-provider-buttons {
-    grid-column: -2 / -1;
+    grid-column: 1 / -1;
     justify-self: end;
     align-self: end;
-}
-/*
- * * In the wide layout the create form's save button owns the rightmost column, while the edit form shares
- * * the right three columns when multiple adjacent buttons need room.
- */
-.vq-ai-form-actions > .vq-ai-provider-buttons:has(> button + button) {
-    grid-column: 3 / -1;
-}
-@container (max-width: 52rem) {
-    .vq-ai-form-row {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .vq-ai-form-actions > .vq-ai-provider-buttons:has(> button + button) {
-        grid-column: 1 / -1;
-    }
-}
-@container (max-width: 30rem) {
-    .vq-ai-form-row {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-@container (max-width: 19rem) {
-    .vq-ai-form-row {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 .vq-ai-provider-buttons > .vq-btn {
     grid-column: auto;
@@ -362,6 +354,15 @@
     min-block-size: 100%;
     gap: 12px;
 }
+.vq-ai-generation-detail > .vq-spinner {
+    flex-grow: 1;
+}
+.vq-ai-generation-detail .vq-editor-fields {
+    margin-inline: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
 .vq-ai-generation-pane {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
@@ -372,7 +373,9 @@
 .vq-ai-generation-pane .vq-monaco-field {
     min-block-size: 0;
 }
-/* Keep compact Monaco's content-based inline size within the space allocated by the drawer. */
+/*
+ * Keep compact Monaco's content-based inline size within the space allocated by the drawer.
+ */
 .vq-ai-generation-pane .vq-monaco {
     min-block-size: 100%;
     max-block-size: 100%;
@@ -429,36 +432,6 @@
     margin: 0;
 }
 
-/*
- * * The provider catalog stays on the original page; the create and edit forms use the shared centered
- * * dialog's border and background, avoiding another nested card inside the dialog.
- */
-.vq-ai-provider-dialog .vq-ai-form {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    grid-template-columns: minmax(0, 1fr);
-    margin: 0;
-}
-.vq-ai-provider-dialog .vq-ai-form-row {
-    margin: 0;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    border: 0;
-    padding: 0;
-    min-inline-size: 0;
-}
-.vq-ai-provider-dialog .vq-ai-form-actions > .vq-ai-provider-buttons {
-    grid-column: 1 / -1;
-}
-
-.vq-ai-provider-dialog .vq-ai-form-row {
-    display: grid;
-    background: transparent;
-}
-.vq-ai-provider-dialog .vq-field :is(input:not([type="checkbox"]), .vq-select-trigger) {
-    inline-size: 100%;
-    min-inline-size: 0;
-}
 .vq-ai-provider-dialog .vq-field-hint {
     white-space: normal;
 }

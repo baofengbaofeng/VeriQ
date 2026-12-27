@@ -73,11 +73,19 @@
 }
 .desktop-settings-content dl > div {
     display: flex;
+    align-items: center;
     justify-content: space-between;
+    gap: 12px;
+    min-height: var(--vq-control-height);
     padding: 6px 0;
     border-bottom: 1px solid var(--vq-border);
 }
+.desktop-settings-content dt {
+    font-weight: 600;
+}
 .desktop-settings-content dd {
+    min-width: 0;
+    margin: 0;
     font-family: monospace;
     overflow-wrap: anywhere;
 }

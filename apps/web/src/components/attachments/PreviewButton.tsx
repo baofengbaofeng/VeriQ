@@ -56,7 +56,7 @@ function Preview({ source, close }: { source: Props; close: () => void }) {
     const [file, setFile] = useState<File>();
     const [error, setError] = useState(false);
     const { name, signal } = source;
-    // biome-ignore lint/correctness/useExhaustiveDependencies: Retry repeats the same read with a new cancellation scope.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Retry needs a fresh cancellation scope.
     useEffect(() => {
         const controller = new AbortController();
         const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -103,6 +103,7 @@ function Preview({ source, close }: { source: Props; close: () => void }) {
             description={tx("Attachment preview")}
             full={full}
             closeLabel={tx("Close")}
+            onDismiss={close}
             actions={
                 <>
                     <IconButton

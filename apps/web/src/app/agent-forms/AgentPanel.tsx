@@ -146,8 +146,8 @@ export function AgentPanel() {
             agentWindow?.clear();
         }
     }
-    function dismissOutside() {
-        keepOutsideFocus.current = true;
+    function suspendPanel(keepFocus: boolean) {
+        keepOutsideFocus.current = keepFocus;
         setPanelOpen(false);
         if (notification) agentWindow?.clear();
     }
@@ -229,7 +229,7 @@ export function AgentPanel() {
                     }
                     event.preventDefault();
                     if (event.detail.originalEvent.type !== "focusin") {
-                        if (!(target instanceof Node && trigger.current?.contains(target))) dismissOutside();
+                        if (!(target instanceof Node && trigger.current?.contains(target))) suspendPanel(true);
                         return;
                     }
                     if (!panel) return;
@@ -246,7 +246,7 @@ export function AgentPanel() {
                         ) {
                             return;
                         }
-                        dismissOutside();
+                        suspendPanel(true);
                     });
                 }}
                 onCloseAutoFocus={(event) => {
@@ -256,11 +256,13 @@ export function AgentPanel() {
                     }
                 }}
                 onEscapeKeyDown={(event) => {
+                    event.preventDefault();
                     if (event.target instanceof Element && event.target.closest(".vq-agent-session-history")) {
-                        event.preventDefault();
                         return;
                     }
                     if (event.isTrusted) onDismiss();
+                    // Escape keeps the draft like outside dismissal but returns focus to the window trigger.
+                    suspendPanel(false);
                 }}
             >
                 <div className="vq-agent-panel-header">

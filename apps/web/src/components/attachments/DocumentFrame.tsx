@@ -10,6 +10,20 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 
 const policy = "default-src 'none';base-uri 'none';form-action 'none';connect-src 'none';style-src 'unsafe-inline';";
+// A failed viewer bundle still fires the frame's load event. Report it over the opening port
+// before any partially loaded viewer can process the file. A stalled load still uses the timeout.
+const viewerGuard = `
+    document.addEventListener("error", (event) => {
+        if (!(event.target instanceof HTMLScriptElement)) return;
+        window.addEventListener("message", function reportFailure(open) {
+            if (open.source !== parent || open.data?.kind !== "veriq-open-document" || !open.ports[0]) return;
+            window.removeEventListener("message", reportFailure, true);
+            open.stopImmediatePropagation();
+            open.ports[0].postMessage("error");
+        }, true);
+    }, { capture: true, once: true });
+`;
+
 export function DocumentFrame({
     file,
     zh,
@@ -26,6 +40,7 @@ export function DocumentFrame({
     timeoutMs?: number;
 }) {
     const frame = useRef<HTMLIFrameElement>(null);
+    const presentButton = useRef<HTMLButtonElement>(null);
     const channel = useRef<MessagePort>();
     const [ready, setReady] = useState(false);
     const [view, setView] = useState<{ status: string; scale?: number; slides: boolean }>();
@@ -53,7 +68,9 @@ export function DocumentFrame({
     const html =
         '<!doctype html><meta http-equiv="Content-Security-Policy" content="' +
         csp +
-        '"><style>html,body,#viewer{height:100%;margin:0}#viewer :is(.de-zoom,.de-present-btn){display:none}</style><div id="viewer"></div>' +
+        '"><style>html,body,#viewer{height:100%;margin:0}' +
+        '#viewer :is(.de-zoom,.de-present-btn){display:none}</style><div id="viewer"></div>' +
+        `<script nonce="${nonce}">${viewerGuard}</script>` +
         scripts;
     return (
         <>
@@ -74,9 +91,13 @@ export function DocumentFrame({
                     )}
                     {view.slides && (
                         <IconButton
+                            ref={presentButton}
                             aria-label={present}
                             tooltip={present}
-                            onClick={() => channel.current?.postMessage("present")}
+                            onClick={() => {
+                                frame.current?.focus();
+                                channel.current?.postMessage("present");
+                            }}
                         >
                             <Presentation size={16} />
                         </IconButton>
@@ -100,6 +121,8 @@ export function DocumentFrame({
                         if (e.data === "ready") setReady(true);
                         if (e.data === "error") fail();
                         if (e.data === "close") close();
+                        if (e.data === "presentation-ended" && document.activeElement === frame.current)
+                            presentButton.current?.focus();
                         if (e.data?.kind === "view" && typeof e.data.status === "string") {
                             const { status, scale, slides } = e.data;
                             setView({
@@ -128,10 +151,10 @@ export function markupDocument(text: string, language: string, dark: boolean) {
     template.innerHTML =
         language.startsWith("md") || language === "markdown" ? marked.parse(text, { async: false }) : text;
     const html = DOMPurify.sanitize(template.content, {
-        ALLOWED_TAGS:
-            "p h1 h2 h3 h4 h5 h6 div span em b strong i s u del hr br blockquote pre code ul ol li table thead tbody tr td th tfoot sub sup details summary".split(
-                " ",
-            ),
+        ALLOWED_TAGS: (
+            "p h1 h2 h3 h4 h5 h6 div span em b strong i s u del hr br blockquote pre code " +
+            "ul ol li table thead tbody tr td th tfoot sub sup details summary"
+        ).split(" "),
         ALLOWED_ATTR: ["colspan", "rowspan"],
         ALLOW_DATA_ATTR: false,
     });
@@ -140,7 +163,9 @@ export function markupDocument(text: string, language: string, dark: boolean) {
         policy +
         '"><style>body{color-scheme:' +
         (dark ? "dark" : "light") +
-        ";color:CanvasText;background:Canvas;font:12px/1.7 system-ui;overflow-wrap:anywhere}pre{white-space:pre-wrap}td,th,pre,blockquote{padding:8px;border:1px solid #8886}table{border-collapse:collapse}</style>" +
+        ";color:CanvasText;background:Canvas;font:12px/1.7 system-ui;overflow-wrap:anywhere}" +
+        "pre{white-space:pre-wrap}td,th,pre,blockquote{padding:8px;border:1px solid #8886}" +
+        "table{border-collapse:collapse}</style>" +
         html
     );
 }

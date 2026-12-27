@@ -108,7 +108,7 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     "Choose or create a conversation.": ["选择或新建会话。", "Choose or create a conversation."],
     "Archive conversation": ["归档会话", "Archive conversation"],
     "Archived conversations": ["已归档会话", "Archived conversations"],
-    "Conversation history": ["会话历史", "Conversation history"],
+    "Conversation history": ["消息历史", "Conversation history"],
     "Load more messages": ["加载更多消息", "Load more messages"],
     "Validate resource draft": ["校验资源草稿", "Validate resource draft"],
     "Publish resource revision": ["发布资源修订", "Publish resource revision"],
@@ -163,7 +163,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     "Waiting for model response…": ["正在等待模型响应…", "Waiting for model response…"],
     AI_PROVIDER_ERROR: [
         "模型调用失败，旧记录未保存具体原因。请检查供应商连接和调用记录后重试",
-        "The model call failed without a recorded cause. Check the provider connection and call history before retrying",
+        "The model call failed without a recorded cause. " +
+            "Check the provider connection and call history before retrying",
     ],
     AI_ANALYSIS_UNAVAILABLE: [
         "未获得可用的后台分析结果。请检查模型输出格式和运行报告访问权限",
@@ -171,7 +172,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     ],
     AI_PROVIDER_TLS: [
         "与模型服务的 TLS 握手失败。请检查代理分流、HTTPS 证书和域名，测试连接成功后再试",
-        "The TLS handshake failed. Check proxy routing, the certificate and hostname, then test the connection before retrying",
+        "The TLS handshake failed. Check proxy routing, the certificate and hostname, then test " +
+            "the connection before retrying",
     ],
     AI_PROVIDER_USAGE: [
         "模型服务未返回有效的 Token 用量。请确认适配器匹配，且网关保留流式回复末尾的用量数据",
@@ -187,7 +189,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     ],
     AI_OUTPUT_INVALID: [
         "模型回复未通过校验，历史记录未保存具体原因。请重试并查看新的错误提示",
-        "The reply failed validation. No specific reason was recorded for this turn. Retry to see the latest diagnostic",
+        "The reply failed validation. No specific reason was recorded for this turn. " +
+            "Retry to see the latest diagnostic",
     ],
     AI_OUTPUT_EMPTY: [
         "模型没有返回可显示的正文。请重试，若仍为空，请检查模型适配器和网关的正文字段",
@@ -207,15 +210,18 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     ],
     AI_OUTPUT_TAG: [
         "模型回复含有私有推理标签或摘要标签格式异常。请让模型仅返回正文，并检查推理输出设置",
-        "The reply contained private reasoning tags or malformed summary tags. Ask for only the final answer and check reasoning settings",
+        "The reply contained private reasoning tags or malformed summary tags. " +
+            "Ask for only the final answer and check reasoning settings",
     ],
     AI_OUTPUT_PROTECTED: [
         "模型回复疑似包含凭据或受保护内容，已拦截。请让模型用占位符代替密钥、令牌或密码",
-        "The reply was blocked because it may contain credentials or protected data. Ask the model to use placeholders for keys, tokens and passwords",
+        "The reply was blocked because it may contain credentials or protected data. " +
+            "Ask the model to use placeholders for keys, tokens and passwords",
     ],
     AI_OUTPUT_FORMAT: [
         "模型回复格式不符合要求。请重试，若仍失败，请检查模型适配器和网关返回格式",
-        "The model returned an invalid response format. Retry, then check the model adapter and gateway response format",
+        "The model returned an invalid response format. Retry, then check the model adapter and " +
+            "gateway response format",
     ],
     AI_TOOL_FORMAT: [
         "模型返回的工具调用格式异常。请检查模型和网关是否支持当前工具调用格式",
@@ -227,7 +233,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     ],
     AI_PROVIDER_FILTERED: [
         "模型服务的内容过滤器中止了回复。请核对供应商的内容策略和调用记录",
-        "The provider stopped the reply through its content filter. Check the provider’s content policy and request logs",
+        "The provider stopped the reply through its content filter. " +
+            "Check the provider’s content policy and request logs",
     ],
     AI_INCOMPLETE_OUTPUT: [
         "模型回复流提前中断。请检查网络和网关超时设置，核对调用记录后再试",
@@ -235,7 +242,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     ],
     AI_OUTPUT_WITHHELD: [
         "权限或配置已变化，回复已停止展示。请刷新并核对工作区权限和模型配置",
-        "Output was withheld after an access or configuration change. Refresh and check permissions and provider settings",
+        "Output was withheld after an access or configuration change. " +
+            "Refresh and check permissions and provider settings",
     ],
     AI_PROVIDER_CHANGED: [
         "模型配置已变更。请刷新后确认当前供应商",

@@ -4,7 +4,7 @@ import { Spinner } from "../../../components/Spinner";
 import { TableActionCell, RowActions, RowActionSlot, TableActionHeader } from "../../../components/TableActions";
 import { StatusTag } from "../../../components/StatusTag";
 import { IconButton } from "../../../components/Button";
-import { hasWorkspacePermission } from "../workspace-access";
+import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspace-access";
 import { useCollectionPage } from "../../../components/collection-page";
 /**
  * The workspace authentication and credential panel shows fixed versions; when writes are allowed it offers
@@ -26,7 +26,7 @@ import {
     type BrowserLoginInputLocator,
     type BrowserLoginSubmitLocator,
 } from "@veriq/contracts";
-import { DialogHeading, DialogActions, DialogSurface, Button, Section } from "@veriq/ui";
+import { DialogHeading, DialogActions, DialogSurface, Button } from "@veriq/ui";
 import { Button as DialogButton, Field, Select, SelectItem } from "../../../components";
 import { ApiError } from "../../../transport/api";
 import type { Workspace } from "../adapters";
@@ -36,6 +36,7 @@ import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../.
 import { DetailTable } from "../../../components/DetailTable";
 import {
     CloudIdentityAdapter,
+    canReadIdentityVersions,
     type AdapterSummary,
     type CredentialSummary,
     type IdentityAdapter,
@@ -43,6 +44,7 @@ import {
 import { ErrorState } from "../../../components/ErrorState";
 import { SettingsPanel, SettingsTabList } from "../../../components/SettingsTabs";
 import { CredentialReferenceCombobox } from "./CredentialReferenceCombobox";
+import { identityWorkbook, type SaveIdentityWorkbook } from "./identity-workbook";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import "./identity-manager.css";
 
@@ -507,35 +509,48 @@ const identityTabs = [
  * Each actual mount effect obtains its own lifetime signal; identity forms and queries are created only after the
  * current workspace's signal is ready, and a replay must not reuse an already-aborted controller.
  */
-export function WorkspaceIdentityManager({ workspace, signal }: { workspace: Workspace; signal?: AbortSignal }) {
+export function WorkspaceIdentityManager({
+    workspace,
+    signal,
+    saveWorkbook,
+}: {
+    workspace: Workspace;
+    signal?: AbortSignal;
+    saveWorkbook?: SaveIdentityWorkbook | undefined;
+}) {
     const adapter = useMemo(() => new CloudIdentityAdapter(workspace.id), [workspace.id]);
-    if (
-        !hasWorkspacePermission(workspace, "manage_environment") &&
-        !(workspace.archived && workspace.archivedEnvironment)
-    ) {
-        return <p>{tx("Only Workspace owners and administrators can manage credentials.")}</p>;
+    if (!canReadIdentityVersions(workspace)) {
+        return <p>{tx("Environment management permission is required to view these versions.")}</p>;
     }
+    // Changing the write grant remounts the form lifetime and discards unsubmitted secrets.
+    const readOnly = workspace.archived ? "archived" : hasWorkspacePermission(workspace, "edit") ? false : "permission";
     return (
         <IdentityManager
-            key={`${workspace.id}:${workspace.archived}`}
+            key={`${workspace.id}:${readOnly}`}
             adapter={adapter}
             workspaceId={workspace.id}
             signal={signal}
-            readOnly={workspace.archived}
+            readOnly={readOnly}
+            exportAllowed={canExportWorkspaceTable(workspace)}
+            saveWorkbook={saveWorkbook}
         />
     );
 }
 
-export function IdentityManager({
+function IdentityManager({
     adapter,
     workspaceId,
     signal,
-    readOnly = false,
+    readOnly,
+    exportAllowed,
+    saveWorkbook,
 }: {
     adapter: IdentityAdapter;
     workspaceId: string;
     signal?: AbortSignal;
-    readOnly?: boolean;
+    readOnly: false | "archived" | "permission";
+    exportAllowed: boolean;
+    saveWorkbook?: SaveIdentityWorkbook | undefined;
 }) {
     const lifetime = useRequestLifetime(signal);
     return lifetime ? (
@@ -546,6 +561,8 @@ export function IdentityManager({
                 workspaceId={workspaceId}
                 scope={lifetime.signal}
                 readOnly={readOnly}
+                exportAllowed={exportAllowed}
+                saveWorkbook={saveWorkbook}
             />
         </div>
     ) : (
@@ -562,13 +579,17 @@ function IdentityForms({
     workspaceId,
     scope,
     readOnly,
+    exportAllowed,
+    saveWorkbook,
 }: {
     adapter: IdentityAdapter;
     workspaceId: string;
     scope: AbortSignal;
-    readOnly: boolean;
+    readOnly: false | "archived" | "permission";
+    exportAllowed: boolean;
+    saveWorkbook?: SaveIdentityWorkbook | undefined;
 }) {
-    useAppLocale();
+    const { language } = useAppLocale();
     const tabPrefix = useId();
     const [tab, setTab] = useState<(typeof identityTabs)[number]["id"]>("adapters");
     const authTypeId = useId();
@@ -693,11 +714,13 @@ function IdentityForms({
         [resetCredential, resetAuth],
     );
     const credentials = useCollectionPage({
+        authorizeExport: adapter.authorizeExport,
         sorting: { table: "credentials", fields: { revoked: tx("Status"), createdAt: tx("Created") } },
         queryKey: ["workspace", workspaceId, "credential-summaries", "all"],
         queryFn: ({ pageParam, signal: qs }) => adapter.credentials(pageParam, AbortSignal.any([scope, qs])),
     });
     const adapters = useCollectionPage({
+        authorizeExport: adapter.authorizeExport,
         sorting: {
             table: "adapters",
             fields: { kind: tx("类型 / Type"), revoked: tx("Status"), createdAt: tx("Created") },
@@ -707,12 +730,25 @@ function IdentityForms({
     });
     // The two tables each maintain their own page number and search term within the current workspace; changes to
     // the version list do not affect the rotation form's reading of all authorized reference options.
-    const adapterTable = { ...adapters.view, rows: adapters.data?.items ?? [] };
-    const credentialTable = { ...credentials.view, rows: credentials.data?.items ?? [] };
+    const adapterTable = {
+        ...adapters.view,
+        rows: adapters.isSuccess ? adapters.data.items : [],
+        saveWorkbook: identityWorkbook(saveWorkbook, scope, { workspaceId, language, table: "adapters" }, adapters),
+    };
+    const credentialTable = {
+        ...credentials.view,
+        rows: credentials.isSuccess ? credentials.data.items : [],
+        saveWorkbook: identityWorkbook(
+            saveWorkbook,
+            scope,
+            { workspaceId, language, table: "credentials" },
+            credentials,
+        ),
+    };
     // The waiting dialog and terminal state share one entry; when the workspace becomes invalid, close the waiting
     // dialog immediately, and stale responses no longer update the page the user currently sees.
     const run = (trigger: HTMLButtonElement | null, message: string, fn: () => Promise<string>) => {
-        if (!trigger || saving.current || scope.aborted) return;
+        if (readOnly || !trigger || saving.current || scope.aborted) return;
         const pending = showPending(message, { trigger, onClose() {} });
         scope.addEventListener("abort", pending.dismiss, { once: true });
         saving.current = true;
@@ -745,9 +781,15 @@ function IdentityForms({
     const username = auth.watch("usernameBy") === "label" ? "Username field label" : "Username locator value";
     const password = auth.watch("passwordBy") === "label" ? "Password field label" : "Password locator value";
     const submit = auth.watch("submitBy") === "button" ? "Submit button name" : "Submit locator value";
+    const notice = readOnly && (
+        <p className="vq-identity-readonly">
+            {readOnly === "archived"
+                ? tx("Archived Workspaces are read-only.")
+                : tx("Edit permission is required to create, rotate or revoke versions.")}
+        </p>
+    );
     return (
         <section className="vq-identity-manager">
-            {readOnly && <p>{tx("Archived Workspaces are read-only.")}</p>}
             <SettingsTabList
                 tabs={identityTabs.map((section) => ({ ...section, label: tx(section.label) }))}
                 selected={tab}
@@ -757,493 +799,475 @@ function IdentityForms({
                 variant="default"
             />
             <SettingsPanel tab="adapters" prefix={tabPrefix} selected={tab}>
-                <Section title={tx(identityTabs[0].label)}>
-                    {!readOnly && (
-                        <form
-                            className="vq-identity-form vq-auth-adapter-form"
-                            onSubmit={auth.handleSubmit((data) => {
-                                const configuration = adapterConfiguration(data);
-                                const issues = validateSchema("AuthAdapterConfigV1", configuration);
-                                const names = new Map([
-                                    ["usernameLocator", "usernameLabel"],
-                                    ["passwordLocator", "passwordLabel"],
-                                    ["submitLocator", "submitName"],
-                                    ["challengeLocators", "challengeValues"],
-                                ]);
-                                setInvalidAdapterFields(
-                                    new Set(
-                                        issues.map(({ path }) => {
-                                            const name = path.split("/")[1] ?? "";
-                                            return names.get(name) ?? name;
-                                        }),
-                                    ),
-                                );
-                                if (issues.length) return;
-                                run(authSubmit.current, tx("Create adapter version"), async () => {
-                                    const saved = await adapter.createAdapter(configuration, scope);
-                                    scope.throwIfAborted();
-                                    await refresh();
-                                    return tx("Adapter created: {{versionId}}", { versionId: saved.versionId });
-                                });
-                            })}
-                        >
-                            <Controller
-                                name="kind"
-                                control={auth.control}
-                                render={({ field }) => (
-                                    <Field
-                                        label={tx("类型 / Type")}
-                                        htmlFor={authTypeId}
-                                        hint={tx("Authentication adapter type hint")}
+                {notice}
+                {!readOnly && (
+                    <form
+                        className="vq-identity-form vq-auth-adapter-form"
+                        onSubmit={auth.handleSubmit((data) => {
+                            const configuration = adapterConfiguration(data);
+                            const issues = validateSchema("AuthAdapterConfigV1", configuration);
+                            const names = new Map([
+                                ["usernameLocator", "usernameLabel"],
+                                ["passwordLocator", "passwordLabel"],
+                                ["submitLocator", "submitName"],
+                                ["challengeLocators", "challengeValues"],
+                            ]);
+                            setInvalidAdapterFields(
+                                new Set(
+                                    issues.map(({ path }) => {
+                                        const name = path.split("/")[1] ?? "";
+                                        return names.get(name) ?? name;
+                                    }),
+                                ),
+                            );
+                            if (issues.length) return;
+                            run(authSubmit.current, tx("Create adapter version"), async () => {
+                                const saved = await adapter.createAdapter(configuration, scope);
+                                scope.throwIfAborted();
+                                await refresh();
+                                return tx("Adapter created: {{versionId}}", { versionId: saved.versionId });
+                            });
+                        })}
+                    >
+                        <Controller
+                            name="kind"
+                            control={auth.control}
+                            render={({ field }) => (
+                                <Field
+                                    label={tx("类型 / Type")}
+                                    htmlFor={authTypeId}
+                                    hint={tx("Authentication adapter type hint")}
+                                    required
+                                >
+                                    <Select
+                                        id={authTypeId}
                                         required
+                                        appearance="default-dropdown"
+                                        value={field.value}
+                                        onValueChange={(value) => {
+                                            field.onChange(value);
+                                            setInvalidAdapterFields(new Set());
+                                        }}
                                     >
-                                        <Select
-                                            id={authTypeId}
-                                            required
-                                            appearance="default-dropdown"
-                                            value={field.value}
-                                            onValueChange={(value) => {
-                                                field.onChange(value);
-                                                setInvalidAdapterFields(new Set());
-                                            }}
-                                        >
-                                            <SelectItem value="HTTP_BEARER">HTTP_BEARER</SelectItem>
-                                            <SelectItem value="HTTP_SESSION">HTTP_SESSION</SelectItem>
-                                            <SelectItem value="BROWSER_SSO">BROWSER_SSO</SelectItem>
-                                        </Select>
-                                    </Field>
-                                )}
-                            />
-                            {adapterField("identityPath", "身份路径 / Identity path", "Identity path hint")}
-                            {adapterField("identityPointer", "Identity field path", "Identity field path example")}
-                            {authKind === "HTTP_SESSION" &&
-                                adapterField("loginPath", "登录路径 / Login path", "Login path hint")}
-                            {authKind === "BROWSER_SSO" && (
-                                <>
-                                    <p>{tx("Browser login setup hint")}</p>
-                                    {loginChoice("submitMode", "Submission mode", ["FORM", "SCRIPT"])}
-                                    {browserLoginFields.map(({ name, label }) =>
-                                        adapterField(name, label, `${label} hint`),
-                                    )}
-                                    {adapterField("callbackOrigin", "Callback origin", "Callback origin hint", false)}
-                                    {adapterField(
-                                        "landingPath",
-                                        "Landing path",
-                                        "Landing path hint",
-                                        !!auth.watch("callbackOrigin"),
-                                    )}
-                                    {loginChoice("usernameBy", "Username locator", inputMethods)}
-                                    {adapterField("usernameLabel", username, username + " hint")}
-                                    {loginChoice("passwordBy", "Password locator", inputMethods)}
-                                    {adapterField("passwordLabel", password, password + " hint")}
-                                    {loginChoice("submitBy", "Submit locator", ["button", "id", "text"])}
-                                    {adapterField("submitName", submit, submit + " hint")}
-                                    {loginChoice("challengeBy", "Challenge locator", inputMethods)}
-                                    {adapterField(
-                                        "challengeValues",
-                                        "Challenge values",
-                                        "Challenge values hint",
-                                        false,
-                                    )}
-                                </>
+                                        <SelectItem value="HTTP_BEARER">HTTP_BEARER</SelectItem>
+                                        <SelectItem value="HTTP_SESSION">HTTP_SESSION</SelectItem>
+                                        <SelectItem value="BROWSER_SSO">BROWSER_SSO</SelectItem>
+                                    </Select>
+                                </Field>
                             )}
-                            <div className="vq-identity-form-actions">
-                                <Button ref={authSubmit} type="submit" disabled={busy}>
-                                    {tx("创建适配器版本 / Create adapter version")}
-                                </Button>
-                            </div>
-                        </form>
-                    )}
-                    {adapters.error && <ErrorState error={adapters.error} retry={() => void adapters.refetch()} />}
-                    {!adapters.isError && (
-                        <DataTable
-                            label={tx("Authentication adapter versions")}
-                            view={adapterTable}
-                            searchLabel={tx("Search adapter versions")}
-                            paginationLabel={tx("Adapter table pagination")}
-                            busy={busy || adapters.isFetching || adapters.isError}
-                            exportColumns={[
-                                { label: tx("类型 / Type"), value: ({ configuration }) => configuration.kind },
-                                {
-                                    label: tx("身份路径 / Identity path"),
-                                    value: ({ configuration }) => configuration.identityPath,
-                                },
-                                {
-                                    label: tx("Identity field path"),
-                                    value: ({ configuration }) => configuration.identityPointer,
-                                },
-                                { label: tx("Version ID"), value: ({ versionId }) => versionId },
-                                { label: tx("Status"), value: ({ revoked }) => versionStatusLabel(revoked) },
-                            ]}
-                        >
-                            <TableViewport>
-                                <Table appearance="standard" aria-label={tx("Authentication adapter versions")}>
-                                    <thead>
+                        />
+                        {adapterField("identityPath", "身份路径 / Identity path", "Identity path hint")}
+                        {adapterField("identityPointer", "Identity field path", "Identity field path example")}
+                        {authKind === "HTTP_SESSION" &&
+                            adapterField("loginPath", "登录路径 / Login path", "Login path hint")}
+                        {authKind === "BROWSER_SSO" && (
+                            <>
+                                <p>{tx("Browser login setup hint")}</p>
+                                {loginChoice("submitMode", "Submission mode", ["FORM", "SCRIPT"])}
+                                {browserLoginFields.map(({ name, label }) =>
+                                    adapterField(name, label, `${label} hint`),
+                                )}
+                                {adapterField("callbackOrigin", "Callback origin", "Callback origin hint", false)}
+                                {adapterField(
+                                    "landingPath",
+                                    "Landing path",
+                                    "Landing path hint",
+                                    !!auth.watch("callbackOrigin"),
+                                )}
+                                {loginChoice("usernameBy", "Username locator", inputMethods)}
+                                {adapterField("usernameLabel", username, username + " hint")}
+                                {loginChoice("passwordBy", "Password locator", inputMethods)}
+                                {adapterField("passwordLabel", password, password + " hint")}
+                                {loginChoice("submitBy", "Submit locator", ["button", "id", "text"])}
+                                {adapterField("submitName", submit, submit + " hint")}
+                                {loginChoice("challengeBy", "Challenge locator", inputMethods)}
+                                {adapterField("challengeValues", "Challenge values", "Challenge values hint", false)}
+                            </>
+                        )}
+                        <div className="vq-identity-form-actions">
+                            <Button ref={authSubmit} type="submit" disabled={busy}>
+                                {tx("创建适配器版本 / Create adapter version")}
+                            </Button>
+                        </div>
+                    </form>
+                )}
+                <DataTable
+                    label={tx("Authentication adapter versions")}
+                    view={adapterTable}
+                    searchLabel={tx("Search adapter versions")}
+                    paginationLabel={tx("Adapter table pagination")}
+                    busy={busy || adapters.isFetching || adapters.isError}
+                    exportAllowed={exportAllowed}
+                    exportColumns={[
+                        { label: tx("类型 / Type"), value: ({ configuration }) => configuration.kind },
+                        {
+                            label: tx("身份路径 / Identity path"),
+                            value: ({ configuration }) => configuration.identityPath,
+                        },
+                        {
+                            label: tx("Identity field path"),
+                            value: ({ configuration }) => configuration.identityPointer,
+                        },
+                        { label: tx("Version ID"), value: ({ versionId }) => versionId },
+                        { label: tx("Status"), value: ({ revoked }) => versionStatusLabel(revoked) },
+                    ]}
+                >
+                    {adapters.error ? (
+                        <ErrorState error={adapters.error} retry={() => void adapters.refetch()} />
+                    ) : (
+                        <TableViewport>
+                            <Table appearance="standard" aria-label={tx("Authentication adapter versions")}>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{tx("类型 / Type")}</th>
+                                        <th scope="col">{tx("身份路径 / Identity path")}</th>
+                                        <th scope="col">{tx("Identity field path")}</th>
+                                        <th scope="col">{tx("Version ID")}</th>
+                                        <th scope="col" className="vq-table-center vq-table-compact">
+                                            {tx("Status")}
+                                        </th>
+                                        <TableActionHeader />
+                                    </tr>
+                                </thead>
+                                <TableBody columns={6} loading={adapters.isFetching && !adapterTable.rows.length}>
+                                    {adapterTable.filteredCount === 0 && (
                                         <tr>
-                                            <th scope="col">{tx("类型 / Type")}</th>
-                                            <th scope="col">{tx("身份路径 / Identity path")}</th>
-                                            <th scope="col">{tx("Identity field path")}</th>
-                                            <th scope="col">{tx("Version ID")}</th>
-                                            <th scope="col" className="vq-table-center vq-table-compact">
-                                                {tx("Status")}
-                                            </th>
-                                            <TableActionHeader />
+                                            <TableStateCell colSpan={6}>
+                                                {tx(
+                                                    adapterTable.search
+                                                        ? "No matching adapter versions."
+                                                        : "尚无适配器 / No adapters.",
+                                                )}
+                                            </TableStateCell>
                                         </tr>
-                                    </thead>
-                                    <TableBody columns={6} loading={adapters.isFetching && !adapterTable.rows.length}>
-                                        {adapterTable.filteredCount === 0 && (
-                                            <tr>
-                                                <TableStateCell colSpan={6}>
-                                                    {tx(
-                                                        adapterTable.search
-                                                            ? "No matching adapter versions."
-                                                            : "尚无适配器 / No adapters.",
-                                                    )}
-                                                </TableStateCell>
-                                            </tr>
-                                        )}
-                                        {adapterTable.rows.map((version) => (
-                                            <tr key={version.versionId} tabIndex={-1}>
-                                                <AdapterVersionCells
-                                                    version={version}
-                                                    busy={busy}
-                                                    scope={scope}
-                                                    revoke={
-                                                        readOnly
-                                                            ? undefined
-                                                            : async () => {
-                                                                  await adapter.revokeAdapter(version.versionId, scope);
-                                                              }
-                                                    }
-                                                    refresh={refresh}
-                                                />
-                                            </tr>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </TableViewport>
-                        </DataTable>
+                                    )}
+                                    {adapterTable.rows.map((version) => (
+                                        <tr key={version.versionId} tabIndex={-1}>
+                                            <AdapterVersionCells
+                                                version={version}
+                                                busy={busy}
+                                                scope={scope}
+                                                revoke={
+                                                    readOnly
+                                                        ? undefined
+                                                        : async () => {
+                                                              await adapter.revokeAdapter(version.versionId, scope);
+                                                          }
+                                                }
+                                                refresh={refresh}
+                                            />
+                                        </tr>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
                     )}
-                </Section>
+                </DataTable>
             </SettingsPanel>
             <SettingsPanel tab="credentials" prefix={tabPrefix} selected={tab}>
-                <Section title={tx(identityTabs[1].label)}>
-                    {!readOnly && (
-                        <form
-                            className="vq-identity-form"
-                            autoComplete="off"
-                            noValidate
-                            onSubmit={credential.handleSubmit((data) => {
-                                const rotate = data.mode === "rotate";
-                                const targetRef = rotate ? rotationDraft : data.secretRef;
-                                if (!targetRef) return;
-                                const identities = parseAllowedIdentities(data.identities);
-                                run(
-                                    credentialSubmit.current,
-                                    tx("保存凭证新版本 / Save credential version"),
-                                    async () => {
-                                        try {
-                                            const value: JsonObject =
-                                                data.kind === "HTTP_BEARER"
-                                                    ? { token: data.token }
-                                                    : { username: data.username, password: data.password };
-                                            const saved = await adapter.credential(
-                                                targetRef,
-                                                value,
-                                                identities,
-                                                rotate,
-                                                scope,
-                                            );
-                                            scope.throwIfAborted();
-                                            await refresh();
-                                            return tx("Credential saved: {{versionId}}", {
-                                                versionId: saved.versionId,
-                                            });
-                                        } finally {
-                                            // Call clearSecret only for the active form; when scope.aborted, the
-                                            // lifetime cleanup handles the secret.
-                                            if (!scope.aborted) clearSecret();
-                                        }
-                                    },
-                                );
-                            })}
-                        >
-                            <div className="vq-credential-targets">
-                                <div className="vq-credential-target-field">
-                                    <Controller
-                                        name="mode"
-                                        control={credential.control}
-                                        render={({ field }) => (
-                                            <Field
-                                                htmlFor={credentialOperationId}
-                                                label={tx("创建或轮换 / Operation")}
-                                                hint={tx("Credential version operation hint")}
+                {notice}
+                {!readOnly && (
+                    <form
+                        className="vq-identity-form"
+                        autoComplete="off"
+                        noValidate
+                        onSubmit={credential.handleSubmit((data) => {
+                            const rotate = data.mode === "rotate";
+                            const targetRef = rotate ? rotationDraft : data.secretRef;
+                            if (!targetRef) return;
+                            const identities = parseAllowedIdentities(data.identities);
+                            run(credentialSubmit.current, tx("保存凭证新版本 / Save credential version"), async () => {
+                                try {
+                                    const value: JsonObject =
+                                        data.kind === "HTTP_BEARER"
+                                            ? { token: data.token }
+                                            : { username: data.username, password: data.password };
+                                    const saved = await adapter.credential(targetRef, value, identities, rotate, scope);
+                                    scope.throwIfAborted();
+                                    await refresh();
+                                    return tx("Credential saved: {{versionId}}", {
+                                        versionId: saved.versionId,
+                                    });
+                                } finally {
+                                    // Call clearSecret only for the active form; when scope.aborted, the
+                                    // lifetime cleanup handles the secret.
+                                    if (!scope.aborted) clearSecret();
+                                }
+                            });
+                        })}
+                    >
+                        <div className="vq-credential-targets">
+                            <div className="vq-credential-target-field">
+                                <Controller
+                                    name="mode"
+                                    control={credential.control}
+                                    render={({ field }) => (
+                                        <Field
+                                            htmlFor={credentialOperationId}
+                                            label={tx("创建或轮换 / Operation")}
+                                            hint={tx("Credential version operation hint")}
+                                            required
+                                        >
+                                            <Select
+                                                id={credentialOperationId}
+                                                appearance="default-dropdown"
                                                 required
+                                                value={field.value}
+                                                onValueChange={(value) => {
+                                                    field.onChange(value);
+                                                    credential.clearErrors("secretRef");
+                                                    clearSecret();
+                                                }}
                                             >
-                                                <Select
-                                                    id={credentialOperationId}
-                                                    appearance="default-dropdown"
-                                                    required
-                                                    value={field.value}
-                                                    onValueChange={(value) => {
-                                                        field.onChange(value);
-                                                        credential.clearErrors("secretRef");
-                                                        clearSecret();
-                                                    }}
-                                                >
-                                                    <SelectItem value="create">
-                                                        {tx("创建引用 / Create reference")}
-                                                    </SelectItem>
-                                                    <SelectItem value="rotate">{tx("新版本 / New version")}</SelectItem>
-                                                </Select>
-                                            </Field>
-                                        )}
+                                                <SelectItem value="create">
+                                                    {tx("创建引用 / Create reference")}
+                                                </SelectItem>
+                                                <SelectItem value="rotate">{tx("新版本 / New version")}</SelectItem>
+                                            </Select>
+                                        </Field>
+                                    )}
+                                />
+                            </div>
+                            {rotating ? (
+                                <div className="vq-credential-target-field">
+                                    <CredentialReferenceCombobox
+                                        adapter={adapter}
+                                        workspaceId={workspaceId}
+                                        scope={scope}
+                                        value={rotationDraft}
+                                        disabled={busy}
+                                        onChange={(value) => {
+                                            setRotationDraft(value);
+                                            clearSecret();
+                                        }}
                                     />
                                 </div>
-                                {rotating ? (
-                                    <div className="vq-credential-target-field">
-                                        <CredentialReferenceCombobox
-                                            adapter={adapter}
-                                            workspaceId={workspaceId}
-                                            scope={scope}
-                                            value={rotationDraft}
-                                            disabled={busy}
-                                            onChange={(value) => {
-                                                setRotationDraft(value);
-                                                clearSecret();
-                                            }}
+                            ) : (
+                                <div className="vq-credential-target-field">
+                                    <Field
+                                        label={tx("引用 Key / Secret ref")}
+                                        hint={tx("New credential reference hint")}
+                                        invalid={!!credentialErrors.secretRef}
+                                        required
+                                    >
+                                        <input
+                                            required
+                                            {...newRef}
+                                            onFocus={() => credential.clearErrors("secretRef")}
                                         />
-                                    </div>
-                                ) : (
+                                    </Field>
+                                </div>
+                            )}
+                        </div>
+                        <div className="vq-identity-wide">
+                            <Field
+                                label={tx("Allowed identities")}
+                                hint={tx("Allowed credential identities hint")}
+                                invalid={!!credentialErrors.identities}
+                                required
+                            >
+                                <input
+                                    type="text"
+                                    required
+                                    {...credential.register("identities", {
+                                        required: true,
+                                        validate: (value) => parseAllowedIdentities(value).length > 0,
+                                    })}
+                                    onFocus={() => credential.clearErrors("identities")}
+                                />
+                            </Field>
+                        </div>
+                        <div className="vq-credential-values">
+                            <div className="vq-credential-target-field">
+                                <Controller
+                                    name="kind"
+                                    control={credential.control}
+                                    render={({ field }) => (
+                                        <Field
+                                            label={tx("凭证类型 / Credential type")}
+                                            htmlFor={credentialKindId}
+                                            hint={tx("Credential type hint")}
+                                            required
+                                        >
+                                            <Select
+                                                id={credentialKindId}
+                                                required
+                                                appearance="default-dropdown"
+                                                value={field.value}
+                                                onValueChange={(value) => {
+                                                    clearSecret();
+                                                    field.onChange(value);
+                                                }}
+                                            >
+                                                <SelectItem value="HTTP_BEARER">HTTP_BEARER</SelectItem>
+                                                <SelectItem value="HTTP_SESSION">HTTP_SESSION</SelectItem>
+                                            </Select>
+                                        </Field>
+                                    )}
+                                />
+                            </div>
+                            {kind === "HTTP_BEARER" ? (
+                                <div className="vq-credential-target-field vq-credential-token-field">
+                                    <Field
+                                        label={tx("Bearer token")}
+                                        hint={tx("Bearer credential token hint")}
+                                        invalid={!!credentialErrors.token}
+                                        required
+                                    >
+                                        <input
+                                            type="password"
+                                            autoComplete="new-password"
+                                            required
+                                            {...credential.register("token", {
+                                                required: true,
+                                            })}
+                                            onFocus={() => credential.clearErrors("token")}
+                                        />
+                                    </Field>
+                                </div>
+                            ) : (
+                                <>
                                     <div className="vq-credential-target-field">
                                         <Field
-                                            label={tx("引用 Key / Secret ref")}
-                                            hint={tx("New credential reference hint")}
-                                            invalid={!!credentialErrors.secretRef}
+                                            label={tx("用户名 / Username")}
+                                            hint={tx("Session credential username hint")}
+                                            invalid={!!credentialErrors.username}
                                             required
                                         >
                                             <input
+                                                autoComplete="off"
                                                 required
-                                                {...newRef}
-                                                onFocus={() => credential.clearErrors("secretRef")}
+                                                {...credential.register("username", {
+                                                    required: true,
+                                                })}
+                                                onFocus={() => credential.clearErrors("username")}
                                             />
                                         </Field>
                                     </div>
-                                )}
-                            </div>
-                            <div className="vq-identity-wide">
-                                <Field
-                                    label={tx("Allowed identities")}
-                                    hint={tx("Allowed credential identities hint")}
-                                    invalid={!!credentialErrors.identities}
-                                    required
-                                >
-                                    <input
-                                        type="text"
-                                        required
-                                        {...credential.register("identities", {
-                                            required: true,
-                                            validate: (value) => parseAllowedIdentities(value).length > 0,
-                                        })}
-                                        onFocus={() => credential.clearErrors("identities")}
-                                    />
-                                </Field>
-                            </div>
-                            <div className="vq-credential-values">
-                                <div className="vq-credential-target-field">
-                                    <Controller
-                                        name="kind"
-                                        control={credential.control}
-                                        render={({ field }) => (
-                                            <Field
-                                                label={tx("凭证类型 / Credential type")}
-                                                htmlFor={credentialKindId}
-                                                hint={tx("Credential type hint")}
-                                                required
-                                            >
-                                                <Select
-                                                    id={credentialKindId}
-                                                    required
-                                                    appearance="default-dropdown"
-                                                    value={field.value}
-                                                    onValueChange={(value) => {
-                                                        clearSecret();
-                                                        field.onChange(value);
-                                                    }}
-                                                >
-                                                    <SelectItem value="HTTP_BEARER">HTTP_BEARER</SelectItem>
-                                                    <SelectItem value="HTTP_SESSION">HTTP_SESSION</SelectItem>
-                                                </Select>
-                                            </Field>
-                                        )}
-                                    />
-                                </div>
-                                {kind === "HTTP_BEARER" ? (
-                                    <div className="vq-credential-target-field vq-credential-token-field">
+                                    <div className="vq-credential-target-field">
                                         <Field
-                                            label={tx("Bearer token")}
-                                            hint={tx("Bearer credential token hint")}
-                                            invalid={!!credentialErrors.token}
+                                            label={tx("密码 / Password")}
+                                            hint={tx("Session credential password hint")}
+                                            invalid={!!credentialErrors.password}
                                             required
                                         >
                                             <input
                                                 type="password"
                                                 autoComplete="new-password"
                                                 required
-                                                {...credential.register("token", {
+                                                {...credential.register("password", {
                                                     required: true,
                                                 })}
-                                                onFocus={() => credential.clearErrors("token")}
+                                                onFocus={() => credential.clearErrors("password")}
                                             />
                                         </Field>
                                     </div>
-                                ) : (
-                                    <>
-                                        <div className="vq-credential-target-field">
-                                            <Field
-                                                label={tx("用户名 / Username")}
-                                                hint={tx("Session credential username hint")}
-                                                invalid={!!credentialErrors.username}
-                                                required
-                                            >
-                                                <input
-                                                    autoComplete="off"
-                                                    required
-                                                    {...credential.register("username", {
-                                                        required: true,
-                                                    })}
-                                                    onFocus={() => credential.clearErrors("username")}
-                                                />
-                                            </Field>
-                                        </div>
-                                        <div className="vq-credential-target-field">
-                                            <Field
-                                                label={tx("密码 / Password")}
-                                                hint={tx("Session credential password hint")}
-                                                invalid={!!credentialErrors.password}
-                                                required
-                                            >
-                                                <input
-                                                    type="password"
-                                                    autoComplete="new-password"
-                                                    required
-                                                    {...credential.register("password", {
-                                                        required: true,
-                                                    })}
-                                                    onFocus={() => credential.clearErrors("password")}
-                                                />
-                                            </Field>
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-                            <div className="vq-identity-form-actions">
-                                <Button
-                                    ref={credentialSubmit}
-                                    type="submit"
-                                    disabled={busy || (rotating && !rotationDraft)}
-                                >
-                                    {tx("保存凭证新版本 / Save credential version")}
-                                </Button>
-                            </div>
-                        </form>
-                    )}
-                    {!rotating && credentials.error && (
+                                </>
+                            )}
+                        </div>
+                        <div className="vq-identity-form-actions">
+                            <Button
+                                ref={credentialSubmit}
+                                type="submit"
+                                disabled={busy || (rotating && !rotationDraft)}
+                            >
+                                {tx("保存凭证新版本 / Save credential version")}
+                            </Button>
+                        </div>
+                    </form>
+                )}
+                <DataTable
+                    label={tx("Credential version list")}
+                    view={credentialTable}
+                    searchLabel={tx("Search credential versions")}
+                    paginationLabel={tx("Credential table pagination")}
+                    busy={busy || credentials.isFetching || credentials.isError}
+                    exportAllowed={exportAllowed}
+                    exportColumns={[
+                        { label: tx("引用 Key / Secret ref"), value: ({ secretRef }) => secretRef },
+                        { label: tx("Version ID"), value: ({ versionId }) => versionId },
+                        {
+                            label: tx("Allowed identities"),
+                            value: ({ allowedIdentityIds }) => allowedIdentityIds.join(", "),
+                        },
+                        { label: tx("Status"), value: ({ revoked }) => versionStatusLabel(revoked) },
+                    ]}
+                >
+                    {credentials.error ? (
                         <ErrorState error={credentials.error} retry={() => void credentials.refetch()} />
-                    )}
-                    {!credentials.isError && (
-                        <DataTable
-                            label={tx("Credential version list")}
-                            view={credentialTable}
-                            searchLabel={tx("Search credential versions")}
-                            paginationLabel={tx("Credential table pagination")}
-                            busy={busy || credentials.isFetching || credentials.isError}
-                            exportColumns={[
-                                { label: tx("引用 Key / Secret ref"), value: ({ secretRef }) => secretRef },
-                                { label: tx("Version ID"), value: ({ versionId }) => versionId },
-                                {
-                                    label: tx("Allowed identities"),
-                                    value: ({ allowedIdentityIds }) => allowedIdentityIds.join(", "),
-                                },
-                                { label: tx("Status"), value: ({ revoked }) => versionStatusLabel(revoked) },
-                            ]}
-                        >
-                            <TableViewport>
-                                <Table appearance="standard" aria-label={tx("Credential version list")}>
-                                    <thead>
+                    ) : (
+                        <TableViewport>
+                            <Table appearance="standard" aria-label={tx("Credential version list")}>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{tx("引用 Key / Secret ref")}</th>
+                                        <th scope="col">{tx("Version ID")}</th>
+                                        <th scope="col">{tx("Allowed identities")}</th>
+                                        <th scope="col" className="vq-table-center vq-table-compact">
+                                            {tx("Status")}
+                                        </th>
+                                        <TableActionHeader />
+                                    </tr>
+                                </thead>
+                                <TableBody columns={5} loading={credentials.isFetching && !credentialTable.rows.length}>
+                                    {credentialTable.filteredCount === 0 && (
                                         <tr>
-                                            <th scope="col">{tx("引用 Key / Secret ref")}</th>
-                                            <th scope="col">{tx("Version ID")}</th>
-                                            <th scope="col">{tx("Allowed identities")}</th>
-                                            <th scope="col" className="vq-table-center vq-table-compact">
-                                                {tx("Status")}
-                                            </th>
-                                            <TableActionHeader />
+                                            <TableStateCell colSpan={5}>
+                                                {tx(
+                                                    credentialTable.search
+                                                        ? "No matching credential versions."
+                                                        : "尚无凭证 / No credentials.",
+                                                )}
+                                            </TableStateCell>
                                         </tr>
-                                    </thead>
-                                    <TableBody
-                                        columns={5}
-                                        loading={credentials.isFetching && !credentialTable.rows.length}
-                                    >
-                                        {credentialTable.filteredCount === 0 && (
-                                            <tr>
-                                                <TableStateCell colSpan={5}>
-                                                    {tx(
-                                                        credentialTable.search
-                                                            ? "No matching credential versions."
-                                                            : "尚无凭证 / No credentials.",
-                                                    )}
-                                                </TableStateCell>
+                                    )}
+                                    {credentialTable.rows.map((version) => {
+                                        const { secretRef, versionId, allowedIdentityIds, revoked } = version;
+                                        return (
+                                            <tr key={versionId} tabIndex={-1}>
+                                                <td>
+                                                    <code>{secretRef}</code>
+                                                </td>
+                                                <td>
+                                                    <code className="vq-user-id" data-vq-identifier>
+                                                        <UuidText>{versionId}</UuidText>
+                                                    </code>
+                                                </td>
+                                                <td data-vq-identifier>
+                                                    <UuidText>{allowedIdentityIds.join(", ")}</UuidText>
+                                                </td>
+                                                <td>
+                                                    <VersionStatus revoked={revoked} />
+                                                </td>
+                                                <TableActionCell>
+                                                    <RowActions>
+                                                        <CredentialDetails version={version} />
+                                                        {!readOnly && (
+                                                            <RevokeVersionButton
+                                                                kind="credential"
+                                                                busy={busy}
+                                                                revoked={revoked}
+                                                                scope={scope}
+                                                                revoke={async () => {
+                                                                    await adapter.revokeCredential(
+                                                                        secretRef,
+                                                                        versionId,
+                                                                        scope,
+                                                                    );
+                                                                }}
+                                                                refresh={refresh}
+                                                            />
+                                                        )}
+                                                    </RowActions>
+                                                </TableActionCell>
                                             </tr>
-                                        )}
-                                        {credentialTable.rows.map((version) => {
-                                            const { secretRef, versionId, allowedIdentityIds, revoked } = version;
-                                            return (
-                                                <tr key={versionId} tabIndex={-1}>
-                                                    <td>
-                                                        <code>{secretRef}</code>
-                                                    </td>
-                                                    <td>
-                                                        <code className="vq-user-id" data-vq-identifier>
-                                                            <UuidText>{versionId}</UuidText>
-                                                        </code>
-                                                    </td>
-                                                    <td data-vq-identifier>
-                                                        <UuidText>{allowedIdentityIds.join(", ")}</UuidText>
-                                                    </td>
-                                                    <td>
-                                                        <VersionStatus revoked={revoked} />
-                                                    </td>
-                                                    <TableActionCell>
-                                                        <RowActions>
-                                                            <CredentialDetails version={version} />
-                                                            {!readOnly && (
-                                                                <RevokeVersionButton
-                                                                    kind="credential"
-                                                                    busy={busy}
-                                                                    revoked={revoked}
-                                                                    scope={scope}
-                                                                    revoke={async () => {
-                                                                        await adapter.revokeCredential(
-                                                                            secretRef,
-                                                                            versionId,
-                                                                            scope,
-                                                                        );
-                                                                    }}
-                                                                    refresh={refresh}
-                                                                />
-                                                            )}
-                                                        </RowActions>
-                                                    </TableActionCell>
-                                                </tr>
-                                            );
-                                        })}
-                                    </TableBody>
-                                </Table>
-                            </TableViewport>
-                        </DataTable>
+                                        );
+                                    })}
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
                     )}
-                </Section>
+                </DataTable>
             </SettingsPanel>
         </section>
     );

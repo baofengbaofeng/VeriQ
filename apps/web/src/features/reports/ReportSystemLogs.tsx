@@ -95,15 +95,13 @@ export function ReportSystemLogs({
                     scope,
                 );
                 void logs.refetch();
-                complete(
-                    failedSources
-                        ? tx("Matched {{matched}} logs and saved {{saved}}. {{count}} sources failed.", {
-                              matched,
-                              saved,
-                              count: failedSources,
-                          })
-                        : tx("Matched {{matched}} logs and saved {{saved}}.", { matched, saved }),
-                );
+                const message =
+                    failedSources === 1
+                        ? "Matched {{matched}} logs and saved {{saved}}. 1 source failed."
+                        : failedSources
+                          ? "Matched {{matched}} logs and saved {{saved}}. {{count}} sources failed."
+                          : "Matched {{matched}} logs and saved {{saved}}.";
+                complete(tx(message, { matched, saved, count: failedSources }));
             },
             { signal: scope, waitingFrom: trigger, dismissible: false },
         );
@@ -197,7 +195,11 @@ export function ReportSystemLogs({
                                     <td>{row.service}</td>
                                     <td>{row.sourceName}</td>
                                     <td className="vq-table-summary vq-system-log-summary">
-                                        <Tooltip content={<span className="vq-system-log-tooltip">{row.message}</span>}>
+                                        <Tooltip
+                                            focusable
+                                            side="bottom"
+                                            content={<span className="vq-system-log-tooltip">{row.message}</span>}
+                                        >
                                             <span className="vq-system-log-message">{row.message}</span>
                                         </Tooltip>
                                     </td>

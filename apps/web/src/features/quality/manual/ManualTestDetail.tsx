@@ -1,6 +1,6 @@
 import { StatusTag } from "../../../components/StatusTag";
 import { DialogActions } from "@veriq/ui";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { Button, Field, Select, SelectItem, Textarea } from "../../../components";
 import { IconButton } from "../../../components/Button";
@@ -33,6 +33,7 @@ export function ManualTestDetail({
     signal,
     execute,
     assign,
+    retestTrigger,
     defectPath,
     workspaceId,
     onUpdate,
@@ -44,6 +45,7 @@ export function ManualTestDetail({
     signal: AbortSignal;
     execute: boolean;
     assign?: () => void;
+    retestTrigger: RefObject<HTMLButtonElement>;
     defectPath?: string;
     workspaceId: string;
     onUpdate: (record: ManualTest) => void;
@@ -56,6 +58,9 @@ export function ManualTestDetail({
     const [editing, setEditing] = useState<number>();
     const step = record.steps.find(({ number }) => number === editing);
     const previousTestId = record.retestOfId;
+    const retestLink = previousTestId
+        ? `?${new URLSearchParams({ workspaceId, manualExecutionId: previousTestId })}`
+        : "";
     const inProgress = record.state === "PENDING" || record.state === "IN_PROGRESS";
     const ready =
         record.steps.every(({ outcome }) => Boolean(outcome)) ||
@@ -118,7 +123,7 @@ export function ManualTestDetail({
                                       <Link
                                           className="vq-manual-original-link"
                                           data-vq-identifier
-                                          to={`?${new URLSearchParams({ workspaceId, manualExecutionId: previousTestId })}`}
+                                          to={retestLink}
                                           preventScrollReset
                                       >
                                           {previousTestId}
@@ -152,9 +157,9 @@ export function ManualTestDetail({
                             </div>
                         </div>
                         <dl className="vq-manual-step-text">
-                            <dt className="vq-manual-step-label">{tx("Step instruction")}</dt>
+                            <dt>{tx("Step instruction")}</dt>
                             <dd>{item.instruction}</dd>
-                            <dt className="vq-manual-step-label">{tx("Step expected result")}</dt>
+                            <dt>{tx("Step expected result")}</dt>
                             <dd>{item.expected}</dd>
                             {item.observation && (
                                 <>
@@ -193,7 +198,11 @@ export function ManualTestDetail({
                             {tx("Report defect")}
                         </Link>
                     )}
-                    {assign && <Button onClick={assign}>{tx("Assign retest")}</Button>}
+                    {assign && (
+                        <Button ref={retestTrigger} onClick={assign}>
+                            {tx("Assign retest")}
+                        </Button>
+                    )}
                 </DialogActions>
             )}
             {execute && inProgress && step && (
@@ -243,6 +252,7 @@ function ManualStepDialog({
         const observation = String(new FormData(form).get("observation") ?? "").trim();
         if (!outcome) return;
         if (needsObservation && !observation) {
+            form.querySelector<HTMLTextAreaElement>('textarea[name="observation"]')?.focus();
             setInvalid(true);
             return;
         }
@@ -301,6 +311,7 @@ function ManualStepDialog({
                         rows={4}
                         maxLength={8000}
                         onFocus={() => setInvalid(false)}
+                        onChange={() => setInvalid(false)}
                         required={needsObservation}
                     />
                 </Field>

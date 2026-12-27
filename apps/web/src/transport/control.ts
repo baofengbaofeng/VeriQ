@@ -1,4 +1,6 @@
-/** Map the control service's public DTOs to the existing React views at the transport boundary. */
+/**
+ * Map the control service's public DTOs to the existing React views at the transport boundary.
+ */
 export function controlRoute(path: string, method: string) {
     if (method === "POST" && path === "/auth/login") return "/login";
     if (method === "POST" && path === "/auth/logout") return "/logout";
@@ -105,9 +107,10 @@ export function controlView(path: string, method: string, body: unknown) {
         /^\/workspaces\/[^/]+\/role-policy$/.test(route) ||
         /^\/workspaces\/[^/]+\/service-accounts(?:\/[^/]+\/(?:disable|tokens(?:\/[^/]+\/revoke)?))?$/.test(route) ||
         /^\/workspaces\/[^/]+\/attachment-uploads\/[^/]+$/.test(route) ||
-        /^\/workspaces\/[^/]+\/(?:attachment-library|step-files|requirement-documents|resource-version-options|resources|jobs|credentials|auth-adapters|execution-plans|runs|attempts|manual-tests|test-defects|quality|table-queries|ai|agent)(?:\/|$)/.test(
-            route,
-        ) ||
+        /^\/workspaces\/[^/]+\/(?:attachment-library|step-files|requirement-documents)(?:\/|$)/.test(route) ||
+        /^\/workspaces\/[^/]+\/(?:resource-version-options|resources|jobs)(?:\/|$)/.test(route) ||
+        /^\/workspaces\/[^/]+\/(?:execution-plans|runs|attempts|manual-tests|test-defects)(?:\/|$)/.test(route) ||
+        /^\/workspaces\/[^/]+\/(?:credentials|auth-adapters|quality|table-queries|ai|agent)(?:\/|$)/.test(route) ||
         route === "/auth/invitations/accept" ||
         route === "/desktop/authorize" ||
         route.startsWith("/account/skills") ||

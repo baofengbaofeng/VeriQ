@@ -15,7 +15,9 @@
     cursor: pointer;
 }
 
-/* Keep the previous pointer target centered on the smaller track. */
+/*
+ * Keep the previous pointer target centered on the smaller track.
+ */
 .vq-toggle-switch::after {
     content: "";
     position: absolute;

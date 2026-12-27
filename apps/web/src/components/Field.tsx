@@ -6,6 +6,7 @@
  */
 
 import { Fragment, cloneElement, isValidElement, useId, type AriaAttributes, type ReactNode } from "react";
+import { HelpIcon } from "@veriq/ui";
 import { tx, useAppLocale } from "../i18n/locale";
 import { Tooltip } from "./Tooltip";
 
@@ -82,7 +83,7 @@ export function Field({
                         <span className="vq-visually-hidden">
                             {tx("Help for")} {label}
                         </span>
-                        <span aria-hidden="true">?</span>
+                        <HelpIcon />
                     </button>
                 </Tooltip>
             ) : null}

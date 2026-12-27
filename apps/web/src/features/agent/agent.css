@@ -37,7 +37,9 @@
     min-inline-size: 0;
 }
 
-/* These compact section titles use strong without a heading element. */
+/*
+ * These compact section titles use strong without a heading element.
+ */
 .vq-agent-thread-title,
 .vq-agent-card > strong,
 .vq-agent-history-heading > strong,
@@ -163,7 +165,7 @@
     gap: 6px;
     border: 1px solid var(--agent-border);
     border-radius: 8px;
-    padding-inline: 8px;
+    padding-inline: 12px;
     color: var(--vq-muted);
 }
 

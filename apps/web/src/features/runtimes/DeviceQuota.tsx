@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { DialogActions } from "@veriq/ui";
 import { Button, Field, Input } from "../../components";
-import { Notice, useAction } from "../../components/ui";
+import { useAction } from "../../components/ui";
 import { tx } from "../../i18n/locale";
 import { deviceQuota, type Quota } from "./adapters";
 
@@ -34,12 +34,13 @@ export function DeviceQuota({ workspace, device }: { workspace: string; device: 
         return () => pending.current?.abort();
     }, [load]);
     const quota = Number(draft);
+    const invalid = !Number.isInteger(quota) || quota < 1 || quota > 8;
     return (
         <form
             className="vq-runtime-form"
             onSubmit={(event) => {
                 event.preventDefault();
-                if (!saved || action.busy || !Number.isInteger(quota) || quota < 1 || quota > 8) return;
+                if (!saved || action.busy || invalid) return;
                 if (!pending.current) return;
                 const { signal } = pending.current;
                 void action.submit(
@@ -61,7 +62,8 @@ export function DeviceQuota({ workspace, device }: { workspace: string; device: 
             <Field
                 required
                 label={tx("Detail field label", { label: tx("Concurrency quota") })}
-                hint={tx("Lower quotas let active tasks finish.")}
+                invalid={!!saved && invalid}
+                hint={tx("Concurrency quota range")}
             >
                 <Input
                     required
@@ -75,7 +77,6 @@ export function DeviceQuota({ workspace, device }: { workspace: string; device: 
                 />
             </Field>
             {failed && <p role="alert">{tx("Could not read the quota.")}</p>}
-            <Notice error={action.error} />
             <DialogActions>
                 <Button type="button" tone="secondary" disabled={action.busy} onClick={load}>
                     {tx("Refresh")}

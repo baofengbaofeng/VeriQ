@@ -596,6 +596,7 @@ function WorkspaceConversation({
             actionsHost={conversationActions}
             onRename={() => openRename(selected.id, selectedTitle)}
             modelConfigured={configured}
+            creatingSession={creating}
             supportsImages={supportsImages}
             sessionId={selected.id}
             draftState={draftState}
@@ -719,7 +720,7 @@ function WorkspaceConversation({
             >
                 {presentation ? (
                     <div className="vq-agent-web-toolbar">
-                        <Tooltip content={selectedTitle || undefined}>
+                        <Tooltip content={selectedTitle || undefined} focusable={!!rail && !!selectedTitle}>
                             <strong className="vq-agent-thread-title">{selectedTitle || tx("Conversation")}</strong>
                         </Tooltip>
                         <div className="vq-agent-web-toolbar-actions">

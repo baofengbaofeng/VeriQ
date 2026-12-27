@@ -61,7 +61,9 @@ const dataset = {schemaVersion:"2.0",shape:"TABLE",fields:{
 const root = createRoot(document.querySelector("main"));
 const client = new QueryClient();
 const scope = child => <QueryClientProvider client={client}>
-  <OperationFeedbackProvider><TemporaryTableScope workspaceId="test" transport={transport}>{child}</TemporaryTableScope></OperationFeedbackProvider>
+  <OperationFeedbackProvider>
+    <TemporaryTableScope workspaceId="test" transport={transport}>{child}</TemporaryTableScope>
+  </OperationFeedbackProvider>
 </QueryClientProvider>;
 window.showImport = () => {hold=false; root.render(scope(<ImportRows dataset={dataset} readOnly={false}
   allowTableExport={false} apply={()=>{}}/>));};

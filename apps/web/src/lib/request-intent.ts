@@ -1,4 +1,6 @@
-/** Persist only opaque identifiers in this tab. The server still authorizes every replay. */
+/**
+ * Persist only opaque identifiers in this tab. The server still authorizes every replay.
+ */
 const storageKey = "veriq.pending-requests.v1";
 const lifetime = 24 * 60 * 60 * 1000;
 type FileOverrides = { defaultId: string; versionId: string }[];

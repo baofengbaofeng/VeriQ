@@ -1,8 +1,10 @@
 import { Popover } from "@base-ui/react/popover";
-import { useState, type PointerEvent, type ReactNode } from "react";
+import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import "./top-popover.css";
 
-/** The portal keeps the full text outside clipped table cells. Keyboard users can open it with Enter or Space. */
+/**
+ * The portal keeps the full text outside clipped table cells. Keyboard users can open it with Enter or Space.
+ */
 export function TopPopover({
     trigger,
     title,
@@ -18,6 +20,7 @@ export function TopPopover({
 }) {
     // Only track the pointer over the trigger. The panel stays still while the user reads or scrolls it.
     const [anchor, setAnchor] = useState<Popover.Positioner.Props["anchor"]>();
+    const panel = useRef<HTMLElement>(null);
     function trackPointer(event: PointerEvent<HTMLButtonElement>) {
         if (event.pointerType === "touch") {
             setAnchor(undefined);
@@ -28,7 +31,13 @@ export function TopPopover({
     }
 
     return (
-        <Popover.Root>
+        <Popover.Root
+            onOpenChange={(open, event) => {
+                // A retry can shrink the panel away from the pointer. Keep the focused result readable.
+                if (!open && event.reason === "trigger-hover" && panel.current?.matches(":focus-within"))
+                    event.cancel();
+            }}
+        >
             <Popover.Trigger
                 type="button"
                 disabled={disabled}
@@ -60,10 +69,19 @@ export function TopPopover({
                         <div className="vq-popover-header">
                             <Popover.Title>{title}</Popover.Title>
                         </div>
-                        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus allows keyboard scrolling of long messages. */}
-                        <div className="vq-popover-scroll" tabIndex={0}>
+                        <section
+                            ref={panel}
+                            className="vq-popover-scroll"
+                            aria-label={title}
+                            // biome-ignore lint/a11y/noNoninteractiveTabindex: Enable Page Up and Page Down.
+                            tabIndex={0}
+                            onClickCapture={(event) => {
+                                if (event.target instanceof Element && event.target.closest("button"))
+                                    event.currentTarget.focus({ preventScroll: true });
+                            }}
+                        >
                             {children}
-                        </div>
+                        </section>
                     </Popover.Popup>
                 </Popover.Positioner>
             </Popover.Portal>

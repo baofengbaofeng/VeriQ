@@ -5,8 +5,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Checkbox, Radio } from "@veriq/ui";
 import { Puzzle } from "lucide-react";
 import { Button, Field, IconButton } from "../../components";
+import { ErrorState } from "../../components/ErrorState";
 import { FormDialog } from "../../components/FormDialog";
-import { Notice, useAction } from "../../components/ui";
+import { useAction } from "../../components/ui";
 import { request } from "../../transport/api";
 import type { Workspace } from "../workspaces/adapters";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
@@ -66,7 +67,9 @@ export function AgentPreferences({
                 await new CloudAgentAdapter(workspace.id).sessions(false, undefined, outer);
                 if (!outer?.aborted) access.restore(read);
             } catch {
-                /* Retain the denial until a directory read succeeds. */
+                /*
+                 * Retain the denial until a directory read succeeds.
+                 */
             }
         };
         return <AgentError error={read.error} retry={() => void retry()} />;
@@ -119,7 +122,7 @@ function AuthorizedPreferences({
                     settingsKey={key}
                 />
             </section>
-            {profile.isError && <p role="alert">{t("无法读取 Agent 设置", "Could not load Agent settings")}</p>}
+            {profile.error && <ErrorState error={profile.error} retry={() => void profile.refetch()} />}
             {p && (
                 <>
                     <section className="vq-ai-request-group">
@@ -127,7 +130,8 @@ function AuthorizedPreferences({
                         <p className="vq-ai-request-note">
                             {t(
                                 "设置新对话的指令，并限制自动分析可使用的数据。",
-                                "Set instructions for new conversations and control which data automated analysis may use.",
+                                "Set instructions for new conversations and control which data automated " +
+                                    "analysis may use.",
                             )}
                         </p>
                         <Field
@@ -149,7 +153,8 @@ function AuthorizedPreferences({
                             label={t("默认提示词", "Default prompt")}
                             hint={t(
                                 "新对话使用保存时的配置，历史对话保留原定义。请勿输入凭证。",
-                                "New sessions use this configuration. Existing sessions keep their original instructions. Do not include secrets.",
+                                "New sessions use this configuration. Existing sessions keep their original " +
+                                    "instructions. Do not include secrets.",
                             )}
                         >
                             <textarea
@@ -175,7 +180,8 @@ function AuthorizedPreferences({
                                         "失败时自动分析（需要可用模型，可能产生费用）",
                                         "Analyze failures automatically (model charges may apply)",
                                         "需同时开启自动生成报告。执行失败、出错或结果不稳定时，尝试分析原因。",
-                                        "Requires automatic reports. Request an analysis for failed, errored or unstable runs.",
+                                        "Requires automatic reports. Request an analysis for failed, errored or " +
+                                            "unstable runs.",
                                     ],
                                     [
                                         "logs",
@@ -189,7 +195,8 @@ function AuthorizedPreferences({
                                         "允许向模型提供源码与知识库片段",
                                         "Allow repository excerpts in model context",
                                         "分析需要参考仓库内容时开启。请先确认相关片段可发送给模型。",
-                                        "Enable if analysis requires repository context and the excerpts may be sent to the model.",
+                                        "Enable if analysis requires repository context and the excerpts may be " +
+                                            "sent to the model.",
                                     ],
                                     [
                                         "database",
@@ -223,7 +230,8 @@ function AuthorizedPreferences({
                             <p className="vq-ai-request-note">
                                 {t(
                                     "为新对话选择最多 8 个默认技能版本，点击“保存 Agent 设置”后生效。",
-                                    "Select up to eight default skill versions for new conversations, then save Agent settings.",
+                                    "Select up to eight default skill versions for new conversations, then save " +
+                                        "Agent settings.",
                                 )}
                             </p>
                             <SkillLibrary
@@ -233,17 +241,19 @@ function AuthorizedPreferences({
                                 selected={p.defaultSkills}
                                 onSelect={(defaultSkills) => setDraft({ ...p, defaultSkills })}
                             />
-                            <Notice error={a.error} />
                             <div className="vq-agent-toolbar">
                                 <Button
                                     disabled={a.busy || !draft || !p.name.trim()}
-                                    onClick={() =>
-                                        void a.submit(async (done) => {
-                                            const saved = await request<Profile>(path(w), "PUT", p, signal);
-                                            cache.setQueryData(["workspace", w, "agent", owner, "profile"], saved);
-                                            setDraft(undefined);
-                                            done(t("Agent 设置已保存", "Agent settings saved"));
-                                        })
+                                    onClick={(event) =>
+                                        void a.submit(
+                                            async (done) => {
+                                                const saved = await request<Profile>(path(w), "PUT", p, signal);
+                                                cache.setQueryData(["workspace", w, "agent", owner, "profile"], saved);
+                                                setDraft(undefined);
+                                                done(t("Agent 设置已保存", "Agent settings saved"));
+                                            },
+                                            { waitingFrom: event.currentTarget, signal, dismissible: false },
+                                        )
                                     }
                                 >
                                     {t("保存 Agent 设置", "Save Agent settings")}
@@ -258,12 +268,14 @@ function AuthorizedPreferences({
 }
 export function SkillPicker({
     workspace,
+    disabled,
     text,
     selected,
     change,
     onText,
 }: {
     workspace: string;
+    disabled?: boolean;
     text: string;
     selected?: string[];
     change: (next: string[] | undefined) => void;
@@ -278,7 +290,13 @@ export function SkillPicker({
     const label = `${t("技能", "Skill")} · ${selection}`;
     return (
         <>
-            <IconButton aria-label={label} tooltip={label} aria-haspopup="dialog" onClick={() => set(true)}>
+            <IconButton
+                aria-label={label}
+                tooltip={label}
+                aria-haspopup="dialog"
+                disabled={disabled}
+                onClick={() => set(true)}
+            >
                 <Puzzle size={16} aria-hidden="true" />
             </IconButton>
             <FormDialog

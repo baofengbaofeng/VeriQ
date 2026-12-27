@@ -94,7 +94,9 @@
     place-items: center;
     width: 28px;
     height: 28px;
-    /* Keep the full hit target without adding space above the title. */
+    /*
+     * Keep the full hit target without adding space above the title.
+     */
     margin-block: -6px;
     padding: 0;
     border-radius: 50%;
@@ -117,7 +119,9 @@
     line-height: 18px;
 }
 
-/* Leave the actions in view while Monaco scrolls the document inside its own viewport. */
+/*
+ * Leave the actions in view while Monaco scrolls the document inside its own viewport.
+ */
 .vq-workspace-dialog:has(> .vq-monaco-field, > .vq-monaco[aria-busy]) {
     display: flex;
     flex-direction: column;
@@ -169,7 +173,9 @@
     border-radius: 8px;
 }
 
-/* Size the border box from the available height. Long messages wrap inside the frame. */
+/*
+ * Size the border box from the available height. Long messages wrap inside the frame.
+ */
 .vq-operation-result,
 .vq-workspace-dialog.vq-dialog-fixed-size,
 .vq-workspace-dialog:not(:has(form, :is(input, textarea, select, [role="combobox"]):not(.monaco-editor *))) {

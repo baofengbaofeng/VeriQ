@@ -32,12 +32,14 @@ test("temporary tables send page and size and render the backend search result",
                               'import "/src/app/register-locales.ts";',
                               'import { useTemporaryTable } from "/src/features/temporary-tables/temporary-table.tsx";',
                               'import { DataTable } from "/src/components/table-view.tsx";',
-                              'const rows = [{rowId:"local", cells:[{id:"column-0",text:"Local source must not be displayed"}]}];',
+                              'const rows = [{rowId:"local", cells:[{id:"column-0",' +
+                                  'text:"Local source must not be displayed"}]}];',
                               'const target = document.querySelector("main");',
                               "function Content() { const {select} = useWorkspace();",
                               `useEffect(() => select(${JSON.stringify(workspace)}), [select]);`,
                               'const {view,busy}=useTemporaryTable(rows, {kind:"MESSAGE_TABLE",rowId:row=>row.rowId});',
-                              'return createElement(DataTable,{label:"Temporary results",searchLabel:"Search",view,busy},',
+                              'return createElement(DataTable,{label:"Temporary results",' +
+                                  'searchLabel:"Search",view,busy},',
                               'view.rows.map(row=>createElement("p",{key:row.rowId},row.cells[0].text))); }',
 
                               "createRoot(target).render(createElement(StrictMode, null,",

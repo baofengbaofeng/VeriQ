@@ -60,7 +60,9 @@ export function Select({
     contentClassName?: string;
     columnHeaders?: readonly string[];
     selectedColumns?: readonly string[];
-    /** An icon button with its own accessible name and current selection hint. */
+    /**
+     * An icon button with its own accessible name and current selection hint.
+     */
     iconTrigger?: ReactElement;
     disabled?: boolean;
     required?: boolean;

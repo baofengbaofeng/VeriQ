@@ -15,6 +15,7 @@ export function RuntimeRadioField({
         <div
             className="vq-runtime-radio-field"
             role="radiogroup"
+            tabIndex={-1}
             aria-labelledby={id}
             aria-describedby={`${id}-hint`}
             aria-required="true"

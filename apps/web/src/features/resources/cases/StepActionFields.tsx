@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useId, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import type { StepV1 } from "@veriq/contracts";
@@ -111,8 +111,16 @@ function ValueRows({
     onChange: (items: string[]) => void;
 }) {
     const rows = usePrimitiveRows(values.length);
+    const container = useRef<HTMLDivElement>(null);
+    const focusRow = useRef<number>();
+    useLayoutEffect(() => {
+        if (focusRow.current === undefined) return;
+        const index = Math.min(focusRow.current, values.length - 1);
+        focusRow.current = undefined;
+        container.current?.children[index]?.querySelector("input")?.focus();
+    }, [values]);
     return (
-        <div className="vq-step-value-rows">
+        <div ref={container} className="vq-step-value-rows">
             {values.map((value, index) => {
                 const label = `${fieldLabel} ${index + 1}`;
                 const add = tx("Insert value after {{position}}", { position: index + 1 });
@@ -139,6 +147,7 @@ function ValueRows({
                                 const next = [...values];
                                 next.splice(index + 1, 0, "");
                                 rows.insert(index + 1);
+                                focusRow.current = index + 1;
                                 onChange(next);
                             }}
                         >
@@ -151,6 +160,7 @@ function ValueRows({
                             tooltip={remove}
                             disabled={values.length === 1 && !value}
                             onClick={() => {
+                                focusRow.current = index;
                                 if (values.length === 1) return update("");
                                 const next = [...values];
                                 next.splice(index, 1);

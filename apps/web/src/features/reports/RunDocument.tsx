@@ -5,10 +5,12 @@ import { Archive, ChevronLeft, ChevronRight, Ellipsis, Printer, RefreshCw } from
 import { DocumentContents, type DocumentData } from "./DocumentContents";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { Button, IconButton } from "../../components";
+import { ErrorState } from "../../components/ErrorState";
 import { FormDialog } from "../../components/FormDialog";
 import { SettingsTabHeader, SettingsTabList } from "../../components/SettingsTabs";
-import { useAction, Notice } from "../../components/ui";
-import { useAppLocale } from "../../i18n/locale";
+import { Spinner } from "../../components/Spinner";
+import { useAction } from "../../components/ui";
+import { tx, useAppLocale } from "../../i18n/locale";
 import { request } from "../../transport/api";
 import "./document.css";
 type ArchiveProps = { workspace: string; ids: string[]; done: () => void };
@@ -31,7 +33,8 @@ function ArchiveDialog({
     done,
     open,
     onOpenChange,
-}: ArchiveProps & { open: boolean; onOpenChange: (value: boolean) => void }) {
+    returnFocus,
+}: ArchiveProps & { open: boolean; onOpenChange: (value: boolean) => void; returnFocus?: HTMLElement }) {
     const zh = useAppLocale().language === "zh";
     const a = useAction();
     return (
@@ -41,28 +44,34 @@ function ArchiveDialog({
             description={
                 zh
                     ? "仓库、索引和分析临时文件将被删除，无法再次检索原代码。报告与历史证据按保留策略保存。"
-                    : "Repository snapshots and indexes will be deleted. Reports and historical evidence remain subject to retention policies."
+                    : "Repository snapshots and indexes will be deleted. " +
+                      "Reports and historical evidence remain subject to retention policies."
             }
             open={open}
             onOpenChange={onOpenChange}
+            returnFocus={returnFocus}
         >
             <Button
                 disabled={a.busy}
-                onClick={() =>
-                    void a.submit(async (complete) => {
-                        for (const id of ids)
-                            await request("/workspaces/" + workspace + "/runs/" + id + "/archive", "POST", {
-                                confirm: true,
+                onClick={(event) =>
+                    void a.submit(
+                        async (complete) => {
+                            for (const id of ids)
+                                await request("/workspaces/" + workspace + "/runs/" + id + "/archive", "POST", {
+                                    confirm: true,
+                                });
+                            onOpenChange(false);
+                            done();
+                            complete(zh ? "归档请求已提交" : "Archive requested", () => {
+                                returnFocus?.focus({ preventScroll: true });
                             });
-                        onOpenChange(false);
-                        done();
-                        complete(zh ? "归档请求已提交" : "Archive requested");
-                    })
+                        },
+                        { waitingFrom: event.currentTarget, dismissible: false },
+                    )
                 }
             >
                 {zh ? "确认归档" : "Confirm archive"}
             </Button>
-            <Notice error={a.error} />
         </FormDialog>
     );
 }
@@ -74,7 +83,8 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
         [revision, version] = useState(0),
         box = useRef<HTMLDivElement>(null),
         a = useAction();
-    const [archiving, setArchiving] = useState(false);
+    const actionsTrigger = useRef<HTMLButtonElement>(null);
+    const [archiveTrigger, setArchiveTrigger] = useState<HTMLButtonElement | null>(null);
     const timestamp = useTableTimestamp();
     const client = useQueryClient();
     const documentKey = ["workspace", workspace, "report-document", id];
@@ -88,8 +98,8 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
             !q.state.data?.latest || ["QUEUED", "CLEANING"].includes(q.state.data?.archive?.state ?? "") ? 4000 : false,
     });
     const d = query.data;
-    if (!d)
-        return <p role="status">{query.isError ? t("报告暂不可用", "Report unavailable") : t("加载中", "Loading")}</p>;
+    if (query.error) return <ErrorState error={query.error} retry={() => void query.refetch()} />;
+    if (!d) return <Spinner label={tx("Loading page")} />;
     const tabs = zh
         ? ["整体结论", "测试范围", "执行指标", "置信度", "缺陷分析", "修复方案", "遗留风险", "评分方法", "证据索引"]
         : ["Conclusion", "Scope", "Metrics", "Confidence", "Defects", "Repairs", "Risks", "Method", "Evidence"];
@@ -105,6 +115,7 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
         <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
                 <IconButton
+                    ref={actionsTrigger}
                     tone="ghost"
                     aria-label={menuLabel}
                     tooltip={menuLabel}
@@ -125,11 +136,14 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
                         <DropdownMenu.Item
                             className="vq-dropdown-item"
                             onSelect={() =>
-                                void a.submit(async () => {
-                                    await request(base, "POST", { revision: d.latest });
-                                    version(0);
-                                    await refresh();
-                                })
+                                void a.submit(
+                                    async () => {
+                                        await request(base, "POST", { revision: d.latest });
+                                        version(0);
+                                        await refresh();
+                                    },
+                                    { waitingFrom: actionsTrigger.current, dismissible: false },
+                                )
                             }
                         >
                             <RefreshCw size={16} aria-hidden="true" />
@@ -161,7 +175,10 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
                         </>
                     )}
                     {d.manage && (!d.archive || d.archive.state === "FAILED") && (
-                        <DropdownMenu.Item className="vq-dropdown-item" onSelect={() => setArchiving(true)}>
+                        <DropdownMenu.Item
+                            className="vq-dropdown-item"
+                            onSelect={() => setArchiveTrigger(actionsTrigger.current)}
+                        >
                             <Archive size={16} aria-hidden="true" />
                             {t("归档", "Archive")} (1)
                         </DropdownMenu.Item>
@@ -196,7 +213,7 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
                             if (target && box.current) box.current.scrollTop = target.offsetTop;
                         }}
                         label={t("报告章节", "Report sections")}
-                        variant="default"
+                        variant="scroll"
                     />
                 ) : (
                     <p>
@@ -210,11 +227,11 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
             <ArchiveDialog
                 workspace={workspace}
                 ids={[id]}
-                open={archiving}
-                onOpenChange={setArchiving}
+                open={archiveTrigger !== null}
+                returnFocus={archiveTrigger ?? undefined}
+                onOpenChange={(open) => !open && setArchiveTrigger(null)}
                 done={() => void refresh()}
             />
-            <Notice error={a.error} />
             {d.revision > 0 && (
                 <div
                     ref={box}

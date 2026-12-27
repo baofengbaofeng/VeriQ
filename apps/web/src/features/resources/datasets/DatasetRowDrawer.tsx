@@ -132,7 +132,17 @@ export function DatasetRowDrawer({
                     setInvalidKey(badKey);
                     setInvalidOrder(badOrder);
                     setInvalidValues(invalid);
-                    if (issue || badKey || badOrder || invalid.size) return;
+                    if (issue || badKey || badOrder || invalid.size) {
+                        const first =
+                            issue || badKey
+                                ? "key"
+                                : badOrder
+                                  ? "order"
+                                  : `value-${fields.findIndex(([name]) => invalid.has(name))}`;
+                        const control = event.currentTarget.elements.namedItem(`${id}-${first}`);
+                        if (control instanceof HTMLElement) control.focus();
+                        return;
+                    }
                     const row = tree ? { key, values, parentKey, order: Number(order) } : { key, values };
                     if (!apply(row)) setUnavailable(true);
                 }}
@@ -149,8 +159,8 @@ export function DatasetRowDrawer({
                         value={key}
                         required
                         maxLength={160}
-                        onFocus={() => setInvalidKey(false)}
                         onChange={(event) => {
+                            setInvalidKey(false);
                             setKey(event.target.value);
                             setUnavailable(false);
                         }}
@@ -180,8 +190,10 @@ export function DatasetRowDrawer({
                                 step="any"
                                 value={order}
                                 required
-                                onFocus={() => setInvalidOrder(false)}
-                                onChange={(event) => setOrder(event.target.value)}
+                                onChange={(event) => {
+                                    setInvalidOrder(false);
+                                    setOrder(event.target.value);
+                                }}
                             />
                         </Field>
                     </>
@@ -220,8 +232,10 @@ export function DatasetRowDrawer({
                                         rows={field.type === "string" ? 2 : 3}
                                         value={input.text}
                                         disabled={disabled}
-                                        onFocus={clearInvalid}
-                                        onChange={(event) => patch(name, { text: event.target.value })}
+                                        onChange={(event) => {
+                                            if (invalidValues.has(name)) clearInvalid();
+                                            patch(name, { text: event.target.value });
+                                        }}
                                     />
                                 ) : (
                                     <input
@@ -230,8 +244,10 @@ export function DatasetRowDrawer({
                                         step={field.type === "integer" ? 1 : "any"}
                                         value={input.text}
                                         disabled={disabled}
-                                        onFocus={clearInvalid}
-                                        onChange={(event) => patch(name, { text: event.target.value })}
+                                        onChange={(event) => {
+                                            if (invalidValues.has(name)) clearInvalid();
+                                            patch(name, { text: event.target.value });
+                                        }}
                                     />
                                 )}
                             </Field>

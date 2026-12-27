@@ -66,6 +66,11 @@ export function WorkspaceCombobox() {
         close();
         input.current?.focus({ preventScroll: true });
     }
+    function pageAction(action: () => void) {
+        // Paging and retry can remove their own button while the list is still open.
+        input.current?.focus({ preventScroll: true });
+        action();
+    }
     useEffect(() => {
         if (!open) return;
         function outside(event: Event) {
@@ -200,7 +205,12 @@ export function WorkspaceCombobox() {
                         </div>
                     )}
                     {failed && (
-                        <button type="button" className="vq-workspace-combobox-action" disabled={busy} onClick={retry}>
+                        <button
+                            type="button"
+                            className="vq-workspace-combobox-action"
+                            disabled={busy}
+                            onClick={() => pageAction(retry)}
+                        >
                             {tx("Retry Workspaces")}
                         </button>
                     )}
@@ -211,7 +221,7 @@ export function WorkspaceCombobox() {
                                     type="button"
                                     disabled={busy}
                                     onClick={() => {
-                                        loadLess();
+                                        pageAction(loadLess);
                                         setActive(-1);
                                     }}
                                 >
@@ -223,7 +233,7 @@ export function WorkspaceCombobox() {
                                     type="button"
                                     aria-busy={loadingMore || undefined}
                                     disabled={busy}
-                                    onClick={loadMore}
+                                    onClick={() => pageAction(loadMore)}
                                 >
                                     <ButtonLabel pending={loadingMore}>{tx("Load more")}</ButtonLabel>
                                 </button>

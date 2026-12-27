@@ -22,7 +22,7 @@ export function StepFileField({
     values: string[];
     change: (paths: string[]) => void;
 }) {
-    const { workspaceId, signal } = useVersionSource();
+    const { workspaceId, signal, canPreviewFiles } = useVersionSource();
     const notify = useContext(StepFilePending);
     const cache = useQueryClient();
     const pending = useRef<AbortController>();
@@ -116,7 +116,7 @@ export function StepFileField({
                         const { name, versionId } = query.data;
                         return {
                             name,
-                            preview: (
+                            preview: canPreviewFiles && (
                                 <LibraryPreview
                                     workspace={workspaceId}
                                     version={versionId}

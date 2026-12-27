@@ -1,6 +1,6 @@
 import { PageLoading } from "../../components/PageLoading";
 import { StatusTag } from "../../components/StatusTag";
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Auth } from "../accounts/auth-context";
 import { useCollectionPage } from "../../components/collection-page";
@@ -13,7 +13,14 @@ import { getSystemAudit, getWorkspaceAudit } from "../../generated/control-clien
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Notice, Panel } from "../../components/ui";
 import { TableResetButton } from "../../components/TableFilters";
-import { AuditFilterDialog, auditSources, auditOutcomes, emptyAuditFilters } from "./AuditFilterDialog";
+import {
+    AuditFilterDialog,
+    type AuditFilters,
+    auditSources,
+    auditOutcomes,
+    emptyAuditFilters,
+    isWorkspaceSource,
+} from "./AuditFilterDialog";
 import { auditMessages } from "./audit-messages";
 import { auditPeriodRange } from "./audit-period";
 import { canExportWorkspaceTable } from "../workspaces/workspace-access";
@@ -21,7 +28,14 @@ import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import "./operation-audit.css";
 
-const outcomeTones = { success: "success", failure: "danger", denied: "warning", aborted: "neutral" } as const;
+const outcomeTones = {
+    success: "success",
+    failure: "danger",
+    denied: "warning",
+    aborted: "neutral",
+    pending: "neutral",
+    unknown: "warning",
+} as const;
 const auditIdPattern = String.raw`\s*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\s*`;
 const auditUuid = new RegExp(`^${auditIdPattern}$`);
 const auditColumns = [
@@ -52,7 +66,7 @@ function AuditIdentifierCell({ name, identifier }: { name?: string | null; ident
     return (
         <td data-vq-identifier={(!name && !uuid && !!identifier) || undefined}>
             {uuid ? (
-                <Tooltip content={uuid} disableHoverableContent>
+                <Tooltip content={uuid} focusable disableHoverableContent>
                     <span>{label}</span>
                 </Tooltip>
             ) : (
@@ -76,7 +90,7 @@ export function OperationAuditPage({ system = false }: { system?: boolean }) {
             );
         return (
             <Panel title={tx("Operation audit")} hideTitle>
-                <OperationAudit key={user.id} identity={user.id} exportAllowed={user.systemAdmin} />
+                <OperationAudit key={user.id} identity={user.id} exportAllowed={user.systemAdmin} initialPeriod="7D" />
             </Panel>
         );
     }
@@ -103,12 +117,14 @@ export function OperationAuditPage({ system = false }: { system?: boolean }) {
  */
 export function OperationAudit({
     identity,
+    initialPeriod,
     exportAllowed = false,
     workspaceId,
     workspaceName,
     signal,
 }: {
     identity: string;
+    initialPeriod?: CollectionPeriod;
     exportAllowed?: boolean;
     workspaceId?: string;
     workspaceName?: string;
@@ -116,8 +132,12 @@ export function OperationAudit({
 }) {
     const { language } = useAppLocale();
     const timeZone = useDisplayTimeZone();
-    const [filters, setFilters] = useState(emptyAuditFilters);
+    const [filters, setFilters] = useState<AuditFilters>(() => ({
+        ...emptyAuditFilters,
+        preset: initialPeriod ? { period: initialPeriod, observedAt: new Date().toISOString() } : undefined,
+    }));
     const [filterOpen, setFilterOpen] = useState(false);
+    const filterTrigger = useRef<HTMLButtonElement>(null);
     const { actorIds, sources, outcomes, startDate, endDate, preset } = filters;
     const period = preset?.period ?? "ALL";
     const presetRange = preset && auditPeriodRange(preset.period, preset.observedAt, timeZone);
@@ -140,7 +160,6 @@ export function OperationAudit({
         queryFn: ({ pageParam, signal: requestSignal }) => {
             const params = {
                 ...pageParam,
-                source: sources.length === 1 ? sources[0] : undefined,
                 sources: sources.length > 1 ? sources.join(",") : undefined,
                 outcome: outcomes.length === 1 ? outcomes[0] : undefined,
                 outcomes: outcomes.length > 1 ? outcomes.join(",") : undefined,
@@ -151,9 +170,17 @@ export function OperationAudit({
                 toAt,
             };
             const options = { signal: signal ? AbortSignal.any([signal, requestSignal]) : requestSignal };
+            const source = sources.length === 1 ? sources[0] : undefined;
             return workspaceId
-                ? getWorkspaceAudit(encodeURIComponent(workspaceId), params, options)
-                : getSystemAudit({ ...params, workspaceId: filters.workspaceId || undefined }, options);
+                ? getWorkspaceAudit(
+                      encodeURIComponent(workspaceId),
+                      {
+                          ...params,
+                          source: source && isWorkspaceSource(source) ? source : undefined,
+                      },
+                      options,
+                  )
+                : getSystemAudit({ ...params, source, workspaceId: filters.workspaceId || undefined }, options);
         },
     });
     const shown = !query.error && query.isFetchedAfterMount ? query.data : undefined;
@@ -203,7 +230,13 @@ export function OperationAudit({
                     query.error && (
                         <div className="vq-audit-query-error">
                             <Notice error={query.error.message} />
-                            <Button tone="secondary" onClick={() => void query.refetch()}>
+                            <Button
+                                tone="secondary"
+                                onClick={() => {
+                                    filterTrigger.current?.focus({ preventScroll: true });
+                                    void query.refetch();
+                                }}
+                            >
                                 {tx("Retry")}
                             </Button>
                         </div>
@@ -251,6 +284,7 @@ export function OperationAudit({
                 beforeDownload={
                     <>
                         <Button
+                            ref={filterTrigger}
                             className="vq-audit-tool"
                             tone="secondary"
                             aria-haspopup="dialog"

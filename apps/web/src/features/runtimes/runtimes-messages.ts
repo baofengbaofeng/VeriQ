@@ -27,14 +27,26 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     "Concurrency quota": ["并发配额", "Concurrency quota"],
     Refresh: ["刷新", "Refresh"],
     "Not reported": ["未上报", "Not reported"],
-    "Lower quotas let active tasks finish.": [
-        "调低配额不会终止正在执行的任务。",
-        "Lower quotas let active tasks finish.",
+    "Concurrency quota range": [
+        "请输入 1 至 8 的整数。调低配额不会终止正在执行的任务。",
+        "Enter a whole number from 1 to 8. Lower quotas let active tasks finish.",
     ],
     "Could not read the quota.": ["无法读取配额。", "Could not read the quota."],
     "Concurrency quota saved": ["已保存并发配额", "Concurrency quota saved"],
     "Workspace device": ["工作区设备", "Workspace device"],
     "Device sharing": ["设备共享", "Device sharing"],
+    "Device settings refresh failed": [
+        "设备设置已保存。请刷新查看最新设置，无需再次保存。",
+        "Device settings saved. Refresh to see the latest settings without saving again.",
+    ],
+    "Service account refresh failed": [
+        "服务账号变更已保存。请刷新查看最新数据，无需再次提交。",
+        "Service account changes saved. Refresh to see the latest data without submitting again.",
+    ],
+    "Device approval refresh failed": [
+        "设备已获批准，但设备列表未能更新。请刷新页面查看最新列表。",
+        "Device approved, but the device list could not be updated. Reload the page to refresh the list.",
+    ],
     "Device details": ["设备详情", "Device details"],
     "Device ID": ["设备 ID", "Device ID"],
     "Device trust": ["设备信任", "Device trust"],
@@ -86,10 +98,6 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     ],
     "Inspect device": ["检查设备", "Inspect device"],
     Sharing: ["共享范围", "Sharing"],
-    "Choose who may run tests on this device.": [
-        "选择可以在此设备上运行测试的成员范围。",
-        "Choose who may run tests on this device.",
-    ],
     "Private — only me": ["私有，仅限本人", "Private — only me"],
     "Share with this Workspace": ["共享给当前工作区", "Share with this Workspace"],
     "Share with selected members": ["共享给所选成员", "Share with selected members"],
@@ -139,11 +147,14 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     Managed: ["受管理", "Managed"],
     "Save trust": ["保存信任设置", "Save trust"],
     "Workspace credential delivery": ["工作区凭证投递", "Workspace credential delivery"],
-    ["Workspace owners and administrators may approve delivery after hardware trust is managed. Updating hardware" +
-    " trust clears this approval."]: [
-        "设备硬件信任设为受管理后，工作区所有者或管理员可批准凭证投递。更新硬件信任将清除该批准。",
-        "Workspace owners and administrators may approve delivery after hardware trust is managed. Updating hard" +
-            "ware trust clears this approval.",
+    "Delivery requires a managed device, edit access and environment management permission.": [
+        "仅可为受管理的设备开启投递，并需要编辑和环境管理权限。",
+        "Delivery requires a managed device, edit access and environment management permission.",
+    ],
+    "You cannot share a device with yourself": ["不能将设备共享给自己", "You cannot share a device with yourself"],
+    "Changing sharing clears trust and credential delivery approval.": [
+        "更改共享范围会重置信任状态，并取消凭证投递批准。",
+        "Changing sharing clears trust and credential delivery approval.",
     ],
     "Allow platform credential delivery": ["允许平台投递凭证", "Allow platform credential delivery"],
     "Save credential delivery": ["保存凭证投递设置", "Save credential delivery"],

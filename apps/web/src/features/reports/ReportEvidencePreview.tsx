@@ -1,5 +1,5 @@
 import { DialogCloseButton, DialogHeading, DialogSurface } from "@veriq/ui";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../components/Button";
 import { SourceEditor } from "../../components/SourceEditor";
@@ -102,6 +102,15 @@ export function ReportEvidencePreview({
     const [failure, setFailure] = useState<string>();
     const [imageSize, setImageSize] = useState<{ width: number; height: number }>();
     const [zoom, setZoom] = useState(1);
+    const zoomIn = useRef<HTMLButtonElement>(null);
+    const zoomOut = useRef<HTMLButtonElement>(null);
+    function changeZoom(delta: number) {
+        const next = Math.max(1, Math.min(4, zoom + delta));
+        // Move focus before the active control becomes disabled at the limit.
+        if (next === 1) zoomIn.current?.focus({ preventScroll: true });
+        if (next === 4) zoomOut.current?.focus({ preventScroll: true });
+        setZoom(next);
+    }
     useEffect(() => {
         if (artifact.kind === "TRACE") return;
         const controller = new AbortController();
@@ -236,20 +245,22 @@ export function ReportEvidencePreview({
                 {image && (
                     <div className="report-preview-zoom">
                         <IconButton
+                            ref={zoomOut}
                             aria-label={t("previewZoomOut")}
                             tooltip={t("previewZoomOut")}
                             disabled={zoom <= 1}
-                            onClick={() => setZoom((value) => Math.max(1, value - 0.25))}
+                            onClick={() => changeZoom(-0.25)}
                         >
                             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
                                 <path d="M4 8h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                             </svg>
                         </IconButton>
                         <IconButton
+                            ref={zoomIn}
                             aria-label={t("previewZoomIn")}
                             tooltip={t("previewZoomIn")}
                             disabled={!imageSize || zoom >= 4}
-                            onClick={() => setZoom((value) => Math.min(4, value + 0.25))}
+                            onClick={() => changeZoom(0.25)}
                         >
                             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
                                 <path d="M4 8h8M8 4v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

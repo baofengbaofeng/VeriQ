@@ -126,7 +126,7 @@ export default function Viewer({ file, zh, close, nested, onMediaSize }: Props) 
     const fail = useCallback(() => setFailed(true), []);
     const [retry, setRetry] = useState(0);
     const dark = document.documentElement.dataset.theme === "dark";
-    // biome-ignore lint/correctness/useExhaustiveDependencies: Retry repeats the same read with a new cancellation scope.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Retry needs a fresh cancellation scope.
     useEffect(() => {
         const controller = new AbortController();
         void prepare(file, controller.signal, nested)

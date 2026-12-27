@@ -3,8 +3,10 @@ import { attachmentFileBytes } from "@veriq/contracts";
 import { DialogActions } from "@veriq/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ExternalLink, History, Link2, Plus, Trash2, Upload, UserRound } from "lucide-react";
-import { useContext, useId, useState } from "react";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button, Field, FileInput, IconButton, Tooltip } from "../../../components";
+import { retryTable } from "../../../components/ErrorState";
+import { modalPageFocusFallback } from "../../../components/modal-escape";
 import { FormDialog } from "../../../components/FormDialog";
 import { StatusTag } from "../../../components/StatusTag";
 import { TableFilters } from "../../../components/TableFilters";
@@ -36,11 +38,12 @@ import { useAgentWindow } from "../../agent/agent-window";
 import type { Workspace } from "../adapters";
 import { hasWorkspacePermission } from "../workspace-access";
 import { fileSize } from "../../../lib/attachment-size";
-import { FileActions, FileDetails, type Version } from "./FileDetails";
+import { FileActions, FileDetails, FileDrawer, type Version } from "./FileDetails";
 import "./library.css";
 
 type FileRow = PlatformComponents["schemas"]["LibraryFile"];
 type Choose = (item: Version) => void;
+type FileInspection = { file: FileRow; history: boolean };
 const inputs = {
     LIBRARY: "Attachment library",
     STEP_FILE: "Step uploads",
@@ -93,6 +96,27 @@ export function AttachmentPicker({
     choose: Choose;
 }) {
     const [open, setOpen] = useState(false);
+    const [details, setDetails] = useState<FileInspection>();
+    const back = useRef<HTMLButtonElement>(null);
+    const origin = useRef<HTMLButtonElement | null>(null);
+    const catalog = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        if (!open) return;
+        if (details) back.current?.focus();
+        else if (origin.current) {
+            const target = origin.current.isConnected
+                ? origin.current
+                : catalog.current?.querySelector<HTMLInputElement>('input[type="search"]');
+            target?.focus({ preventScroll: true });
+            origin.current = null;
+        }
+    }, [open, details]);
+    function select(row: Version) {
+        choose(row);
+        origin.current = null;
+        setDetails(undefined);
+        setOpen(false);
+    }
     const label = tx("Select from library");
     return (
         <>
@@ -102,18 +126,35 @@ export function AttachmentPicker({
             <FormDialog
                 open={open}
                 size="extra-wide"
-                title={label}
-                description={tx("Pin library version")}
-                onOpenChange={setOpen}
+                title={details ? tx(details.history ? "File history" : "File references") : label}
+                description={details?.file.name ?? tx("Pin library version")}
+                onOpenChange={(next) => {
+                    if (!next && details) setDetails(undefined);
+                    else setOpen(next);
+                }}
             >
                 {open && (
-                    <Catalog
+                    <div ref={catalog} hidden={!!details}>
+                        <Catalog
+                            workspaceId={workspaceId}
+                            signal={signal}
+                            choose={select}
+                            inspect={(next, from) => {
+                                origin.current = from;
+                                setDetails(next);
+                            }}
+                        />
+                    </div>
+                )}
+                {details && (
+                    <FileDetails
                         workspaceId={workspaceId}
                         signal={signal}
-                        choose={(row) => {
-                            choose(row);
-                            setOpen(false);
-                        }}
+                        {...details}
+                        download={false}
+                        choose={select}
+                        back={back}
+                        close={() => setDetails(undefined)}
                     />
                 )}
             </FormDialog>
@@ -130,6 +171,7 @@ function Catalog({
     edit = false,
     manage = false,
     choose,
+    inspect,
 }: {
     workspaceId: string;
     signal: AbortSignal;
@@ -138,6 +180,7 @@ function Catalog({
     edit?: boolean;
     manage?: boolean;
     choose?: Choose;
+    inspect?: (next: FileInspection, from: HTMLButtonElement) => void;
 }) {
     useAppLocale();
     const { user } = useContext(Auth);
@@ -145,8 +188,11 @@ function Catalog({
     const [fileType, setFileType] = useState<string[]>([]);
     const [uploader, setUploader] = useState("");
     const [unused, setUnused] = useState("");
-    const [details, setDetails] = useState<{ file: FileRow; history: boolean }>();
+    const [details, setDetails] = useState<FileInspection>();
+    const showDetails = inspect ?? ((next: FileInspection) => setDetails(next));
+    const upload = useRef<HTMLButtonElement>(null);
     const [change, setChange] = useState<Change>();
+    const [submitting, setSubmitting] = useState(false);
     const timestamp = useTableTimestamp();
     const cache = useQueryClient();
     const feedback = useOperationFeedback();
@@ -182,7 +228,8 @@ function Catalog({
         list.view.setSearch("");
     };
     async function submit(action: Change, file: File | undefined, trigger: HTMLElement) {
-        setChange(undefined);
+        if (submitting || signal.aborted) return;
+        setSubmitting(true);
         const task = feedback.showPending(tx("Working…"), { trigger, onClose: () => {}, dismissible: false });
         const stop = () => task.dismiss();
         signal.addEventListener("abort", stop, { once: true });
@@ -202,9 +249,19 @@ function Catalog({
             signal.throwIfAborted();
             await cache.invalidateQueries({ queryKey: key });
             if (!signal.aborted)
-                task.complete("success", tx(action.kind === "retire" ? "Unused file removed" : "File uploaded"));
+                task.complete(
+                    "success",
+                    tx(action.kind === "retire" ? "Unused file removed" : "File uploaded"),
+                    undefined,
+                    () => {
+                        if (!signal.aborted) setChange(undefined);
+                    },
+                );
         } catch (error) {
             if (!signal.aborted) {
+                // A stale target must be selected again. Transient upload failures keep the local file for retry.
+                if (action.kind === "retire" || (error instanceof ApiError && [403, 404, 409].includes(error.status)))
+                    setChange(undefined);
                 task.complete(
                     "failure",
                     tx(
@@ -216,6 +273,7 @@ function Catalog({
                 void list.refetch();
             }
         } finally {
+            if (!signal.aborted) setSubmitting(false);
             signal.removeEventListener("abort", stop);
         }
     }
@@ -239,7 +297,7 @@ function Catalog({
                 ]}
                 actions={
                     edit && (
-                        <Button onClick={() => setChange({ kind: "new" })}>
+                        <Button ref={upload} onClick={() => setChange({ kind: "new" })}>
                             <Plus size={16} aria-hidden />
                             {tx("Upload attachment")}
                         </Button>
@@ -291,7 +349,7 @@ function Catalog({
                 {list.isError && (
                     <p role="alert">
                         {tx("Library load failed")}{" "}
-                        <Button tone="secondary" onClick={() => void list.refetch()}>
+                        <Button tone="secondary" onClick={(event) => retryTable(event.currentTarget, list.refetch)}>
                             {tx("Retry")}
                         </Button>
                     </p>
@@ -355,7 +413,9 @@ function Catalog({
                                                 <IconButton
                                                     aria-label={tx("File references")}
                                                     tooltip={tx("File references")}
-                                                    onClick={() => setDetails({ file: row, history: false })}
+                                                    onClick={(event) =>
+                                                        showDetails({ file: row, history: false }, event.currentTarget)
+                                                    }
                                                 >
                                                     <Link2 size={16} />
                                                 </IconButton>
@@ -367,7 +427,12 @@ function Catalog({
                                                     <IconButton
                                                         aria-label={tx("File history")}
                                                         tooltip={tx("File history")}
-                                                        onClick={() => setDetails({ file: row, history: true })}
+                                                        onClick={(event) =>
+                                                            showDetails(
+                                                                { file: row, history: true },
+                                                                event.currentTarget,
+                                                            )
+                                                        }
                                                     >
                                                         <History size={16} />
                                                     </IconButton>
@@ -408,17 +473,31 @@ function Catalog({
                     </Table>
                 </TableViewport>
             </DataTable>
-            {details && (
-                <FileDetails
+            {!choose && (
+                <FileDrawer
                     workspaceId={workspaceId}
                     signal={signal}
-                    {...details}
+                    details={details}
                     download={download}
-                    choose={choose}
                     close={() => setDetails(undefined)}
                 />
             )}
-            {change && <FileChange action={change} close={() => setChange(undefined)} submit={submit} />}
+            {change && (
+                <FileChange
+                    onAfterClose={() => {
+                        // Replacing or retiring a file can remove the row that opened this dialog.
+                        if (
+                            document.activeElement === document.body ||
+                            document.activeElement === modalPageFocusFallback()
+                        )
+                            upload.current?.focus({ preventScroll: true });
+                    }}
+                    action={change}
+                    busy={submitting}
+                    close={() => setChange(undefined)}
+                    submit={submit}
+                />
+            )}
         </>
     );
 }
@@ -454,10 +533,14 @@ function OriginalLink({ row, workspaceId }: { row: FileRow; workspaceId: string 
 
 function FileChange({
     action,
+    busy,
     submit,
     close,
+    onAfterClose,
 }: {
     action: Change;
+    onAfterClose: () => void;
+    busy: boolean;
     submit: (action: Change, file: File | undefined, trigger: HTMLElement) => void;
     close: () => void;
 }) {
@@ -473,8 +556,10 @@ function FileChange({
     return (
         <FormDialog
             open
+            busy={busy}
             title={title}
             confirmation={retire}
+            onAfterClose={onAfterClose}
             onOpenChange={(open) => !open && close()}
             description={tx(retire ? "Remove entire file history" : "New files are immutable")}
         >
@@ -491,16 +576,16 @@ function FileChange({
                     invalid={invalid}
                     hint={tx("Library file limits")}
                 >
-                    <FileInput id={id} onChange={(e) => setFile(e.currentTarget.files?.[0])} />
+                    <FileInput id={id} disabled={busy} onChange={(e) => setFile(e.currentTarget.files?.[0])} />
                 </Field>
             )}
             <DialogActions>
-                <Button tone="secondary" onClick={close}>
+                <Button tone="secondary" disabled={busy} onClick={close}>
                     {tx("Cancel")}
                 </Button>
                 <Button
                     tone={retire ? "danger" : "primary"}
-                    disabled={!retire && (!file || invalid)}
+                    disabled={busy || (!retire && (!file || invalid))}
                     onClick={(e) => submit(action, file, e.currentTarget)}
                 >
                     {title}

@@ -8,6 +8,7 @@ import {
     useSensors,
 } from "@dnd-kit/core";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { useRef } from "react";
 import { Field, Textarea } from "../../../components";
 import { IconButton } from "../../../components/Button";
 import { tx } from "../../../i18n/locale";
@@ -31,12 +32,21 @@ export function ManualStepBoard({
     onChange: (steps: string[]) => void;
 }) {
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+    const addedStep = useRef<string>();
 
     function move(step: string, target: string) {
         const index = steps.indexOf(target);
         if (step === target || index < 0 || !steps.includes(step)) return;
         const next = steps.filter((item) => item !== step);
         next.splice(index, 0, step);
+        onChange(next);
+    }
+
+    function remove(index: number) {
+        const next = steps.filter((_, position) => position !== index);
+        const adjacent = next[index] ?? next[index - 1];
+        const target = adjacent ? `${formId}-${adjacent}-instruction` : `${formId}-step-actions`;
+        document.getElementById(target)?.focus();
         onChange(next);
     }
 
@@ -47,6 +57,7 @@ export function ManualStepBoard({
                 <DropdownMenu.Root>
                     <DropdownMenu.Trigger asChild>
                         <IconButton
+                            id={`${formId}-step-actions`}
                             tone="ghost"
                             aria-label={tx("Step actions")}
                             tooltip={tx("Step actions")}
@@ -57,11 +68,27 @@ export function ManualStepBoard({
                             </svg>
                         </IconButton>
                     </DropdownMenu.Trigger>
-                    <DropdownMenu.Content className="vq-dropdown" align="end" sideOffset={4}>
+                    <DropdownMenu.Content
+                        className="vq-dropdown"
+                        align="end"
+                        sideOffset={4}
+                        onCloseAutoFocus={(event) => {
+                            if (!addedStep.current) return;
+                            const input = document.getElementById(`${formId}-${addedStep.current}-instruction`);
+                            addedStep.current = undefined;
+                            if (!input) return;
+                            event.preventDefault();
+                            input.focus();
+                        }}
+                    >
                         <DropdownMenu.Item
                             className="vq-dropdown-item"
                             disabled={steps.length >= maxSteps}
-                            onSelect={() => onChange([...steps, crypto.randomUUID()])}
+                            onSelect={() => {
+                                const step = crypto.randomUUID();
+                                addedStep.current = step;
+                                onChange([...steps, step]);
+                            }}
                         >
                             {tx("Add step")}
                         </DropdownMenu.Item>
@@ -76,9 +103,27 @@ export function ManualStepBoard({
                 </DropdownMenu.Root>
             </div>
             <div className="vq-manual-steps vq-manual-board">
+                {!steps.length && (
+                    <span role="status" className="vq-field-hint">
+                        {tx("Add at least one step before assigning this test.")}
+                    </span>
+                )}
                 <DndContext
                     sensors={sensors}
                     collisionDetection={pointerWithin}
+                    accessibility={{
+                        screenReaderInstructions: { draggable: tx("Drag or use the arrow keys to move this step") },
+                        announcements: {
+                            onDragStart: ({ active }) =>
+                                tx("Moving step {{number}}", { number: steps.indexOf(String(active.id)) + 1 }),
+                            onDragOver: ({ over }) =>
+                                over
+                                    ? tx("Over step {{number}}", { number: steps.indexOf(String(over.id)) + 1 })
+                                    : tx("Outside the list"),
+                            onDragEnd: ({ over }) => tx(over ? "Reordering finished" : "Reordering cancelled"),
+                            onDragCancel: () => tx("Reordering cancelled"),
+                        },
+                    }}
                     onDragEnd={({ active, over }) => {
                         if (over) move(String(active.id), String(over.id));
                     }}
@@ -92,7 +137,7 @@ export function ManualStepBoard({
                             disabled={disabled}
                             invalid={invalid}
                             clearError={clearError}
-                            remove={() => onChange(steps.filter((item) => item !== step))}
+                            remove={() => remove(index)}
                             move={(offset) => {
                                 const target = steps[index + offset];
                                 if (target) move(step, target);
@@ -142,6 +187,7 @@ function ManualStepEditor({
                     <IconButton
                         ref={drag.setNodeRef}
                         {...drag.listeners}
+                        aria-describedby={drag.attributes["aria-describedby"]}
                         tone="ghost"
                         className="vq-manual-step-grip"
                         aria-label={tx("Move step {{number}}", { number })}

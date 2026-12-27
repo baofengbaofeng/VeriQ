@@ -26,3 +26,11 @@
 .vq-operation-audit > .vq-analytics {
     margin-block-end: 14px;
 }
+
+.vq-collection-filter-form .vq-audit-date-feedback {
+    min-block-size: 1lh;
+    margin-block-start: -10px;
+    padding: 0;
+    background: transparent;
+    color: var(--vq-field-error-color);
+}

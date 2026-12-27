@@ -169,6 +169,10 @@ export const accountsMessages: Record<string, readonly [string, string]> = {
     Enable: ["启用", "Enable"],
     Disable: ["禁用", "Disable"],
     "Revoke sessions": ["吊销会话", "Revoke sessions"],
+    "Revoke user sessions hint": [
+        "「{{name}}」将在所有设备上退出登录。此操作不会禁用该账号。",
+        "{{name}} will be signed out on all devices. This does not disable the account.",
+    ],
     "User enabled.": ["用户已启用。", "User enabled."],
     "User disabled.": ["用户已禁用。", "User disabled."],
     "Account already exists": ["该账号已存在", "Account already exists"],

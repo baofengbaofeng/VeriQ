@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FileCode2, FileImage, FileText, Folder, Table2 } from "lucide-react";
 import { Button } from "../../components";
 import { SourceEditor } from "../../components/SourceEditor";
-import { Notice, useAction } from "../../components/ui";
+import { useAction } from "../../components/ui";
 import { request } from "../../transport/api";
 import { SkillCsv } from "./SkillCsv";
 import { Markdown } from "./conversation/Markdown";
@@ -180,10 +180,16 @@ function Sandbox({ url, t, script, onOutput }: Required<Omit<Options, "close">> 
                     event.preventDefault();
                     const input = new FormData(event.currentTarget).get("input");
                     setOutput("");
-                    void action.submit(async () => {
-                        const result = await request<{ output: string }>(url + "/execute", "POST", { script, input });
-                        setOutput(result.output);
-                    });
+                    void action.submit(
+                        async () => {
+                            const result = await request<{ output: string }>(url + "/execute", "POST", {
+                                script,
+                                input,
+                            });
+                            setOutput(result.output);
+                        },
+                        { waitingFrom: (event.nativeEvent as SubmitEvent).submitter, dismissible: false },
+                    );
                 }}
             >
                 <textarea name="input" rows={3} maxLength={16384} aria-label={t("脚本输入", "Script input")} />
@@ -191,7 +197,6 @@ function Sandbox({ url, t, script, onOutput }: Required<Omit<Options, "close">> 
                     {t("隔离运行", "Run in sandbox")}
                 </Button>
             </form>
-            <Notice error={action.error} />
             {output && (
                 <>
                     <pre>{output}</pre>

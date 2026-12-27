@@ -18,7 +18,9 @@ body {
     text-size-adjust: 100%;
 }
 
-/* Keep small badge glyphs crisp on colored surfaces, including inside bold headings. */
+/*
+ * Keep small badge glyphs crisp on colored surfaces, including inside bold headings.
+ */
 :root
     body
     :is(
@@ -39,7 +41,9 @@ body {
     filter: none;
 }
 
-/* Inline emphasis follows its context, including Markdown in messages and reports. */
+/*
+ * Inline emphasis follows its context, including Markdown in messages and reports.
+ */
 :where(b, strong) {
     font-weight: inherit;
 }
@@ -71,7 +75,9 @@ body {
     font-size: inherit;
 }
 
-/* Control values and options stay regular even inside a bold field label or table header. */
+/*
+ * Control values and options stay regular even inside a bold field label or table header.
+ */
 :root
     body
     :is(

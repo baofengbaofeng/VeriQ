@@ -12,6 +12,8 @@ export function PlanStepFiles({
     signal,
     files,
     canEdit,
+    canPreview,
+    returnFocus,
     busy,
     close,
     submit,
@@ -20,6 +22,8 @@ export function PlanStepFiles({
     signal: AbortSignal;
     files: StepManifest;
     canEdit: boolean;
+    canPreview: boolean;
+    returnFocus: HTMLElement;
     busy: boolean;
     close: () => void;
     submit: (from: HTMLElement, files: Map<string, StepFileReplacement>) => void;
@@ -41,6 +45,7 @@ export function PlanStepFiles({
                 if (!open) close();
             }}
             busy={busy}
+            returnFocus={returnFocus}
             title={tx("Execution input files")}
             description={tx(canEdit ? "Execution file defaults" : "Execution defaults only")}
         >
@@ -50,12 +55,15 @@ export function PlanStepFiles({
                     return (
                         <div key={versionId}>
                             <strong>{name}</strong>
-                            <LibraryPreview
-                                workspace={workspaceId}
-                                name={name}
-                                version={versionId}
-                                signal={signal}
-                            /> · <UuidText>{versionId}</UuidText>
+                            {canPreview && (
+                                <LibraryPreview
+                                    workspace={workspaceId}
+                                    name={name}
+                                    version={versionId}
+                                    signal={signal}
+                                />
+                            )}{" "}
+                            · <UuidText>{versionId}</UuidText>
                             {canEdit && (
                                 <Field label={tx("Replace step file")} htmlFor={versionId} hideLabel>
                                     <FileInput
@@ -80,12 +88,14 @@ export function PlanStepFiles({
                                     {replacement && "id" in replacement && (
                                         <span className="vq-library-wrap">
                                             {replacement.name} · v{replacement.version}
-                                            <LibraryPreview
-                                                workspace={workspaceId}
-                                                name={replacement.name}
-                                                version={replacement.id}
-                                                signal={signal}
-                                            />
+                                            {canPreview && (
+                                                <LibraryPreview
+                                                    workspace={workspaceId}
+                                                    name={replacement.name}
+                                                    version={replacement.id}
+                                                    signal={signal}
+                                                />
+                                            )}
                                         </span>
                                     )}
                                     {replacement && (

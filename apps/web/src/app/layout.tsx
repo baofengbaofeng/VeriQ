@@ -148,7 +148,9 @@ export function PageBreadcrumb({
     showGuide = !currentLabel || !!guideRoute,
 }: {
     currentLabel?: string;
-    /** Localized entries from the page's own navigation model. */
+    /**
+     * Localized entries from the page's own navigation model.
+     */
     descendants?: readonly BreadcrumbItem[];
     guideRoute?: string;
     showGuide?: boolean;
@@ -439,6 +441,15 @@ function AccountPreferenceMenu<Value extends string>({
             <DropdownMenu.RadioGroup
                 className="vq-preference-options"
                 value={value}
+                onKeyDownCapture={(event) => {
+                    if (!searchable || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+                    const options = event.currentTarget.querySelectorAll('[role="menuitemradio"]');
+                    const edge = event.key === "ArrowUp" ? options[0] : options[options.length - 1];
+                    if (event.target !== edge) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    searchInput.current?.focus();
+                }}
                 onValueChange={(selected) => {
                     const choice = shown.find(([id]) => id === selected);
                     if (choice) onChange(choice[0]);
@@ -577,6 +588,8 @@ export function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout
                                 className="vq-menu-item"
                                 onSelect={() => {
                                     leaving.current = pathname !== "/account";
+                                    if (desktop?.docked && leaving.current)
+                                        trigger.current?.focus({ preventScroll: true });
                                     void navigate("/account");
                                 }}
                             >
@@ -601,6 +614,8 @@ export function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout
                                 aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
                                 onSelect={() => {
                                     leaving.current = pathname !== "/notifications";
+                                    if (desktop?.docked && leaving.current)
+                                        trigger.current?.focus({ preventScroll: true });
                                     void navigate("/notifications");
                                 }}
                             >

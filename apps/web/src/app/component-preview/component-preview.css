@@ -106,6 +106,13 @@
     gap: 8px;
 }
 
+fieldset.vq-preview-controls {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
 .vq-preview-demo .vq-field {
     max-inline-size: 400px;
 }
@@ -284,7 +291,9 @@
 .vq-preview-demo > .vq-preview-stack > button {
     justify-self: start;
 }
-/* Radix dismisses a select on viewport resize. Reserve its menu space before the trigger opens. */
+/*
+ * Radix dismisses a select on viewport resize. Reserve its menu space before the trigger opens.
+ */
 .vq-preview-demo:has(.vq-select-trigger) {
     align-content: start;
     min-block-size: 188px;

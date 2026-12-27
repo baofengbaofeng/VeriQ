@@ -3,7 +3,9 @@ import { Button } from "./Button";
 import { useAppLocale } from "../i18n/locale";
 import "./desktop-controls.css";
 
-/** Host callbacks own authorization and local tool navigation. */
+/**
+ * Host callbacks own authorization and local tool navigation.
+ */
 export function DesktopLogin({
     busy,
     ready,
@@ -74,7 +76,9 @@ export function DesktopSettingsSections({
     );
 }
 
-/** An explicit list limits source builds to the origins supplied by the launcher, even when it is empty. */
+/**
+ * An explicit list limits source builds to the origins supplied by the launcher, even when it is empty.
+ */
 export function DesktopOriginField({
     value,
     onChange,

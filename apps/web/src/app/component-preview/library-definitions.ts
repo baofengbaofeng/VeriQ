@@ -158,7 +158,8 @@ export const libraryNotes = {
             "Select a marker or a list item and zoom with the plus and minus buttons.",
             "A rounded gray grid shows connected stops and highlights the active pin.",
             "The map spans the card. Left-align names and descriptions and center the numbers.",
-            "Zoom to a single stop or fit a long route. Invalid coordinates are skipped. No stops leaves an empty list.",
+            "Zoom to a single stop or fit a long route. Invalid coordinates are skipped. " +
+                "No stops leaves an empty list.",
         ],
     },
     "VQ-C072": {
@@ -363,9 +364,12 @@ export const libraryNotes = {
         ],
         en: [
             "Show full content above the pointer. Render Markdown in messages.",
-            "Follow the pointer on hover. Hold the panel still while reading or scrolling inside it. Click or press Enter to open and Escape to close.",
-            "TailAdmin · In both themes, use 12px text for the title and body. Use weight 600 for the title and 400 for the body.",
-            "Left-align the notification type and body. Point the arrow at the pointer or, for keyboard users, the trigger. Open below if space above is limited.",
+            "Follow the pointer on hover. Hold the panel still while reading or scrolling inside it. " +
+                "Click or press Enter to open and Escape to close.",
+            "TailAdmin · In both themes, use 12px text for the title and body. " +
+                "Use weight 600 for the title and 400 for the body.",
+            "Left-align the notification type and body. Point the arrow at the pointer or, for " +
+                "keyboard users, the trigger. Open below if space above is limited.",
             "Interactive by default. Disabled prevents changes.",
         ],
     },
@@ -554,7 +558,8 @@ export const libraryNotes = {
             "可切换查看单轮、进行中、长对话、非文字轮次。",
         ],
         en: [
-            "A rail of the whole thread: one tick per turn, the turn being read marked and the ones on screen deepened, and a held tick previews what it says.",
+            "A rail of the whole thread: one tick per turn, the turn being read marked and the ones on " +
+                "screen deepened, and a held tick previews what it says.",
             "Navigate between items and track the current position.",
             "assistant-ui · Targets follow reading order.",
             "Stack details below the heading, aligned to the start.",
@@ -1054,7 +1059,8 @@ export const libraryNotes = {
             "Pick an option and inspect its feedback.",
             "assistant-ui · Icons, borders or fill identify the current item.",
             "Text starts left and wraps within its content area.",
-            "Compare Unavailable, Limit reached, Below minimum, Answered, Multi receipt, Nothing picked, Read only, Long options.",
+            "Compare Unavailable, Limit reached, Below minimum, Answered, Multi receipt, Nothing " +
+                "picked, Read only, Long options.",
         ],
     },
     "VQ-C128": {

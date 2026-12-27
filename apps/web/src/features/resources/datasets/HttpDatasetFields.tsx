@@ -207,6 +207,7 @@ export function HttpDatasetFields({
     const [busy, setBusy] = useState(false);
     const { showPending } = useOperationFeedback();
     const active = useRef<{ baseline: string; pending: PendingOperation } | null>(null);
+    const previewButton = useRef<HTMLButtonElement>(null);
     const arguments_ = useMemo(
         () =>
             Object.fromEntries(
@@ -290,7 +291,25 @@ export function HttpDatasetFields({
                 arguments: arguments_,
                 ...(verify ? { verifySignature: { at, expected } } : { samplePage: {} }),
             });
+            if (!result || typeof result !== "object") throw new Error("Missing preview response");
+            if (verify) {
+                if (!("signatureMatches" in result) || typeof result.signatureMatches !== "boolean")
+                    throw new Error("Missing verification result");
+                pending.complete(
+                    result.signatureMatches ? "success" : "failure",
+                    tx(result.signatureMatches ? "Signature matches" : "Signature differs"),
+                );
+                return;
+            }
+            if (!("rowCount" in result) || !Number.isSafeInteger(result.rowCount) || result.rowCount < 0)
+                throw new Error("Missing preview count");
             if ("context" in result) {
+                if (
+                    !result.context?.id ||
+                    !Number.isSafeInteger(result.context.revision) ||
+                    result.context.revision < 1
+                )
+                    throw new Error("Invalid preview context");
                 if (!owner.active || dismissed) {
                     await transport?.close(result.context.id);
                     return;
@@ -301,15 +320,10 @@ export function HttpDatasetFields({
                 owner.context = result.context;
                 setReceipt({ ...result, baseline });
                 if (previous) void transport?.close(previous.id).catch(() => {});
-            }
-            const text =
-                "signatureMatches" in result
-                    ? tx(result.signatureMatches ? "Signature matches" : "Signature differs")
-                    : tx("Mapped rows") + " · " + ("rowCount" in result ? result.rowCount : 0);
-            const invalid = "signatureMatches" in result && !result.signatureMatches;
-            pending.complete(invalid ? "failure" : "success", text);
+            } else if (!Array.isArray(result.sample)) throw new Error("Missing preview sample");
+            pending.complete("success", tx("Mapped rows") + " · " + result.rowCount);
         } catch (error) {
-            pending.complete("failure", error instanceof ApiError ? error.code : "DATASET_PREVIEW_FAILED");
+            pending.complete("failure", error instanceof ApiError ? error.code : tx("Dataset preview unavailable"));
         } finally {
             active.current = null;
             setBusy(false);
@@ -660,6 +674,7 @@ export function HttpDatasetFields({
                     <div className="vq-dataset-row-actions">
                         {preview && (
                             <ActionButton
+                                ref={previewButton}
                                 disabled={busy || readOnly}
                                 onClick={(event) => void run(false, event.currentTarget)}
                             >
@@ -675,6 +690,7 @@ export function HttpDatasetFields({
                                     owner.feedback?.withdraw();
                                     owner.feedback = undefined;
                                     setReceipt(undefined);
+                                    previewButton.current?.focus({ preventScroll: true });
                                     if (context) void transport?.close(context.id).catch(() => {});
                                 }}
                             >
@@ -716,6 +732,11 @@ export function HttpDatasetFields({
                                     allowTableExport={allowTableExport}
                                     invalidate={(error) => {
                                         if (!owner.active || owner.context !== receipt.context) return;
+                                        const preview = previewButton.current;
+                                        const sample = preview
+                                            ?.closest("section")
+                                            ?.querySelector(":scope > .vq-data-table");
+                                        if (sample?.contains(document.activeElement)) preview?.focus();
                                         owner.context = undefined;
                                         owner.feedback?.withdraw();
                                         owner.feedback = undefined;
@@ -729,11 +750,12 @@ export function HttpDatasetFields({
                                 />
                             </>
                         )}
-                        {(!receipt || receipt.baseline !== owner.baseline || receipt.context !== owner.context) && (
-                            <p className="vq-table-empty vq-http-preview-empty">
-                                {tx(readOnly ? "No data" : "HTTP dataset preview empty")}
-                            </p>
-                        )}
+                        {invalidSample?.baseline !== owner.baseline &&
+                            (!receipt || receipt.baseline !== owner.baseline || receipt.context !== owner.context) && (
+                                <p className="vq-table-empty vq-http-preview-empty">
+                                    {tx(readOnly ? "No data" : "HTTP dataset preview empty")}
+                                </p>
+                            )}
                         {auth.kind === "SIGNED" && auth.algorithm === "HMAC_SHA256" && (
                             <fieldset className="vq-http-dataset-signature vq-http-dataset-grid" disabled={readOnly}>
                                 <FormField
@@ -824,7 +846,7 @@ function MaskedSample({
             <p>
                 {tx("Mapped rows")} · {rowCount}
             </p>
-            {results.error && <p role="alert">{results.error.message}</p>}
+            {results.error && view.rows.length > 0 && <p role="alert">{results.error.message}</p>}
             <DataTable<(typeof view.rows)[number]>
                 label={tx("Masked preview")}
                 view={view}
@@ -855,7 +877,11 @@ function MaskedSample({
                             {view.rows.length === 0 && (
                                 <tr>
                                     <TableStateCell colSpan={2}>
-                                        {results.error && <span role="alert">{tx("Preview unavailable")}</span>}
+                                        {results.error && (
+                                            <span role="alert">
+                                                {results.error.message || tx("Preview unavailable")}
+                                            </span>
+                                        )}
                                     </TableStateCell>
                                 </tr>
                             )}

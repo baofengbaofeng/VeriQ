@@ -87,30 +87,40 @@
     border: 0;
 }
 
-.vq-resource-filters,
-.vq-resource-filters > label {
-    display: flex;
-    align-items: center;
-    gap: 8px 12px;
-}
-
-.vq-resource-filters {
-    flex-wrap: wrap;
-}
-
-.vq-resource-filters > label {
-    min-inline-size: 0;
-    white-space: nowrap;
-}
-
 /*
  * * The editor area adjusts fields and headings to the container width so long text does not stretch the
  * * detail page or drawer, and table horizontal scrolling stays within its own region.
  */
-.vq-resource-editor[data-console] {
-    container-type: inline-size;
+.vq-resource-editor {
     min-inline-size: 0;
     overflow-wrap: anywhere;
+}
+
+.vq-resource-editor[data-console] {
+    container-type: inline-size;
+}
+
+.vq-sheet-body .vq-resource-editor:not([data-standalone]) {
+    container: resource-drawer / inline-size;
+}
+
+.vq-sheet-body .vq-resource-editor:not([data-standalone]) :is(.vq-editor-fields, .vq-resource-draft-field > fieldset) {
+    min-inline-size: 0;
+    padding: 0;
+    margin-inline: 0;
+    border: 0;
+    background: transparent;
+}
+
+.vq-sheet-body .vq-resource-editor .vq-resource-draft-field > fieldset > legend {
+    padding: 0;
+    font-weight: 600;
+}
+
+@container resource-drawer (max-width: 28rem) {
+    .vq-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .vq-resource-editor[data-console] .vq-resource-editor-heading {
@@ -379,10 +389,9 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 
 .vq-resource-editor .vq-resource-rename-form {
     margin: 0;
-    padding: 12px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
+    padding: 0;
+    border: 0;
+    background: transparent;
 }
 .vq-resource-settings-row {
     display: flex;
@@ -471,6 +480,12 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 }
 .vq-sheet .vq-case-step-fields .vq-fields {
     margin-block-start: 8px;
+}
+.vq-case-step-fields .vq-case-step-item-flow > .vq-resource-list-heading {
+    margin-block-end: 0;
+}
+.vq-case-step-fields .vq-case-step-item-flow > p {
+    margin-block: 8px 0;
 }
 .vq-case-step-id-row {
     display: grid;
@@ -564,31 +579,30 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     background: transparent;
 }
 
-.vq-case-settings-fields {
-    gap: 16px;
+/*
+ * Keep one edge for fields, tables and reorderable nodes across the whole draft.
+ */
+.vq-case-detail .vq-case-settings-fields {
+    gap: 24px;
 }
-.vq-case-detail :is(.vq-case-settings-fields > .vq-section, .vq-case-steps),
-.vq-resource-diff-panel,
-.vq-resource-source-panel,
-.vq-suite-draft-flow {
-    min-inline-size: 0;
-    padding: 16px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
+.vq-case-detail .vq-case-settings-fields > .vq-section > h3,
+.vq-case-detail .vq-resource-list-heading:not(:last-child) {
+    margin-block-end: 12px;
 }
-.vq-case-detail :is(.vq-case-settings-fields > .vq-section, .vq-case-steps) {
-    padding-block-start: 0;
+.vq-case-detail .vq-resource-list-heading:last-child {
+    margin-block-end: 0;
+}
+.vq-case-detail .vq-template-flow {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.vq-resource-editor .vq-suite-toolbar {
+    margin-block-end: 0;
 }
 .vq-case-steps .vq-suite-toolbar,
 .vq-case-step-actions {
     align-items: flex-start;
-}
-.vq-case-detail .vq-case-settings-fields > .vq-section > h3,
-.vq-case-detail .vq-case-steps > .vq-suite-toolbar {
-    margin-inline: -16px;
-    padding: 12px 16px;
-    border-block-end: 1px solid var(--vq-border);
 }
 .vq-case-basics {
     display: grid;
@@ -645,7 +659,9 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 .vq-case-fixture-bindings .vq-case-declaration-type-column {
     inline-size: var(--vq-fixture-type-width);
 }
-/* Keep the value column aligned with the second input in the two-field declarations above. */
+/*
+ * Keep the value column aligned with the second input in the two-field declarations above.
+ */
 .vq-case-fixture-bindings .vq-case-declaration-type-column + col {
     inline-size: calc((100cqi - var(--vq-table-row-number-width) - var(--vq-declaration-action-width)) / 2);
 }
@@ -682,7 +698,9 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     margin: 0;
     font-weight: 400;
 }
-/* Align the icon with the first control, independently of the hint line count. */
+/*
+ * Align the icon with the first control, independently of the hint line count.
+ */
 :root .vq-case-declaration-table > tfoot > tr > .vq-table-action-column {
     min-inline-size: 0;
     vertical-align: top;
@@ -712,7 +730,9 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     background: transparent;
     vertical-align: top;
 }
-/* Keep the gap between siblings, with no inset at either edge of the parent field. */
+/*
+ * Keep the gap between siblings, with no inset at either edge of the parent field.
+ */
 :root .vq-case-fixture-bindings .vq-fixture-member-table > :is(tbody, tfoot) > tr > :first-child {
     padding-inline-start: 0;
 }
@@ -784,7 +804,9 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 .vq-select-content.vq-case-checkpoint-menu {
     max-block-size: min(320px, var(--radix-select-content-available-height, 320px));
 }
-/* Radix scrolls to the selected step on open. Keep the clear option and the focused step visible together. */
+/*
+ * Radix scrolls to the selected step on open. Keep the clear option and the focused step visible together.
+ */
 .vq-case-checkpoint-menu [data-radix-select-viewport] {
     scroll-padding-block-start: calc(var(--vq-control-height) + var(--vq-select-option-gap, 2px));
 }
@@ -796,19 +818,6 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     box-shadow: 0 2px 0 var(--vq-dropdown-surface);
 }
 
-.vq-case-detail .vq-template-flow {
-    min-inline-size: 0;
-    margin: 0;
-    padding: 0 16px 16px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
-}
-.vq-template-flow > .vq-resource-list-heading {
-    margin-inline: -16px;
-    padding: 12px 16px;
-    border-block-end: 1px solid var(--vq-border);
-}
 .vq-editor-choice,
 .vq-editor-choice > .vq-select-trigger {
     min-inline-size: 0;
@@ -846,12 +855,6 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
 }
 .vq-fixture-endpoints > [data-resource-field$=".path"] > .vq-field {
     grid-column: span 2;
-}
-:is(.vq-fixture-form, .vq-environment-fields) > .vq-section > .vq-resource-list-heading {
-    margin-inline: -16px;
-    margin-block-end: calc(8px + var(--vq-section-heading-extra-space));
-    padding: 5px 16px;
-    border-block-end: 1px solid var(--vq-border);
 }
 :is(.vq-fixture-form, .vq-environment-fields) .vq-resource-list-heading > h3 {
     margin: 0;
@@ -913,7 +916,9 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     padding-block: 8px;
     vertical-align: top;
 }
-/* Keep row numbers level with the controls above their hints. */
+/*
+ * Keep row numbers level with the controls above their hints.
+ */
 .vq-case-declaration-table:has(.vq-schema-definition) > tbody > tr > .vq-table-row-number {
     line-height: var(--vq-control-height, 36px);
 }

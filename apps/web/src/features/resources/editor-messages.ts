@@ -479,6 +479,8 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Dataset field pagination": ["数据集字段分页", "Dataset field pagination"],
     "Dataset row pagination": ["数据行分页", "Dataset row pagination"],
     "Search column mappings": ["搜索列映射", "Search column mappings"],
+    "Retry row preview": ["重试数据行预览", "Retry row preview"],
+    "Retry column mappings": ["重试列映射", "Retry column mappings"],
     "Import column pagination": ["导入列分页", "Import column pagination"],
     "No dataset fields.": ["数据集没有字段。", "No dataset fields."],
     "No matching dataset fields.": ["没有匹配的数据集字段。", "No matching dataset fields."],
@@ -655,7 +657,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "参数名须以字母或下划线开头，且仅包含字母、数字和下划线。",
         "Parameter names must start with a letter or underscore and contain only letters, digits and underscores.",
     ],
-    "Preview unavailable": ["预览暂不可用。", "Preview unavailable."],
+    "Preview unavailable": ["预览暂不可用", "Preview unavailable"],
     "Close preview": ["关闭预览", "Close preview"],
     "HTTP dataset preview privacy hint": [
         "预览仅显示映射字段名，数据行键及字段值均已脱敏。",
@@ -676,6 +678,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Signature matches": ["签名一致", "Signature matches"],
     "Signature differs": ["签名不符", "Signature differs"],
     "Mapped rows": ["映射行数", "Mapped rows"],
+    "Dataset preview unavailable": ["未能获取完整结果，请重试", "The result was incomplete. Please try again"],
     "Dataset format": ["数据集格式", "Dataset format"],
     "Static table": ["静态表格", "Static table"],
     "Static tree": ["静态树", "Static tree"],
@@ -714,7 +717,9 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Dataset row unavailable": ["暂时无法添加数据行，请重试。", "Unable to add the row. Please retry."],
     "Dataset row key hint": [
         "在此数据集中须唯一，最多 160 个字符。以英文字母或下划线开头，可包含数字、点和连字符。",
-        "Use a unique key in this dataset, up to 160 characters. Start with a letter (A–Z, a–z) or underscore. Digits, dots and hyphens are also allowed after the first character.",
+        "Use a unique key in this dataset, up to 160 characters. " +
+            "Start with a letter (A–Z, a–z) or underscore. Digits, dots and hyphens are also allowed " +
+            "after the first character.",
     ],
     "Dataset parent hint": [
         "按数据行 Key 搜索父节点，或选择“根节点”将此行放在顶层。",
@@ -747,6 +752,10 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Import format": ["导入格式", "Import format"],
     "Import file": ["导入文件", "Import file"],
     "Check the import file": ["请修正以下问题后重新选择文件", "Correct the following issues and choose the file again"],
+    "Incomplete import preview": [
+        "未能获取完整的导入预览，请重新选择文件或修改内容后重试",
+        "The import preview was incomplete. Choose the file again or edit the content to retry",
+    ],
     "Check the Excel header": [
         "请将第一张工作表的首行设为表头，每列都要填写非空的文本列名",
         "Use the first row of the first worksheet for headers. Give each column a nonempty text name",
@@ -826,6 +835,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "· 不适用于前置阶段 / Not available BEFORE": ["· 不适用于前置阶段", "Not available BEFORE"],
     "严重性 / Severity": ["严重性", "Severity"],
     "预期依据 / Expected source": ["预期依据", "Expected source"],
+    "Human review": ["人工审核", "Human review"],
     "超时 ms / Timeout": ["超时 ms", "Timeout"],
     "断言版本 / Assertion version": ["断言版本", "Assertion version"],
     "模板实参 / Template bindings": ["模板实参", "Template bindings"],
@@ -907,6 +917,10 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     ],
     "导出签名包 / Export signed bundle": ["导出签名包", "Export signed bundle"],
     "已导出 / Exports": ["已导出", "Exports"],
+    "Bundle exported": ["离线包已导出", "Bundle exported"],
+    "Bundle downloaded and verified": ["离线包已下载并验签", "Bundle downloaded and verified"],
+    "Bundle download started": ["已开始下载离线包", "Bundle download started"],
+    "Select at most 100 case versions": ["最多可选择 100 个用例版本", "Select at most 100 case versions"],
     "下载 / Download": ["下载", "Download"],
     "暂无离线包 / No bundles": ["暂无离线包", "No bundles"],
     "更多离线包 / More bundles": ["更多离线包", "More bundles"],
@@ -1050,7 +1064,8 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     ],
     "Challenge locator hint": [
         "选择识别验证码等额外验证控件的方式。下方所有定位值都使用这一方式。",
-        "Choose how to detect challenges such as a verification code field. The same method applies to every value below.",
+        "Choose how to detect challenges such as a verification code field. " +
+            "The same method applies to every value below.",
     ],
     "Native form": ["原生表单", "Native form"],
     "Script submission": ["脚本提交", "Script submission"],
@@ -1276,7 +1291,6 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "Create or join a Workspace first.",
     ],
     "资源列表 / Resource library": ["资源列表", "Resource library"],
-    "筛选类型 / Filter kind": ["筛选类型", "Filter kind"],
     "全部 / All": ["全部", "All"],
     "类型 / Kind": ["类型", "Kind"],
     "正在加载草稿 / Loading draft…": ["正在加载草稿", "Loading draft…"],
@@ -1316,6 +1330,8 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     ],
     "重试 / Retry": ["重试", "Retry"],
     "· 未在当前作用域声明 / Not declared in this scope": ["· 未在当前作用域声明", "Not declared in this scope"],
+    "Checking saved selection": ["正在核对已选项", "Checking saved selection"],
+    "Could not verify selection": ["暂时无法核对已选项", "Could not verify selection"],
     "选择固定版本 / Select pinned version": ["选择固定版本", "Select pinned version"],
     "(未加载 / unavailable)": ["(未加载", "unavailable)"],
     "拖动排序 / Drag to reorder": ["拖动排序", "Drag to reorder"],

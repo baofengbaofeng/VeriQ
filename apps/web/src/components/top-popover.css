@@ -3,7 +3,9 @@
     isolation: isolate;
 }
 
-/* TailAdmin Default Popover, top placement. Keep the header visible while the body scrolls. */
+/*
+ * TailAdmin Default Popover, top placement. Keep the header visible while the body scrolls.
+ */
 .vq-top-popover {
     display: flex;
     flex-direction: column;

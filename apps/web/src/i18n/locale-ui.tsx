@@ -54,7 +54,9 @@ export function LanguageDropdown({ iconOnly = false }: { iconOnly?: boolean }) {
     return <LanguageMenu language={language} onChange={setLanguage} iconOnly={iconOnly} />;
 }
 
-/** The desktop host also persists the choice when an account owns the window. */
+/**
+ * The desktop host also persists the choice when an account owns the window.
+ */
 export function LanguageMenu({
     language,
     onChange,

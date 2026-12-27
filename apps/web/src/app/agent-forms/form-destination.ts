@@ -99,15 +99,16 @@ export type DesktopFormLauncher = {
         reference: WorkspaceFormReference,
         signal: AbortSignal,
         onClose: () => void,
+        trigger?: HTMLElement,
     ) => void;
 };
 
 export function adaptFormLauncher(launcher: DesktopFormLauncher): FormLauncher {
     return {
         supports: (card) => !!formDestination(card, launcher.platform),
-        open(reference, signal, onClose) {
+        open(reference, signal, onClose, trigger) {
             const destination = formDestination({ type: "OPEN_WORKSPACE_FORM", ...reference }, launcher.platform);
-            if (destination && !signal.aborted) launcher.open(destination, reference, signal, onClose);
+            if (destination && !signal.aborted) launcher.open(destination, reference, signal, onClose, trigger);
         },
     };
 }

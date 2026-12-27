@@ -11,6 +11,8 @@ const usePopperScope = Popper.createPopperScope();
 export function Tooltip({
     content,
     children,
+    open,
+    onOpenChange,
     side = "top",
     focusable,
     disableHoverableContent,
@@ -18,6 +20,8 @@ export function Tooltip({
 }: {
     content: React.ReactNode;
     children: React.ReactNode;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
     side?: "top" | "right" | "bottom" | "left";
     /**
      * Include a plain text trigger in the keyboard focus order.
@@ -40,7 +44,12 @@ export function Tooltip({
 
     return (
         <TooltipPrimitive.Provider {...scope} delayDuration={300}>
-            <TooltipPrimitive.Root {...scope} disableHoverableContent={disableHoverableContent}>
+            <TooltipPrimitive.Root
+                {...scope}
+                open={open}
+                onOpenChange={onOpenChange}
+                disableHoverableContent={disableHoverableContent}
+            >
                 <TooltipPrimitive.Trigger
                     {...scope}
                     asChild

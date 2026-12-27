@@ -25,7 +25,9 @@ function tailDemo(kind: string) {
     return isolated(() => <TailAdminExample kind={kind} />);
 }
 
-/** Each upstream state is a fixture. Default always runs the live demo. */
+/**
+ * Each upstream state is a fixture. Default always runs the live demo.
+ */
 function agentElement(
     load: () => Promise<{ default: ComponentType }>,
     fixtures?: () => Promise<{ states: ElementStates }>,

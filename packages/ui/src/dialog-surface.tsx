@@ -25,6 +25,14 @@ export function focusDialogOnOpen(event: Event) {
     if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });
 }
 
+// An embedded dialog (for example a date picker) owns Escape until its own
+// keyboard handler closes it. Both the capture listener and Radix run first.
+function hasInnerDialog(target: EventTarget | null) {
+    if (!(target instanceof Element)) return false;
+    const inner = target.closest('[role="dialog"], [role="alertdialog"]');
+    return !!inner && !inner.hasAttribute("data-vq-dialog") && !!inner.closest("[data-vq-dialog]");
+}
+
 /**
  * All modal layers share the same portal, accessibility primitive and stacking variants.
  * Callers retain ownership of dismissal, focus handoff and form state.
@@ -52,6 +60,7 @@ export const DialogSurface = forwardRef<
             dismissOnOutsidePress = true,
             onPointerDownOutside,
             onOpenAutoFocus,
+            onEscapeKeyDown,
             ...props
         },
         ref,
@@ -67,6 +76,10 @@ export const DialogSurface = forwardRef<
                     data-vq-dialog={layout}
                     data-vq-confirmation={layout === "center" && confirmation ? "" : undefined}
                     data-vq-dialog-size={layout === "center" ? size : undefined}
+                    onEscapeKeyDown={(event) => {
+                        if (hasInnerDialog(event.target)) event.preventDefault();
+                        else onEscapeKeyDown?.(event);
+                    }}
                     onPointerDownOutside={(event) => {
                         if (!dismissOnOutsidePress) event.preventDefault();
                         else onPointerDownOutside?.(event);
@@ -168,6 +181,7 @@ export function useModalEscape(content: RefObject<HTMLElement>, dismiss: (() => 
 
             const document = dialog.ownerDocument;
             if (target !== document.body && !dialog.contains(target)) return;
+            if (hasInnerDialog(target)) return;
             if (
                 target instanceof Element &&
                 target.closest('[aria-haspopup][aria-expanded="true"], [data-vq-combobox-open]')

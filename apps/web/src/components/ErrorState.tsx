@@ -3,6 +3,14 @@ import { tx, useAppLocale } from "../i18n/locale";
 import { Button } from "./Button";
 
 /**
+ * A retry can remove its trigger. Keep keyboard navigation inside the same table.
+ */
+export function retryTable(trigger: HTMLElement, retry: () => unknown) {
+    trigger.closest(".vq-data-table")?.querySelector<HTMLInputElement>('input[type="search"]:enabled')?.focus();
+    void retry();
+}
+
+/**
  * An alert and an optional retry button when a query fails, preventing a blank page from swallowing ApiError
  * information. Without retry, only the error text is shown.
  * retry is bound to refetch by the caller; this component does not touch the adapter directly.
@@ -10,10 +18,10 @@ import { Button } from "./Button";
 export function ErrorState({ error, retry }: { error: Error; retry?: () => void }) {
     useAppLocale();
     return (
-        <div role="alert">
-            {requestErrorMessage(error)}
+        <div role="alert" className="vq-query-error">
+            <span>{requestErrorMessage(error)}</span>
             {retry && (
-                <Button tone="secondary" onClick={retry}>
+                <Button tone="secondary" onClick={(event) => retryTable(event.currentTarget, retry)}>
                     {tx("重试 / Retry")}
                 </Button>
             )}

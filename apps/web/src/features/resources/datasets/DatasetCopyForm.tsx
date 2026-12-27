@@ -10,7 +10,7 @@ import { useOperationFeedback } from "../../../components/operation-feedback";
 import { CloudResourceAdapter, type ResourceAdapter, type Resource } from "../adapters";
 import { PagedSearchCombobox } from "../../../components/PagedSearchCombobox";
 import { useEditorTranslationOptions } from "../i18n";
-import { ResourceLifetime } from "../editor-support";
+import { ResourceLifetime, resourceNamePattern } from "../editor-support";
 
 export const datasetDialogSelect = "vq-dataset-dialog-select";
 
@@ -50,7 +50,7 @@ function DatasetCopyFields({
     onCopied,
 }: Omit<DatasetCopyFormProps, "parent"> & { signal: AbortSignal }) {
     const { t } = useTranslation(undefined, useEditorTranslationOptions);
-    const { showSuccess, showFailure } = useOperationFeedback();
+    const { showPending, showFailure } = useOperationFeedback();
     const sourceId = useId();
     const versionId = useId();
     const keyId = useId();
@@ -66,20 +66,22 @@ function DatasetCopyFields({
     );
     return (
         <form
-            className={
-                centered
-                    ? "vq-workspace-form vq-workspace-compact-form"
-                    : webConsole
-                      ? "vq-create vq-resource-copy"
-                      : "vq-create"
-            }
-            aria-busy={centered && busy ? true : undefined}
+            className={centered ? "vq-workspace-form vq-workspace-compact-form" : "vq-resource-copy"}
+            aria-busy={busy || undefined}
             onSubmit={async (event) => {
                 event.preventDefault();
                 if (request.current || !source || !version || !canCopy()) return;
                 const fields = new FormData(event.currentTarget);
+                const trigger = (event.nativeEvent as SubmitEvent).submitter ?? event.currentTarget;
                 // Record the request synchronously before updating button state, preventing duplicate submission
                 // before event batching or closing a copy dialog still writing via the Escape key.
+                const pending = centered
+                    ? undefined
+                    : showPending(t("copying"), {
+                          trigger,
+                          dismissible: false,
+                          onClose() {},
+                      });
                 request.current = true;
                 onBusyChange?.(true);
                 setBusy(true);
@@ -94,14 +96,16 @@ function DatasetCopyFields({
                         signal,
                     );
                     signal.throwIfAborted();
-                    if (centered) onCopied(resource);
+                    if (!pending) onCopied(resource);
                     else {
-                        showSuccess(t("copied"), () => {
+                        pending.complete("success", t("copied"), undefined, () => {
                             if (!signal.aborted && canCopy()) onCopied(resource);
                         });
                     }
                 } catch (reason) {
-                    if (!signal.aborted) showFailure(requestErrorMessage(reason));
+                    if (signal.aborted) pending?.dismiss();
+                    else if (pending) pending.complete("failure", requestErrorMessage(reason));
+                    else showFailure(requestErrorMessage(reason), trigger);
                 } finally {
                     request.current = false;
                     onBusyChange?.(false);
@@ -200,7 +204,14 @@ function DatasetCopyFields({
                 />
             </Field>
             <Field htmlFor={nameId} label={t("columnName")} hint={t("copyNameHint")} required>
-                <input id={nameId} name="name" aria-label={t("columnName")} required disabled={busy} maxLength={160} />
+                <input
+                    id={nameId}
+                    name="name"
+                    aria-label={t("columnName")}
+                    required
+                    disabled={busy}
+                    pattern={resourceNamePattern.source}
+                />
             </Field>
             {centered ? (
                 <DialogActions>

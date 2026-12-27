@@ -44,6 +44,7 @@ export function Field({
     name,
     label,
     type = "text",
+    autoComplete = type === "email" ? "username" : type === "password" ? "new-password" : "off",
     minLength,
     hint,
     longHint,
@@ -51,6 +52,7 @@ export function Field({
     name: string;
     label: string;
     type?: string;
+    autoComplete?: "username" | "current-password" | "new-password" | "off";
     minLength?: number;
     hint?: string;
     longHint?: string;
@@ -64,15 +66,7 @@ export function Field({
                 required
                 minLength={minLength}
                 maxLength={type === "password" ? 1024 : type === "email" ? 254 : 160}
-                autoComplete={
-                    type === "password"
-                        ? name === "password"
-                            ? "current-password"
-                            : "new-password"
-                        : name === "email"
-                          ? "username"
-                          : "off"
-                }
+                autoComplete={autoComplete}
             />
         </FormField>
     );

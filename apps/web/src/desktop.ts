@@ -7,6 +7,7 @@ import "./app/register-locales";
 export * from "./desktop-adapters";
 
 export { ResourceSelect, ResourceSelectItem } from "./features/resources/ResourceSelect";
+export { SourceEditor } from "./components/SourceEditor";
 export { FormDialog } from "./components/FormDialog";
 export {
     DesktopLogin,
@@ -26,6 +27,7 @@ export { installBrowserDiagnostics } from "./transport/browser-logging";
 export { useOperationFeedback } from "./components/operation-feedback";
 export type { Workspace } from "./features/workspaces/adapters";
 export { WorkspaceIdentityManager } from "./features/workspaces/identities/IdentityManager";
+export type { SaveIdentityWorkbook } from "./features/workspaces/identities/identity-workbook";
 export { ResourceWorkspaceView } from "./features/resources/ResourceWorkspaceView";
 export { reportDatabaseAccess } from "./features/reports/ReportDatabaseEvidence";
 export { EvidenceConnections } from "./features/quality/evidence/EvidenceConnections";
@@ -46,7 +48,12 @@ export { AccountPreferences, useSavePreference } from "./app/AccountPreferences"
 export { useTableTimestamp } from "./i18n/display-time-zone";
 export { DataTable, Table, TableBody, TableStateCell, TableViewport } from "./components/table-view";
 export { TableActionCell, TableActionHeader } from "./components/TableActions";
-export { canExportWorkspaceTable, hasWorkspacePermission } from "./features/workspaces/workspace-access";
+export {
+    canExportWorkspaceTable,
+    canPreviewStepFiles,
+    canReadCloudEvidence,
+    hasWorkspacePermission,
+} from "./features/workspaces/workspace-access";
 export { RolePolicy } from "./features/workspaces/RolePolicy";
 import "./styles/style.css";
 import "./styles/admin.css";

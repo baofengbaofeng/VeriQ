@@ -1,4 +1,5 @@
 import { workspaceRequest } from "../../lib/request-intent";
+import { retryTable } from "../../components/ErrorState";
 import { AttachmentLibrary } from "./attachments/AttachmentLibrary";
 import { AgentPreferences } from "../agent/AgentPreferences";
 import { useTableSort } from "../../components/table-sort";
@@ -34,7 +35,7 @@ import { Auth } from "../accounts/auth-context";
 import { copyForAudit, useUiAudit } from "../audit/audit-context";
 import { Field, Notice, Panel, useAction, values } from "../../components/ui";
 import { useOperationFeedback } from "../../components/operation-feedback";
-import { useWorkspaceDirectory, WorkspaceStatus } from "./WorkspaceDirectory";
+import { retryWorkspace, useWorkspaceDirectory, WorkspaceStatus } from "./WorkspaceDirectory";
 import { useWorkspace } from "./WorkspaceContext";
 import { SettingsPanel, SettingsTabHeader, SettingsTabList } from "../../components/SettingsTabs";
 import { WorkspaceIdentityManager } from "./identities/IdentityManager";
@@ -75,7 +76,14 @@ function WorkspaceQueryError({
         return (
             <div className="vq-workspace-query-error">
                 <Notice error={message(error)} />
-                <Button tone="secondary" onClick={retry}>
+                <Button
+                    tone="secondary"
+                    onClick={(event) => {
+                        const trigger = event.currentTarget;
+                        if (trigger.closest(".vq-data-table")) retryTable(trigger, retry);
+                        else retryWorkspace(trigger, retry);
+                    }}
+                >
                     {tx(retryLabel)}
                 </Button>
             </div>
@@ -258,8 +266,8 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
 }
 
 /**
- * Owners and administrators of the current space can read version summaries; archiving rebuilds the identity
- * panel in read-only mode and releases old forms and write requests.
+ * Environment managers can read version summaries. Removing edit access or archiving
+ * releases old forms and pending writes while preserving authorized version queries.
  * Changing the active tab unmounts the panel; space changes are isolated by both the detail container key and the
  * space cancellation signal.
  */
@@ -284,6 +292,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     const canManage = hasWorkspacePermission(ws, "manage_workspace") && !ws.archived;
     const canArchive = hasWorkspacePermission(ws, "ownership") && !ws.archived;
     const titleId = useId();
+    const copyTrigger = useRef<HTMLButtonElement>(null);
     const renameTrigger = useRef<HTMLButtonElement>(null);
     // Keep the displayed name and revision together across background directory refetches.
     const [renameBase, setRenameBase] = useState<Workspace>();
@@ -331,6 +340,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                                     <span className="vq-workspace-overview-id">{id}</span>
                                 </Tooltip>
                                 <IconButton
+                                    ref={copyTrigger}
                                     type="button"
                                     tooltip={tx("Copy Workspace ID")}
                                     aria-label={tx("Copy Workspace ID")}
@@ -426,6 +436,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                                 name="name"
                                 defaultValue={renameBase?.name ?? ws.name}
                                 required
+                                pattern={String.raw`.*\S.*`}
                                 maxLength={160}
                             />
                         </FormField>
@@ -449,7 +460,21 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         : tx("Your role cannot manage this Workspace or its members.")}
                 </p>
             )}
-            <Notice error={a.error} />
+            {a.error && (
+                <div className="vq-workspace-query-error">
+                    <Notice error="Workspace changes saved. Some details could not be refreshed." />
+                    <Button
+                        tone="secondary"
+                        disabled={a.busy}
+                        onClick={() => {
+                            copyTrigger.current?.focus({ preventScroll: true });
+                            void a.run(refresh);
+                        }}
+                    >
+                        {tx("Refresh workspace details")}
+                    </Button>
+                </div>
+            )}
             <Dialog.Root
                 open={archiveOpen}
                 onOpenChange={(open) => {
@@ -484,7 +509,15 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         )}
                     </div>
                 )}
-                <DialogSurface confirmation>
+                <DialogSurface
+                    confirmation
+                    onCloseAutoFocus={(event) => {
+                        // The archive trigger disappears when the workspace becomes read-only.
+                        if (canArchive && !a.busy) return;
+                        event.preventDefault();
+                        copyTrigger.current?.focus({ preventScroll: true });
+                    }}
+                >
                     <DialogHeading
                         title={tx("Archive Workspace")}
                         description={tx("Archive Workspace hint")}
@@ -582,10 +615,11 @@ function WorkspaceMembers({
             membership: tx("Membership status"),
         },
     });
-    const readMembers = (page: number, size: number, querySignal: AbortSignal) =>
+    const readMembers = (page: number, size: number, querySignal: AbortSignal, exporting = false) =>
         accountApi.users(
             {
                 workspaceId: ws.id,
+                ...(exporting && { export: true }),
                 q: q || undefined,
                 role: roleFilter.join(",") || undefined,
                 membership: (membership || undefined) as "member" | "non-member" | undefined,
@@ -674,7 +708,10 @@ function WorkspaceMembers({
                                 tooltip={tx("Invite a member")}
                                 aria-haspopup="dialog"
                                 disabled={invitationAccessDenied}
-                                onClick={() => setInviteOpen(true)}
+                                onClick={() => {
+                                    setInviteRole("VIEWER");
+                                    setInviteOpen(true);
+                                }}
                             >
                                 <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
                                     <path
@@ -716,7 +753,11 @@ function WorkspaceMembers({
                         exportAllowed={canExportWorkspaceTable(ws)}
                         busy={users.isFetching || users.isError || !memberRows}
                         view={{
-                            exportSource: { key: JSON.stringify(memberKey), read: readMembers },
+                            exportSource: {
+                                key: JSON.stringify(memberKey),
+                                requireManifest: true,
+                                read: (number, size, signal) => readMembers(number, size, signal, true),
+                            },
                             rows: memberRows ?? [],
                             sort: {
                                 ...userSort,
@@ -1368,6 +1409,7 @@ export function AcceptInvitation({
                                 <Field
                                     name="password"
                                     label={tx("Current account password")}
+                                    autoComplete="current-password"
                                     type="password"
                                     hint={tx("Current password guidance")}
                                 />

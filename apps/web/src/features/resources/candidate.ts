@@ -9,7 +9,9 @@ function stale(): never {
     throw new ApiError("STALE_REVISION", "STALE_REVISION", 409, "");
 }
 
-/** Read the candidate before starting any job or receipt waiter. */
+/**
+ * Read the candidate before starting any job or receipt waiter.
+ */
 export async function publicationCandidate(
     adapter: Pick<ResourceAdapter, "preview" | "resource">,
     workspaceId: string,
@@ -37,7 +39,9 @@ export async function publicationCandidate(
     return { preview, exists: resource.latestVersionId === preview.candidateVersionId };
 }
 
-/** A candidate read can prove existence, never who committed the write. */
+/**
+ * A candidate read can prove existence, never who committed the write.
+ */
 export function verifyCandidate(workspaceId: string, preview: Preview, version: Version) {
     if (
         version.workspaceId !== workspaceId ||
@@ -49,7 +53,9 @@ export function verifyCandidate(workspaceId: string, preview: Preview, version: 
     return version;
 }
 
-/** Resolve an ambiguous write with one exact read, without a second POST. */
+/**
+ * Resolve an ambiguous write with one exact read, without a second POST.
+ */
 export async function publishCandidate(
     adapter: Pick<ResourceAdapter, "publish" | "version">,
     workspaceId: string,

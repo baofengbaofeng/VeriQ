@@ -149,15 +149,8 @@ export type ReportAuditDTOItemsItemSource =
 
 export const ReportAuditDTOItemsItemSource = {
     domain: "domain",
-    anonymous: "anonymous",
-    cookie: "cookie",
-    oauth: "oauth",
-    device: "device",
-    service: "service",
-    mcp: "mcp",
-    desktop: "desktop",
-    cli: "cli",
     ui: "ui",
+    desktop: "desktop",
 } as const;
 
 export type ReportAuditDTOItemsItemOutcome =
@@ -168,6 +161,8 @@ export const ReportAuditDTOItemsItemOutcome = {
     failure: "failure",
     denied: "denied",
     aborted: "aborted",
+    pending: "pending",
+    unknown: "unknown",
 } as const;
 
 export type ReportAuditDTOItemsItem = {
@@ -327,15 +322,15 @@ export type GetWorkspaceAuditParams = {
      */
     actorIds?: string;
     /**
-     * Comma-separated sources. Mutually exclusive with source.
-     * @maxLength 99
-     * @pattern ^((domain|anonymous|cookie|oauth|device|service|mcp|desktop|cli|ui)(,(?!$)|$)){1,10}$
+     * Distinct comma-separated sources. Mutually exclusive with source.
+     * @maxLength 13
+     * @pattern ^(domain|ui)(,(domain|ui)){0,1}$
      */
     sources?: string;
     /**
      * Comma-separated outcomes. Mutually exclusive with outcome.
-     * @maxLength 31
-     * @pattern ^(?:success|failure|denied|aborted)(?:,(?:success|failure|denied|aborted))*$
+     * @maxLength 799
+     * @pattern ^(success|failure|denied|aborted|pending|unknown)(,(success|failure|denied|aborted|pending|unknown))*$
      */
     outcomes?: string;
     /**
@@ -394,14 +389,6 @@ export type GetWorkspaceAuditSource = (typeof GetWorkspaceAuditSource)[keyof typ
 
 export const GetWorkspaceAuditSource = {
     domain: "domain",
-    anonymous: "anonymous",
-    cookie: "cookie",
-    oauth: "oauth",
-    device: "device",
-    service: "service",
-    mcp: "mcp",
-    desktop: "desktop",
-    cli: "cli",
     ui: "ui",
 } as const;
 
@@ -412,6 +399,8 @@ export const GetWorkspaceAuditOutcome = {
     failure: "failure",
     denied: "denied",
     aborted: "aborted",
+    pending: "pending",
+    unknown: "unknown",
 } as const;
 
 export type GetSystemAuditOptionsParams = {
@@ -461,15 +450,16 @@ export type GetSystemAuditParams = {
      */
     actorIds?: string;
     /**
-     * Comma-separated sources. Mutually exclusive with source.
-     * @maxLength 99
-     * @pattern ^((domain|anonymous|cookie|oauth|device|service|mcp|desktop|cli|ui)(,(?!$)|$)){1,10}$
+     * Distinct comma-separated sources. Mutually exclusive with source. Desktop events have no workspace and cannot be
+     * combined with workspaceId.
+     * @maxLength 23
+     * @pattern ^(domain|ui|desktop)(,(domain|ui|desktop)){0,2}$
      */
     sources?: string;
     /**
      * Comma-separated outcomes. Mutually exclusive with outcome.
-     * @maxLength 31
-     * @pattern ^(?:success|failure|denied|aborted)(?:,(?:success|failure|denied|aborted))*$
+     * @maxLength 799
+     * @pattern ^(success|failure|denied|aborted|pending|unknown)(,(success|failure|denied|aborted|pending|unknown))*$
      */
     outcomes?: string;
     /**
@@ -529,15 +519,8 @@ export type GetSystemAuditSource = (typeof GetSystemAuditSource)[keyof typeof Ge
 
 export const GetSystemAuditSource = {
     domain: "domain",
-    anonymous: "anonymous",
-    cookie: "cookie",
-    oauth: "oauth",
-    device: "device",
-    service: "service",
-    mcp: "mcp",
-    desktop: "desktop",
-    cli: "cli",
     ui: "ui",
+    desktop: "desktop",
 } as const;
 
 export type GetSystemAuditOutcome = (typeof GetSystemAuditOutcome)[keyof typeof GetSystemAuditOutcome];
@@ -547,6 +530,8 @@ export const GetSystemAuditOutcome = {
     failure: "failure",
     denied: "denied",
     aborted: "aborted",
+    pending: "pending",
+    unknown: "unknown",
 } as const;
 
 const getHeaders = (

@@ -10,7 +10,8 @@ export type TableExportColumns<Row> =
 const spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const relationships = "http://schemas.openxmlformats.org/package/2006/relationships";
 const documentRels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const spreadsheetType = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+const mime = spreadsheetType + ".sheet";
 const sheetCapacity = 1_048_575; // Reserve the first row of every worksheet for the column names.
 
 function columnName(index: number) {
@@ -21,13 +22,18 @@ function columnName(index: number) {
     return name;
 }
 
-/** Use literal inline strings for all text, including formula markers, UUIDs and leading zeroes. */
+/**
+ * Use literal inline strings for all text, including formula markers, UUIDs and leading zeroes.
+ */
 function cell(address: string, value: Cell) {
     if (typeof value === "boolean") return `<c r="${address}" t="b"><v>${Number(value)}</v></c>`;
+    // Excel rounds numbers past 15 significant digits. Preserve long integer identifiers as text.
     if (typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 1e15)
         return `<c r="${address}" t="n"><v>${value}</v></c>`;
     const text = String(value ?? "");
     if (text.length > 32767) throw new RangeError("Excel size limit");
+    // Escape literal OOXML tokens first. Doing this after inserting control
+    // codes would turn those codes back into visible text on the next read.
     const escaped = text
         .replace(/_(?=x[0-9a-f]{4}_)/giu, "_x005F_")
         .replace(
@@ -41,7 +47,9 @@ function cell(address: string, value: Cell) {
     return `<c r="${address}" t="inlineStr"><is><t xml:space="preserve">${escaped}</t></is></c>`;
 }
 
-/** Compress each batch before requesting another one. A failed or interrupted read never returns a partial file. */
+/**
+ * Compress each batch before requesting another one. A failed or interrupted read never returns a partial file.
+ */
 export async function tableWorkbook<Row>(
     source: TableExportSource<Row>,
     selection: TableExportColumns<Row>,
@@ -69,7 +77,11 @@ export async function tableWorkbook<Row>(
             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
             `<Override PartName="/xl/workbook.xml" ContentType="${mime}.main+xml"/>` +
             sheets
-                .map((n) => `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${mime}.worksheet+xml"/>`)
+                .map(
+                    (n) =>
+                        `<Override PartName="/xl/worksheets/sheet${n}.xml" ` +
+                        `ContentType="${spreadsheetType}.worksheet+xml"/>`,
+                )
                 .join("") +
             "</Types>",
     );
@@ -90,7 +102,8 @@ export async function tableWorkbook<Row>(
             sheets
                 .map(
                     (n) =>
-                        `<Relationship Id="rId${n}" Type="${documentRels}/worksheet" Target="worksheets/sheet${n}.xml"/>`,
+                        `<Relationship Id="rId${n}" Type="${documentRels}/worksheet" ` +
+                        `Target="worksheets/sheet${n}.xml"/>`,
                 )
                 .join("") +
             "</Relationships>",
@@ -127,6 +140,8 @@ export async function tableWorkbook<Row>(
         }
         if (sheet) sheet.push(strToU8(xml));
     }
+    // Even the last worksheet may already be compressed when the iterator
+    // rechecks access. Finalize the archive only after that check succeeds.
     zip.end();
     return new Blob(parts, { type: mime });
 }

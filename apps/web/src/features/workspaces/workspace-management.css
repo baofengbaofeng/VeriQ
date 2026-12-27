@@ -8,7 +8,9 @@
     min-width: 0;
 }
 
-/* Eight English tabs need about 928px before the seven gaps. Allow wrapping for longer translations. */
+/*
+ * Eight English tabs need about 928px before the seven gaps. Allow wrapping for longer translations.
+ */
 .vq-workspace-settings > .vq-settings-tabs {
     height: auto;
     min-height: var(--vq-control-height);
@@ -323,8 +325,21 @@
 }
 
 .vq-directory-roster {
+    /*
+     * In a split view, fit the headings and actions before the table viewport scrolls.
+     * The shared fractional tracks still distribute email and name space in the model ratio.
+     */
+    --vq-table-column-min-width: 0px;
+    min-inline-size: max-content;
     --vq-directory-columns: max-content var(--vq-directory-email) var(--vq-directory-name) repeat(2, max-content)
         var(--vq-directory-action, 0px);
+}
+
+/*
+ * A long identity keeps its tooltip and ellipsis without widening the pinned email column.
+ */
+.vq-directory-roster :is(.vq-member-email, .vq-member-name) > span {
+    contain: inline-size;
 }
 
 .vq-directory-accounts {

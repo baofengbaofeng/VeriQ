@@ -31,9 +31,15 @@ export const manualMessages: Record<string, readonly [string, string]> = {
     "Test steps": ["测试步骤", "Test steps"],
     "Step {{number}}": ["步骤 {{number}}", "Step {{number}}"],
     "Add step": ["添加步骤", "Add step"],
+    "Add at least one step before assigning this test.": [
+        "分派前，请通过「步骤操作」添加至少一个步骤。",
+        "Use Step actions to add at least one step before assigning this test.",
+    ],
     "Step actions": ["步骤操作", "Step actions"],
     "Clear all steps": ["清理全部步骤", "Clear all steps"],
     "Move step {{number}}": ["移动步骤 {{number}}", "Move step {{number}}"],
+    "Moving step {{number}}": ["正在移动步骤 {{number}}", "Moving step {{number}}"],
+    "Over step {{number}}": ["位于步骤 {{number}} 上方", "Over step {{number}}"],
     "Drag or use the arrow keys to move this step": [
         "拖动或使用方向键移动该步骤",
         "Drag or use the arrow keys to move this step",

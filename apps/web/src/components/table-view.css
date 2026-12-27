@@ -11,7 +11,9 @@
     --vq-table-row-number-width: 50px;
 }
 
-/* Native tables and the borderless option grid share the same heading foreground. */
+/*
+ * Native tables and the borderless option grid share the same heading foreground.
+ */
 thead th,
 th[scope="col"],
 .vq-user-table th,
@@ -20,7 +22,9 @@ th[scope="col"],
     color: var(--vq-muted);
 }
 
-/* A select is a field, even when its trigger is a button in a table cell. */
+/*
+ * A select is a field, even when its trigger is a button in a table cell.
+ */
 :root table[data-vq-table] :is(td, th) .vq-select-trigger {
     margin: 0;
 }
@@ -194,7 +198,9 @@ table td.vq-table-empty {
     margin-inline-start: auto;
 }
 
-/* Resource creation shares the table's action row, including the optional dataset copy action. */
+/*
+ * Resource creation shares the table's action row, including the optional dataset copy action.
+ */
 .vq-data-table-controls > .vq-page-heading {
     margin-block: 0;
 }
@@ -375,7 +381,9 @@ table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(.vq-table-row-number,
     text-align: start;
     font-weight: 500;
 }
-/* Record names may use row headers for accessibility, but are ordinary table data. */
+/*
+ * Record names may use row headers for accessibility, but are ordinary table data.
+ */
 table[data-vq-table]:has(> thead) > tbody > tr > th {
     font-weight: 400;
 }
@@ -420,7 +428,9 @@ table[data-vq-table]:has(> thead) > tbody > tr > th {
     margin: 0;
 }
 
-/* Compact drawer controls keep the search and pagination outside the scrolling table. */
+/*
+ * Compact drawer controls keep the search and pagination outside the scrolling table.
+ */
 .vq-data-table[data-compact-controls]
     :is(.vq-data-table-toolbar, .vq-data-table-controls, .vq-data-table-footer, .vq-pagination) {
     flex-wrap: nowrap;
@@ -492,6 +502,10 @@ table[data-vq-table]:has(> thead) > tbody > tr > th {
 }
 
 .vq-dropdown.vq-table-filter-menu {
+    /*
+     * Both levels are portalled to the document, including when the table is inside a dialog.
+     */
+    z-index: 1002;
     box-sizing: border-box;
     inline-size: max-content;
     min-inline-size: 0;

@@ -160,6 +160,11 @@ function OptionFields({
     ));
 }
 
+// A literal draft value can contain private input. Only search fields send their text to the options query.
+type ComboboxInput =
+    | { onSearch: (value: string) => void; onInputChange?: never }
+    | { onInputChange: (value: string) => void; onSearch?: never };
+
 export function SearchCombobox({
     id,
     value,
@@ -198,15 +203,13 @@ export function SearchCombobox({
     "aria-describedby": describedBy,
     "aria-invalid": invalid,
     onFocus,
-}: {
+}: ComboboxInput & {
     id: string;
     value: string;
     label: string;
     labelTooltip?: string | false;
     options: Option[];
     search: string;
-    onSearch: (value: string) => void;
-    onInputChange?: (value: string) => void;
     onReset: () => void;
     onOpenChange?: (open: boolean) => void;
     portal?: boolean;

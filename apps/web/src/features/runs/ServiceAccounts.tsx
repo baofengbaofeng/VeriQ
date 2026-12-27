@@ -8,7 +8,7 @@ import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { StatusTag } from "../../components/StatusTag";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { DialogActions } from "@veriq/ui";
-import { canExportWorkspaceTable } from "../workspaces/workspace-access";
+import type { Workspace } from "../workspaces/adapters";
 import { pageQueryString, type PageQuery } from "../../lib/page-query";
 import { useCollectionPage, useSelectedOptions } from "../../components/collection-page";
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -16,9 +16,10 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PlatformComponents } from "@veriq/contracts";
 import { request } from "../../transport/api";
-import { runtimeApi } from "../runtimes/adapters";
+import { runtimeApi, serviceMetadataExport } from "../runtimes/adapters";
 import { IconButton, Button } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
+import { ErrorState } from "../../components/ErrorState";
 import { OneTimeTokenField } from "../../components/OneTimeTokenField";
 import { PagedSearchCombobox, usePagedOptions } from "../../components/PagedSearchCombobox";
 import { ConfirmDialog } from "../../i18n/locale-ui";
@@ -60,14 +61,14 @@ function TokenReference({ id, label }: { id: string; label: string }) {
  */
 export function ServiceAccounts({
     canIssueExecution,
-    workspace,
+    workspace: scope,
     signal,
     executionOnly = false,
     tab,
     activate,
     prefix,
 }: {
-    workspace: string;
+    workspace: Workspace;
     signal: AbortSignal;
     executionOnly?: boolean;
     canIssueExecution: boolean;
@@ -75,12 +76,15 @@ export function ServiceAccounts({
     activate: (tab: "tokens") => void;
     prefix: string;
 }) {
+    const workspace = scope.id;
+    const metadata = serviceMetadataExport(scope, executionOnly ? "agent" : "plans", signal);
     const formatDate = useTableTimestamp();
     const { language } = useAppLocale();
     const base = `/workspaces/${workspace}/service-accounts`,
         cache = useQueryClient();
-    const { busy, error, submit } = useAction();
+    const { busy, error, submit, run } = useAction();
     const [createOpen, setCreateOpen] = useState(false);
+    const createAccountTrigger = useRef<HTMLButtonElement>(null);
     const [issueOpen, setIssueOpen] = useState(false);
     const issueTokenTrigger = useRef<HTMLButtonElement>(null);
     const [tokenFilter, setTokenFilter] = useState("");
@@ -91,6 +95,7 @@ export function ServiceAccounts({
         [delivery, setDelivery] = useState<{ id: string; secret: string; visible: boolean }>();
     const disabled = accountStatus ? accountStatus === "disabled" : undefined;
     const accounts = useCollectionPage({
+        authorizeExport: metadata.authorizeExport,
         sorting: {
             table: "serviceAccounts",
             fields: { disabled: tx("Status"), createdAt: tx("Service account created at") },
@@ -128,6 +133,7 @@ export function ServiceAccounts({
     const canManageSelected = !!currentAccount && !currentAccount.disabled;
     const tokenAccountId = `${prefix}-token-account`;
     const tokens = useCollectionPage({
+        authorizeExport: metadata.authorizeExport,
         sorting: {
             table: "serviceTokens",
             fields: { purpose: tx("Token purpose"), expiresAt: tx("Token expiry"), createdAt: tx("Created") },
@@ -203,6 +209,13 @@ export function ServiceAccounts({
     const visibleTokens = tokens.data?.items;
     const tokenPlanNames = useTokenPlanNames(workspace, visibleTokens, signal, tab === "tokens");
     const tokenView = { ...tokens.view, rows: visibleTokens ?? [] };
+    const refreshAccounts = async () => {
+        await Promise.all(
+            ["service-accounts", "token-account-options", "account"].map((scope) =>
+                cache.invalidateQueries({ queryKey: ["workspace", workspace, scope] }, { throwOnError: true }),
+            ),
+        );
+    };
     const tokenActions = canManageSelected && (
         <>
             <Button
@@ -235,17 +248,7 @@ export function ServiceAccounts({
                                 setAccount("");
                                 complete("Service account disabled; its devices can no longer authenticate.");
                             }
-                            await Promise.all([
-                                cache.invalidateQueries({
-                                    queryKey: ["workspace", workspace, "service-accounts"],
-                                }),
-                                cache.invalidateQueries({
-                                    queryKey: ["workspace", workspace, "token-account-options"],
-                                }),
-                                cache.invalidateQueries({
-                                    queryKey: ["workspace", workspace, "account"],
-                                }),
-                            ]);
+                            await refreshAccounts();
                         },
                         { waitingFrom: button, signal },
                     )
@@ -269,19 +272,43 @@ export function ServiceAccounts({
             { waitingFrom, signal },
         );
     const createAccountAction = (
-        <Button size="regular" disabled={busy} onClick={() => setCreateOpen(true)}>
+        <Button ref={createAccountTrigger} size="regular" disabled={busy} onClick={() => setCreateOpen(true)}>
             {addIcon}
             {tx("创建账号 / Create account")}
         </Button>
     );
     return (
-        <section className="vq-plan-section vq-plan-identities" aria-label={accountsLabel} hidden={tab === "plans"}>
-            {(error || accounts.error || tokens.error) && (
-                <p role="alert">{tx(error || accounts.error?.message || tokens.error?.message || "")}</p>
+        <section
+            className="vq-plan-section vq-plan-identities"
+            aria-label={accountsLabel}
+            hidden={tab === "plans"}
+            tabIndex={-1}
+        >
+            {error && (
+                <div className="vq-plan-identity-actions">
+                    <p role="alert">{tx("Service account refresh failed")}</p>
+                    <Button
+                        type="button"
+                        tone="secondary"
+                        onClick={(event) => {
+                            event.currentTarget.closest("section")?.focus();
+                            void run(async () => {
+                                await refreshAccounts();
+                                if (tab === "tokens" && account && !signal.aborted) await tokens.refetch();
+                            });
+                        }}
+                    >
+                        {tx("Refresh")}
+                    </Button>
+                </div>
             )}
             <FormDialog
                 open={createOpen}
                 onOpenChange={setCreateOpen}
+                onAfterClose={() => {
+                    // A failed list read replaces the toolbar containing the original trigger.
+                    if (accounts.isError) createAccountTrigger.current?.focus({ preventScroll: true });
+                }}
                 title={tx("创建账号 / Create account")}
                 description={tx("Create a service account for issuing execution plan tokens.")}
                 busy={busy}
@@ -300,9 +327,10 @@ export function ServiceAccounts({
                                         if (!signal.aborted) setCreateOpen(false);
                                     });
                                 }
-                                await cache.invalidateQueries({
-                                    queryKey: ["workspace", workspace, "service-accounts"],
-                                });
+                                await cache.invalidateQueries(
+                                    { queryKey: ["workspace", workspace, "service-accounts"] },
+                                    { throwOnError: true },
+                                );
                             },
                             { waitingFrom: (e.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
                         );
@@ -333,7 +361,10 @@ export function ServiceAccounts({
             </FormDialog>
             <SettingsPanel tab="accounts" selected={tab} prefix={prefix}>
                 {accounts.isError ? (
-                    <div className="vq-plan-identity-actions">{createAccountAction}</div>
+                    <>
+                        {!error && <ErrorState error={accounts.error} retry={() => void accounts.refetch()} />}
+                        <div className="vq-plan-identity-actions">{createAccountAction}</div>
+                    </>
                 ) : (
                     <DataTable
                         actions={createAccountAction}
@@ -341,7 +372,7 @@ export function ServiceAccounts({
                         view={{ ...accounts.view, rows: accounts.data?.items ?? [] }}
                         searchLabel={tx("Search service accounts")}
                         busy={busy || accounts.isFetching}
-                        exportAllowed={canExportWorkspaceTable("ADMIN")}
+                        exportAllowed={metadata.allowed}
                         beforeDownload={
                             <TableFilters
                                 filters={[
@@ -533,12 +564,15 @@ export function ServiceAccounts({
                                 </section>
                             </FormDialog>
                         )}
-                        {!tokens.isError && (
+                        {tokens.isError ? (
+                            <ErrorState error={tokens.error} retry={() => void tokens.refetch()} />
+                        ) : (
                             <DataTable
                                 label={tokensLabel}
                                 view={tokenView}
                                 searchLabel={tx("Search service tokens")}
                                 busy={busy || tokens.isFetching || tokens.isError}
+                                exportAllowed={metadata.allowed}
                                 beforeDownload={
                                     <TableFilters
                                         filters={[

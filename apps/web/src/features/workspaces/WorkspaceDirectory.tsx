@@ -55,7 +55,7 @@ type Directory = {
     loading: boolean;
     error: Error | null;
     view?: CollectionView;
-    retry: () => void;
+    retry: (() => void) | null;
     choose: (id: string) => void;
     selectAuthorized: (workspace: Workspace) => void;
     created: (workspace: Workspace) => void;
@@ -237,6 +237,10 @@ export function WorkspaceDirectory({
     }
     const lookup = requested ? target : retained;
     const invalidTargetError = invalidTarget ? new Error(tx("Invalid Workspace link.")) : null;
+    function retry() {
+        if (lookup.error) void lookup.refetch();
+        if (directory.error) void directory.refetch();
+    }
     return (
         <DirectoryContext.Provider
             value={{
@@ -250,15 +254,48 @@ export function WorkspaceDirectory({
                 error:
                     invalidTargetError ?? (requested || (!listed && entryId) ? lookup.error : null) ?? directory.error,
                 view: directory.view,
-                retry: () => {
-                    if (lookup.error) void lookup.refetch();
-                    if (directory.error) void directory.refetch();
-                },
+                retry: invalidTarget ? null : retry,
             }}
         >
             {children}
         </DirectoryContext.Provider>
     );
+}
+
+/**
+ * Keep a disappearing retry within its current view, including the embedded Agent window.
+ */
+export function retryWorkspace(trigger: HTMLElement, retry: () => void) {
+    const dialog = trigger.closest<HTMLElement>('[role="dialog"]');
+    const target = dialog ?? document.querySelector<HTMLInputElement>(".vq-workspace-picker input");
+    target?.focus({ preventScroll: true });
+    retry();
+}
+
+/**
+ * An invalid link has no authorization request to retry. Let the employee choose the scope explicitly.
+ */
+function openWorkspacePicker() {
+    const picker = document.querySelector<HTMLInputElement>(".vq-workspace-picker input");
+    if (picker) {
+        picker.focus();
+        picker.click();
+        return;
+    }
+    // In the docked desktop layout the workspace list is already open in the rail.
+    const rail = document.querySelector(".vq-desktop-rail");
+    const folder = rail?.querySelector<HTMLElement>(".vq-desktop-folder");
+    (folder ?? rail?.querySelector<HTMLElement>(".vq-workspace-icon"))?.focus();
+}
+
+/**
+ * Fetch rejects transport failures with a browser-specific TypeError. Keep API diagnostics intact.
+ */
+function workspaceErrorMessage(error: Error) {
+    const networkFailure =
+        error instanceof TypeError &&
+        ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."].includes(error.message);
+    return networkFailure ? tx("Unable to load Workspace data. Please retry.") : error.message;
 }
 
 /**
@@ -270,9 +307,12 @@ export function WorkspaceStatus({ inline = false }: { inline?: boolean } = {}) {
     if (error)
         return (
             <div className="vq-workspace-query-error">
-                <Notice error={error.message} />
-                <Button tone="secondary" onClick={retry}>
-                    {tx("Retry Workspaces")}
+                <Notice error={workspaceErrorMessage(error)} />
+                <Button
+                    tone="secondary"
+                    onClick={(event) => (retry ? retryWorkspace(event.currentTarget, retry) : openWorkspacePicker())}
+                >
+                    {retry ? tx("Retry Workspaces") : tx("Select Workspace")}
                 </Button>
             </div>
         );

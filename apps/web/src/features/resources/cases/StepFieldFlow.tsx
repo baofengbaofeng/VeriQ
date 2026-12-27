@@ -1,6 +1,6 @@
 import { validateSchema } from "@veriq/contracts";
 import { DialogActions } from "@veriq/ui";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import {
     FormProvider,
     useFieldArray,
@@ -54,13 +54,25 @@ export function StepFieldEditor<Item extends object>({
                         invalidInput.focus();
                         return;
                     }
+                    form.clearErrors();
                     const next = clean(form.getValues("item"));
                     const issues = validateSchema(schema, next, true);
                     if (issues.length) {
+                        // A missing identifier can cause other schema variants to reject valid action fields.
+                        const missingId =
+                            "id" in next &&
+                            typeof next.id === "string" &&
+                            !next.id.trim() &&
+                            issues.some(({ path }) => path === "/id");
                         for (const { path } of issues) {
+                            if (missingId && path !== "/id") continue;
                             const fieldPath = path.slice(1).replaceAll("/", ".");
                             if (fieldPath)
-                                form.setError(`item.${fieldPath}` as FieldPath<ItemForm>, { type: "schema" });
+                                form.setError(
+                                    `item.${fieldPath}` as FieldPath<ItemForm>,
+                                    { type: missingId ? "required" : "schema" },
+                                    { shouldFocus: missingId },
+                                );
                         }
                         setInvalid(true);
                         return;
@@ -116,6 +128,7 @@ export function StepFieldFlow<Item extends object>({
     const array = useFieldArray({ control: control as unknown as Control<FieldValues>, name, keyName: "_formId" });
     const ids = array.fields.map((row) => row._formId);
     const heading = useId();
+    const addButton = useRef<HTMLButtonElement>(null);
     const instructions = useId();
     const [editor, setEditor] = useState<{ id?: string; item: Item }>();
     const [removeId, setRemoveId] = useState<string>();
@@ -146,6 +159,7 @@ export function StepFieldFlow<Item extends object>({
                     {!readOnly &&
                         (standalone ? (
                             <IconButton
+                                ref={addButton}
                                 disabled={locked}
                                 tone="ghost"
                                 aria-label={tx("Case step item create")}
@@ -155,7 +169,7 @@ export function StepFieldFlow<Item extends object>({
                                 <AddIcon />
                             </IconButton>
                         ) : (
-                            <Button disabled={locked} tone="secondary" onClick={openCreate}>
+                            <Button ref={addButton} disabled={locked} tone="secondary" onClick={openCreate}>
                                 <AddIcon />
                                 {tx("Case step item create")}
                             </Button>
@@ -234,6 +248,12 @@ export function StepFieldFlow<Item extends object>({
                     if (!open) setRemoveId(undefined);
                 }}
                 title={tx("Case step item remove title")}
+                onAfterClose={() => {
+                    // Removing a focused node can move focus to its enclosing drawer.
+                    const button = addButton.current;
+                    const active = document.activeElement;
+                    if (active === document.body || active === button?.closest('[role="dialog"]')) button?.focus();
+                }}
                 description={
                     removeIndex >= 0
                         ? tx(standalone ? "Template assertion removal" : "Case step item removal", {

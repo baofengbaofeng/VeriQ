@@ -4,7 +4,7 @@
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useState, useContext, useEffect } from "react";
+import { useState, useContext, useLayoutEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { accountApi } from "./adapters";
 import { Auth } from "./auth-context";
@@ -36,7 +36,13 @@ export function SignIn() {
                 }}
             >
                 <Field name="email" label={tx("Email")} type="email" hint={tx("Account email guidance")} />
-                <Field name="password" label={tx("Password")} type="password" hint={tx("Current password guidance")} />
+                <Field
+                    name="password"
+                    autoComplete="current-password"
+                    label={tx("Password")}
+                    type="password"
+                    hint={tx("Current password guidance")}
+                />
                 <Button type="submit" size="regular" pendingLabel={a.busy ? tx("Signing in…") : undefined}>
                     {tx("Sign in")}
                 </Button>
@@ -79,6 +85,7 @@ export function Setup() {
             >
                 <Field
                     name="installationSecret"
+                    autoComplete="off"
                     label={tx("Installation secret")}
                     type="password"
                     hint={tx("由部署 VeriQ 的运维人员提供，仅用于首次创建系统管理员。")}
@@ -143,21 +150,37 @@ export function ResetRequest() {
     );
 }
 /**
- * Clears the URL fragment immediately after reading the one-time token, freezes the consumed form on successful
+ * Clears the URL fragment immediately after reading the one-time token, removes the consumed form on successful
  * submission, and refreshes the session; the user then returns to sign-in.
  */
 export function ResetConfirm() {
+    // A second link may change only the fragment. Discard the previous form, including its input and receipt.
+    const [revision, setRevision] = useState(0);
+    useLayoutEffect(() => {
+        const replaceForm = () => setRevision((current) => current + 1);
+        window.addEventListener("hashchange", replaceForm);
+        return () => window.removeEventListener("hashchange", replaceForm);
+    }, []);
+    return <ResetPasswordForm key={revision} />;
+}
+
+function ResetPasswordForm() {
     useAppLocale();
     const auth = useContext(Auth);
-    const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token") ?? "");
-    const [done, setDone] = useState(false);
+    const [token, setToken] = useState<string | null>(
+        () => new URLSearchParams(location.hash.slice(1)).get("token") ?? "",
+    );
+    const signIn = useRef<HTMLAnchorElement>(null);
+    const updated = "Password updated. Your previous sessions have been revoked. Sign in with your new password.";
     const a = useAction();
-    useEffect(() => {
-        history.replaceState(null, "", location.pathname);
+    useLayoutEffect(() => {
+        history.replaceState(history.state, "", location.pathname);
     }, []);
     return (
         <AuthCard title={tx("Choose a new password")}>
-            {!token ? (
+            {token === null ? (
+                <p role="status">{tx(updated)}</p>
+            ) : !token ? (
                 <p role="alert">{tx("This reset link is missing its token. Ask your administrator for a new link.")}</p>
             ) : (
                 <form
@@ -167,11 +190,7 @@ export function ResetConfirm() {
                         void a.submit(
                             async (complete) => {
                                 await accountApi.resetConfirm({ token, newPassword: v.newPassword });
-                                const accepted = complete(
-                                    "Password updated. Your previous sessions have been revoked. " +
-                                        "Sign in with your new password.",
-                                );
-                                if (accepted) setDone(true);
+                                if (complete(updated, () => signIn.current?.focus())) setToken(null);
                                 await auth.refresh();
                             },
                             { waitingFrom: submitter, dismissible: false },
@@ -185,17 +204,14 @@ export function ResetConfirm() {
                         minLength={12}
                         hint={tx("至少 12 个字符，建议混用字母、数字与符号。")}
                     />
-                    <Button
-                        type="submit"
-                        size="regular"
-                        disabled={done}
-                        pendingLabel={a.busy ? tx("Updating…") : undefined}
-                    >
+                    <Button type="submit" size="regular" pendingLabel={a.busy ? tx("Updating…") : undefined}>
                         {tx("Update password")}
                     </Button>
                 </form>
             )}
-            <Link to="/login">{tx("Sign in")}</Link>
+            <Link ref={signIn} to="/login">
+                {tx("Sign in")}
+            </Link>
         </AuthCard>
     );
 }

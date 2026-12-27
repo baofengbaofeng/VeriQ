@@ -1,4 +1,6 @@
-/* Size each field from its heading and loaded values, leaving one fixed check column. */
+/*
+ * Size each field from its heading and loaded values, leaving one fixed check column.
+ */
 .vq-select-content:has([data-option-columns]) {
     inline-size: min(var(--vq-menu-trigger-width), var(--vq-menu-available-width));
 }
@@ -71,7 +73,9 @@
     max-inline-size: 40%;
     min-inline-size: 0;
     white-space: pre;
-    /* Trim the built-in side bearings of full-width parentheses before the 6px separator gap. */
+    /*
+     * Trim the built-in side bearings of full-width parentheses before the 6px separator gap.
+     */
     font-feature-settings: "halt";
 }
 
@@ -127,7 +131,9 @@
     text-overflow: ellipsis;
 }
 
-/* Retain the native input for focus, search, copying and keyboard interaction. */
+/*
+ * Retain the native input for focus, search, copying and keyboard interaction.
+ */
 .vq-workspace-combobox .vq-workspace-picker:has(> .vq-option-summary) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

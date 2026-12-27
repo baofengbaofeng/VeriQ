@@ -90,7 +90,6 @@ export function EditorBindingCombobox({
                 labelTooltip={false}
                 search={options.search}
                 onInputChange={onChange}
-                onSearch={options.setSearch}
                 onReset={options.reset}
                 onOpenChange={setOpen}
                 onChange={onChange}
@@ -284,7 +283,9 @@ export function useNetworkDefault(provided?: string[]) {
     return { apply, cancel, pending, error, available: provided !== undefined || !!reader };
 }
 
-/** Keep search and paging inside the popup so leaving the picker cannot move the dialog actions during a click. */
+/**
+ * Keep search and paging inside the popup so leaving the picker cannot move the dialog actions during a click.
+ */
 export function RequestParameterSelect({
     id,
     value,

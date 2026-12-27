@@ -57,7 +57,7 @@ export const newAssertion = (): AssertionV1 => ({
     operator: "visible",
     expected: true,
     severity: "BLOCK",
-    expectedSource: "人工审核 / Human review",
+    expectedSource: tx("Human review"),
 });
 function literalDefault(type: string, operator: string) {
     if (["visible", "enabled", "checked", "attached", "editable", "exists"].includes(operator)) return true;

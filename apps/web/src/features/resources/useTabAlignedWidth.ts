@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef } from "react";
 
-/** Keep a resource form row within its panel and align its end with the designated tab. */
+/**
+ * Keep a resource form row within its panel and align its end with the designated tab.
+ */
 export function useTabAlignedWidth(tabId: string | undefined, hasImportTab = false) {
     const rowRef = useRef<HTMLDivElement>(null);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: Reobserve the tab buttons when the import tab is added or removed.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Rebind observers when import availability changes.
     useLayoutEffect(() => {
         if (!tabId) return;
         const row = rowRef.current;

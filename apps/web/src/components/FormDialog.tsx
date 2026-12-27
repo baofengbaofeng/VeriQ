@@ -17,6 +17,7 @@ export function FormDialog({
     className,
     confirmation = false,
     busy = false,
+    returnFocus,
     onAfterClose,
     children,
 }: {
@@ -28,6 +29,10 @@ export function FormDialog({
     className?: string;
     confirmation?: boolean;
     busy?: boolean;
+    /**
+     * Preserve the original trigger when an intervening progress dialog has taken focus.
+     */
+    returnFocus?: HTMLElement;
     onAfterClose?: () => void;
     children: ReactNode;
 }) {
@@ -50,7 +55,8 @@ export function FormDialog({
                 confirmation={confirmation}
                 ref={content}
                 onOpenAutoFocus={() => {
-                    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                    trigger.current =
+                        returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
                 }}
                 onEscapeKeyDown={(event) => {
                     if (busy) event.preventDefault();

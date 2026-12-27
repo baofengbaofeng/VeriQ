@@ -1,6 +1,6 @@
 import { DesktopHost } from "../desktop-host";
 import { useContext, useEffect, useRef, useState } from "react";
-import { HelpIcon } from "@veriq/ui";
+import { HelpIcon, Tooltip } from "@veriq/ui";
 import { matchPath, useLocation } from "react-router-dom";
 import catalog from "../../../../../guides/browser/catalog.json";
 import { Button } from "../../components/Button";
@@ -39,23 +39,24 @@ export function PageGuide({ route, iconOnly = false }: { route?: string; iconOnl
     const allGuides = new URLSearchParams({ page: page.id, lang: language, theme });
     return (
         <>
-            <Button
-                ref={trigger}
-                tone="ghost"
-                className="vq-page-guide-trigger"
-                data-vq-icon-only={iconOnly || undefined}
-                aria-label={tx("Help")}
-                tooltip={iconOnly ? tx("Help") : undefined}
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                onClick={() => {
-                    setTheme(currentTheme());
-                    setOpen(true);
-                }}
-            >
-                <HelpIcon />
-                {!iconOnly && tx("Help")}
-            </Button>
+            <Tooltip content={iconOnly ? tx("Help") : null} side="right">
+                <Button
+                    ref={trigger}
+                    tone="ghost"
+                    className="vq-page-guide-trigger"
+                    data-vq-icon-only={iconOnly || undefined}
+                    aria-label={tx("Help")}
+                    aria-haspopup="dialog"
+                    aria-expanded={open}
+                    onClick={() => {
+                        setTheme(currentTheme());
+                        setOpen(true);
+                    }}
+                >
+                    <HelpIcon />
+                    {!iconOnly && tx("Help")}
+                </Button>
+            </Tooltip>
             <Sheet
                 open={open}
                 onOpenChange={setOpen}

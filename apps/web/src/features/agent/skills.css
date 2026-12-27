@@ -7,7 +7,7 @@
 .vq-skills textarea,
 .vq-skill-preview form textarea {
     width: 100%;
-    padding: 5px;
+    padding: 5px 12px;
     border: 1px solid var(--vq-border, #98a2b3);
     background: transparent;
     color: inherit;
@@ -162,6 +162,12 @@
     color: var(--vq-brand);
 }
 
+/*
+ * Preserve the picker selection and scroll position while the preview owns the dialog controls.
+ */
+.vq-workspace-dialog[aria-hidden="true"]:has(.vq-skill-picker):has(~ .vq-skill-preview-dialog) {
+    visibility: hidden;
+}
 .vq-skill-preview-dialog {
     --vq-dialog-heading-gap: 0px;
 }
@@ -274,9 +280,13 @@
 }
 .vq-skill-preview form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     margin-block: 12px;
     justify-items: end;
+}
+.vq-skill-preview form button[type="submit"] {
+    justify-self: end;
 }
 .vq-skill-preview section > pre {
     white-space: pre-wrap;

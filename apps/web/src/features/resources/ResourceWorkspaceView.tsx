@@ -18,7 +18,7 @@ import { validateSchema, type ResourceKind } from "@veriq/contracts";
 import { DialogActions, Section } from "@veriq/ui";
 import type { Workspace } from "../workspaces/adapters";
 import { ApiError } from "../../transport/api";
-import { Button, Field, Select, SelectItem, Sheet, Tooltip } from "../../components";
+import { Button, Field, Sheet, Tooltip } from "../../components";
 import adminIcons from "../../styles/admin-icons.svg?no-inline";
 import { TableFilters } from "../../components/TableFilters";
 import { useOperationFeedback } from "../../components/operation-feedback";
@@ -46,17 +46,15 @@ import "./resources.css";
 import "./resource-console.css";
 import { datasetDialogSelect, DatasetCopyForm } from "./datasets/DatasetCopyForm";
 import { ResourceTableValue } from "./ResourceTableValue";
-import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { DraftLoader } from "./ResourceEditorView";
 import {
     editableRole,
     ResourceLifetime,
+    resourceNamePattern,
     resourceStatusTones,
     resourceTitle,
     usesLocalizedHeading,
 } from "./editor-support";
-
-const allResourceStatuses = "ALL";
 
 const resourceStatuses = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
 
@@ -192,8 +190,6 @@ function ResourceWorkspaceContent({
     const kindFieldId = useId();
     const formatFieldId = useId();
     const [invalidCreateFields, setInvalidCreateFields] = useState({ key: false, name: false });
-    const kindFilterId = useId();
-    const statusFilterId = useId();
     const [filterKind, setFilterKind] = useState<ResourceKind | "">(""),
         [datasetFormat, setDatasetFormat] = useState<DatasetCreationFormat>(defaultDatasetCreationFormat),
         [selectedCreateKind, setSelectedCreateKind] = useState<ResourceKind>("CASE"),
@@ -262,6 +258,11 @@ function ResourceWorkspaceContent({
     });
     const deniedError = resources.error instanceof ApiError && [401, 403, 404].includes(resources.error.status);
     const accessDenied = deniedError || (readDeniedAt > 0 && resources.dataUpdatedAt <= readDeniedAt);
+    const canCopyDataset =
+        !accessDenied &&
+        !adapter.readOnly &&
+        editableRole(workspace, "DATASET") &&
+        (!fixedKind || fixedKind === "DATASET");
     // After losing read permission, immediately remove the old list and edit entries; switching query keys must not
     // restore permission from old caches, and a successful server re-read must be awaited.
     useLayoutEffect(() => {
@@ -274,7 +275,11 @@ function ResourceWorkspaceContent({
             setCreating(false);
             setSelected(null);
         }
-    }, [accessDenied, client, deniedError, resources.errorUpdatedAt, workspace.id]);
+        if (!canCopyDataset) {
+            setCopying(false);
+            copiedResource.current = null;
+        }
+    }, [accessDenied, canCopyDataset, client, deniedError, resources.errorUpdatedAt, workspace.id]);
     const view = {
         ...resources.view,
         page: accessDenied ? 1 : resources.view.page,
@@ -503,6 +508,9 @@ function ResourceWorkspaceContent({
                       }),
         };
     }, [caseList, language, t, formatTime]);
+    // Only route links need the workspace to label their action. A fresh desktop status snapshot must not
+    // recreate all inline cell renderers and detach the button that opened a resource drawer.
+    const linkWorkspace = openDataset ? workspace : undefined;
     const columns = useMemo<ColumnDef<Resource>[]>(() => {
         const firstKey = nameFirst ? "name" : "key";
         const secondKey = nameFirst ? "key" : "name";
@@ -523,7 +531,14 @@ function ResourceWorkspaceContent({
                             />
                         );
                     return open ? (
-                        <Button tone="secondary" onClick={open}>
+                        <Button
+                            tone="secondary"
+                            aria-haspopup="dialog"
+                            onClick={(event) => {
+                                event.currentTarget.focus({ preventScroll: true });
+                                open();
+                            }}
+                        >
                             {value}
                         </Button>
                     ) : (
@@ -548,7 +563,7 @@ function ResourceWorkspaceContent({
             cols.push({
                 header: t("columnKind"),
                 accessorKey: "kind",
-                cell: (info) => (webConsole || library ? t(`kinds.${info.row.original.kind}`) : info.row.original.kind),
+                cell: (info) => t(`kinds.${info.row.original.kind}`),
             });
         if (catalog)
             cols.push(
@@ -593,19 +608,16 @@ function ResourceWorkspaceContent({
         cols.push({
             header: t("columnStatus"),
             accessorKey: "status",
-            cell: (info) =>
-                webConsole || library ? (
-                    <>
-                        <StatusTag tone={resourceStatusTones[info.row.original.status]}>
-                            {t(`statuses.${info.row.original.status}`)}
-                        </StatusTag>
-                        {versionedSummary && info.row.original[versionedSummary]?.hasUnpublishedChanges && (
-                            <StatusTag tone="warning">{t("datasetList.pending")}</StatusTag>
-                        )}
-                    </>
-                ) : (
-                    info.row.original.status
-                ),
+            cell: (info) => (
+                <>
+                    <StatusTag tone={resourceStatusTones[info.row.original.status]}>
+                        {t(`statuses.${info.row.original.status}`)}
+                    </StatusTag>
+                    {versionedSummary && info.row.original[versionedSummary]?.hasUnpublishedChanges && (
+                        <StatusTag tone="warning">{t("datasetList.pending")}</StatusTag>
+                    )}
+                </>
+            ),
         });
         if (managedList)
             cols.push({
@@ -654,11 +666,11 @@ function ResourceWorkspaceContent({
                 id: "actions",
                 cell: ({ row }) => {
                     const resource = row.original;
-                    if (openDataset) {
+                    if (openDataset && linkWorkspace) {
                         const editable =
                             !adapter.readOnly &&
                             resource.status !== "ARCHIVED" &&
-                            editableRole(workspace, resource.kind);
+                            editableRole(linkWorkspace, resource.kind);
                         const label = t(editable ? "manageResourceLabel" : "detailsLabel", {
                             name: resource.name,
                             key: resource.key,
@@ -704,8 +716,7 @@ function ResourceWorkspaceContent({
         savedColumns,
         fixedKind,
         adapter.readOnly,
-        workspace,
-        library,
+        linkWorkspace,
         listPosition,
         openDataset,
         orderedColumns,
@@ -723,45 +734,6 @@ function ResourceWorkspaceContent({
         // drawer still returns to the row that originally triggered the action.
         getRowId: (resource) => resource.id,
     });
-    const filter = (
-        <label htmlFor={kindFilterId}>
-            {tx("筛选类型 / Filter kind")}
-            <ResourceSelect
-                id={kindFilterId}
-                value={filterKind}
-                onValueChange={(selection) => setFilterKind(selection as ResourceKind | "")}
-            >
-                <ResourceSelectItem value="">{tx("全部 / All")}</ResourceSelectItem>
-                {resourceKinds.map((k) => (
-                    <ResourceSelectItem key={k} value={k}>
-                        {library ? t(`kinds.${k}`) : k}
-                    </ResourceSelectItem>
-                ))}
-            </ResourceSelect>
-        </label>
-    );
-    const listFilters = (
-        <div className="vq-resource-filters">
-            {!fixedKind && filter}
-            <label htmlFor={statusFilterId}>
-                {t("filterStatus")}
-                <Select
-                    id={statusFilterId}
-                    aria-label={t("filterStatus")}
-                    appearance="default-dropdown"
-                    value={statusFilter || allResourceStatuses}
-                    onValueChange={(value) => selectStatus(value === allResourceStatuses ? "" : value)}
-                >
-                    <SelectItem value={allResourceStatuses}>{tx("全部 / All")}</SelectItem>
-                    {resourceStatuses.map((status) => (
-                        <SelectItem key={status} value={status}>
-                            {t(`statuses.${status}`)}
-                        </SelectItem>
-                    ))}
-                </Select>
-            </label>
-        </div>
-    );
     const rows = (
         <>
             {resources.error && <ErrorState error={resources.error} retry={() => void resources.refetch()} />}
@@ -813,6 +785,7 @@ function ResourceWorkspaceContent({
                                     <TableStateCell colSpan={table.getVisibleLeafColumns().length}>
                                         {t(
                                             view.search ||
+                                                filterKind ||
                                                 statusFilter ||
                                                 selectedTypes.length ||
                                                 selectedLevels.length ||
@@ -847,7 +820,7 @@ function ResourceWorkspaceContent({
     if (!fixedKind)
         exportColumns.push({
             label: t("columnKind"),
-            value: ({ kind }) => (webConsole || library ? t(`kinds.${kind}`) : kind),
+            value: ({ kind }) => t(`kinds.${kind}`),
         });
     if (catalog) exportColumns.push(catalogColumns.elements, catalogColumns.references);
     exportColumns.push(...summaryColumns);
@@ -856,7 +829,7 @@ function ResourceWorkspaceContent({
         label: t("columnStatus"),
         value: (resource) => {
             const { status } = resource;
-            const label = webConsole || library ? t(`statuses.${status}`) : status;
+            const label = t(`statuses.${status}`);
             if (versionedSummary && resource[versionedSummary]?.hasUnpublishedChanges)
                 return `${label} · ${t("datasetList.pending")}`;
             return label;
@@ -870,12 +843,13 @@ function ResourceWorkspaceContent({
             <ResourceSelect
                 id={kindFieldId}
                 required
+                disabled={busy}
                 value={selectedCreateKind}
                 onValueChange={(selection) => setSelectedCreateKind(selection as ResourceKind)}
             >
                 {resourceKinds.map((k) => (
                     <ResourceSelectItem key={k} value={k}>
-                        {library ? t(`kinds.${k}`) : k}
+                        {t(`kinds.${k}`)}
                     </ResourceSelectItem>
                 ))}
             </ResourceSelect>
@@ -887,7 +861,7 @@ function ResourceWorkspaceContent({
                 id={formatFieldId}
                 required
                 value={datasetFormat}
-                disabled={createInDialog && busy}
+                disabled={busy}
                 contentClassName={createInDialog ? datasetDialogSelect : undefined}
                 onValueChange={(selection) => setDatasetFormat(selection as DatasetCreationFormat)}
             >
@@ -899,8 +873,6 @@ function ResourceWorkspaceContent({
             </ResourceSelect>
         </Field>
     );
-    const canCopyDataset =
-        !adapter.readOnly && editableRole(workspace, "DATASET") && (!fixedKind || fixedKind === "DATASET");
     const copyButton = canCopyDataset && (
         <Button ref={copyDatasetButton} tone="secondary" aria-haspopup="dialog" onClick={() => setCopying(true)}>
             {t("copyDataset")}
@@ -918,11 +890,14 @@ function ResourceWorkspaceContent({
                 id={nameFieldId}
                 aria-label={t("columnName")}
                 required
-                pattern={nonBlankTextPattern(160)}
-                disabled={createInDialog && busy}
+                pattern={resourceNamePattern.source}
+                disabled={busy}
                 value={name}
                 onFocus={() => setInvalidCreateFields((current) => ({ ...current, name: false }))}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                    setName(e.target.value);
+                    if (invalidCreateFields.name) setInvalidCreateFields((current) => ({ ...current, name: false }));
+                }}
             />
         </Field>
     );
@@ -947,14 +922,15 @@ function ResourceWorkspaceContent({
                 id={keyFieldId}
                 aria-label={tx("Key")}
                 required
-                disabled={createInDialog && busy}
-                pattern={
-                    validateCreateFields ? String.raw`[A-Z_][A-Z0-9_.\-]{0,159}` : String.raw`[A-Z_][A-Z0-9_\-]{0,159}`
-                }
+                disabled={busy}
+                pattern={String.raw`[A-Z_][A-Z0-9_.\-]{0,159}`}
                 maxLength={160}
                 value={key}
                 onFocus={() => setInvalidCreateFields((current) => ({ ...current, key: false }))}
-                onChange={(e) => setKey(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                    setKey(e.target.value.toUpperCase());
+                    if (invalidCreateFields.key) setInvalidCreateFields((current) => ({ ...current, key: false }));
+                }}
             />
         </Field>
     );
@@ -1010,7 +986,7 @@ function ResourceWorkspaceContent({
                       ? "vq-library-form"
                       : "vq-create"
             }
-            aria-busy={createInDialog && busy ? true : undefined}
+            aria-busy={busy || undefined}
             noValidate={validateCreateFields}
             onSubmit={(e) => {
                 e.preventDefault();
@@ -1018,19 +994,25 @@ function ResourceWorkspaceContent({
                 if (validateCreateFields) {
                     const invalid = {
                         key: !!validateSchema("Key", key).length,
-                        name: !name.trim() || Array.from(name).length > 160,
+                        name: !resourceNamePattern.test(name),
                     };
-                    setInvalidCreateFields(invalid);
-                    if (invalid.key || invalid.name) return;
+                    if (invalid.key || invalid.name) {
+                        // Focus first so the field's focus handler cannot clear this submission's feedback.
+                        const first = Array.from(e.currentTarget.elements).find(
+                            ({ id }) => (invalid.name && id === nameFieldId) || (invalid.key && id === keyFieldId),
+                        );
+                        if (first instanceof HTMLElement) first.focus();
+                        setInvalidCreateFields(invalid);
+                        return;
+                    }
                 }
-                const pending =
-                    webConsole && !datasetToolbar
-                        ? showPending(tx(catalog ? "Creating element catalog…" : "Creating resource…"), {
-                              trigger: (e.nativeEvent as SubmitEvent).submitter as HTMLElement,
-                              dismissible: false,
-                              onClose() {},
-                          })
-                        : undefined;
+                const pending = !datasetToolbar
+                    ? showPending(tx(catalog ? "Creating element catalog…" : "Creating resource…"), {
+                          trigger: (e.nativeEvent as SubmitEvent).submitter as HTMLElement,
+                          dismissible: false,
+                          onClose() {},
+                      })
+                    : undefined;
                 createRequest.current = true;
                 setBusy(true);
                 void adapter
@@ -1055,7 +1037,8 @@ function ResourceWorkspaceContent({
                                     return;
                                 setCreating(false);
                                 resetCreateFields();
-                                openDataset?.(resource.id, listPosition);
+                                if (openDataset) openDataset(resource.id, listPosition);
+                                else setSelected(resource);
                             });
                         } else {
                             if (createInDialog) createdDataset.current = resource;
@@ -1114,9 +1097,12 @@ function ResourceWorkspaceContent({
                 </>
             ) : (
                 <>
-                    {datasetFormatField}
-                    {keyField}
-                    {nameField}
+                    <div className="vq-create-fields">
+                        {!fixedKind && kindField}
+                        {datasetFormatField}
+                        {keyField}
+                        {nameField}
+                    </div>
                     {submit}
                 </>
             )}
@@ -1164,75 +1150,88 @@ function ResourceWorkspaceContent({
             view={view}
             searchLabel={t("searchResources")}
             actions={
-                createInDialog &&
-                !adapter.readOnly && (
-                    <div className="vq-page-heading vq-create-actions">
-                        {datasetToolbar && canCopyDataset && copyButton}
-                        {createButton}
-                    </div>
-                )
+                !library
+                    ? copyButton
+                    : createInDialog &&
+                      !adapter.readOnly && (
+                          <div className="vq-page-heading vq-create-actions">
+                              {datasetToolbar && canCopyDataset && copyButton}
+                              {createButton}
+                          </div>
+                      )
             }
             searchMaxLength={508}
             paginationLabel={t("resourcePages")}
-            filters={modernToolbar ? undefined : listFilters}
             beforeDownload={
-                modernToolbar && (
-                    <TableFilters
-                        filters={[
-                            {
-                                label: t("columnStatus"),
-                                value: statusFilter,
-                                choices: [
-                                    ["", tx("全部 / All")],
-                                    ...resourceStatuses.map((status) => [status, t(`statuses.${status}`)] as const),
-                                ],
-                                onChange: selectStatus,
-                            },
-                            ...(datasetToolbar
-                                ? [
-                                      {
-                                          label: t("datasetList.format"),
-                                          multiple: true as const,
-                                          choices: datasetFormats.map(
-                                              (format) => [format, t(`datasetList.formats.${format}`)] as const,
-                                          ),
-                                          value: selectedFormats,
-                                          onChange: setSelectedFormats,
-                                      },
-                                  ]
-                                : []),
-                            ...(assertionList
-                                ? [
-                                      {
-                                          label: t("assertionList.types"),
-                                          multiple: true as const,
-                                          choices: assertionTypes.map(
-                                              (type) => [type, t(`assertionList.type.${type}`)] as const,
-                                          ),
-                                          value: selectedTypes,
-                                          onChange: setSelectedTypes,
-                                      },
-                                      {
-                                          label: t("assertionList.severity"),
-                                          multiple: true as const,
-                                          choices: assertionSeverities.map(
-                                              (level) => [level, t(`assertionList.level.${level}`)] as const,
-                                          ),
-                                          value: selectedLevels,
-                                          onChange: setSelectedLevels,
-                                      },
-                                  ]
-                                : []),
-                        ]}
-                        onReset={() => {
-                            setStatusFilter("");
-                            setSelectedFormats([]);
-                            setSelectedTypes([]);
-                            setSelectedLevels([]);
-                            view.setSearch("");
-                        }}
-                    />
-                )
+                <TableFilters
+                    filters={[
+                        ...(!fixedKind
+                            ? [
+                                  {
+                                      label: t("columnKind"),
+                                      value: filterKind,
+                                      choices: [
+                                          ["", tx("全部 / All")] as const,
+                                          ...resourceKinds.map((value) => [value, t(`kinds.${value}`)] as const),
+                                      ],
+                                      onChange: (value: string) => setFilterKind(value as ResourceKind | ""),
+                                  },
+                              ]
+                            : []),
+                        {
+                            label: t("columnStatus"),
+                            value: statusFilter,
+                            choices: [
+                                ["", tx("全部 / All")],
+                                ...resourceStatuses.map((status) => [status, t(`statuses.${status}`)] as const),
+                            ],
+                            onChange: selectStatus,
+                        },
+                        ...(datasetToolbar
+                            ? [
+                                  {
+                                      label: t("datasetList.format"),
+                                      multiple: true as const,
+                                      choices: datasetFormats.map(
+                                          (format) => [format, t(`datasetList.formats.${format}`)] as const,
+                                      ),
+                                      value: selectedFormats,
+                                      onChange: setSelectedFormats,
+                                  },
+                              ]
+                            : []),
+                        ...(assertionList
+                            ? [
+                                  {
+                                      label: t("assertionList.types"),
+                                      multiple: true as const,
+                                      choices: assertionTypes.map(
+                                          (type) => [type, t(`assertionList.type.${type}`)] as const,
+                                      ),
+                                      value: selectedTypes,
+                                      onChange: setSelectedTypes,
+                                  },
+                                  {
+                                      label: t("assertionList.severity"),
+                                      multiple: true as const,
+                                      choices: assertionSeverities.map(
+                                          (level) => [level, t(`assertionList.level.${level}`)] as const,
+                                      ),
+                                      value: selectedLevels,
+                                      onChange: setSelectedLevels,
+                                  },
+                              ]
+                            : []),
+                    ]}
+                    onReset={() => {
+                        setFilterKind("");
+                        setStatusFilter("");
+                        setSelectedFormats([]);
+                        setSelectedTypes([]);
+                        setSelectedLevels([]);
+                        view.setSearch("");
+                    }}
+                />
             }
             busy={resources.isFetching || resources.isError}
             exportAllowed={canExportWorkspaceTable(workspace)}
@@ -1294,7 +1293,6 @@ function ResourceWorkspaceContent({
             ) : (
                 <>
                     {resourceTable}
-                    {copyButton}
                     {!adapter.readOnly && <Section title={t("create")}>{form}</Section>}
                 </>
             )}
@@ -1362,6 +1360,7 @@ function ResourceWorkspaceContent({
                 {selected && (
                     <DraftLoader
                         key={selected.id}
+                        inResourceDrawer
                         resource={selected}
                         adapter={adapter}
                         workspace={workspace}

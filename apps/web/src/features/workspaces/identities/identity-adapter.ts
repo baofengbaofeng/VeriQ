@@ -1,13 +1,24 @@
 import { pageQueryString, type CollectionQuery } from "../../../lib/page-query";
 /**
- * Environment identity adapters: list, create, rotate, and revoke credentials and auth-adapters under a Workspace.
- * CloudIdentityAdapter paths always include workspaceId; secrets appear only in POST bodies, and local copies are
- * discarded immediately.
+ * Credential values belong only in create and rotation request bodies. Version
+ * lists, URLs and the adapter instance retain only references or metadata.
  */
 
 import type { PlatformComponents, AuthAdapterConfigV1, JsonObject } from "@veriq/contracts";
 import { request } from "../../../transport/api";
+import { workspaceApi, type Workspace } from "../adapters";
+import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspace-access";
 type S = PlatformComponents["schemas"];
+
+/**
+ * Archived workspaces preserve a scoped read grant for historical version summaries.
+ */
+export function canReadIdentityVersions(workspace: Workspace) {
+    return (
+        hasWorkspacePermission(workspace, "manage_environment") ||
+        (workspace.archived && workspace.archivedEnvironment === true)
+    );
+}
 /**
  * The credential summary provides the reference name, version, and allowed identities. The list returns matching
  * items and the total count within the current workspace by search conditions at the requested page.
@@ -24,6 +35,7 @@ export type AdapterSummary = S["AuthAdapterDTO"];
  * substitute the implementation, but must not write secrets into a serializable snapshot.
  */
 export interface IdentityAdapter {
+    authorizeExport(signal: AbortSignal): Promise<boolean>;
     credentials(
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/credentials">,
         signal?: AbortSignal,
@@ -50,6 +62,16 @@ export interface IdentityAdapter {
  */
 export class CloudIdentityAdapter implements IdentityAdapter {
     constructor(private workspaceId: string) {}
+    /**
+     * Recheck the selected workspace before reading and before publishing an export.
+     */
+    authorizeExport = async (signal: AbortSignal) => {
+        // Avoid a cached membership here. The user may still read summaries
+        // after losing download access while the workbook is being assembled.
+        const workspace = await workspaceApi.workspace(this.workspaceId, signal);
+        if (workspace.id !== this.workspaceId) return false;
+        return canReadIdentityVersions(workspace) && canExportWorkspaceTable(workspace);
+    };
     private base(path: string) {
         return `/workspaces/${this.workspaceId}/${path}`;
     }

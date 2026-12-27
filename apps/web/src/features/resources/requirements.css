@@ -203,7 +203,9 @@
     min-inline-size: 0;
 }
 
-/* Pin the unlink action only when there are rows to act on. */
+/*
+ * Pin the unlink action only when there are rows to act on.
+ */
 .vq-requirement-links .table-scroll:has(tbody .vq-table-action-column) .vq-table-action-column {
     position: sticky;
     inset-inline-end: 0;

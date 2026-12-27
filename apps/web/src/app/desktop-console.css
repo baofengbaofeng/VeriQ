@@ -13,6 +13,13 @@
     --agent-selected: var(--vq-brand-soft);
     background: var(--vq-canvas);
 }
+.vq-desktop-agent .vq-inbox-alert-anchor {
+    position: fixed;
+    inset-inline: var(--vq-sidebar-width) 0;
+}
+.vq-desktop-agent[data-wide="true"] .vq-inbox-alert-anchor {
+    inset-inline-start: 0;
+}
 .vq-desktop-brand,
 .vq-desktop-controls,
 .vq-desktop-page > header,
@@ -75,6 +82,10 @@
 }
 .vq-desktop-sessions .vq-agent-history-search {
     background: var(--vq-surface);
+}
+.vq-desktop-sessions .vq-settings-tabs {
+    column-gap: 16px;
+    margin-block-start: 4px;
 }
 .vq-desktop-sessions .vq-agent-history-results {
     max-height: 40dvh;
@@ -207,5 +218,8 @@
     }
     .vq-desktop-agent:has(.vq-desktop-page) .vq-desktop-rail {
         display: none;
+    }
+    .vq-desktop-agent:has(.vq-desktop-page) .vq-inbox-alert-anchor {
+        inset-inline-start: 0;
     }
 }

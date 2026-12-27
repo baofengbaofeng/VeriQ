@@ -1,4 +1,14 @@
-import { createContext, useContext, useId, useState, type ReactNode, type ComponentProps } from "react";
+import {
+    createContext,
+    useContext,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type ReactNode,
+    type ComponentProps,
+    type Ref,
+} from "react";
 import { type JsonValue, validateSchema } from "@veriq/contracts";
 import { Radio } from "@veriq/ui";
 import { AddIcon } from "../../components/Button";
@@ -80,6 +90,24 @@ function AddDeclarationButton({
     );
 }
 
+// Adding disables the submit button and removing unmounts the focused control.
+// The entry row stays mounted, including when the last member is removed.
+function useEntryRow() {
+    const ref = useRef<HTMLTableSectionElement>(null);
+    const pending = useRef(false);
+    const focus = () => {
+        pending.current = true;
+    };
+    useLayoutEffect(() => {
+        if (!pending.current) return;
+        pending.current = false;
+        const target = ref.current?.querySelector<HTMLElement>('input:not([disabled]), button[role="combobox"]');
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    return { ref, focus };
+}
+
 export function CaseDeclarationTable<Value>({
     title,
     nameLabel,
@@ -108,6 +136,7 @@ export function CaseDeclarationTable<Value>({
     add: { name: ReactNode; value: ReactNode; label: string; disabled: boolean; onClick: () => void };
 }) {
     const rows = Object.entries(entries);
+    const entry = useEntryRow();
     return (
         <DataTable label={title}>
             <TableViewport>
@@ -149,20 +178,30 @@ export function CaseDeclarationTable<Value>({
                                     <ResourceRowAction
                                         label={`${removeLabel} · ${name}`}
                                         icon="remove"
-                                        onClick={() => onRemove(name)}
+                                        onClick={() => {
+                                            onRemove(name);
+                                            entry.focus();
+                                        }}
                                     />
                                 </TableActionCell>
                             </tr>
                         ))}
                     </tbody>
-                    <tfoot>
+                    <tfoot ref={entry.ref}>
                         <tr>
                             <td className="vq-table-row-number" />
                             <td>{add.name}</td>
                             {typeColumn && <td>{typeColumn.input}</td>}
                             <td>{add.value}</td>
                             <TableActionCell>
-                                <AddDeclarationButton label={add.label} disabled={add.disabled} onClick={add.onClick} />
+                                <AddDeclarationButton
+                                    label={add.label}
+                                    disabled={add.disabled}
+                                    onClick={() => {
+                                        add.onClick();
+                                        entry.focus();
+                                    }}
+                                />
                             </TableActionCell>
                         </tr>
                     </tfoot>
@@ -346,11 +385,13 @@ function FixtureMemberTable({
     nameHeading,
     children,
     addRow,
+    entryRef,
 }: {
     label: string;
     nameHeading: string;
     children: ReactNode;
     addRow: ReactNode;
+    entryRef: Ref<HTMLTableSectionElement>;
 }) {
     return (
         <TableViewport pinEdges={false}>
@@ -368,7 +409,7 @@ function FixtureMemberTable({
                     </tr>
                 </thead>
                 <tbody>{children}</tbody>
-                <tfoot>{addRow}</tfoot>
+                <tfoot ref={entryRef}>{addRow}</tfoot>
             </Table>
         </TableViewport>
     );
@@ -420,10 +461,12 @@ function FixtureArrayEditor({
     onChange: (value: JsonValue[]) => void;
 }) {
     const rows = usePrimitiveRows(value.length);
+    const entry = useEntryRow();
     const [nextValue, setNextValue] = useState<JsonValue>("");
     const valueLabel = tx("字段值 / Field value");
     return (
         <FixtureMemberTable
+            entryRef={entry.ref}
             label={label}
             nameHeading={tx("Line number")}
             addRow={
@@ -439,6 +482,7 @@ function FixtureArrayEditor({
                                 rows.append();
                                 onChange([...value, nextValue]);
                                 setNextValue("");
+                                entry.focus();
                             }}
                         />
                     }
@@ -463,6 +507,7 @@ function FixtureArrayEditor({
                                 onClick={() => {
                                     rows.remove(index);
                                     onChange(value.filter((_, position) => position !== index));
+                                    entry.focus();
                                 }}
                             />
                         }
@@ -490,10 +535,12 @@ function FixtureObjectEditor({
     const [name, setName] = useState("");
     const [nextValue, setNextValue] = useState<JsonValue>("");
     const valid = availableFixtureName(value, name);
+    const entry = useEntryRow();
     const nameLabel = tx("字段名 / Field name");
     const nextLabel = tx("{{value0}} 字段值 / Field value", { value0: label });
     return (
         <FixtureMemberTable
+            entryRef={entry.ref}
             label={label}
             nameHeading={nameLabel}
             addRow={
@@ -525,6 +572,7 @@ function FixtureObjectEditor({
                                 onChange({ ...value, [name]: nextValue });
                                 setName("");
                                 setNextValue("");
+                                entry.focus();
                             }}
                         />
                     }
@@ -551,6 +599,7 @@ function FixtureObjectEditor({
                                 onClick={() => {
                                     const { [key]: _removed, ...remaining } = value;
                                     onChange(remaining);
+                                    entry.focus();
                                 }}
                             />
                         }

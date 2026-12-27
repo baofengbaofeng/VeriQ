@@ -535,6 +535,7 @@ function DatasetRows({
     const [adding, setAdding] = useState<"open" | "closing">();
     const [removal, setRemoval] = useState<string>();
     const addButton = useRef<HTMLButtonElement>(null);
+    const [restoreAddFocus, setRestoreAddFocus] = useState(false);
     const viewport = useRef<HTMLDivElement>(null);
     const [viewportWidth, setViewportWidth] = useState(0);
     useEffect(() => {
@@ -563,6 +564,15 @@ function DatasetRows({
         rowId,
         draftSource,
     });
+    useLayoutEffect(() => {
+        // A row change temporarily disables the trigger while the server refreshes the page.
+        if (!restoreAddFocus || adding || state.busy) return;
+        setRestoreAddFocus(false);
+        const button = addButton.current;
+        const active = document.activeElement;
+        if (!readOnly && button && (active === document.body || active === button.closest('[role="dialog"]')))
+            button.focus({ preventScroll: true });
+    }, [adding, readOnly, restoreAddFocus, state.busy]);
     const view = state.view;
     const tree = dataset.shape === "TREE";
     const title = tx("数据行 / Dataset rows");
@@ -745,24 +755,14 @@ function DatasetRows({
                                         )}
                                         {visibleFields.map(([key, field]) => (
                                             <td key={key} data-vq-identifier={isIdentifierField(key) || undefined}>
-                                                {Object.hasOwn(row.values, key) ? (
-                                                    <DatasetValueCell
-                                                        field={field}
-                                                        readOnly={readOnly}
-                                                        label={key}
-                                                        value={row.values[key]}
-                                                        onChange={(v) => values(key, v)}
-                                                        onClear={() => patch({ values: without(row.values, key) })}
-                                                    />
-                                                ) : (
-                                                    <Button
-                                                        className="vq-dataset-set"
-                                                        disabled={readOnly}
-                                                        onClick={() => values(key, initialValues[field.type])}
-                                                    >
-                                                        {tx("设置值 / Set ")} {key}
-                                                    </Button>
-                                                )}
+                                                <DatasetValueCell
+                                                    field={field}
+                                                    readOnly={readOnly}
+                                                    label={key}
+                                                    value={Object.hasOwn(row.values, key) ? row.values[key] : undefined}
+                                                    onChange={(v) => values(key, v)}
+                                                    onClear={() => patch({ values: without(row.values, key) })}
+                                                />
                                             </td>
                                         ))}
                                         <TableActionCell className="vq-dataset-actions-column">
@@ -793,9 +793,7 @@ function DatasetRows({
                 }}
                 title={tx("Remove row")}
                 description={tx("Remove dataset row prompt")}
-                onAfterClose={() => {
-                    if (document.activeElement === document.body) addButton.current?.focus({ preventScroll: true });
-                }}
+                onAfterClose={() => setRestoreAddFocus(true)}
             >
                 <DialogActions>
                     <ActionButton tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
@@ -827,7 +825,7 @@ function DatasetRows({
                     close={() => setAdding("closing")}
                     afterClose={() => {
                         setAdding(undefined);
-                        addButton.current?.focus({ preventScroll: true });
+                        setRestoreAddFocus(true);
                     }}
                     confirm={(row) => {
                         if (readOnly || rows.some((item) => item.key === row.key)) return false;
@@ -859,36 +857,42 @@ function DatasetValueCell({
     field: DataFieldV2;
     readOnly: boolean;
     label: string;
-    value: JsonValue;
+    value: JsonValue | undefined;
     onChange: (value: JsonValue) => void;
     onClear: () => void;
 }) {
-    const actual = valueType(value);
+    const actual = value === undefined ? undefined : valueType(value);
     const cellRef = useRef<HTMLDivElement>(null);
-    const editingNull = useRef(false);
+    const setButton = useRef<HTMLButtonElement>(null);
+    const replacingControl = useRef(false);
     useLayoutEffect(() => {
-        if (!editingNull.current || actual === "null") return;
-        editingNull.current = false;
-        // After replacing a focused null-value control, hand focus to the new input control in the same cell, avoiding
-        // focus falling back or a popup following the scroll.
-        cellRef.current
-            ?.querySelector<HTMLElement>('input, textarea, summary, [role="combobox"]')
-            ?.focus({ preventScroll: true });
-    }, [actual]);
-    const assignDefault = () => onChange(initialValues[field.type]);
+        if (!replacingControl.current) return;
+        replacingControl.current = false;
+        // Restore focus only for an explicit transition within this cell, never on a page refresh.
+        const next =
+            setButton.current ??
+            cellRef.current?.querySelector<HTMLElement>(
+                '.vq-dataset-edit-null, input, textarea, summary, [role="combobox"]',
+            );
+        next?.focus({ preventScroll: true });
+    });
+    const assignDefault = () => {
+        replacingControl.current = true;
+        onChange(initialValues[field.type]);
+    };
+    if (value === undefined || actual === undefined) {
+        return (
+            <Button ref={setButton} className="vq-dataset-set" disabled={readOnly} onClick={assignDefault}>
+                {tx("设置值 / Set ")} {label}
+            </Button>
+        );
+    }
     let editor: ReactNode;
     if (actual === "null" && field.nullable) {
         editor = (
             <div className="vq-dataset-cell-state vq-dataset-cell-null">
                 <code>null</code>
-                <ActionButton
-                    tone="ghost"
-                    className="vq-dataset-edit-null"
-                    onClick={() => {
-                        editingNull.current = true;
-                        assignDefault();
-                    }}
-                >
+                <ActionButton tone="ghost" className="vq-dataset-edit-null" onClick={assignDefault}>
                     {tx("Edit value")}
                 </ActionButton>
             </div>
@@ -935,11 +939,28 @@ function DatasetValueCell({
         <div ref={cellRef} className="vq-dataset-cell">
             {editor}
             {field.nullable && actual !== "null" && (
-                <Button tone="secondary" onClick={() => onChange(null)} aria-label={setNull} tooltip={setNull}>
+                <Button
+                    tone="secondary"
+                    onClick={() => {
+                        replacingControl.current = true;
+                        onChange(null);
+                    }}
+                    aria-label={setNull}
+                    tooltip={setNull}
+                >
                     null
                 </Button>
             )}
-            <Button tone="secondary" onClick={onClear} aria-label={missing} tooltip={missing} data-vq-icon-only="">
+            <Button
+                tone="secondary"
+                onClick={() => {
+                    replacingControl.current = true;
+                    onClear();
+                }}
+                aria-label={missing}
+                tooltip={missing}
+                data-vq-icon-only=""
+            >
                 <span aria-hidden="true">×</span>
             </Button>
         </div>

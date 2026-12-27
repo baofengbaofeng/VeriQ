@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { createContext, useContext, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { DialogCloseButton, DialogSurface } from "./dialog-surface";
+import { DialogCloseButton, DialogSurface, useModalEscape } from "./dialog-surface";
 import "./attachment-preview.css";
 
 const ActionTarget = createContext<HTMLDivElement | null>(null);
@@ -39,6 +39,7 @@ export function AttachmentPreview({
     full,
     actions,
     closeLabel,
+    onDismiss,
     children,
 }: {
     name: string;
@@ -48,6 +49,7 @@ export function AttachmentPreview({
     full: boolean;
     actions: ReactNode;
     closeLabel: string;
+    onDismiss?: () => void;
     children: ReactNode;
 }) {
     const ext = name.match(/\.([a-z0-9]{1,12})$/i)?.[1]?.toLowerCase() ?? "file";
@@ -57,8 +59,11 @@ export function AttachmentPreview({
         "--media-ratio": mediaSize.width / mediaSize.height,
     };
     const [target, setTarget] = useState<HTMLDivElement | null>(null);
+    const content = useRef<HTMLDivElement>(null);
+    useModalEscape(content, onDismiss);
     return (
         <DialogSurface
+            ref={content}
             size="extra-wide"
             className="vq-attachment-preview"
             onCloseAutoFocus={(event) => {

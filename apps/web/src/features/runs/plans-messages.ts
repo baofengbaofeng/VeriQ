@@ -41,7 +41,8 @@ export const plansMessages: Record<string, readonly [string, string]> = {
     "Execution matrix": ["执行矩阵", "Execution matrix"],
     "Check the suite, environment, roles and fixture credentials before previewing the matrix.": [
         "请核对套件、环境和角色配置。写入型用例的数据准备凭据须与业务角色凭据分开。",
-        "Check the suite, environment and roles. Write cases require separate credentials for fixtures and business roles.",
+        "Check the suite, environment and roles. Write cases require separate credentials for " +
+            "fixtures and business roles.",
     ],
     "Suite entry": ["套件条目", "Suite entry"],
     "Case version": ["用例版本", "Case version"],

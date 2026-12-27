@@ -7,7 +7,7 @@ import { Tooltip } from "../../../components/Tooltip";
  */
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { DialogActions } from "@veriq/ui";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DatasetHttpSource } from "@veriq/contracts";
 import { datasetTypeLabel } from "./field-type";
 import { IconButton, Button, AddIcon } from "../../../components/Button";
@@ -95,6 +95,22 @@ export function HttpRequestEntries({
     const pairs = tables.pairs[mode];
     const [editing, setEditing] = useState<Edit>();
     const [removing, setRemoving] = useState<number>();
+    const addButton = useRef<HTMLButtonElement>(null);
+    const removed = useRef(false);
+    const restoreAction = useRef<{ index: number; action: "up" | "down" | "edit" }>();
+    // Refreshing the temporary query can unmount the trigger. Follow the source index, even in a sorted view.
+    useEffect(() => {
+        const target = restoreAction.current;
+        if (!target || table.busy) return;
+        restoreAction.current = undefined;
+        const add = addButton.current;
+        if (!add || readOnly || document.activeElement !== document.body) return;
+        const row = pairs[target.index]
+            ? add.closest("section")?.querySelector(`tr[data-entry-index="${target.index}"]`)
+            : undefined;
+        const action = row?.querySelector<HTMLButtonElement>(`button[data-entry-action="${target.action}"]:enabled`);
+        (action ?? row?.querySelector<HTMLButtonElement>('button[data-entry-action="edit"]:enabled') ?? add).focus();
+    }, [table.busy, pairs, readOnly]);
     useEffect(() => {
         if (readOnly) {
             setEditing(undefined);
@@ -116,7 +132,14 @@ export function HttpRequestEntries({
     const title = tx(titles[mode]);
     const openAdd = () => setEditing({ pair: { name: "", value: mode === "parameters" ? "string" : "" } });
     const addAction = (
-        <IconButton tone="ghost" aria-label={addLabel} tooltip={addLabel} disabled={readOnly} onClick={openAdd}>
+        <IconButton
+            ref={addButton}
+            tone="ghost"
+            aria-label={addLabel}
+            tooltip={addLabel}
+            disabled={readOnly}
+            onClick={openAdd}
+        >
             <AddIcon />
         </IconButton>
     );
@@ -161,6 +184,10 @@ export function HttpRequestEntries({
                                         return;
                                     const next = [...pairs];
                                     [next[index], next[index + offset]] = [next[index + offset], next[index]];
+                                    restoreAction.current = {
+                                        index: index + offset,
+                                        action: offset < 0 ? "up" : "down",
+                                    };
                                     write(next);
                                 };
                                 const displayValue =
@@ -170,7 +197,7 @@ export function HttpRequestEntries({
                                             : pair.value
                                         : `${tx("Parameter")}: ${pair.value.parameter}`;
                                 return (
-                                    <tr key={index}>
+                                    <tr key={index} data-entry-index={index}>
                                         <Tooltip content={pair.name}>
                                             <td>{pair.name}</td>
                                         </Tooltip>
@@ -184,6 +211,7 @@ export function HttpRequestEntries({
                                                         <IconButton
                                                             tone="secondary"
                                                             aria-label={tx("Move up")}
+                                                            data-entry-action="up"
                                                             tooltip={tx("Move up")}
                                                             disabled={readOnly || table.busy || index === 0}
                                                             onClick={() => move(-1)}
@@ -193,6 +221,7 @@ export function HttpRequestEntries({
                                                         <IconButton
                                                             tone="secondary"
                                                             aria-label={tx("Move down")}
+                                                            data-entry-action="down"
                                                             tooltip={tx("Move down")}
                                                             disabled={
                                                                 readOnly || table.busy || index === pairs.length - 1
@@ -206,6 +235,7 @@ export function HttpRequestEntries({
                                                 <IconButton
                                                     tone="secondary"
                                                     aria-label={tx("Edit entry")}
+                                                    data-entry-action="edit"
                                                     tooltip={tx("Edit entry")}
                                                     disabled={readOnly || table.busy}
                                                     onClick={() => setEditing({ original: index, pair: { ...pair } })}
@@ -245,6 +275,8 @@ export function HttpRequestEntries({
                     }
                     apply={(pair) => {
                         if (readOnly) return;
+                        if (editing.original !== undefined)
+                            restoreAction.current = { index: editing.original, action: "edit" };
                         write(
                             editing.original === undefined
                                 ? [...pairs, pair]
@@ -262,6 +294,10 @@ export function HttpRequestEntries({
                 }}
                 title={tx("Remove entry")}
                 description={tx("Remove request entry prompt")}
+                onAfterClose={() => {
+                    if (removed.current) addButton.current?.focus({ preventScroll: true });
+                    removed.current = false;
+                }}
             >
                 <DialogActions>
                     <Button tone="secondary" onClick={() => setRemoving(undefined)}>
@@ -272,6 +308,7 @@ export function HttpRequestEntries({
                         disabled={readOnly || removing === undefined || !pairs[removing]}
                         onClick={() => {
                             if (readOnly || removing === undefined) return;
+                            removed.current = true;
                             write(pairs.filter((_, index) => index !== removing));
                             setRemoving(undefined);
                         }}

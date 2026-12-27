@@ -1,8 +1,42 @@
 import type { PlatformComponents } from "@veriq/contracts";
 import { pageQueryString, type CollectionQuery, type PageQuery } from "../../lib/page-query";
 import { request } from "../../transport/api";
+import { workspaceApi } from "../workspaces/adapters";
+import { canExportWorkspaceTable, hasWorkspacePermission, type WorkspaceAccess } from "../workspaces/workspace-access";
 
 type Schemas = PlatformComponents["schemas"];
+
+type ServiceWorkspace = WorkspaceAccess & { id: string; archived?: boolean };
+
+/**
+ * Managing service identities grants metadata reads independently of download.
+ * Deployment follows the effective grants. Plan management requires an active
+ * workspace and a CI card also requires the current execution grant.
+ */
+export function serviceMetadataExport(
+    workspace: ServiceWorkspace,
+    entry: "plans" | "agent" | "deployment",
+    owner?: AbortSignal,
+) {
+    const permitted = (current: ServiceWorkspace) =>
+        current.id === workspace.id &&
+        (entry === "deployment" || !current.archived) &&
+        hasWorkspacePermission(current, "manage_workspace") &&
+        canExportWorkspaceTable(current) &&
+        (entry !== "agent" || hasWorkspacePermission(current, "execute"));
+    return {
+        allowed: permitted(workspace),
+        async authorizeExport(request: AbortSignal) {
+            // Read through the API on both sides of workbook assembly. A cached
+            // role can outlive a policy change made while fetching later pages.
+            const signal = owner ? AbortSignal.any([owner, request]) : request;
+            signal.throwIfAborted();
+            const current = await workspaceApi.workspace(workspace.id, signal);
+            signal.throwIfAborted();
+            return permitted(current);
+        },
+    };
+}
 
 /**
  * RuntimeDTO alias: registered device, trust state, authorization matrix, and credential-delivery switch. Heartbeat

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AnalyticsChart } from "../../components/AnalyticsChart";
 import { useAppLocale } from "../../i18n/locale";
@@ -17,7 +18,7 @@ export default function UsageChart({
     period: GenerationUsagePeriod;
     points: GenerationUsage["points"];
     loading: boolean;
-    error?: string;
+    error?: ReactNode;
     onPeriodChange: (period: GenerationUsagePeriod) => void;
 }) {
     const { t } = useTranslation("ai", { i18n: aiI18n });
@@ -41,7 +42,7 @@ export default function UsageChart({
             unit={period === "24H" ? "hour" : period === "12M" || period === "ALL" ? "month" : "day"}
             emptyMessage={t("noMatchingCalls")}
             loading={loading}
-            error={error && <p role="alert">{error}</p>}
+            error={error}
             secondaryFormat={usd.format}
             series={[
                 { field: "costUsd", label: t("usageCost"), secondary: true },

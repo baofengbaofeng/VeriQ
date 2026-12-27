@@ -104,7 +104,7 @@ export function WorkspaceControls({ visible, canCreate = false }: { visible: boo
                         />
                     </Field>
                     <Field htmlFor="workspace-name" label={tx("Name")} hint={tx("Workspace name guidance")} required>
-                        <Input id="workspace-name" name="name" required maxLength={160} />
+                        <Input id="workspace-name" name="name" required pattern={String.raw`.*\S.*`} maxLength={160} />
                     </Field>
                     <DialogActions>
                         <Button size="regular" tone="secondary" disabled={busy} onClick={() => setOpen(false)}>

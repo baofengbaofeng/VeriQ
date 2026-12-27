@@ -49,7 +49,7 @@ const zh = {
     nameHint: "用于资源列表和编辑器标题。",
     datasetNameHint: "输入易于辨认的名称，会显示在数据集列表和编辑器中。",
     datasetFormatHint: "静态数据直接录入或导入，HTTP 数据从接口读取。可选表格或树形结构。",
-    datasetKeyHint: "以大写英文字母或下划线开头，仅使用大写英文字母、数字、下划线或连字符。",
+    datasetKeyHint: "以大写英文字母或下划线开头，后续可用大写英文字母、数字、下划线、点或连字符。",
     renameHint: "更新显示名称，保留资源标识。",
     columnKind: "类型",
     columnStatus: "状态",
@@ -108,7 +108,7 @@ const zh = {
         nodes_other: "{{number}} 个节点",
     },
     searchResources: "搜索名称或标识",
-    filterStatus: "筛选状态",
+    copying: "正在复制数据集…",
     resourceTable: "资源列表",
     resourcePages: "资源列表分页",
     noMatches: "没有匹配的资源。",
@@ -219,7 +219,8 @@ const en: typeof zh = {
     copyVersion: "Published version",
     copyVersionHint: "Choose a published version to copy as a draft into this workspace.",
     copyKeyHint:
-        "Start with an uppercase ASCII letter or underscore. Use uppercase letters, digits, _, ., or -. Choose an unused Key.",
+        "Start with an uppercase ASCII letter or underscore. " +
+        "Use uppercase letters, digits, _, ., or -. Choose an unused Key.",
     copyNameHint: "Enter a name for the copied dataset. It appears in the dataset list and editor.",
     copySubmit: "Create draft",
     copyNoVersions: "This workspace has no published dataset versions.",
@@ -230,7 +231,8 @@ const en: typeof zh = {
     datasetNameHint: "Enter a descriptive name for the dataset list and editor.",
     datasetFormatHint: "Use Static for entered or imported data and HTTP for API data. Choose a table or tree.",
     datasetKeyHint:
-        "Start with an uppercase letter or underscore. Use uppercase ASCII letters, digits, underscores, or hyphens.",
+        "Start with an uppercase letter or underscore. Use uppercase ASCII letters, digits, " +
+        "underscores, dots or hyphens.",
     renameHint: "Updates the display name and keeps the resource key.",
     columnKind: "Kind",
     columnStatus: "Status",
@@ -294,7 +296,7 @@ const en: typeof zh = {
         nodes_other: "{{number}} nodes",
     },
     searchResources: "Search name or key",
-    filterStatus: "Filter status",
+    copying: "Copying dataset…",
     resourceTable: "Resource list",
     resourcePages: "Resource list pages",
     noMatches: "No matching resources.",

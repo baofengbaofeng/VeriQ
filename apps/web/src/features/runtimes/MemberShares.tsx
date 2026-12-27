@@ -1,13 +1,13 @@
 import { SortMenu } from "../../components/table-sort";
 import { Checkbox } from "@veriq/ui";
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { Avatar } from "../../components/Avatar";
 import { IconButton } from "../../components/Button";
 import { Tooltip } from "../../components/Tooltip";
 import { Spinner } from "../../components/Spinner";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
-import { CollectionControls, type CollectionView, useCollectionPage } from "../../components/collection-page";
+import { type CollectionView, useCollectionPage } from "../../components/collection-page";
 import {
     DataTable,
     Table,
@@ -25,6 +25,11 @@ import { workspaceApi, type Member } from "../workspaces/adapters";
 const grantLimit = 100;
 type MemberChoice = Pick<Member, "userId" | "displayName" | "email">;
 
+/**
+ * Edits a bounded set of member IDs without losing selections when search or paging
+ * changes. The caller supplies the protected identity because an approval cannot grant
+ * access to its approver and an existing self-grant cannot be removed from this form.
+ */
 export function MemberShares({
     ws,
     selected,
@@ -55,24 +60,30 @@ export function MemberShares({
     const rows = members.data?.items ?? [];
     const shown = new Set(rows.map(({ userId }) => userId));
     const missing = [...new Set(selected)].filter((id) => !shown.has(id));
-    const details = useQueries({
-        queries: missing.map((userId) => ({
-            queryKey: ["workspace", ws, "share-member", userId],
-            queryFn: async ({ signal }: { signal: AbortSignal }) =>
-                (await workspaceApi.members(ws, { userId, active: true, userDisabled: false, size: 1 }, signal))
-                    .items[0] ?? null,
-            retry: false,
-        })),
+    // Wait for the current page before resolving off-page grants. Closing the picker or
+    // switching workspace aborts the single lookup and discards its private member labels.
+    const details = useQuery({
+        queryKey: ["workspace", ws, "share-members", protectedUserId, missing],
+        enabled: missing.length > 0 && !members.isPending && !members.isFetching,
+        gcTime: 0,
+        retry: false,
+        queryFn: ({ signal }) =>
+            workspaceApi.members(
+                ws,
+                { userIds: missing.join(","), active: true, userDisabled: false, page: 1, size: missing.length },
+                signal,
+            ),
     });
+    const resolved = new Map(details.data?.items.map((member) => [member.userId, member]));
     // Retain saved grants that are outside the current page or no longer eligible as individually removable rows.
     const choices: MemberChoice[] = [
         ...rows,
-        ...details.flatMap((detail, index) => {
-            if (detail.data) return [detail.data];
-            if (detail.isSuccess || detail.isError) {
-                const userId = missing[index];
+        ...missing.flatMap((userId): MemberChoice[] => {
+            const member = resolved.get(userId);
+            if (member) return [member];
+            if (details.isSuccess || details.isError) {
                 const displayName = tx(
-                    detail.isError ? "Member details unavailable ({id})" : "Unavailable member ({id})",
+                    details.isError ? "Member details unavailable ({id})" : "Unavailable member ({id})",
                     {
                         id: userId,
                     },
@@ -84,6 +95,8 @@ export function MemberShares({
     ];
     const label = tx("Members allowed to use this device");
     const selectedIds = new Set(selected);
+    // Enforce the same identity and size limits for keyboard changes as for pointer
+    // selection. An unavailable saved member must remain removable at the upper limit.
     const setChecked = (id: string, checked: boolean) => {
         if (id === protectedUserId) return;
         if (!checked) onChange(selected.filter((value) => value !== id));
@@ -123,19 +136,31 @@ export function MemberShares({
                 />
             ) : (
                 <>
+                    <TableSearch
+                        label={tx("Search workspace members")}
+                        value={members.view.search}
+                        onChange={members.view.setSearch}
+                        maxLength={254}
+                    />
                     {members.isPending && <Spinner label={tx("Loading members…")} size="compact" />}
                     {choices.map(({ userId, displayName, email }) => (
                         <label className="check" key={userId}>
                             <Checkbox
                                 checked={selectedIds.has(userId)}
-                                disabled={!selectedIds.has(userId) && selectedIds.size >= grantLimit}
+                                disabled={
+                                    userId === protectedUserId ||
+                                    (!selectedIds.has(userId) && selectedIds.size >= grantLimit)
+                                }
                                 onChange={(event) => setChecked(userId, event.target.checked)}
                             />
                             {displayName}
                             {email && <> ({email})</>}
+                            {userId === protectedUserId && (
+                                <small>{tx("You cannot share a device with yourself")}</small>
+                            )}
                         </label>
                     ))}
-                    <CollectionControls label={tx("Load more members")} view={members.view} busy={members.isFetching} />
+                    <TablePagination compact label={label} view={members.view} busy={members.isFetching} />
                 </>
             )}
             {required && <small id={hintId}>{tx("Select at least one member.")}</small>}
@@ -166,6 +191,8 @@ function MemberGrantTable({
     onChange: (ids: string[]) => void;
     setChecked: (id: string, checked: boolean) => void;
 }) {
+    // The table also displays saved off-page grants. Header selection affects only
+    // eligible IDs returned by the directory page, leaving those extra rows untouched.
     const pending = pageIds.filter((id) => !selected.has(id));
     const allChecked = pageIds.length > 0 && !pending.length;
     const partlyChecked = pending.length > 0 && pending.length < pageIds.length;
@@ -258,7 +285,23 @@ function MemberGrantTable({
                                                             : remove
                                                     }
                                                     disabled={protectedMember || !checked}
-                                                    onClick={() => setChecked(userId, false)}
+                                                    onClick={(event) => {
+                                                        const button = event.currentTarget;
+                                                        // Off-page rows disappear, so return focus to search.
+                                                        const target = pageIds.includes(userId)
+                                                            ? button
+                                                                  .closest("tr")
+                                                                  ?.querySelector<HTMLInputElement>(
+                                                                      'input[type="checkbox"]',
+                                                                  )
+                                                            : button
+                                                                  .closest("fieldset")
+                                                                  ?.querySelector<HTMLInputElement>(
+                                                                      'input[type="search"]',
+                                                                  );
+                                                        setChecked(userId, false);
+                                                        target?.focus();
+                                                    }}
                                                 >
                                                     <svg aria-hidden="true" width="16" height="16">
                                                         <use href={`${icons}#close`} />

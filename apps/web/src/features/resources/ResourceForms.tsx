@@ -7,7 +7,7 @@
 
 import { FixtureSchema } from "./FixtureSchema";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CollectionControls } from "../../components/collection-page";
 import { useTemporaryTable, TemporaryTableStatus, type DatasetDraftSource } from "../temporary-tables/temporary-table";
 import type { ResourceDocumentV1, ResourceKind, JsonValue, DatasetDocument, DatasetV2 } from "@veriq/contracts";
@@ -364,6 +364,7 @@ function DatasetForm({
 }
 function LegacyDatasetRows() {
     const [repairId, setRepairId] = useState("");
+    const repairButton = useRef<HTMLButtonElement>(null);
     return (
         <TypeMap name="content.document.columns" label={tx("数据列类型 / Column types")}>
             {(fields) => (
@@ -380,13 +381,19 @@ function LegacyDatasetRows() {
                             <Field name={`${path}.key`} label={tx("数据行 Key / Row key")} />
                             <DatasetValues fields={fields} path={`${path}.values`} />
                             <Button
+                                ref={repairId === id ? repairButton : undefined}
                                 aria-expanded={repairId === id}
                                 tone="secondary"
                                 onClick={() => setRepairId(repairId === id ? "" : id)}
                             >
                                 {tx("未声明字段 / Undeclared fields")}
                             </Button>
-                            {repairId === id && <UndeclaredValues path={`${path}.values`} />}
+                            {repairId === id && (
+                                <UndeclaredValues
+                                    path={`${path}.values`}
+                                    onRemoved={() => repairButton.current?.focus()}
+                                />
+                            )}
                         </>
                     )}
                 </List>
@@ -412,40 +419,36 @@ function DatasetValues({ path, fields }: { path: string; fields: readonly { id: 
                     : "";
     return (
         <>
-            {fields.map(({ id: key, type }) => (
-                <Section key={key} title={`${key} (${type})`}>
-                    {Object.hasOwn(value, key) ? (
-                        <>
+            {fields.map(({ id: key, type }) => {
+                const present = Object.hasOwn(value, key);
+                return (
+                    <Section key={key} title={`${key} (${type})`}>
+                        {present && (
                             <JsonValueControl
                                 label={key}
                                 value={value[key]}
                                 onChange={(v) => set(path, { ...value, [key]: v })}
                             />
-                            <Button
-                                tone="danger"
-                                onClick={() => {
-                                    const next = { ...value };
-                                    delete next[key];
-                                    set(path, next);
-                                }}
-                            >
-                                {tx("设为缺失 / Mark missing")}
-                            </Button>
-                        </>
-                    ) : (
-                        <Button tone="secondary" onClick={() => set(path, { ...value, [key]: initial(type) })}>
-                            {tx("设置值 / Set ")}
-                            {key}
+                        )}
+                        <Button
+                            tone={present ? "danger" : "secondary"}
+                            onClick={() => {
+                                const next = present ? { ...value } : { ...value, [key]: initial(type) };
+                                if (present) delete next[key];
+                                set(path, next);
+                            }}
+                        >
+                            {present ? tx("设为缺失 / Mark missing") : tx("设置值 / Set ") + key}
                         </Button>
-                    )}
-                </Section>
-            ))}
+                    </Section>
+                );
+            })}
         </>
     );
 }
 const sourceId = () => "source";
 type RepairProjection = { declared: string[]; keys: string[] } | { name: string };
-function UndeclaredValues({ path }: { path: string }) {
+function UndeclaredValues({ path, onRemoved }: { path: string; onRemoved: () => void }) {
     const columns = useValue<Record<string, string>>("content.document.columns");
     const value = useValue<Record<string, JsonValue>>(path) ?? {};
     const set = useSet();
@@ -473,6 +476,7 @@ function UndeclaredValues({ path }: { path: string }) {
                                 const next = { ...value };
                                 delete next[k];
                                 set(path, next);
+                                onRemoved();
                             }}
                         >
                             {tx("删除 / Remove")}

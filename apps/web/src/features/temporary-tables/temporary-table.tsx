@@ -10,7 +10,7 @@ import { latestTask } from "../../lib/latest-task";
 import type { CollectionQuery } from "../../lib/page-query";
 import type { DatasetV2, DataFieldV2, DataRowV2 } from "@veriq/contracts";
 import { Button } from "../../components/Button";
-import { requestErrorMessage } from "../../components/ErrorState";
+import { requestErrorMessage, retryTable } from "../../components/ErrorState";
 import { Spinner } from "../../components/Spinner";
 import { tx } from "../../i18n/locale";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
@@ -483,15 +483,28 @@ export function useTemporaryTable<Row>(
 export function TemporaryTableStatus({
     state,
     retryTone = "secondary",
+    retryLabel = tx("Retry"),
+    retryFocusId,
 }: {
     state: { error?: Error; busy: boolean; retry(): void };
     retryTone?: "secondary" | "ghost";
+    retryLabel?: string;
+    retryFocusId?: string;
 }) {
     return state.error ? (
         <div role="alert">
             <p>{requestErrorMessage(state.error)}</p>
-            <Button tone={retryTone} disabled={state.busy} onClick={state.retry}>
-                {tx("Retry")}
+            <Button
+                tone={retryTone}
+                disabled={state.busy}
+                onClick={(event) => {
+                    const target = retryFocusId && event.currentTarget.ownerDocument.getElementById(retryFocusId);
+                    if (!target) return retryTable(event.currentTarget, state.retry);
+                    target.focus();
+                    state.retry();
+                }}
+            >
+                {retryLabel}
             </Button>
         </div>
     ) : state.busy ? (

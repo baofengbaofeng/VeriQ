@@ -11,7 +11,7 @@ import { Sheet } from "../../../components/Sheet";
 import { TableResetButton } from "../../../components/TableFilters";
 import { useCollectionPage } from "../../../components/collection-page";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
-import { Notice, Panel } from "../../../components/ui";
+import { Notice, Panel, useAction } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { useDisplayTimeZone, useTableTimestamp } from "../../../i18n/display-time-zone";
 import { dateRangeInstants } from "../../../components/collection-dates";
@@ -23,7 +23,7 @@ import { useWorkspaceDirectory, WorkspaceStatus } from "../../workspaces/Workspa
 import type { Workspace } from "../../workspaces/adapters";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../../workspaces/workspace-access";
 import { FilterDialogButton } from "../../../components/FilterDialogButton";
-import { ManualAssignmentDialog } from "./ManualAssignmentDialog";
+import { ManualAssignmentForm } from "./ManualAssignmentDialog";
 import { ManualStateBadge, ManualTestDetail } from "./ManualTestDetail";
 import { ManualFilterDialog, emptyManualFilters } from "./ManualFilterDialog";
 import { manualStates, manualTestId, manualTestsApi, type ManualTest } from "./manual-api";
@@ -65,7 +65,8 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     const client = useQueryClient();
     const [assignment, setAssignment] = useState<true | ManualTest>();
     const [assignmentOpen, setAssignmentOpen] = useState(false);
-    const [pendingSelection, setPendingSelection] = useState<string>();
+    const assignmentAction = useAction();
+    const retestTrigger = useRef<HTMLButtonElement>(null);
     const [busy, setBusy] = useState(false);
     const [filterOpen, setFilterOpen] = useState(false);
     const [filters, setFilters] = useState(emptyManualFilters);
@@ -124,6 +125,18 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     function onUpdate(test: ManualTest) {
         client.setQueryData([...key, "detail", test.id], test);
         void client.invalidateQueries({ queryKey: listKey });
+    }
+
+    const retest = assignment === true ? undefined : assignment;
+    const assigning = canAssign && assignment && (!retest || retest.id === selectedId);
+    const assignmentTitle = tx(retest ? "Assign retest" : "Assign manual test");
+
+    function closeAssignment() {
+        setAssignmentOpen(false);
+        if (retest) {
+            setAssignment(undefined);
+            requestAnimationFrame(() => retestTrigger.current?.focus());
+        }
     }
 
     function assign(test: true | ManualTest) {
@@ -287,13 +300,36 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                 />
             )}
             <Sheet
-                open={Boolean(selectedId)}
-                onOpenChange={(open) => !open && !busy && openTest()}
-                title={record?.title ?? selected?.title ?? tx("Manual test details")}
+                open={Boolean(selectedId) || (Boolean(assigning) && assignmentOpen)}
+                onOpenChange={(open) => {
+                    if (open || busy || assignmentAction.busy) return;
+                    if (assigning) closeAssignment();
+                    else openTest();
+                }}
+                title={assigning ? assignmentTitle : (record?.title ?? selected?.title ?? tx("Manual test details"))}
                 resizable
-                fallbackFocus={detailsTrigger}
+                fallbackFocus={assignment === true ? assignTrigger : detailsTrigger}
+                onAfterClose={() => setAssignment(undefined)}
             >
-                {detail.error ? (
+                {assigning ? (
+                    <ManualAssignmentForm
+                        action={assignmentAction}
+                        heading={assignmentTitle}
+                        api={api}
+                        workspaceId={workspace.id}
+                        signal={signal}
+                        canSelfAssign={canExecute}
+                        linkedDocument={linkedDocument}
+                        retest={retest}
+                        close={closeAssignment}
+                        saved={(test) => {
+                            setAssignmentOpen(false);
+                            setAssignment(undefined);
+                            onUpdate(test);
+                            openTest(test.id);
+                        }}
+                    />
+                ) : detail.error ? (
                     <ErrorState error={detail.error} retry={() => void detail.refetch()} />
                 ) : record ? (
                     <ManualTestDetail
@@ -302,6 +338,7 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                         api={api}
                         signal={signal}
                         execute={canExecute && record.assigneeId === owner}
+                        retestTrigger={retestTrigger}
                         assign={canTriage ? () => assign(record) : undefined}
                         defectPath={
                             canTriage
@@ -320,31 +357,6 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                     <Spinner label={tx("Loading VeriQ…")} />
                 )}
             </Sheet>
-            {canAssign && assignment && (
-                <ManualAssignmentDialog
-                    open={assignmentOpen}
-                    fallbackFocus={assignTrigger}
-                    api={api}
-                    workspaceId={workspace.id}
-                    signal={signal}
-                    canSelfAssign={canExecute}
-                    linkedDocument={linkedDocument}
-                    retest={assignment === true ? undefined : assignment}
-                    close={() => setAssignmentOpen(false)}
-                    afterClose={() => {
-                        setAssignment(undefined);
-                        if (pendingSelection) {
-                            openTest(pendingSelection);
-                            setPendingSelection(undefined);
-                        }
-                    }}
-                    saved={(test) => {
-                        setAssignmentOpen(false);
-                        onUpdate(test);
-                        setPendingSelection(test.id);
-                    }}
-                />
-            )}
         </Panel>
     );
 }

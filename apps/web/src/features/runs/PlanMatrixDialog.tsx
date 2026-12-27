@@ -1,6 +1,7 @@
 import type { PlatformComponents } from "@veriq/contracts";
 import { Fragment } from "react";
 import { useCollectionPage } from "../../components/collection-page";
+import { ErrorState } from "../../components/ErrorState";
 import { FormDialog } from "../../components/FormDialog";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Tooltip } from "../../components/Tooltip";
@@ -115,6 +116,7 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
         "Compatible Runtimes",
     ];
     const errorCode = preview.error instanceof ApiError ? preview.error.code : undefined;
+    const retryable = !(preview.error instanceof ApiError) || preview.error.status >= 500;
     const errorMessage =
         errorCode === "PLAN_REVISION_CONFLICT"
             ? tx("The plan was revised. Open the preview from the latest plan.")
@@ -146,7 +148,10 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                                 <tr>
                                     <TableStateCell colSpan={headers.length}>
                                         {preview.error ? (
-                                            <span role="alert">{errorMessage}</span>
+                                            <ErrorState
+                                                error={new Error(errorMessage)}
+                                                retry={retryable ? () => void preview.refetch() : undefined}
+                                            />
                                         ) : (
                                             tx("No execution matrix variants on this page.")
                                         )}

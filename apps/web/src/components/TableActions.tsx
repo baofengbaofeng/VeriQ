@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
+import { forwardRef, type HTMLAttributes, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from "react";
 import { Link, type LinkProps } from "react-router-dom";
 import { tx, useAppLocale } from "../i18n/locale";
 import "./table-actions.css";
@@ -46,6 +46,9 @@ export function RowActionSlot({ children, reserve = true }: { children: ReactNod
 /**
  * An icon-only route link has the same interaction area as a row button and keeps native link semantics.
  */
-export function IconLink({ className, ...props }: LinkProps & { "aria-label": string }) {
-    return <Link {...props} className={withClass("vq-icon-button vq-icon-link", className)} />;
-}
+export const IconLink = forwardRef<HTMLAnchorElement, LinkProps & { "aria-label": string }>(function IconLink(
+    { className, ...props },
+    ref,
+) {
+    return <Link {...props} ref={ref} className={withClass("vq-icon-button vq-icon-link", className)} />;
+});

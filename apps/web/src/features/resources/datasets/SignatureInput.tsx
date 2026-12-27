@@ -1,4 +1,6 @@
-/** Stage the bounded expression separately so incomplete operands never enter the live dataset. */
+/**
+ * Stage the bounded expression separately so incomplete operands never enter the live dataset.
+ */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { type DatasetSignatureInput, validateSchema } from "@veriq/contracts";
 import { StatusTag } from "../../../components/StatusTag";
@@ -176,6 +178,8 @@ function Operand({
     const [selected, setSelected] = useState<Expression>(root);
     const history = useRef(new WeakMap<Expression, Partial<Record<Op, Expression>>>());
     const list = useRef<HTMLFieldSetElement>(null);
+    const addPart = useRef<HTMLButtonElement>(null);
+    const focusStep = useRef(false);
     const steps: Step[] = [];
     function collect({ update: write, ...descriptor }: Step) {
         const { value, path } = descriptor;
@@ -202,6 +206,7 @@ function Operand({
             const title = tx("Signature part") + " " + (index + 1);
             function move(to: number) {
                 if (value.op !== "JOIN") return;
+                focusStep.current = true;
                 step.update({ ...value, parts: swap(value.parts, index, to) });
                 setSelected(part);
             }
@@ -232,6 +237,7 @@ function Operand({
                             run={() => {
                                 const parts = value.parts.filter((_, i) => i !== index);
                                 const next = { ...value, parts };
+                                focusStep.current = true;
                                 step.update(next);
                                 setSelected(parts[index] ?? parts[index - 1] ?? next);
                             }}
@@ -259,6 +265,12 @@ function Operand({
             list.current?.querySelector(`[data-step="${path}"]`)?.scrollIntoView({ block: "nearest" });
         }
     }, [path, steps.length]);
+    useLayoutEffect(() => {
+        if (!focusStep.current) return;
+        focusStep.current = false;
+        const target = list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? addPart.current;
+        target?.focus();
+    });
     return (
         <>
             {steps.length > 1 && (
@@ -358,10 +370,12 @@ function Operand({
                             />
                         </Field>
                         <Button
+                            ref={addPart}
                             tone="secondary"
                             disabled={value.parts.length >= 16 || depth >= 8 || steps.length >= 64}
                             onClick={() => {
                                 const part = initial("QUERY");
+                                focusStep.current = true;
                                 current.update({ ...value, parts: [...value.parts, part] });
                                 setSelected(part);
                             }}

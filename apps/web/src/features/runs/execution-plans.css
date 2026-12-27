@@ -129,6 +129,10 @@ form.vq-plan-section {
     gap: 8px;
 }
 
+.vq-plan-identity-actions > [role="alert"] {
+    flex: 1;
+}
+
 .vq-plan-token-layout {
     grid-template-columns: minmax(0, 1fr);
 }
@@ -180,6 +184,13 @@ form.vq-plan-section {
 .vq-plan-matrix {
     display: grid;
     min-width: 0;
+}
+
+.vq-plan-matrix [role="alert"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
 }
 
 .vq-plan-matrix .vq-plan-table :is(th, td) {

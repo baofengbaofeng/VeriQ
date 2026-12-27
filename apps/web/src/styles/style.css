@@ -301,9 +301,8 @@ a {
     color: #193038;
 }
 
-.vq-textarea {
+.vq-textarea:not([rows]) {
     min-height: 96px;
-    resize: vertical;
 }
 
 /*
@@ -359,9 +358,9 @@ a {
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    border: 1px solid #9db2b6;
-    background: #ffffff;
-    color: #63767b;
+    border: 0;
+    background: transparent;
+    color: var(--vq-secondary, currentColor);
     line-height: 1;
     padding: 0;
     cursor: help;
@@ -389,6 +388,15 @@ a {
 }
 [data-theme="dark"] .vq-tooltip {
     --vq-tooltip-surface: #1d2939;
+}
+
+/*
+ * A focus hint can cover the previous option. Radix sets inline pointer events inside a modal,
+ * so both the positioning box and its non-interactive bubble must yield clicks to that option.
+ */
+[data-radix-popper-content-wrapper]:has(> .vq-tooltip[data-state="instant-open"]),
+.vq-tooltip[data-state="instant-open"] {
+    pointer-events: none !important;
 }
 
 .vq-tooltip-arrow {
@@ -641,6 +649,19 @@ button + button {
     background: #fff1f0;
     padding: 12px;
     border-radius: 6px;
+}
+
+.vq-query-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.vq-query-error > span {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 [role="status"] {

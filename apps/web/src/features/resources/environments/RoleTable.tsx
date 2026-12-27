@@ -210,7 +210,7 @@ export function RoleTable({
                             remove(undefined);
                         }}
                     >
-                        {tx("Remove")}
+                        {tx("移除 / Remove")}
                     </Button>
                 </DialogActions>
             </FormDialog>

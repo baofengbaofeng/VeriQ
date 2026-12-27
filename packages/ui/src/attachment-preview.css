@@ -42,7 +42,9 @@
     --preview-height: 200px;
 }
 .vq-attachment-preview[data-layout="media"] {
-    /* Fit the intrinsic rectangle inside the space left by the header, controls and dialog padding. */
+    /*
+     * Fit the intrinsic rectangle inside the space left by the header, controls and dialog padding.
+     */
     --frame-x: calc(2 * var(--vq-dialog-padding, 24px) + 2px);
     --frame-y: calc(var(--frame-x) + 86px);
     --media-w: min(var(--media-width), min(85vw, 1120px) - var(--frame-x));

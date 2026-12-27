@@ -1,4 +1,6 @@
-/** JSON objects are unordered. Preserve ordering in steps, selections and rows. */
+/**
+ * JSON objects are unordered. Preserve ordering in steps, selections and rows.
+ */
 export function sameDocument(left: unknown, right: unknown): boolean {
     if (left === right) return true;
     if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;

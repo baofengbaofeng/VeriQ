@@ -233,7 +233,7 @@ export function SuiteCaseDialog({
                     <input
                         id={roleId}
                         value={roleInput}
-                        onFocus={() => setRoleInvalid(false)}
+                        onInput={() => setRoleInvalid(false)}
                         onChange={(event) => setRoleInput(event.target.value)}
                         onKeyDown={(event) => {
                             if (event.key !== "Enter" || event.nativeEvent.isComposing || !roleInput.trim()) return;

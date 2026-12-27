@@ -18,7 +18,8 @@ import { RowActions, TableActionCell, TableActionHeader } from "../../components
 import { useCollectionPage } from "../../components/collection-page";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
-import { Notice, Panel } from "../../components/ui";
+import { Panel } from "../../components/ui";
+import { ErrorState } from "../../components/ErrorState";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { uploadAttachment, type AttachmentReference } from "../../transport/attachment-upload";
 import { pageQueryString } from "../../lib/page-query";
@@ -207,7 +208,7 @@ function RequirementDocuments({
                     )
                 }
             >
-                {list.error && <Notice error={list.error.message} />}
+                {list.error && <ErrorState error={list.error} retry={() => void list.refetch()} />}
                 <TableViewport as="section" aria-label={title} tabIndex={0}>
                     <Table appearance="standard" aria-label={title}>
                         <thead>
@@ -242,21 +243,21 @@ function RequirementDocuments({
                             )}
                             {rows.map((row) => (
                                 <tr key={row.documentId}>
-                                    <td>{row.key}</td>
+                                    <td>
+                                        <code>{row.key}</code>
+                                    </td>
                                     <td>{row.title ?? row.sourceName}</td>
                                     <td className="vq-requirement-count">{row.revision}</td>
                                     <td className="vq-table-center">
                                         <ParsingStatus status={row.parseStatus} />
                                     </td>
                                     <td className="vq-requirement-count">{row.attachmentCount}</td>
-                                    <td className="vq-requirement-count">{row.linkedCaseCount ?? "—"}</td>
+                                    <td className="vq-requirement-count">{row.linkedCaseCount}</td>
                                     <td>
-                                        {row.importedBy ? (
+                                        {row.importedBy && (
                                             <Tooltip focusable content={row.importedBy.id} disableHoverableContent>
                                                 <span>{row.importedBy.displayName}</span>
                                             </Tooltip>
-                                        ) : (
-                                            "—"
                                         )}
                                     </td>
                                     <td>
@@ -328,9 +329,9 @@ function RequirementDocuments({
                         });
                     }
                 }}
-                title={detail.data?.title ?? selected?.title ?? selected?.sourceName ?? title}
+                title={revoked ? title : (revision?.title ?? selected?.title ?? selected?.sourceName ?? title)}
             >
-                {detail.error && <Notice error={detail.error.message} />}
+                {detail.error && <ErrorState error={detail.error} retry={() => void detail.refetch()} />}
                 {!revision && detail.isPending && <Spinner label={tx("Loading VeriQ…")} />}
                 {revision && (
                     <div className="vq-requirement-detail">

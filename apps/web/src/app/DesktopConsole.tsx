@@ -2,7 +2,7 @@ import { NavigationIcon } from "../components/NavigationIcon";
 import { clearRequestIntents } from "../lib/request-intent";
 import { requirePresent } from "@veriq/contracts/required";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
     createRoutesFromElements,
     matchRoutes,
@@ -117,9 +117,14 @@ function OnlineAccount(host: Host) {
 function Connected({ host, docked, change }: { host: Host; docked: boolean; change: (value: boolean) => void }) {
     useAppLocale();
     const { selected } = useWorkspace();
+    const directory = useWorkspaceDirectory();
     const [bound, setBound] = useState(host.workspaceId);
     const [failed, setFailed] = useState<number>();
     const [retry, setRetry] = useState(0);
+    const retryBinding = useRef<HTMLButtonElement>(null);
+    useLayoutEffect(() => {
+        if (failed === retry && !directory.error && !directory.loading) retryBinding.current?.focus();
+    }, [failed, retry, directory.error, directory.loading]);
     const { pathname } = useLocation();
     const navigate = useNavigate();
     const target = useAgentWindow()?.request;
@@ -165,8 +170,16 @@ function Connected({ host, docked, change }: { host: Host; docked: boolean; chan
     if (selected && selected !== bound)
         return failed === retry ? (
             <div className="vq-desktop-retry">
-                <WorkspaceStatus />
-                <Button onClick={() => setRetry(retry + 1)}>{tx("Retry Workspaces")}</Button>
+                {directory.error || directory.loading ? (
+                    <WorkspaceStatus />
+                ) : (
+                    <>
+                        <p role="alert">{tx("Unable to load Workspace data. Please retry.")}</p>
+                        <Button ref={retryBinding} onClick={() => setRetry(retry + 1)}>
+                            {tx("Retry Workspaces")}
+                        </Button>
+                    </>
+                )}
                 <Button onClick={host.tools}>{tx("Desktop tools")}</Button>
             </div>
         ) : (
@@ -244,6 +257,20 @@ function AgentLayout({ children, onLogout }: { children: ReactNode; onLogout: ()
     const rows = workspace && !items.some((item) => item.id === selected) ? [workspace, ...items] : items;
     const expanded = pathname !== "/agent";
     const [wide, setWide] = useState(false);
+    const opener = useRef<HTMLElement | null>(null);
+    const closePage = useRef<HTMLButtonElement>(null);
+    useLayoutEffect(() => {
+        if (expanded) {
+            const origin = document.activeElement;
+            if (origin instanceof HTMLElement && origin.closest(".vq-desktop-chat, .vq-desktop-rail")) {
+                opener.current = origin;
+                closePage.current?.focus({ preventScroll: true });
+            }
+        } else {
+            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+            opener.current = null;
+        }
+    }, [expanded]);
     useEffect(() => {
         if (!expanded) setWide(false);
     }, [expanded]);
@@ -335,7 +362,7 @@ function AgentLayout({ children, onLogout }: { children: ReactNode; onLogout: ()
                             <Button tone="ghost" onClick={() => setWide(!wide)}>
                                 {tx(wide ? "Split view" : "Expand page")}
                             </Button>
-                            <Button tone="ghost" onClick={() => void navigate("/agent")}>
+                            <Button ref={closePage} tone="ghost" onClick={() => void navigate("/agent")}>
                                 {tx("Close page")}
                             </Button>
                         </header>

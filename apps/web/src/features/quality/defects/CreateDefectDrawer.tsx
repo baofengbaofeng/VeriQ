@@ -61,6 +61,7 @@ export function CreateDefectDrawer({
         const form = values(event);
         if (action.busy || signal?.aborted || fileError) return;
         if (!uuid.test(sourceExecutionId)) {
+            document.getElementById(`${id}-source`)?.focus();
             setInvalidExecution(true);
             return;
         }
@@ -103,7 +104,13 @@ export function CreateDefectDrawer({
                 if (!next && !action.busy) close();
             }}
         >
-            <form className="vq-form" onSubmit={submit}>
+            <form
+                className="vq-form"
+                onSubmit={submit}
+                onInput={({ target }) => {
+                    if (target instanceof HTMLInputElement && target.id === `${id}-source`) setInvalidExecution(false);
+                }}
+            >
                 <Field
                     label={tx("Test defect title")}
                     htmlFor={`${id}-title`}
@@ -170,6 +177,19 @@ export function CreateDefectDrawer({
                             }}
                         />
                     </Field>
+                    {fileError && (
+                        <Button
+                            tone="secondary"
+                            disabled={action.busy}
+                            onClick={() => {
+                                fileInput.current?.setCustomValidity("");
+                                setFileError("");
+                                fileInput.current?.focus();
+                            }}
+                        >
+                            {tx("Continue without attachments")}
+                        </Button>
+                    )}
                     <SelectedFileList
                         files={files.map((file) => ({
                             name: file.name,

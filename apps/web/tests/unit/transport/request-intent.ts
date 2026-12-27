@@ -3,6 +3,51 @@ import assert from "node:assert/strict";
 import { clearRequestIntents, pendingRequest, startRequest, workspaceRequest } from "../../../src/lib/request-intent";
 import { pageSelection } from "../../../src/lib/page-selection";
 import { planAccess } from "../../../src/features/runs/plan-access";
+import { serviceMetadataExport } from "../../../src/features/runtimes/adapters";
+
+test("service metadata exports require independent management and download grants in the selected workspace", () => {
+    for (const manage of [false, true])
+        for (const download of [false, true])
+            for (const execute of [false, true]) {
+                const workspace = {
+                    id: "current",
+                    role: "ADMIN",
+                    permissions: [
+                        "view",
+                        ...(manage ? ["manage_workspace"] : []),
+                        ...(download ? ["download"] : []),
+                        ...(execute ? ["execute"] : []),
+                    ],
+                };
+                assert.equal(serviceMetadataExport(workspace, "plans").allowed, manage && download);
+                assert.equal(serviceMetadataExport(workspace, "agent").allowed, manage && download && execute);
+                const archive = { ...workspace, archived: true };
+                assert.equal(serviceMetadataExport(archive, "plans").allowed, false);
+                assert.equal(serviceMetadataExport(archive, "agent").allowed, false);
+                assert.equal(serviceMetadataExport(archive, "deployment").allowed, manage && download);
+            }
+});
+
+test("live service metadata checks reject a changed workspace, withdrawn grants and a closed view", async (t) => {
+    const workspace = { id: crypto.randomUUID(), role: "ADMIN", permissions: ["manage_workspace", "download"] };
+    const owner = new AbortController();
+    const signal = new AbortController().signal;
+    const { authorizeExport } = serviceMetadataExport(workspace, "plans", owner.signal);
+    let scope = { workspaceId: workspace.id, role: workspace.role, permissions: workspace.permissions };
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+        assert.equal(url, "/api/v1/workspaces/" + workspace.id);
+        assert.equal(init.method, "GET");
+        return Response.json(scope);
+    });
+    assert.equal(await authorizeExport(signal), true);
+    scope = { ...scope, workspaceId: crypto.randomUUID() };
+    assert.equal(await authorizeExport(signal), false);
+    scope = { ...scope, workspaceId: workspace.id, permissions: ["manage_workspace"] };
+    assert.equal(await authorizeExport(signal), false);
+    scope = { ...scope, permissions: workspace.permissions };
+    owner.abort();
+    await assert.rejects(authorizeExport(signal), { name: "AbortError" });
+});
 
 test("lost receipt survives other plans, refresh, and revision changes until acknowledged", async (t) => {
     const saved = new Map<string, string>();

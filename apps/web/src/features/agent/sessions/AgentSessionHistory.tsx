@@ -41,11 +41,21 @@ export function AgentSessionHistory({
     onLess?: () => void;
 }) {
     const view = useRef<HTMLElement>(null);
+    const more = useRef<HTMLButtonElement>(null);
+    const less = useRef<HTMLButtonElement>(null);
+    const paging = useRef<"more" | "less">();
     const timestamp = useDisplayTimestamp();
     const floating = !!onBack;
     useLayoutEffect(() => {
         if (floating) view.current?.focus({ preventScroll: true });
     }, [floating]);
+    useLayoutEffect(() => {
+        if (busy || !paging.current) return;
+        const target = paging.current === "more" ? more.current : less.current;
+        paging.current = undefined;
+        // A boundary page removes its own trigger. Keep a user's newer focus choice during a slow read.
+        if (document.activeElement === document.body) (target ?? less.current ?? more.current)?.focus();
+    });
     return (
         <section
             id={id}
@@ -90,7 +100,7 @@ export function AgentSessionHistory({
             <SettingsTabList
                 tabs={[
                     { id: "recent", label: tx("Recent conversations"), icon: "nav-history" },
-                    { id: "archived", label: tx("Archived conversations"), icon: "archive" },
+                    { id: "archived", label: tx(floating ? "Archived conversations" : "Archived"), icon: "archive" },
                 ]}
                 selected={archived ? "archived" : "recent"}
                 label={tx("Session history")}
@@ -134,16 +144,28 @@ export function AgentSessionHistory({
                             {(onMore || onLess) && (
                                 <div className="vq-agent-history-filters">
                                     {onLess && (
-                                        <Button tone="ghost" disabled={busy} onClick={onLess}>
+                                        <Button
+                                            ref={less}
+                                            tone="ghost"
+                                            disabled={busy}
+                                            onClick={() => {
+                                                paging.current = "less";
+                                                onLess();
+                                            }}
+                                        >
                                             {tx("Load less")}
                                         </Button>
                                     )}
                                     {onMore && (
                                         <Button
+                                            ref={more}
                                             tone="ghost"
                                             disabled={busy}
                                             pendingLabel={loadingMore ? tx("Loading VeriQ…") : undefined}
-                                            onClick={onMore}
+                                            onClick={() => {
+                                                paging.current = "more";
+                                                onMore();
+                                            }}
                                         >
                                             {tx("Load more")}
                                         </Button>

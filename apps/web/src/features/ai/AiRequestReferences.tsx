@@ -34,7 +34,6 @@ export function AiRequestReferences({
     onVersionsChange,
     onCaseChange,
     onRunChange,
-    clearError,
 }: {
     workspaceId: string;
     resources: ResourceAdapter;
@@ -47,7 +46,6 @@ export function AiRequestReferences({
     onVersionsChange: (versions: ResourceVersionOption[]) => void;
     onCaseChange: (id: string) => void;
     onRunChange: (id: string) => void;
-    clearError: (field: keyof AiReferenceInputs) => void;
 }) {
     const { language } = useAppLocale();
     const timeZone = useDisplayTimeZone();
@@ -121,12 +119,10 @@ export function AiRequestReferences({
                         label: t("selectedVersions"),
                         selected: selectedVersions,
                         onRemove: (id) => {
-                            clearError("versions");
                             onVersionsChange(value.versions.filter((item) => item.id !== id));
                         },
                     }}
                     isOptionDisabled={(version) => versionLimitReached && !chosen.has(version.id)}
-                    onFocus={() => clearError("versions")}
                     onChange={(id, version) => {
                         if (version && !chosen.has(id) && !versionLimitReached) {
                             onVersionsChange([...value.versions, version]);
@@ -166,7 +162,6 @@ export function AiRequestReferences({
                     emptyOption={value.resourceId ? emptyOption : undefined}
                     placeholder={t("searchCases")}
                     toggleLabel={t("resource")}
-                    onFocus={() => clearError("resourceId")}
                     onChange={onCaseChange}
                 />
             </Field>
@@ -193,7 +188,6 @@ export function AiRequestReferences({
                     placeholder={t("searchRuns")}
                     toggleLabel={t("run")}
                     required={runRequired}
-                    onFocus={() => clearError("runId")}
                     onChange={onRunChange}
                 />
             </Field>

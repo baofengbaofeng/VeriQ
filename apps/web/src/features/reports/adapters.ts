@@ -90,6 +90,48 @@ export type ReportHeader = S["RunReportHeader"];
  * values may be shown as withheld because of redaction.
  */
 export type ReportEvent = S["ReportEventDTO"];
+
+/**
+ * A malformed page cannot move the cursor past undisplayed or foreign events.
+ */
+export class ReportSequenceError extends Error {}
+
+/**
+ * Both the local host and the cloud number authorized projections from one, including withheld
+ * events. Publish the first page promptly, then accumulate the remaining pages once. A failure
+ * discards only the unpublished suffix, so retry can resume at the last committed sequence.
+ */
+export async function* reportHistoryBatches(
+    adapter: Pick<ReportAdapter, "history">,
+    context: AttemptContext,
+    after: number,
+    signal: AbortSignal,
+) {
+    const pending: ReportEvent[] = [];
+    let cursor = after;
+    for (;;) {
+        signal.throwIfAborted();
+        const page = await adapter.history(context, cursor, signal);
+        signal.throwIfAborted();
+        // Sorting or dropping duplicates would disguise a missing event and
+        // could make a later terminal outcome appear to complete this attempt.
+        const next = cursor + page.items.length;
+        if (
+            !Number.isSafeInteger(next) ||
+            page.nextSequence !== next ||
+            (page.hasMore && cursor === next) ||
+            page.items.some((event, i) => event.attemptId !== context.attemptId || event.sequence !== cursor + i + 1)
+        ) {
+            throw new ReportSequenceError();
+        }
+        if (!cursor && next) yield page.items;
+        else pending.push(...page.items);
+        cursor = next;
+        if (!page.hasMore) break;
+    }
+    if (pending.length) yield pending;
+}
+
 /**
  * Reads only contract-validated authentication facts from the attempt's terminal event; unknown fields in the
  * generic history JSON or arbitrary error text must not enter the summary.
@@ -103,8 +145,8 @@ export function reportAuthentication(events: readonly ReportEvent[]): BrowserLog
 }
 /**
  * ReportArtifactDTO: metadata for evidence such as screenshots/traces; download fetches the Blob separately and
- * keeps raw bytes out of React state. Restricted evidence is available only to Owner/Admin; on failure, surface
- * an error rather than an empty file.
+ * keeps raw bytes out of React state. Cloud originals require both environment management and download access.
+ * Failed transfers must surface an error without creating an empty file.
  */
 export type ReportArtifact = S["ReportArtifactDTO"];
 /**
@@ -267,6 +309,8 @@ export class CloudReportAdapter implements ReportAdapter {
                         const { value } = next;
                         if (value.event === "authorization")
                             throw streamAuthorizationError(response, JSON.parse(value.data));
+                        // A stream can carry unrelated projections. Advance the
+                        // resume position only after delivering our own frame.
                         if (value.event === (header ? "header" : "report")) {
                             receive(value.data);
                             cursor = value.id;
@@ -360,6 +404,8 @@ export class LocalReportAdapter implements ReportAdapter {
     artifacts: ReportAdapter["artifacts"] = (...args) => this.requireHost().artifacts(...args);
     audit: ReportAdapter["audit"] = (...args) => this.requireHost().audit(...args);
     download = async (attempt: string, artifact: string, signal?: AbortSignal) => {
+        // Availability in a verified offline snapshot is a prerequisite only.
+        // Let the host decide access again on each read, including retries.
         if (
             !this.readRaw ||
             !this.snapshot.artifacts[attempt]?.some((a) => a.id === artifact && a.state === "AVAILABLE")

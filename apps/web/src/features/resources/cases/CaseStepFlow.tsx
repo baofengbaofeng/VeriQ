@@ -77,7 +77,7 @@ function StepEditor({
                     form.clearErrors();
                     const updated = clean(form.getValues("step"));
                     if (otherIds.has(updated.id)) {
-                        form.setError("step.id", { type: "schema" });
+                        form.setError("step.id", { type: "duplicate" }, { shouldFocus: true });
                         setError(tx(flow ? "Flow step duplicate key" : "Case step duplicate key"));
                         return;
                     }
@@ -101,7 +101,12 @@ function StepEditor({
                             .map((target) => target.dataset.resourceField)
                             .filter((path): path is FieldPath<StepForm> => !!path && paths.has(path));
                         const edited = visible.filter((path) => get(dirtyFields, path));
-                        for (const path of edited.length ? edited : visible) form.setError(path, { type: "schema" });
+                        if (typeof updated.id === "string" && !updated.id.trim() && paths.has("step.id")) {
+                            form.setError("step.id", { type: "required" }, { shouldFocus: true });
+                        } else {
+                            for (const path of edited.length ? edited : visible)
+                                form.setError(path, { type: "schema" });
+                        }
                         setError(tx("Case step invalid"));
                         return;
                     }
@@ -112,7 +117,11 @@ function StepEditor({
                     <fieldset
                         className="vq-fields vq-case-step-fields"
                         disabled={readOnly || busy}
-                        onChange={() => setError("")}
+                        onChange={(event) => {
+                            if (event.target instanceof HTMLInputElement && event.target.name === "step.id")
+                                form.clearErrors("step.id");
+                            setError("");
+                        }}
                     >
                         <EditorChoices source={choiceSource(step)}>
                             <StepFilePending.Provider value={setUploading}>
@@ -344,6 +353,9 @@ export function CaseStepFlow({
                     if (!open) setRemoveId(undefined);
                 }}
                 title={tx("Case step removal")}
+                onAfterClose={() => {
+                    if (document.activeElement === document.body) addStepButton.current?.focus();
+                }}
                 description={tx(flow ? "Confirm flow step removal" : "Confirm case step removal", {
                     name: steps[removeIndex]?.id,
                 })}

@@ -1,7 +1,4 @@
 .vq-document {
-    border: 1px solid var(--vq-border);
-    border-radius: 10px;
-    padding: 16px;
     min-width: 0;
 }
 
@@ -10,12 +7,11 @@
     margin-block-end: var(--vq-tab-content-gap);
 }
 
-.vq-document .vq-default-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
+.vq-document .vq-scroll-tabs {
+    flex: 1;
+    margin: 0;
     scrollbar-width: thin;
 }
-.vq-document .vq-default-tabs > button[role="tab"],
 .vq-document .vq-settings-tab-actions {
     flex: none;
 }
@@ -52,7 +48,7 @@
     scrollbar-gutter: stable;
 }
 .vq-doc-body > section {
-    padding: 16px 8px;
+    padding-block: 16px;
     border-bottom: 1px solid var(--vq-border);
 }
 .vq-doc-body > section:first-child {
@@ -193,7 +189,9 @@
 .vq-doc-records .vq-user-table th {
     border-top: 0;
 }
-/* Both tables contain the same titles. Size the column to the longest one. */
+/*
+ * Both tables contain the same titles. Size the column to the longest one.
+ */
 @media screen {
     .vq-doc-defects tr > :nth-child(2) {
         inline-size: 1px;
@@ -311,7 +309,9 @@
     .vq-doc-body table[data-vq-table] .vq-table-row-number {
         width: var(--vq-table-row-number-width);
     }
-    /* The full ID in the interactive tooltip must also be available on paper. */
+    /*
+     * The full ID in the interactive tooltip must also be available on paper.
+     */
     .vq-doc-body td[data-print-id] [data-vq-identifier] {
         display: none;
     }

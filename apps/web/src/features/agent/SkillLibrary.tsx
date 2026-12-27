@@ -1,4 +1,4 @@
-import { useState, useId } from "react";
+import { useState, useId, useRef } from "react";
 import { useDropzone } from "react-dropzone";
 import {
     CircleMinus,
@@ -24,6 +24,7 @@ import { useCollectionPage } from "../../components/collection-page";
 import { pageQueryString, type Page } from "../../lib/page-query";
 import { Button, Field, IconButton, Input } from "../../components";
 import { ActionDialog } from "../../components/ActionDialog";
+import { ErrorState } from "../../components/ErrorState";
 import { FormDialog } from "../../components/FormDialog";
 import { DataTable, Table, TableViewport, TableBody, TableStateCell } from "../../components/table-view";
 import { useAction, Notice } from "../../components/ui";
@@ -105,7 +106,7 @@ function SkillAction({
     icon: LucideIcon;
     disabled?: boolean;
     danger?: boolean;
-    onClick: () => void;
+    onClick: React.MouseEventHandler<HTMLButtonElement>;
 }) {
     return (
         <IconButton
@@ -142,9 +143,12 @@ export function SkillLibrary({
     const t = useWords(),
         a = useAction();
     const [selectedFile, setSelectedFile] = useState<File>();
+    const [missingFile, setMissingFile] = useState(false);
+    const uploadTrigger = useRef<HTMLButtonElement>(null);
+    const [refreshFailedAt, setRefreshFailedAt] = useState(0);
     const [kinds, setKinds] = useState<string[]>([]),
         [upload, setUpload] = useState<Skill | null | undefined>(),
-        [preview, show] = useState<{ skill: Skill; preview: Preview }>(),
+        [preview, show] = useState<{ skill: Skill; preview: Preview; trigger: HTMLButtonElement }>(),
         [removal, remove] = useState<Skill>();
     const picker = !personal && !manage;
     const base = personal ? "/account/skills" : path(workspace);
@@ -192,11 +196,22 @@ export function SkillLibrary({
                 signal,
             ),
     });
+    // A failed refresh retains cached data. Hide stale actions and leave room for the table retry.
+    const rows = listing.isSuccess ? listing.data.items : [];
+    // The import receipt is final. A later list read can recover without uploading the archive again.
+    async function refreshImports() {
+        try {
+            await listing.refetch();
+        } catch (error) {
+            setRefreshFailedAt(Date.now());
+            throw error;
+        }
+    }
     // A revoked or deleted version can still be an Agent default. Only the
     // complete, unfiltered list can distinguish it from a hidden search result.
     const unavailable =
         manage && listing.isSuccess && !listing.params.q && !kinds.length
-            ? selected?.filter((id) => !listing.data.items.some((row) => row.versionId === id))
+            ? selected?.filter((id) => !rows.some((row) => row.versionId === id))
             : undefined;
     function mutate(item: Skill, action: string, account = false) {
         void a.submit(async () => {
@@ -211,7 +226,27 @@ export function SkillLibrary({
     }
     return (
         <div className="vq-skills">
-            <Notice error={a.error} />
+            {a.error && listing.dataUpdatedAt <= refreshFailedAt && !listing.error && (
+                <div className="vq-skills-line">
+                    <Notice
+                        error={t(
+                            "技能已导入，但列表刷新失败。请重试刷新，无需再次上传",
+                            "Skills imported, but the list could not refresh. Retry without uploading again.",
+                        )}
+                    />
+                    <Button
+                        type="button"
+                        tone="secondary"
+                        disabled={a.busy || listing.isFetching}
+                        onClick={() => {
+                            uploadTrigger.current?.focus();
+                            void a.run(refreshImports);
+                        }}
+                    >
+                        {t("重试刷新", "Retry refresh")}
+                    </Button>
+                </div>
+            )}
             {selected &&
                 unavailable?.map((id) => (
                     <div key={id} className="vq-skills-line">
@@ -226,12 +261,12 @@ export function SkillLibrary({
                         </Button>
                     </div>
                 ))}
-            {listing.data?.items.some((item) =>
+            {rows.some((item) =>
                 personal ? typeof item.isLatest !== "boolean" : manage && typeof item.hasGrant !== "boolean",
             ) && <p role="alert">{t("请刷新以获取管理权限信息", "Refresh to load management permissions")}</p>}
             <DataTable
                 label={label}
-                view={{ ...listing.view, rows: listing.data?.items ?? [] }}
+                view={{ ...listing.view, rows }}
                 busy={listing.isFetching}
                 exportAllowed={listing.isSuccess && (personal || exportAllowed)}
                 exportColumns={
@@ -285,9 +320,11 @@ export function SkillLibrary({
                     ) : (
                         personal && (
                             <Button
+                                ref={uploadTrigger}
                                 type="button"
                                 onClick={() => {
                                     setSelectedFile(undefined);
+                                    setMissingFile(false);
                                     setUpload(null);
                                 }}
                             >
@@ -312,7 +349,7 @@ export function SkillLibrary({
                             </tr>
                         </thead>
                         <TableBody columns={columnCount} loading={listing.isPending}>
-                            {listing.data?.items.map((item) => {
+                            {rows.map((item) => {
                                 const active = isSelected(item);
                                 const enabled = personal ? item.enabled : item.permitted;
                                 const canRevokeReview = item.reviewRequested && !item.shared;
@@ -338,16 +375,17 @@ export function SkillLibrary({
                                                     label={t("查看", "View")}
                                                     icon={Eye}
                                                     disabled={!workspace || a.busy}
-                                                    onClick={() =>
-                                                        void a.submit(async () => {
-                                                            show({
-                                                                skill: item,
-                                                                preview: await request<Preview>(
-                                                                    path(workspace) + "/" + item.versionId,
-                                                                ),
-                                                            });
-                                                        })
-                                                    }
+                                                    onClick={(event) => {
+                                                        const trigger = event.currentTarget;
+                                                        void a.submit(
+                                                            async () => {
+                                                                const url = path(workspace) + "/" + item.versionId;
+                                                                const preview = await request<Preview>(url);
+                                                                show({ skill: item, preview, trigger });
+                                                            },
+                                                            { waitingFrom: trigger, dismissible: false },
+                                                        );
+                                                    }}
                                                 />
                                                 {personal && (
                                                     <>
@@ -358,6 +396,7 @@ export function SkillLibrary({
                                                                     icon={FileUp}
                                                                     onClick={() => {
                                                                         setSelectedFile(undefined);
+                                                                        setMissingFile(false);
                                                                         setUpload(item);
                                                                     }}
                                                                 />
@@ -470,11 +509,11 @@ export function SkillLibrary({
                                     </tr>
                                 );
                             })}
-                            {!listing.data?.items.length && (
+                            {!rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={columnCount}>
-                                        {listing.isError && (
-                                            <span role="alert">{t("无法读取技能", "Could not load skills")}</span>
+                                        {listing.error && (
+                                            <ErrorState error={listing.error} retry={() => void listing.refetch()} />
                                         )}
                                     </TableStateCell>
                                 </tr>
@@ -499,14 +538,12 @@ export function SkillLibrary({
                             event.preventDefault();
                             const data = new FormData(event.currentTarget);
                             const file = selectedFile;
+                            if (!file) {
+                                setMissingFile(true);
+                                event.currentTarget.querySelector<HTMLElement>(".vq-skill-drop")?.focus();
+                                return;
+                            }
                             void a.submit(async (done) => {
-                                if (!file?.size || file.size > 10485760 || !/[.](zip|md)$/i.test(file.name))
-                                    throw new Error(
-                                        t(
-                                            "请上传不超过 10 MiB 的 ZIP 或 Markdown 文件",
-                                            "Select a ZIP or Markdown file up to 10 MiB",
-                                        ),
-                                    );
                                 const result = await request<{ imported?: number }>(base, "POST", {
                                     name: data.get("name"),
                                     code: data.get("code"),
@@ -520,11 +557,12 @@ export function SkillLibrary({
                                     done(
                                         t(
                                             `已导入 ${result.imported} 个私有文档技能。未导入脚本或仓库配置。`,
-                                            `Imported ${result.imported} private document skills. Scripts and repository configuration were excluded.`,
+                                            `Imported ${result.imported} private document skills. ` +
+                                                "Scripts and repository configuration were excluded.",
                                         ),
                                     );
                                 }
-                                await listing.refetch();
+                                await refreshImports();
                             });
                         }}
                     >
@@ -563,12 +601,19 @@ export function SkillLibrary({
                             label={t("说明", "Description")}
                             hint={t(
                                 "说明适用场景、所需输入和预期结果，最多 1000 个字符。",
-                                "Describe when to use this skill, its inputs and expected results in up to 1,000 characters.",
+                                "Describe when to use this skill, its inputs and expected results in up to " +
+                                    "1,000 characters.",
                             )}
                         >
                             <textarea name="description" rows={3} defaultValue={upload?.description} maxLength={1000} />
                         </Field>
-                        <SkillFile onChange={setSelectedFile} />
+                        <SkillFile
+                            missing={missingFile}
+                            onChange={(file) => {
+                                setMissingFile(false);
+                                setSelectedFile(file);
+                            }}
+                        />
                         <DialogActions>
                             <Button
                                 type="button"
@@ -611,6 +656,7 @@ export function SkillLibrary({
             <FormDialog
                 description={<span className="vq-visually-hidden">{t("技能文件预览", "Skill file preview")}</span>}
                 open={!!preview}
+                returnFocus={preview?.trigger}
                 title={preview?.skill.name ?? t("技能", "Skill")}
                 size={preview && preview.preview.manifest.files.length > 1 ? "extra-wide" : "wide"}
                 className="vq-dialog-fixed-size vq-skill-preview-dialog"
@@ -632,20 +678,27 @@ export function SkillLibrary({
     );
 }
 
-function SkillFile({ onChange }: { onChange: (file?: File) => void }) {
+function SkillFile({ missing, onChange }: { missing: boolean; onChange: (file?: File) => void }) {
     const t = useWords();
+    const errorId = useId();
     const { getRootProps, getInputProps, isDragActive, acceptedFiles, fileRejections } = useDropzone({
         onDrop: (files) => onChange(files[0]),
         multiple: false,
+        minSize: 1,
         maxSize: 10485760,
+        validator: (file) =>
+            /[.](zip|md)$/i.test(file.name) ? null : { code: "file-invalid-type", message: file.name },
         accept: { "text/markdown": [".md"], "application/zip": [".zip"] },
     });
+    const invalid = missing || fileRejections.length > 0;
     return (
         <div
             {...getRootProps({
                 className: "vq-skill-drop",
                 role: "button",
                 "aria-label": t("选择文件", "Browse file"),
+                "aria-invalid": invalid || undefined,
+                "aria-describedby": invalid ? errorId : undefined,
             })}
             data-active={isDragActive || undefined}
         >
@@ -658,13 +711,21 @@ function SkillFile({ onChange }: { onChange: (file?: File) => void }) {
             </strong>
             <span>
                 {t(
-                    "支持 Markdown 或含 SKILL.md 的 ZIP，最大 10 MiB。单技能脚本须审批。新建时可上传含多个 skills/目录名/SKILL.md 的 ZIP，名称和编码用作前缀，仅导入 Markdown 文档。",
-                    "Upload Markdown or a ZIP with SKILL.md, up to 10 MiB. Scripts require approval. For new skills, a ZIP with multiple skills/folder/SKILL.md entries imports Markdown only, using the name and code as prefixes.",
+                    "支持 Markdown 或含 SKILL.md 的 ZIP，最大 10 MiB。单技能脚本须审批。新" +
+                        "建时可上传含多个 skills/目录名/SKILL.md 的 ZIP，名称和编码用作前缀，仅导入 Markdown 文档。",
+                    "Upload Markdown or a ZIP with SKILL.md, up to 10 MiB. Scripts require approval. " +
+                        "For new skills, a ZIP with multiple skills/folder/SKILL.md entries imports Markdown only, " +
+                        "using the name and code as prefixes.",
                 )}
             </span>
             <u>{t("浏览文件", "Browse file")}</u>
-            {fileRejections.length > 0 && (
-                <span role="alert">{t("请选择一个符合要求的文件", "Choose one supported file")}</span>
+            {invalid && (
+                <span id={errorId} role="alert">
+                    {t(
+                        "请选择一个非空的 Markdown 或 ZIP 文件，最大 10 MiB",
+                        "Choose one nonempty Markdown or ZIP file up to 10 MiB",
+                    )}
+                </span>
             )}
         </div>
     );

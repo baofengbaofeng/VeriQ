@@ -24,8 +24,11 @@ export function useInlineFormValidation() {
         function clear(control: HTMLElement) {
             if (!previous.has(control)) return;
             const invalid = previous.get(control);
-            if (invalid == null) control.removeAttribute("aria-invalid");
-            else control.setAttribute("aria-invalid", invalid);
+            // A controlled field can clear or replace its own error while the input event bubbles.
+            if (control.getAttribute("aria-invalid") === "true") {
+                if (invalid == null) control.removeAttribute("aria-invalid");
+                else if (invalid !== "true") control.setAttribute("aria-invalid", invalid);
+            }
             control.removeAttribute(mark);
             previous.delete(control);
         }
@@ -47,6 +50,15 @@ export function useInlineFormValidation() {
                 input instanceof HTMLSelectElement && input.getAttribute("aria-hidden") === "true"
                     ? (input.parentElement?.querySelector<HTMLElement>(".vq-select-trigger") ?? input)
                     : input;
+            // Suppressing the native popup also suppresses the browser's focus transfer. Focus before
+            // marking the field so the focusin listener doesn't immediately erase the new error.
+            // Table rows can associate controls with a separate form using the form attribute.
+            const first =
+                input.form &&
+                Array.from(input.form.elements).find((field) =>
+                    field.matches("input:invalid, textarea:invalid, select:invalid"),
+                );
+            if (first === input) control.focus();
             if (!previous.has(control)) previous.set(control, control.getAttribute("aria-invalid"));
             control.setAttribute("aria-invalid", "true");
             control.setAttribute(mark, "");
@@ -54,6 +66,18 @@ export function useInlineFormValidation() {
 
         function onFocus(event: FocusEvent) {
             if (event.target instanceof HTMLElement) clear(event.target);
+        }
+
+        // Enter can validate a field without moving focus. Clear its native error as soon as the edit is valid.
+        function onInput(event: Event) {
+            const input = event.target;
+            if (
+                (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) &&
+                previous.has(input) &&
+                input.validity.valid
+            ) {
+                clear(input);
+            }
         }
 
         function onReset(event: Event) {
@@ -68,6 +92,9 @@ export function useInlineFormValidation() {
         const options = { capture: true, signal: listener.signal };
         document.addEventListener("invalid", onInvalid, options);
         document.addEventListener("focusin", onFocus, options);
+        // React field handlers can call setCustomValidity while the event bubbles through the form.
+        // Read the updated constraints after those handlers have run, including for a still-focused field.
+        document.addEventListener("input", onInput, { signal: listener.signal });
         document.addEventListener("reset", onReset, options);
         return () => listener.abort();
     }, []);

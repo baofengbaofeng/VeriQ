@@ -18,7 +18,9 @@
     --vq-current-control-inline-padding: var(--vq-button-inline-padding);
 }
 
-/* Apply the combined inset once, at the visible input or compound control border. */
+/*
+ * Apply the combined inset once, at the visible input or compound control border.
+ */
 :where(
     .vq-select-trigger,
     .vq-workspace-picker,
@@ -30,13 +32,17 @@
     --vq-current-control-inline-padding: var(--vq-control-inline-padding);
 }
 
-/* Align option text with the closed control while keeping hover fills inside the menu. */
+/*
+ * Align option text with the closed control while keeping hover fills inside the menu.
+ */
 :is(.vq-workspace-combobox-option, .vq-select-item, .vq-dropdown-item) {
     --vq-current-control-inline-padding: var(--vq-option-inline-padding);
 }
 
 /*
  * The shared geometry also applies when a feature or theme styles the same control.
+ * Keep the layout of siblings hidden temporarily by a modal. Leave the transparent
+ * react-dropzone picker focusable and zero-sized inside its compound control.
  */
 :where(
     button:not([aria-label]),
@@ -59,7 +65,6 @@
     select
 ):not(
     :where(
-        /* A modal temporarily hides its siblings from assistive technology. Keep their layout. */
         [aria-hidden="true"]:not([data-aria-hidden]),
         textarea,
         .vq-combobox-multiple-content > input,
@@ -71,7 +76,6 @@
         [data-vq-icon-only],
         .vq-hint-icon,
         .vq-dataset-dropzone,
-        /* Let react-dropzone keep its transparent picker focusable and zero-sized. */
         .vq-skill-drop > input[type="file"],
         :is(.vq-workspace-picker, .vq-user-search) > :is(input, button)
     )

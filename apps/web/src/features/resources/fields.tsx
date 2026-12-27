@@ -12,7 +12,7 @@ import { VersionSelection } from "./version-selection";
 
 import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
     Controller,
     useFieldArray,
@@ -112,6 +112,13 @@ export function DraftFieldTarget({
         </div>
     );
 }
+// A paged selector cannot call a saved value undeclared until its scoped lookup completes.
+export type OptionChecks = readonly {
+    optionIds: readonly string[];
+    checkState: (value: string) => "checking" | "unavailable" | undefined;
+}[];
+export const OptionCheckContext = createContext<OptionChecks>([]);
+
 /**
  * Simple text/number fields for resource drafts, bound to an RHF path and a bilingual label, distinct from the native
  * Field in ui.tsx. Supports required and read-only display modes.
@@ -155,6 +162,13 @@ export function Field({
     useAppLocale();
     const { control, clearErrors } = useFormContext<EditorValues>();
     const id = useId();
+    const optionCheck = useContext(OptionCheckContext).find((item) => item.optionIds === options);
+    function unlistedLabel(value: string) {
+        const state = optionCheck?.checkState(value);
+        if (state === "checking") return tx("Checking saved selection");
+        if (state === "unavailable") return tx("Could not verify selection");
+        return tx(" · 未在当前作用域声明 / Not declared in this scope");
+    }
     if (check) {
         const labelId = `${id}-label`;
         const descriptionId = hint ? `${id}-hint` : undefined;
@@ -226,7 +240,7 @@ export function Field({
                                     field.value &&
                                     !options.includes(field.value) && (
                                         <ResourceSelectItem value={field.value} disabled>
-                                            {field.value} {tx(" · 未在当前作用域声明 / Not declared in this scope")}
+                                            {field.value} {unlistedLabel(field.value)}
                                         </ResourceSelectItem>
                                     )}
                                 {options.map((o) => (
@@ -241,7 +255,7 @@ export function Field({
                                 name={field.name}
                                 ref={field.ref}
                                 onBlur={field.onBlur}
-                                onFocus={
+                                onInput={
                                     fieldState.invalid ? () => clearErrors(name as FieldPath<EditorValues>) : undefined
                                 }
                                 aria-required={!optional || undefined}
@@ -330,17 +344,42 @@ export function VersionField({
         />
     );
 }
-function DragRow({ id, children }: { id: string; children: ReactNode }) {
+function DragRow({
+    id,
+    children,
+    register,
+}: {
+    id: string;
+    children: ReactNode;
+    register: (button: HTMLButtonElement | null) => void;
+}) {
     useAppLocale();
     const drag = useDraggable({ id }),
         drop = useDroppable({ id });
+    const [focused, setFocused] = useState(false);
+    useLayoutEffect(() => {
+        const handle = drag.node.current;
+        const section = handle?.closest("section");
+        if (!focused || drag.isDragging || !handle || !section) return;
+        // Nested fields can finish loading after the destination page restores focus.
+        const observer = new ResizeObserver(() => {
+            if (document.activeElement === handle) handle.scrollIntoView({ block: "nearest" });
+        });
+        observer.observe(section);
+        return () => observer.disconnect();
+    }, [focused, drag.isDragging, drag.node]);
     return (
         <div ref={drop.setNodeRef} className={"vq-item" + (drop.isOver ? " vq-drop" : "")}>
             <Button
                 tone="secondary"
-                ref={drag.setNodeRef}
+                ref={(node) => {
+                    drag.setNodeRef(node);
+                    register(node);
+                }}
                 {...drag.attributes}
                 {...drag.listeners}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
                 aria-label={tx("拖动排序 / Drag to reorder")}
                 data-vq-icon-only=""
                 style={
@@ -504,14 +543,41 @@ function FieldArrayList({
         [array.fields, values],
     );
     const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
+    const handles = useRef(new Map<string, HTMLButtonElement>());
+    const pendingFocus = useRef<{ id: string; index: number; trigger: Element | null }>();
+    useLayoutEffect(() => {
+        const target = pendingFocus.current;
+        if (!target || table.busy) return;
+        pendingFocus.current = undefined;
+        if (document.activeElement !== document.body && document.activeElement !== target.trigger) return;
+        if (table.view.rows.some((row) => row.id === target.id && row.index === target.index)) {
+            handles.current.get(target.id)?.focus();
+        }
+    }, [table.busy, table.view.rows]);
     const move = (from: number, to: number) => {
+        const row = array.fields[from];
+        if (!row || from === to || to < 0 || to >= array.fields.length) return;
+        pendingFocus.current = { id: row._formId, index: to, trigger: document.activeElement };
         array.move(from, to);
         const destination = Math.floor(to / table.view.pageSize) + 1;
         if (!table.view.search && destination !== table.view.page) table.view.revealPage(destination);
     };
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-        useSensor(KeyboardSensor),
+        useSensor(KeyboardSensor, {
+            scrollBehavior: "auto",
+            coordinateGetter(event, { active, context }) {
+                if (event.code !== "ArrowDown" && event.code !== "ArrowUp") return;
+                event.preventDefault();
+                const rows = table.view.rows;
+                const current = rows.findIndex((row) => row.id === (context.over?.id ?? active));
+                if (current < 0) return;
+                // A step can be taller than the viewport. Jump to its neighbor instead of moving by pixels.
+                const next = rows[current + (event.code === "ArrowDown" ? 1 : -1)];
+                const rect = next && context.droppableRects.get(next.id);
+                if (rect) return { x: rect.left + 8, y: rect.top + 8 };
+            },
+        }),
     );
     const addButton = (
         <Button
@@ -578,7 +644,14 @@ function FieldArrayList({
                 }}
             >
                 {table.view.rows.map(({ id, index }) => (
-                    <DragRow key={id} id={id}>
+                    <DragRow
+                        key={id}
+                        id={id}
+                        register={(button) => {
+                            if (button) handles.current.set(id, button);
+                            else handles.current.delete(id);
+                        }}
+                    >
                         <div className="vq-actions">
                             <span>{index + 1}</span>
                             <ResourceRowAction

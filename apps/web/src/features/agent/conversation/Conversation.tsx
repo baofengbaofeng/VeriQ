@@ -183,6 +183,7 @@ interface ConversationProps {
     onWorkspaceReadDenied: (error: unknown) => void;
     onArchived: () => void;
     modelConfigured: boolean;
+    creatingSession: boolean;
     supportsImages: boolean | undefined;
     ownerName?: string;
     actionsHost?: HTMLElement | null;
@@ -211,6 +212,7 @@ function Thread({
     onWorkspaceReadDenied,
     onArchived,
     modelConfigured,
+    creatingSession,
     supportsImages,
     ownerName = "",
     actionsHost,
@@ -482,7 +484,9 @@ function Thread({
         : plan &&
           (!hasImageAttachments || supportsImages !== undefined) &&
           (!!text.trim() || !!attachments.length || !!sendableSourceFiles.length);
-    const busy = !!operation || running;
+    // The current thread stays mounted so creation failure can restore its draft.
+    // Until the new session is selected, sending would target the previous one.
+    const busy = !!operation || running || creatingSession;
 
     // After learning the run's terminal state from the snapshot, reallocate the live subscription slot; do not mistake
     // a successful report read or queued work for run completion.
@@ -1322,6 +1326,7 @@ function Thread({
                                 {plan && (
                                     <SkillPicker
                                         workspace={workspace.id}
+                                        disabled={creatingSession}
                                         text={text}
                                         selected={skills}
                                         change={setSkills}
@@ -1358,7 +1363,7 @@ function Thread({
                             ref={inputRef}
                             value={text}
                             onChange={(event) => setText(event.target.value)}
-                            disabled={!!operation}
+                            disabled={!!operation || creatingSession}
                         />
                         {!presentation && draftAttachments}
                         {isConfirmation && !canSend && (

@@ -4,7 +4,9 @@ import { Tooltip } from "./Tooltip";
 
 type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & { tooltip?: string | undefined };
 
-/** Keep the native form, focus and tooltip behavior identical for each presentation. */
+/**
+ * Keep the native form, focus and tooltip behavior identical for each presentation.
+ */
 export const ButtonBase = React.forwardRef<HTMLButtonElement, Props>(
     ({ type = "button", tooltip, title, ...props }, ref) => {
         const element = <button ref={ref} type={type} {...props} />;

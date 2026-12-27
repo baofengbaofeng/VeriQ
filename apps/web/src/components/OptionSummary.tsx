@@ -22,7 +22,9 @@ function defaultSummary(columns: readonly string[]): Summary {
 
 const separator = <span className="vq-option-separator">{" · "}</span>;
 
-/** The closed value uses the option's data, independently of the menu's column widths. */
+/**
+ * The closed value uses the option's data, independently of the menu's column widths.
+ */
 export function OptionSummary({
     columns,
     format = defaultSummary,

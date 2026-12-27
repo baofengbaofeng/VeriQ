@@ -5,23 +5,52 @@ export const qualityEvidenceMessages = {
     "Source capture failed": ["采集失败，请检查证据连接", "Capture failed. Check the evidence connection"],
     "Partial log results": ["日志不完整", "Partial log results"],
     "Test data sensitivity": ["测试数据敏感性", "Test data sensitivity"],
+    "Manage test data sensitivity in the Web console": [
+        "请前往网页版的工作区设置，在证据源中管理测试数据敏感性。",
+        "Manage test data sensitivity under Evidence sources in the Web console’s Workspace settings.",
+    ],
     "Test data contains sensitive information": ["测试数据包含敏感信息", "Test data contains sensitive information"],
     "Test evidence raw warning": [
-        "默认不勾选。Playwright 在测试成功和失败时都会保留 Trace，截图等证据保留原始业务内容。Trace 可能包含页面文字、表单输入、网络请求和响应。可下载证据的成员可能看到这些内容，文件也会占用更多存储空间。系统可按授权查询数据库验证业务状态。启用 AI 分析后，选取的证据可能发送给工作区配置的模型提供方，请确认符合组织的数据安全要求。",
-        "Off by default. Playwright retains a trace for passing and failing tests. Screenshots and other evidence preserve business data. Traces may include page text, form input, network requests and responses. Members who can download evidence may see this information. Files also use more storage. Authorized database checks may verify business state. AI analysis may send selected evidence to the workspace model provider. Check your organization’s data policy.",
+        "默认不勾选。Playwright 在测试成功和失败时都会保留 Trace，截图等证据保留原始业务内容。T" +
+            "race 可能包含页面文字、表单输入、网络请求和响应。可下载证据的成员可能看到这些内容，文" +
+            "件也会占用更多存储空间。系统可按授权查询数据库验证业务状态。启用 AI 分析后，选" +
+            "取的证据可能发送给工作区配置的模型提供方，请确认符合组织的数据安全要求。",
+        "Off by default. Playwright retains a trace for passing and failing tests. " +
+            "Screenshots and other evidence preserve business data. " +
+            "Traces may include page text, form input, network requests and responses. " +
+            "Members who can download evidence may see this information. Files also use more storage. " +
+            "Authorized database checks may verify business state. " +
+            "AI analysis may send selected evidence to the workspace model provider. " +
+            "Check your organization’s data policy.",
     ],
     "Test evidence sensitive guidance": [
-        "使用真实姓名、联系方式、订单或财务数据时请勾选。系统将对执行结果脱敏，并停止采集可能暴露原文的 Trace、截图、视频和下载文件。任务执行时或当前工作区启用保护时，系统禁止查询业务数据库进行错误定位，也不会在 AI、Agent、技能或报告分析中使用历史数据库证据。部分问题将无法进行数据层验证。两种模式均保护托管凭证和密钥，请勿将密钥直接写在用例中。",
-        "Enable this for real names, contact details, orders or financial data. Results are redacted and raw traces, screenshots, videos and downloads are suppressed. When protection applies to the original attempt or the current workspace, database diagnostics are blocked. AI, Agent, skills and reports cannot use earlier database evidence. Some findings may remain unverified. Both modes protect managed credentials and keys. Never enter secrets directly in test cases.",
+        "使用真实姓名、联系方式、订单或财务数据时请勾选。系统将对执行结果脱敏，并" +
+            "停止采集可能暴露原文的 Trace、截图、视频和下载文件。任务执行时或当前工作区启用保护时，系" +
+            "统禁止查询业务数据库进行错误定位，也不会在 AI、Agent、技能或报告分析中使用历史数据库证据。" +
+            "部分问题将无法进行数据层验证。两种模式均保护托管凭证和密钥，请勿将密钥直接写在用例中。",
+        "Enable this for real names, contact details, orders or financial data. " +
+            "Results are redacted and raw traces, screenshots, videos and downloads are suppressed. " +
+            "When protection applies to the original attempt or the current workspace, database " +
+            "diagnostics are blocked. AI, Agent, skills and reports cannot use earlier database " +
+            "evidence. Some findings may remain unverified. Both modes protect managed credentials and " +
+            "keys. Never enter secrets directly in test cases.",
     ],
     "Test evidence policy scope": [
-        "勾选后立即保存，取消勾选需再次确认。设置对新领取的执行任务和新签发的离线包生效。已开始的任务、已签发的离线包和历史证据不会改变。",
-        "Checking the box saves immediately. Clearing it requires confirmation. Changes apply to new attempts and newly issued offline packages. Active attempts, existing offline packages and historical evidence are unchanged.",
+        "勾选后立即保存，取消勾选需再次确认。设置对新领取的执行任务和新签发的离线包生效。已" +
+            "开始的任务、已签发的离线包和历史证据不会改变。",
+        "Checking the box saves immediately. Clearing it requires confirmation. " +
+            "Changes apply to new attempts and newly issued offline packages. " +
+            "Active attempts, existing offline packages and historical evidence are unchanged.",
     ],
     "Disable sensitive data protection?": ["确认取消敏感数据保护？", "Disable sensitive data protection?"],
     "Confirm raw test evidence": [
-        "新任务和新签发的离线包将保留 Playwright Trace 和原始业务证据。有下载权限的成员可能看到表单输入、页面内容和网络响应。请确认测试数据不含敏感信息。托管凭证和密钥仍受保护。",
-        "New attempts and newly issued offline packages will retain Playwright traces and original business evidence. Members with download access may see form input, page content and network responses. Confirm the test data is safe to share. Managed credentials and keys remain protected.",
+        "新任务和新签发的离线包将保留 Playwright Trace 和原始业务证据。有" +
+            "下载权限的成员可能看到表单输入、页面内容和网络响应。请确认测试数据不含敏感信息。托" +
+            "管凭证和密钥仍受保护。",
+        "New attempts and newly issued offline packages will retain Playwright traces and original " +
+            "business evidence. Members with download access may see form input, page content and " +
+            "network responses. Confirm the test data is safe to share. " +
+            "Managed credentials and keys remain protected.",
     ],
     "Disable protection": ["确认取消保护", "Disable protection"],
     "Test evidence policy saved": ["测试数据敏感性设置已保存", "Test data sensitivity saved"],
@@ -213,7 +242,8 @@ export const qualityEvidenceMessages = {
     ],
     "Check EVIDENCE_TARGET_CONFIG_INVALID": [
         "服务端的证据来源授权配置不完整。请管理员检查 VERIQ_EVIDENCE_TARGETS 的格式、主机指纹文件和证书路径",
-        "The target configuration is invalid. Ask an administrator to check VERIQ_EVIDENCE_TARGETS, known hosts and certificate paths",
+        "The target configuration is invalid. Ask an administrator to check " +
+            "VERIQ_EVIDENCE_TARGETS, known hosts and certificate paths",
     ],
     "Check EVIDENCE_DATABASE_DRIVER_MISSING": [
         "当前服务未包含此数据库驱动。请管理员部署支持该数据库引擎的服务版本",
@@ -229,11 +259,13 @@ export const qualityEvidenceMessages = {
     ],
     "Check EVIDENCE_SSH_READ_FAILED": [
         "远程日志读取命令失败。请检查日志路径、读取权限及远程主机上的 tail 命令",
-        "The remote log command failed. Check the log path, read permissions and availability of tail on the remote host",
+        "The remote log command failed. Check the log path, read permissions and availability of " +
+            "tail on the remote host",
     ],
     "Check EVIDENCE_CONNECTION_DISABLED": [
         "该连接已停用，未发起测试。请编辑连接，核对目标和凭据，勾选“启用连接”并保存后重试",
-        "This connection is disabled. No test ran. Edit the connection, verify its settings, select “Enable connection”, save and retry",
+        "This connection is disabled. No test ran. Edit the connection, verify its settings, " +
+            "select “Enable connection”, save and retry",
     ],
     "Check TARGET": ["请检查当前工作区的访问权限和本地文件路径", "Check workspace permissions and the local file path"],
     "Check EVIDENCE_ENVIRONMENT_UNAVAILABLE": [
@@ -242,11 +274,13 @@ export const qualityEvidenceMessages = {
     ],
     "Check EVIDENCE_CREDENTIAL_MISMATCH": [
         "保存的凭据与认证方式不匹配。请编辑连接，核对认证方式并重新保存凭据",
-        "The saved credential does not match the authentication method. Edit the connection and save the correct credential",
+        "The saved credential does not match the authentication method. " +
+            "Edit the connection and save the correct credential",
     ],
     "Check VAULT_UNAVAILABLE": [
         "服务无法读取已保存的凭据。请管理员检查密钥配置，必要时重新保存凭据",
-        "VeriQ could not read the saved credential. Ask an administrator to check the encryption key and save the credential again if needed",
+        "VeriQ could not read the saved credential. Ask an administrator to check the encryption " +
+            "key and save the credential again if needed",
     ],
     "Check EVIDENCE_CHECK_TIMEOUT": [
         "连接检查超时。请确认服务端能访问目标，检查网络和目标负载后重试",
@@ -270,7 +304,8 @@ export const qualityEvidenceMessages = {
     ],
     "Check EVIDENCE_SEARCH_AUTH_FAILED": [
         "Elasticsearch 拒绝认证（HTTP 401）。请核对认证方式，更新 API 密钥或用户名和密码",
-        "Elasticsearch rejected authentication (HTTP 401). Check the authentication method and update the API key or sign-in credentials",
+        "Elasticsearch rejected authentication (HTTP 401). " +
+            "Check the authentication method and update the API key or sign-in credentials",
     ],
     "Check EVIDENCE_SEARCH_ACCESS_DENIED": [
         "Elasticsearch 拒绝查询（HTTP 403）。请检查账号或 API 密钥对指定索引的读取权限",
@@ -306,7 +341,8 @@ export const qualityEvidenceMessages = {
     ],
     "Check EVIDENCE_DATABASE_REFUSED": [
         "数据库拒绝建立连接。请确认服务已启动，并核对监听地址和端口",
-        "The database refused the connection. Verify that the service is running and listening on the configured host and port",
+        "The database refused the connection. Verify that the service is running and listening on " +
+            "the configured host and port",
     ],
     "Check EVIDENCE_DATABASE_NOT_FOUND": [
         "数据库不存在。请核对数据库名称及目标实例",
@@ -370,7 +406,8 @@ export const qualityEvidenceMessages = {
     ],
     "Check UNKNOWN": [
         "未能确认连接状态。请检查连接设置，若仍有问题请管理员查看服务日志",
-        "Could not confirm connectivity. Review the connection settings or ask an administrator to check the server logs",
+        "Could not confirm connectivity. Review the connection settings or ask an administrator to " +
+            "check the server logs",
     ],
     "Connection check passed.": ["连接检查通过。", "Connection check passed."],
     "Connection check passed at commit {{commit}}.": [
@@ -510,6 +547,10 @@ export const qualityEvidenceMessages = {
     "Matched {{matched}} logs and saved {{saved}}.": [
         "匹配 {{matched}} 条日志，保存 {{saved}} 条。",
         "Matched {{matched}} logs and saved {{saved}}.",
+    ],
+    "Matched {{matched}} logs and saved {{saved}}. 1 source failed.": [
+        "匹配 {{matched}} 条日志，保存 {{saved}} 条。1 个来源采集失败。",
+        "Matched {{matched}} logs and saved {{saved}}. 1 source failed.",
     ],
     "Matched {{matched}} logs and saved {{saved}}. {{count}} sources failed.": [
         "匹配 {{matched}} 条日志，保存 {{saved}} 条。{{count}} 个来源采集失败。",

@@ -4,7 +4,7 @@
  * No code is executed here; large files are limited by the caller to avoid blocking the UI thread.
  */
 
-import { useEffect, useId, useRef, type FocusEventHandler, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type FocusEventHandler, type ReactNode } from "react";
 import { tx, useAppLocale } from "../i18n/locale";
 /**
  * Monaco's slim editor entry does not register all feature services up front, yet asynchronous language-mode loading
@@ -42,13 +42,12 @@ const sourceFontSize = 12;
               : new EditorWorker(),
 };
 /**
- * The shared editor updates colors in documents carrying the Web theme marker; it updates only Monaco's theme
- * service, preserving the model being edited, the cursor, and the undo stack.
+ * Web and desktop share the document theme. Update Monaco's theme service without replacing the
+ * model being edited, the cursor, or the undo stack.
  */
 function useDocumentTheme() {
     useEffect(() => {
         const root = document.documentElement;
-        if (!root.hasAttribute("data-veriq-web")) return;
         const synchronize = () => monaco.editor.setTheme(root.dataset.theme === "dark" ? "vs-dark" : "vs");
         synchronize();
         const observer = new MutationObserver(synchronize);
@@ -199,7 +198,9 @@ export function SourceEditor({
                 editor.setSelection(new monaco.Range(line, 1, line, model.getLineMaxColumn(line)));
             });
         const unbindTabNavigation = automaticTabNavigation ? bindSourceTabNavigation(editor) : undefined;
-        const subscription = editor.onDidChangeModelContent(() => change.current?.(editor.getValue()));
+        const subscription = editor.onDidChangeModelContent((event) => {
+            if (!event.isFlush) change.current?.(editor.getValue());
+        });
         const resizeToContent = () => {
             container.style.blockSize = `${editor.getContentHeight()}px`;
         };
@@ -222,7 +223,9 @@ export function SourceEditor({
     useEffect(() => {
         instance.current?.updateOptions({ ariaLabel: localizedLabel });
     }, [localizedLabel]);
-    useEffect(() => {
+    // Synchronize external replacements during commit. A passive effect can run after the next
+    // keystroke and overwrite newer model text, which also clears Monaco's undo stack.
+    useLayoutEffect(() => {
         if (instance.current && instance.current.getValue() !== value) instance.current.setValue(value);
     }, [value]);
     const editorHost = <div className={compact ? "vq-monaco vq-monaco-compact" : "vq-monaco"} ref={host} />;

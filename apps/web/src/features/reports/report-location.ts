@@ -3,6 +3,8 @@ export type ReportDiagnosticTarget =
     | { caseExecutionId: string; attemptId?: string; failureCode?: never };
 
 export function reportDiagnosticTarget(params: URLSearchParams): ReportDiagnosticTarget | undefined {
+    // A retry target identifies one case. Combining it with a failure group
+    // makes the intended drill-down ambiguous, so leave the overview active.
     const failureCode = params.get("failureCode");
     const caseExecutionId = params.get("caseExecutionId");
     if (failureCode && !caseExecutionId) return { failureCode };

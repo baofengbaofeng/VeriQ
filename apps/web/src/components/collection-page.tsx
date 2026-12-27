@@ -11,6 +11,7 @@ import { defaultTablePageSize, type PageQuery } from "../lib/page-query";
 type Metadata = { page: number; size: number; total: number; totalPages: number };
 type Options<Result extends Metadata> = {
     sorting?: SortSpec;
+    authorizeExport?: (signal: AbortSignal) => Promise<boolean>;
     queryKey: QueryKey;
     queryFn: (args: { pageParam: PageQuery; signal: AbortSignal; unpaged: boolean }) => Promise<Result>;
     unpaged?: boolean;
@@ -33,6 +34,7 @@ type Options<Result extends Metadata> = {
 export function useCollectionPage<Result extends Metadata>({
     queryKey,
     queryFn,
+    authorizeExport,
     initial,
     search,
     sorting,
@@ -68,6 +70,7 @@ export function useCollectionPage<Result extends Metadata>({
                 ? undefined
                 : {
                       key: hashKey([scope, params.q]),
+                      authorize: authorizeExport,
                       read: (page: number, size: number, signal: AbortSignal) =>
                           queryFn({ pageParam: { ...params, page, size }, signal, unpaged: false }),
                   },

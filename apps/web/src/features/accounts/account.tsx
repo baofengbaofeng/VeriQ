@@ -1,4 +1,5 @@
 import { PageLoading } from "../../components/PageLoading";
+import { retryTable } from "../../components/ErrorState";
 import { Tooltip } from "../../components/Tooltip";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
@@ -62,6 +63,29 @@ function sessionDevice(session: AccountSession) {
 
 const sessionLabel = (session: AccountSession) => tx(session.current ? "This session" : "Other session");
 
+function CurrentSessionIndicator() {
+    return (
+        <Tooltip content={tx("This session")}>
+            <button
+                type="button"
+                className="vq-icon-button vq-account-session-current"
+                disabled
+                aria-label={tx("This session")}
+            >
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <path
+                        d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4m-4 4v2"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </svg>
+            </button>
+        </Tooltip>
+    );
+}
+
 /**
  * Session details and writes are owned by the current account. Revoking a single session only refreshes the list;
  * only changing the password or revoking all sessions re-probes the current authenticated identity.
@@ -87,7 +111,11 @@ export function Account() {
         queryFn: ({ pageParam, signal }) => accountApi.sessions(pageParam, signal),
     });
     const sessions = collection.isSuccess ? collection.data.items : undefined;
-    const sessionTable = { ...collection.view, rows: sessions ?? noSessions };
+    const sessionTable = {
+        ...collection.view,
+        rows: sessions ?? noSessions,
+        filteredCount: collection.isSuccess ? collection.data.total : undefined,
+    };
     const sessionReadFailed = collection.isError;
     const loadSessions = async () => {
         await collection.refetch();
@@ -148,37 +176,33 @@ export function Account() {
                     <section className="vq-profile-card vq-profile-summary">
                         <Avatar name={user.displayName} size={80} />
                         <div className="vq-profile-meta">
-                            <h3>{user.displayName}</h3>
-                            <p>{user.systemAdmin ? tx("System administrator") : tx("User")}</p>
+                            <h2>{tx("Personal information")}</h2>
+                            <dl>
+                                <div>
+                                    <dt>{tx("Display name")}</dt>
+                                    <dd>{user.displayName}</dd>
+                                </div>
+                                <div>
+                                    <dt>{tx("Email")}</dt>
+                                    <dd>{user.email}</dd>
+                                </div>
+                                <div>
+                                    <dt>{tx("Permission")}</dt>
+                                    <dd>{user.systemAdmin ? tx("System administrator") : tx("User")}</dd>
+                                </div>
+                            </dl>
                         </div>
-                        <button
-                            type="button"
-                            className="vq-profile-edit"
+                        <Button
+                            tone="secondary"
+                            size="regular"
                             aria-haspopup="dialog"
-                            onClick={() => setShowPassword(!showPassword)}
+                            onClick={() => setShowPassword(true)}
                         >
-                            <svg aria-hidden="true" width="18" height="18">
+                            <svg aria-hidden="true" width="16" height="16">
                                 <use href={`${adminIcons}#edit`} />
                             </svg>
                             {tx("Change password")}
-                        </button>
-                    </section>
-                    <section className="vq-profile-card">
-                        <h3>{tx("Personal information")}</h3>
-                        <dl>
-                            <div>
-                                <dt>{tx("Display name")}</dt>
-                                <dd>{user.displayName}</dd>
-                            </div>
-                            <div>
-                                <dt>{tx("Email")}</dt>
-                                <dd>{user.email}</dd>
-                            </div>
-                            <div>
-                                <dt>{tx("Permission")}</dt>
-                                <dd>{user.systemAdmin ? tx("System administrator") : tx("User")}</dd>
-                            </div>
-                        </dl>
+                        </Button>
                     </section>
                     <FormDialog
                         open={showPassword}
@@ -201,6 +225,7 @@ export function Account() {
                                         complete(
                                             "Password updated. Your previous sessions have been revoked. " +
                                                 "Sign in with your new password.",
+                                            () => setShowPassword(false),
                                         );
                                         await refresh();
                                     },
@@ -210,6 +235,7 @@ export function Account() {
                         >
                             <Field
                                 name="currentPassword"
+                                autoComplete="current-password"
                                 label={tx("Current password")}
                                 type="password"
                                 hint={tx("Current password guidance")}
@@ -226,8 +252,8 @@ export function Account() {
                             </Button>
                         </form>
                     </FormDialog>
-                    <section className="vq-profile-card">
-                        <h3>{tx("Active sessions")}</h3>
+                    <section className="vq-profile-sessions">
+                        <h2>{tx("Active sessions")}</h2>
                         <DataTable
                             label={tx("Active sessions")}
                             view={sessionTable}
@@ -257,7 +283,11 @@ export function Account() {
                             {sessionReadFailed && (
                                 <div className="vq-account-session-read-error">
                                     <Notice error="Sessions could not be loaded." />
-                                    <Button tone="secondary" onClick={() => void a.run(loadSessions)} disabled={a.busy}>
+                                    <Button
+                                        tone="secondary"
+                                        onClick={(event) => retryTable(event.currentTarget, () => a.run(loadSessions))}
+                                        disabled={a.busy}
+                                    >
                                         {tx("Retry sessions")}
                                     </Button>
                                 </div>
@@ -310,30 +340,7 @@ export function Account() {
                                                     <td>{sessionTime(session.expiresAt)}</td>
                                                     <TableActionCell className="vq-account-session-action">
                                                         {session.current ? (
-                                                            <Tooltip content={tx("This session")}>
-                                                                <button
-                                                                    type="button"
-                                                                    className="vq-icon-button vq-account-session-current"
-                                                                    disabled
-                                                                    aria-label={tx("This session")}
-                                                                >
-                                                                    <svg
-                                                                        aria-hidden="true"
-                                                                        width="16"
-                                                                        height="16"
-                                                                        viewBox="0 0 24 24"
-                                                                        fill="none"
-                                                                    >
-                                                                        <path
-                                                                            d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4m-4 4v2"
-                                                                            stroke="currentColor"
-                                                                            strokeWidth="1.5"
-                                                                            strokeLinecap="round"
-                                                                            strokeLinejoin="round"
-                                                                        />
-                                                                    </svg>
-                                                                </button>
-                                                            </Tooltip>
+                                                            <CurrentSessionIndicator />
                                                         ) : (
                                                             <ConfirmDialog
                                                                 title="Revoke session"
