@@ -41,6 +41,8 @@ mkdir -p "$VERIQ_STORE"
 curl -fsS http://127.0.0.1:3000/ready
 ```
 
+全新安装时，SMTP 和 OAuth 均为未配置，请在「运行配置」中设置。已有环境请按[升级步骤](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/部署发布与运维恢复/升级回退/README.md)在执行 0057 前向维护进程提供原配置和引用的凭据。升级后两项配置只从数据库读取。
+
 ### Linux 容器
 
 在 Linux x64 构建机上执行 `VERIQ_CENTOS_SERVER=1 distribution/build-linux.sh server "$OUT" "$SIGNING_KEY_FILE"`。Docker 内按 glibc 2.28 编译服务端程序，签名仍由宿主机完成。

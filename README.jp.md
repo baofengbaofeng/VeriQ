@@ -41,6 +41,25 @@ mkdir -p "$VERIQ_STORE"
 curl -fsS http://127.0.0.1:3000/ready
 ```
 
+新規インストールでは SMTP と OAuth は未設定です。管理画面の実行時設定で指定します。[アップグレード](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/部署发布与运维恢复/升级回退/README.md)では、移行 0057 の実行前に従来の設定と参照先の認証情報を保守プロセスに渡してください。移行後、各サービスは両方の設定をデータベースからのみ取得します。
+
+### Linux コンテナ
+
+Linux x64 のビルドホストで `VERIQ_CENTOS_SERVER=1 distribution/build-linux.sh server "$OUT" "$SIGNING_KEY_FILE"` を実行します。Docker 内で glibc 2.28 向けにサーバーをビルドし、ホスト側で署名します。
+
+署名を検証して展開した Linux x64 Server のディレクトリを使用します。認証情報、運用データ、署名用ファイルはその外に保管します。[CentOS Linux 8.4.2105](https://vault.centos.org/8.4.2105/) は[サポートが終了](https://www.centos.org/centos-linux-eol/)しています。導入前にリスクを評価してください。
+
+```bash
+cd "$VERIQ_ROOT"
+docker build --platform linux/amd64 -f deploy/cluster/Dockerfile --target server -t veriq-server:local .
+```
+
+MySQL を別途用意し、保守用アカウントで移行を一度実行します。実行用アカウントには業務データへの権限に加え、認可ビューの検証用に `SHOW VIEW` が必要です。選択した Compose ファイルの隣に `server.env` を置き、閲覧者を制限します。単一ホストでは書き込み可能な非公開の `VERIQ_DATA` ディレクトリを、クラスターではバージョニングを有効にした S3 を用意します。初期化後に 4 つのサービスを起動します。
+
+クラスターでは、非公開の共有 Git ボリュームのホスト上の絶対パスを `VERIQ_REPOSITORY_MOUNT` に、標準形式の小文字でゼロ以外の UUID を `VERIQ_REPOSITORY_VOLUME_ID` に設定してエクスポートします。マウントを確認し、ディレクトリの所有者を UID 65534、モードを `0700` に設定し、同じ UUID を `.veriq-volume` に保存します。書き込みの許可前に、全 API と Worker が同じ内容を参照し、排他ロックを共有することを確認します。未マウントの空ディレクトリに識別ファイルを再作成しないでください。
+
+ビルドした候補は隔離してください。導入前に、保守担当者とリリース責任者が[イメージ承認手順](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/部署发布与运维恢复/平台发行/README.md)に従い、同じ記録に署名します。承認済みのレジストリダイジェストを `VERIQ_SERVER_IMAGE` に指定し、`node deploy/centos/images.mjs compose cluster` または `deploy/standalone/start.sh --compose` で起動します。承認がない場合や期限切れの場合は起動できません。マネージド実行環境とスキル実行環境も起動ごとに各自の承認を確認します。
+
 ### ソースからビルド
 
 Linux x64 · Rust 1.93.1 · Node.js 24 · pnpm 11.25.0 · [CI](.github/workflows/rust-candidates.yml) · Ed25519 PEM

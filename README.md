@@ -41,6 +41,8 @@ Run once in a new directory. In another shell check readiness, sign in, register
 curl -fsS http://127.0.0.1:3000/ready
 ```
 
+New installations start with SMTP and OAuth unconfigured. Manage both in Runtime configuration. For an [upgrade](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/dev/部署发布与运维恢复/升级回退/README.md), supply the previous settings and referenced credentials to the maintenance process before migration 0057. Runtime services read both settings exclusively from the database.
+
 ### Linux containers
 
 On the Linux x64 build host, set `VERIQ_CENTOS_SERVER=1` when running `distribution/build-linux.sh server "$OUT" "$SIGNING_KEY_FILE"`. This compiles the Server roles against glibc 2.28 in Docker. The signing step runs on the host.
