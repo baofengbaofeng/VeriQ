@@ -17,9 +17,15 @@ test("archive file names stay aligned when switching the preview", async ({ page
         .getByRole("button", { name: /^(Attachment preview|附件预览)$/i })
         .last()
         .click();
-    const list = page.getByRole("navigation", { name: /^(Archive contents|压缩包内容)$/ });
+    const dialog = page.getByRole("dialog", { name: "downloads.zip" });
+    const list = dialog.getByRole("navigation", { name: /^(Archive contents|压缩包内容)$/ });
+    // Opening the viewer and reading the archive directory are separate asynchronous steps.
+    await expect(list).toBeVisible({ timeout: 20000 });
     const rows = list.getByRole("button");
     await expect(rows).toHaveText(Object.keys(files));
+    await list.evaluate(async (element) => {
+        await element.ownerDocument.fonts.ready;
+    });
     for (const index of [0, 1]) {
         if (index) await rows.nth(index).click();
         await expect(rows.nth(index)).toHaveAttribute("aria-current", "true");
@@ -138,4 +144,41 @@ test("the scanner distinguishes regressions from intentional scroll areas and co
     expect(report.issues.join(" ")).not.toMatch(/surface-overflow|control-height/);
     await page.locator(".table-scroll").evaluate((el) => (el.style.overflow = "visible"));
     expect((await inspect(page, false)).issues).toContain("surface-overflow main");
+});
+
+test("the scanner catches obscured columns, displaced state text and wrapped search controls", async ({ page }) => {
+    await page.setContent(`
+        <style>
+            .table-scroll,.vq-data-table-toolbar { width: 425px; overflow: auto }
+            table { width: 900px; border-spacing: 0; table-layout: fixed }
+            th,td { text-align: center; color: rgb(102,112,133) }
+            th:first-child { position: sticky; left: 0; width: 360px }
+            th:last-child { position: sticky; right: 0; width: 90px }
+        </style>
+        <div class="vq-data-table"><div class="vq-data-table-toolbar">
+            <div class="vq-data-table-size">10</div>
+            <div class="vq-data-table-controls"><div class="vq-user-search">Search</div></div>
+        </div></div>
+        <div class="table-scroll"><table data-vq-table>
+            <thead><tr><th>Name</th><th>Details</th><th>Actions</th></tr></thead>
+            <tbody><tr><td class="vq-table-empty" colspan="3">No data</td></tr></tbody>
+        </table></div>
+    `);
+    const rules = async () => (await inspect(page, false)).issues.map((entry) => entry.split(" ")[0]).sort();
+    expect(await rules()).toEqual(["pinned-overlap", "search-wrap", "state-offset"]);
+    await page.addStyleTag({
+        content: `
+            .vq-data-table-toolbar { display: flex }
+            th:first-child { width: 160px }
+            td { padding: 0 }
+            td span { display: block; position: sticky; left: 0; width: 425px }
+        `,
+    });
+    await page.locator("td").evaluate((cell) => {
+        const label = document.createElement("span");
+        label.textContent = cell.textContent;
+        cell.replaceChildren(label);
+    });
+    await page.locator(".table-scroll").evaluate((area) => (area.scrollLeft = area.scrollWidth));
+    expect(await rules()).toEqual([]);
 });

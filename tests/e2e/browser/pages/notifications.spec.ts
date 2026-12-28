@@ -25,7 +25,7 @@ test.use({ screenshot: "off", trace: "off", video: "off", viewport: { width: 128
  * Isolate session establishment in browser toggle and paging cases, virtualizing only the API while using
  * the actual application shell, avoiding real model configuration or site dependencies.
  */
-async function shellFixture(page: Page, workspaces: unknown[]) {
+async function shellFixture(page: Page, workspaces: unknown[], language = "en") {
     const user = { id: randomUUID(), displayName: "Inbox owner", email: "owner@example.test", createdAt: stamp };
     const responses: Record<string, unknown> = {
         "/api/v1/setup": { initialized: true },
@@ -38,7 +38,7 @@ async function shellFixture(page: Page, workspaces: unknown[]) {
             totalPages: workspaces.length ? 1 : 0,
         },
     };
-    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.addInitScript((value) => localStorage.setItem("veriq.language", value), language);
     await page.route("**/api/v1/**", (route) => {
         const path = new URL(route.request().url()).pathname;
         return route.fulfill({
@@ -81,11 +81,14 @@ test("notification actions appear in Chinese and align to the right", async ({ p
             preview: "A synthetic reply",
         },
     ];
-    await page.route("**/api/v1/notifications/" + items[1].id, (route) =>
-        route.fulfill({
+    const openReply = Promise.withResolvers<void>();
+    let reopen = false;
+    await page.route("**/api/v1/notifications/" + items[1].id, async (route) => {
+        if (reopen) await openReply.promise;
+        await route.fulfill({
             json: { ...items[1], preview: "**Formatted**\n\n" + "- More details\n".repeat(50) + "\nLast paragraph" },
-        }),
-    );
+        });
+    });
     const releaseSearch = Promise.withResolvers<void>();
     await page.route("**/api/v1/notifications?*", async (route) => {
         const searching = new URL(route.request().url()).searchParams.get("q") === "not in inbox";
@@ -164,7 +167,16 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     // A keyboard user must be able to read the entire reply without
     // scrolling the surrounding notifications table or marking it read.
     const replyButton = tableReply.locator(".vq-message-trigger");
+    reopen = true;
     await replyButton.press("Enter");
+    try {
+        await expect(popup).toBeFocused();
+        await expect(popup.locator(".vq-spinner")).toBeVisible();
+        await expect(popup).not.toContainText("Last paragraph");
+    } finally {
+        openReply.resolve();
+    }
+    await expect(popup).toContainText("Last paragraph");
     await expect(popup).toBeFocused();
     await page.keyboard.press("PageDown");
     await expect.poll(() => popup.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
@@ -953,4 +965,180 @@ test("notification detail and reply retry a temporary outage without marking rea
     await expect(popup).not.toContainText("Fetched reply");
     await expect(popup.getByRole("button", retry)).toHaveCount(0);
     expect(reads).toBe(0);
+});
+
+for (const language of ["en", "zh"] as const) {
+    test(`notification page 2 discards stale actions and retries the same query in ${language}`, async ({ page }) => {
+        const zh = language === "zh";
+        const theme = zh ? "dark" : "light";
+        await shellFixture(page, [], language);
+        await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);
+        await page.route("**/api/v1/notifications/stream", (route) =>
+            route.fulfill({ contentType: "text/event-stream", body: ": connected\n\n" }),
+        );
+        const notices = Array.from({ length: 21 }, (_, i) => ({
+            id: randomUUID(),
+            kind: "RUN_FINISHED",
+            workspaceId: randomUUID(),
+            workspaceName: "Review",
+            runId: randomUUID(),
+            planName: `Synthetic ${i + 1}`,
+            outcome: "PASSED",
+            occurredAt: stamp,
+            readAt: stamp,
+        }));
+        const queries: string[] = [];
+        const writes: string[] = [];
+        page.on("request", (request) => {
+            const path = new URL(request.url()).pathname;
+            if (
+                request.method() !== "GET" &&
+                path.startsWith("/api/v1/notifications") &&
+                path !== "/api/v1/notifications/stream"
+            )
+                writes.push(path);
+        });
+        await page.route("**/api/v1/notifications?*", (route) => {
+            const url = new URL(route.request().url());
+            const params = url.searchParams;
+            const current = Number(params.get("page"));
+            const size = Number(params.get("size"));
+            if (current === 2) {
+                queries.push(url.search);
+                if (queries.length === 2)
+                    return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Unavailable" } });
+            }
+            const total = params.has("deliveryOrder") ? 0 : queries.length === 3 ? 12 : 21;
+            return route.fulfill({
+                json: {
+                    items: notices.slice((current - 1) * size, Math.min(current * size, total)),
+                    page: current,
+                    size,
+                    total,
+                    totalPages: Math.ceil(total / size),
+                    unreadCount: 0,
+                    readThrough: "known-watermark",
+                },
+            });
+        });
+        await page.goto("/notifications");
+        const table = page.getByRole("table", { name: zh ? "消息" : "Notifications", exact: true });
+        const search = page.getByRole("searchbox", { name: zh ? "消息" : "Notifications", exact: true });
+        const pages = page.locator(".vq-pagination .vq-page");
+        const count = page.locator(".vq-data-table-count");
+        const download = page.getByRole("button", { name: zh ? "下载" : "Download", exact: true });
+        await expect(table).toBeVisible();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await search.fill("Synthetic");
+        await expect(count).toContainText("21");
+        await pages.nth(1).press("Enter");
+        await expect(table.getByText(/Synthetic 20/)).toBeVisible();
+        await expect(table.locator("time").first()).toHaveAttribute("datetime", stamp);
+        await expect(table.getByRole("columnheader").last()).toHaveAccessibleName(zh ? "操作" : "Actions");
+        await expect(download).toBeEnabled();
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect(page.getByRole("alert")).toContainText(zh ? "无法加载通知" : "Unable to load notifications");
+        await expect(table.getByRole("cell")).toHaveAttribute("colspan", "6");
+        await expect(table.locator("tbody tr")).toHaveCSS("height", "48px");
+        await expect(pages).toHaveText(["1"]);
+        await expect(pages).toHaveAttribute("aria-current", "page");
+        await expect(count).toHaveText(zh ? "显示第 0 至 0 条" : "Showing 0 to 0");
+        await expect(download).toBeDisabled();
+        await table.getByRole("button", { name: zh ? "重试" : "Retry" }).press("Enter");
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue("Synthetic");
+        await expect(table.getByText(/Synthetic 12/)).toBeVisible();
+        await expect(table.getByText(/Synthetic 20/)).toHaveCount(0);
+        await expect(pages).toHaveText(["1", "2"]);
+        await expect(pages.last()).toHaveAttribute("aria-current", "page");
+        await expect(count).toContainText(zh ? "共 12 条" : "of 12 entries");
+        await expect(download).toBeEnabled();
+        await expect(search).toBeFocused();
+        expect(new URLSearchParams(queries[0]).get("q")).toBe("Synthetic");
+        expect(queries).toEqual([queries[0], queries[0], queries[0]]);
+        await page.getByRole("button", { name: zh ? "查看全部" : "All", exact: true }).press("Enter");
+        await expect(search).toHaveValue("");
+        await expect(table.getByText(/Synthetic 1\D/).first()).toBeVisible();
+        await expect(pages.first()).toHaveAttribute("aria-current", "page");
+        expect(writes).toEqual([]);
+    });
+}
+
+test("an older reply delivered after leaving the inbox stays dismissed across mark all and Home", async ({ page }) => {
+    await shellFixture(page, []);
+    const workspace = { workspaceId: randomUUID(), workspaceName: "Inbox" };
+    const first = {
+        ...workspace,
+        id: randomUUID(),
+        kind: "RUN_STARTED",
+        runId: randomUUID(),
+        planName: "First plan",
+        occurredAt: stamp,
+        outcome: null,
+        deliverySequence: "9007199254740992",
+    };
+    const reply = {
+        ...workspace,
+        id: randomUUID(),
+        kind: "AGENT_REPLY",
+        sessionId: randomUUID(),
+        turnId: randomUUID(),
+        sessionTitle: "Late conversation",
+        preview: "Late delivery",
+        occurredAt: "2026-11-24T12:00:00Z",
+        deliverySequence: "9007199254740993",
+    };
+    let delivered = false;
+    let marked = false;
+    let overviews = 0;
+    const writes: unknown[] = [];
+    await page.route("**/api/v1/notifications?*", (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const overview = params.has("deliveryOrder");
+        if (overview) overviews++;
+        const rows = delivered ? [first, reply] : [first];
+        const visible = marked && params.has("unread") ? [] : rows;
+        return route.fulfill({
+            json: {
+                items: visible.map((item) => ({ ...item, readAt: marked ? stamp : null })),
+                page: 1,
+                size: Number(params.get("size")),
+                total: visible.length,
+                totalPages: visible.length ? 1 : 0,
+                readThrough: delivered ? "second-snapshot" : "initial-snapshot",
+                deliveryThrough: delivered ? reply.deliverySequence : first.deliverySequence,
+                unreadCount: marked ? 0 : rows.length,
+            },
+        });
+    });
+    await page.route("**/api/v1/notifications/read-all", (route) => {
+        writes.push(route.request().postDataJSON());
+        marked = true;
+        return route.fulfill({ json: { updated: 2 } });
+    });
+    const home = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Home" });
+    const alert = page.locator(".vq-inbox-alert");
+    const unread = page.getByRole("cell", { name: "Unread", exact: true });
+    await page.goto("/notifications");
+    await expect(unread).toHaveCount(1);
+    await expect.poll(() => overviews).toBeGreaterThan(1);
+    await home.press("Enter");
+    await expect(page).toHaveURL(/\/account$/);
+    await expect(alert).toHaveCount(0);
+    delivered = true;
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toContainText("Late delivery");
+    await alert.getByRole("button", { name: "Close" }).click();
+    await openNotifications(page);
+    await expect(unread).toHaveCount(2);
+    await expect(alert).toHaveCount(0);
+    await page.getByRole("button", { name: "Mark all as read" }).press("Enter");
+    await page.getByRole("dialog", { name: "Operation succeeded" }).getByRole("button", { name: "OK" }).click();
+    await expect(page.getByRole("cell", { name: "Read", exact: true })).toHaveCount(2);
+    const before = overviews;
+    await home.click();
+    await expect(page).toHaveURL(/\/account$/);
+    await expect.poll(() => overviews).toBeGreaterThan(before);
+    await expect(alert).toHaveCount(0);
+    expect(writes).toEqual([{ through: "second-snapshot" }]);
 });

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Field, Input, Select, SelectItem, Textarea } from "../../components";
+import { ErrorState } from "../../components/ErrorState";
 import { Spinner } from "../../components/Spinner";
 import { DataTable, Table, TableBody, TableStateCell, TableViewport } from "../../components/table-view";
 import { ApiError, request } from "../../transport/api";
@@ -217,7 +218,15 @@ export function ProfileEditor({ group, revision, t, items, onChange, disabled }:
                 <div className="vq-profile-actions">
                     <span role="alert">{errorMessage(readFailure.cause, t, true)}</span>
                     {(!(readFailure.cause instanceof ApiError) || readFailure.cause.status >= 500) && (
-                        <Button tone="secondary" disabled={locked} onClick={() => setAttempt((n) => n + 1)}>
+                        <Button
+                            tone="secondary"
+                            disabled={locked}
+                            onClick={(event) => {
+                                const name = event.currentTarget.form?.elements.namedItem("label");
+                                if (name instanceof HTMLInputElement) name.focus();
+                                setAttempt((n) => n + 1);
+                            }}
+                        >
                             {t("重试", "Retry")}
                         </Button>
                     )}
@@ -249,6 +258,7 @@ export function ProfileReview({
 }: Context & { left?: string; right: string; history?: boolean }) {
     const [failure, setFailure] = useState<{ cause: unknown }>();
     const [rows, setRows] = useState<Array<[string, string | undefined, string | undefined]>>();
+    const viewport = useRef<HTMLElement>(null);
     const title = t("配置差异", "Profile changes");
     useEffect(() => {
         if (failure) return;
@@ -272,7 +282,7 @@ export function ProfileReview({
     return (
         <>
             <DataTable label={title}>
-                <TableViewport pinEdges={false}>
+                <TableViewport ref={viewport} as="section" tabIndex={-1} aria-label={title} pinEdges={false}>
                     <Table className="vq-revision-comparison" numberRows={false} aria-label={title}>
                         <colgroup>
                             <col />
@@ -312,16 +322,13 @@ export function ProfileReview({
                                 <tr>
                                     <TableStateCell colSpan={3}>
                                         {failure && (
-                                            <div className="vq-profile-actions">
-                                                <span role="alert">{errorMessage(failure.cause, t, true)}</span>
-                                                <Button
-                                                    type="button"
-                                                    tone="secondary"
-                                                    onClick={() => setFailure(undefined)}
-                                                >
-                                                    {t("重试", "Retry")}
-                                                </Button>
-                                            </div>
+                                            <ErrorState
+                                                error={new Error(errorMessage(failure.cause, t, true))}
+                                                retry={() => {
+                                                    viewport.current?.focus({ preventScroll: true });
+                                                    setFailure(undefined);
+                                                }}
+                                            />
                                         )}
                                     </TableStateCell>
                                 </tr>

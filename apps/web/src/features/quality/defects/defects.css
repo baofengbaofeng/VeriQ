@@ -1,3 +1,7 @@
+.table-scroll:has(> .vq-test-defect-table) {
+    container-type: inline-size;
+}
+
 .vq-test-defect-table {
     min-width: 40rem;
 }
@@ -14,6 +18,9 @@
 .vq-test-defect-title {
     display: block;
     font-weight: 400;
+    max-inline-size: min(40cqi, 64rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .vq-test-defect-details {

@@ -9,7 +9,8 @@ import { useCollectionPage } from "../../components/collection-page";
  * Workspace member management uses authorized member records; the user-selected role and membership status are
  * submitted together, and owner-related changes are re-verified by the server.
  */
-import { retryTable } from "../../components/ErrorState";
+import { requestErrorMessage, retryTable } from "../../components/ErrorState";
+import { StatusTag } from "../../components/StatusTag";
 import { useContext, useId, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 
@@ -226,14 +227,20 @@ export function MemberRoster({ ws, refresh }: Management) {
         queryFn: ({ pageParam, signal: request }) =>
             workspaceApi.members(ws.id, pageParam, signal ? AbortSignal.any([signal, request]) : request),
     });
-    const view = { ...members.view, rows: members.isSuccess ? members.data.items : [] };
+    const view = {
+        ...members.view,
+        rows: members.isSuccess ? members.data.items : [],
+        filteredCount: members.isError ? 0 : members.view.filteredCount,
+        pageCount: members.isError ? members.view.page : members.view.pageCount,
+    };
     const manage = !ws.archived && hasWorkspacePermission(ws, "manage_members");
+    const columns = manage ? 5 : 4;
     return (
         <DataTable
             label={tx("Members")}
             searchLabel={tx("Search users")}
             view={view}
-            exportAllowed={canExportWorkspaceTable(ws)}
+            exportAllowed={members.isSuccess && canExportWorkspaceTable(ws)}
             busy={!members.isSuccess || members.isFetching}
             exportColumns={[
                 { label: tx("Email"), value: (row) => row.email },
@@ -242,50 +249,62 @@ export function MemberRoster({ ws, refresh }: Management) {
                 { label: tx("Membership status"), value: (row) => tx(row.status === "ACTIVE" ? "Active" : "Disabled") },
             ]}
         >
-            {members.isError ? (
-                <Button tone="secondary" onClick={(event) => retryTable(event.currentTarget, members.refetch)}>
-                    {tx("Retry members")}
-                </Button>
-            ) : (
-                <TableViewport>
-                    <Table appearance="standard" className="vq-workspace-table vq-directory-table vq-directory-roster">
-                        <caption className="vq-visually-hidden">{tx("Members")}</caption>
-                        <thead>
-                            <tr>
-                                <th className="vq-directory-email">{tx("Email")}</th>
-                                <th className="vq-directory-name">{tx("Display name")}</th>
-                                <th className="vq-table-compact">{tx("Role")}</th>
-                                <th className="vq-table-center vq-table-compact">{tx("Membership status")}</th>
-                                {manage && <TableActionHeader className="vq-workspace-actions-column" />}
+            <TableViewport>
+                <Table appearance="standard" className="vq-workspace-table vq-directory-table vq-directory-roster">
+                    <caption className="vq-visually-hidden">{tx("Members")}</caption>
+                    <thead>
+                        <tr>
+                            <th className="vq-directory-email">{tx("Email")}</th>
+                            <th className="vq-directory-name">{tx("Display name")}</th>
+                            <th className="vq-table-compact">{tx("Role")}</th>
+                            <th className="vq-table-center vq-table-compact">{tx("Membership status")}</th>
+                            {manage && <TableActionHeader className="vq-workspace-actions-column" />}
+                        </tr>
+                    </thead>
+                    <TableBody
+                        columns={columns}
+                        loading={members.isFetching && !view.rows.length}
+                        loadingLabel={tx("Loading users…")}
+                    >
+                        {view.rows.map((row) => (
+                            <tr key={row.userId}>
+                                <MemberTextCell kind="email" value={row.email} />
+                                <MemberTextCell kind="name" value={row.displayName} />
+                                <td>{tx(row.role)}</td>
+                                <td>
+                                    <StatusTag tone={row.status === "ACTIVE" ? "success" : "neutral"}>
+                                        {tx(row.status === "ACTIVE" ? "Active" : "Disabled")}
+                                    </StatusTag>
+                                </td>
+                                {manage && (
+                                    <TableActionCell className="vq-workspace-actions-column">
+                                        <MemberActions ws={ws} member={row} refresh={refresh} />
+                                    </TableActionCell>
+                                )}
                             </tr>
-                        </thead>
-                        <TableBody
-                            columns={manage ? 5 : 4}
-                            loading={members.isFetching && !view.rows.length}
-                            loadingLabel={tx("Loading users…")}
-                        >
-                            {view.rows.map((row) => (
-                                <tr key={row.userId}>
-                                    <MemberTextCell kind="email" value={row.email} />
-                                    <MemberTextCell kind="name" value={row.displayName} />
-                                    <td>{tx(row.role)}</td>
-                                    <td>{tx(row.status === "ACTIVE" ? "Active" : "Disabled")}</td>
-                                    {manage && (
-                                        <TableActionCell className="vq-workspace-actions-column">
-                                            <MemberActions ws={ws} member={row} refresh={refresh} />
-                                        </TableActionCell>
+                        ))}
+                        {!view.rows.length && (
+                            <tr>
+                                <TableStateCell colSpan={columns}>
+                                    {members.error ? (
+                                        <div role="alert" className="vq-query-error">
+                                            <span>{requestErrorMessage(members.error)}</span>
+                                            <Button
+                                                tone="secondary"
+                                                onClick={(event) => retryTable(event.currentTarget, members.refetch)}
+                                            >
+                                                {tx("Retry members")}
+                                            </Button>
+                                        </div>
+                                    ) : (
+                                        tx("No matching users.")
                                     )}
-                                </tr>
-                            ))}
-                            {!view.rows.length && (
-                                <tr>
-                                    <TableStateCell colSpan={manage ? 5 : 4}>{tx("No matching users.")}</TableStateCell>
-                                </tr>
-                            )}
-                        </TableBody>
-                    </Table>
-                </TableViewport>
-            )}
+                                </TableStateCell>
+                            </tr>
+                        )}
+                    </TableBody>
+                </Table>
+            </TableViewport>
         </DataTable>
     );
 }

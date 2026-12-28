@@ -371,3 +371,57 @@ test("execution input files recover previews and discard local and library repla
     expect(manifests).toBe(3);
     expect(writes).toEqual([]);
 });
+
+test("an archived plan stays confirmed when page two fails and retry only rereads the list", async ({ page }) => {
+    const { consoleFixture, workspace } = await import("../support/mock-console");
+    await consoleFixture(page);
+    const plans = `/api/v1/workspaces/${workspace.id}/execution-plans`;
+    const plan = { id: randomUUID(), name: "Archive target", revision: 1, overlapPolicy: "QUEUE", archived: false };
+    const first = Array.from({ length: 10 }, (_, i) => ({ ...plan, id: randomUUID(), name: `Earlier ${i}` }));
+    const writes: unknown[] = [];
+    const reads: string[] = [];
+    let failRead = true;
+    await page.route(`**${plans}**`, (route) => {
+        const request = route.request();
+        const { pathname, search, searchParams } = new URL(request.url());
+        if (request.method() !== "GET") {
+            writes.push([request.method(), pathname, request.postDataJSON()]);
+            plan.archived = true;
+            plan.revision++;
+            return route.fulfill({ json: plan });
+        }
+        const current = Number(searchParams.get("page"));
+        if (current === 2) reads.push(search);
+        if (plan.archived && failRead)
+            return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Plan read unavailable" } });
+        return route.fulfill({
+            json: { items: current === 2 ? [plan] : first, page: current, size: 10, total: 11, totalPages: 2 },
+        });
+    });
+    await page.goto("/execution-plans");
+    const section = page.locator('.vq-plan-section[aria-label="Plan list"]');
+    const search = section.getByRole("searchbox");
+    const current = section.locator('.vq-page[aria-current="page"]');
+    await section.locator(".vq-page").filter({ hasText: "2" }).press("Enter");
+    const archive = section.getByRole("button", { name: "Archive", exact: true });
+    await archive.press("Enter");
+    const confirm = page.getByRole("dialog", { name: "Archive execution plan?" });
+    await confirm.getByRole("button", { name: "Confirm", exact: true }).press("Enter");
+    const result = page.getByRole("dialog", { name: "Operation succeeded" });
+    await expect(result).toContainText("Execution plan archived");
+    await expect(section.locator('tbody [role="alert"]')).toContainText("Plan read unavailable");
+    await result.getByRole("button", { name: "OK" }).press("Enter");
+    await expect(search).toBeFocused();
+    await expect(archive).toHaveCount(0);
+    await expect(section.locator("tbody td")).toHaveCSS("height", "48px");
+    await expect(current).toHaveText("1");
+    failRead = false;
+    await section.getByRole("button", { name: "Retry" }).press("Enter");
+    await expect(search).toBeFocused();
+    await expect(current).toHaveText("2");
+    await expect(section.getByRole("cell", { name: "Archived", exact: true })).toBeVisible();
+    await expect(archive).toHaveCount(0);
+    expect(reads).toHaveLength(3);
+    expect(new Set(reads).size).toBe(1);
+    expect(writes).toEqual([["DELETE", `${plans}/${plan.id}`, { revision: 1 }]]);
+});

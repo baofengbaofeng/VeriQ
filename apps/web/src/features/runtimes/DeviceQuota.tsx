@@ -6,6 +6,7 @@ import { tx } from "../../i18n/locale";
 import { deviceQuota, type Quota } from "./adapters";
 
 export function DeviceQuota({ workspace, device }: { workspace: string; device: string }) {
+    const input = useRef<HTMLInputElement>(null);
     const [saved, setSaved] = useState<Quota>();
     const [draft, setDraft] = useState("");
     const [failed, setFailed] = useState(false);
@@ -52,7 +53,11 @@ export function DeviceQuota({ workspace, device }: { workspace: string; device: 
                         if (!signal.aborted) {
                             setSaved(result);
                             setDraft(String(result.quota));
-                            complete("Concurrency quota saved");
+                            complete("Concurrency quota saved", () => {
+                                // Save is disabled once the accepted value matches the field.
+                                const field = input.current;
+                                if (field && field.closest('[role="dialog"]') === document.activeElement) field.focus();
+                            });
                         }
                     },
                     { waitingFrom: (event.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
@@ -66,6 +71,7 @@ export function DeviceQuota({ workspace, device }: { workspace: string; device: 
                 hint={tx("Concurrency quota range")}
             >
                 <Input
+                    ref={input}
                     required
                     type="number"
                     min={1}

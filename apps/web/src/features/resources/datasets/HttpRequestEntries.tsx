@@ -198,10 +198,10 @@ export function HttpRequestEntries({
                                         : `${tx("Parameter")}: ${pair.value.parameter}`;
                                 return (
                                     <tr key={index} data-entry-index={index}>
-                                        <Tooltip content={pair.name}>
+                                        <Tooltip focusable content={pair.name}>
                                             <td>{pair.name}</td>
                                         </Tooltip>
-                                        <Tooltip content={displayValue}>
+                                        <Tooltip focusable content={displayValue}>
                                             <td>{displayValue}</td>
                                         </Tooltip>
                                         <TableActionCell className="vq-http-entry-action-cell">

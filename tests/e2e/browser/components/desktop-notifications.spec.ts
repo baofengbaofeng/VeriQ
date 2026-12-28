@@ -141,3 +141,78 @@ test("desktop inbox scopes writes, reports and polling to the current form", asy
     expect(calls).toHaveLength(afterRecovery);
     expect(calls.some((call) => ["STREAM", "BINARY"].includes(call.method))).toBe(false);
 });
+
+test("desktop notification rows stay aligned in the side panel and fit the full page", async ({ page }) => {
+    const workspace = randomUUID();
+    const turn = randomUUID();
+    const run = randomUUID();
+    const stamp = "2026-01-01T12:00:00Z";
+    const invitation = {
+        id: randomUUID(),
+        workspaceId: randomUUID(),
+        workspaceName: "Planning team ".repeat(30),
+        readAt: null,
+        occurredAt: stamp,
+        kind: "WORKSPACE_INVITED",
+        invitationId: randomUUID(),
+        invitationStatus: "PENDING",
+        invitationRole: "VIEWER",
+        actorName: "Staff",
+    };
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.exposeFunction("inboxTestCall", (method: string, path: string) => {
+        if (method === "GET" && path.startsWith("/notifications?"))
+            return {
+                items: [invitation],
+                unreadCount: 1,
+                readThrough: stamp,
+                page: 1,
+                size: Number(new URLSearchParams(path.split("?")[1]).get("size")),
+                total: 1,
+                totalPages: 1,
+            };
+        if (path === `/workspaces/${workspace}`) return { id: workspace, name: "Selected", role: "VIEWER" };
+        throw new Error(`Unexpected host call ${method} ${path}`);
+    });
+    await page.goto(`/tests/desktop-notifications-fixture.html?${new URLSearchParams({ workspace, turn, run })}`);
+    const viewport = page.locator(".vq-notification-viewport");
+    const message = viewport.locator(".vq-message-trigger");
+    await expect(message).toContainText("Planning team");
+    await expect(message).toHaveCSS("text-overflow", "ellipsis");
+    await page.evaluate(() => document.fonts.ready);
+    const overflow = () => viewport.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(await overflow()).toBeLessThanOrEqual(1);
+    const geometry = () =>
+        viewport.evaluate((element) => {
+            const view = element.getBoundingClientRect();
+            return [...element.querySelectorAll("tr")].map((row) => {
+                const [number, kind, , , , actions] = [...row.cells].map((cell) => cell.getBoundingClientRect());
+                return {
+                    gaps: [number.left - view.left, kind.left - number.right, view.right - actions.right],
+                    available: actions.left - kind.right,
+                };
+            });
+        });
+    const actions = viewport.locator(".vq-notice-actions");
+    for (const width of [510, 450]) {
+        await viewport.evaluate((element, size) => (element.style.inlineSize = size + "px"), width);
+        expect(await overflow()).toBeGreaterThan(1);
+        for (const end of [false, true]) {
+            await viewport.evaluate((element, right) => (element.scrollLeft = right ? element.scrollWidth : 0), end);
+            expect(await viewport.evaluate((element) => element.scrollLeft > 1)).toBe(end);
+            const rows = await geometry();
+            expect(rows).toHaveLength(2);
+            for (const row of rows) {
+                for (const gap of row.gaps) expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+                expect(row.available).toBeGreaterThan(0);
+            }
+        }
+        await expect(viewport.locator(".vq-notice-kind")).toHaveCSS("white-space", "nowrap");
+        await expect(actions).toHaveCSS("flex-direction", "row");
+        await expect(actions.locator("button").last()).toHaveCSS("height", "36px");
+        await expect(viewport.locator("tbody tr")).toHaveCSS("height", "48px");
+    }
+    await viewport.evaluate((element) => element.style.removeProperty("inline-size"));
+    expect(await overflow()).toBeLessThanOrEqual(1);
+    expect(await message.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+});

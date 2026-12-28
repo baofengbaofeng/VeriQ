@@ -168,7 +168,7 @@ test("Agent sends files, keeps manual titles, and applies a draft only after rev
         const message = page.getByLabel("Message", { exact: true });
         await message.fill("Configure checkout dataset");
         await send.click();
-        await expect(page.getByText("The checkout dataset is ready to review.")).toBeVisible();
+        await expect(page.getByText("The checkout dataset is ready to review.", { exact: true })).toBeVisible();
         expect(requests[1].messages[0].content).toContain("SAVE_RESOURCE_DRAFT");
         expect(requests[1].messages[0].content).toContain("Configure checkout dataset");
         const sessions = (await (await page.request.get(`${base}/agent/sessions`)).json()).items;

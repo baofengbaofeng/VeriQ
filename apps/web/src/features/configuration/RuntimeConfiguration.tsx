@@ -147,15 +147,16 @@ function ConfigurationTable({ view, open }: { view: View; open: (view: View) => 
     const groups = view === "groups",
         proposals = view === "proposals",
         consumers = view === "consumers";
-    const heads: { title: string; center?: boolean }[] = consumers
+    const centered = "vq-table-center vq-table-compact";
+    const heads: { title: string; className?: string }[] = consumers
         ? [
               { title: t("实例", "Instance") },
               { title: t("角色", "Role") },
-              { title: t("最新发布序号", "Published"), center: true },
-              { title: t("检查序号", "Checked"), center: true },
-              { title: t("应用序号", "Applied"), center: true },
-              { title: tx("Status") },
-              { title: t("最近心跳", "Last heartbeat") },
+              { title: t("最新发布序号", "Published"), className: centered },
+              { title: t("检查序号", "Checked"), className: centered },
+              { title: t("应用序号", "Applied"), className: centered },
+              { title: tx("Status"), className: centered },
+              { title: t("最近心跳", "Last heartbeat"), className: "vq-table-compact" },
           ]
         : [
               { title: t("配置名称", "Setting name") },
@@ -163,21 +164,24 @@ function ConfigurationTable({ view, open }: { view: View; open: (view: View) => 
               ...(groups
                   ? [
                         { title: t("当前值", "Current value") },
-                        { title: t("当前版本", "Revision"), center: true },
-                        { title: t("更新时间", "Updated") },
+                        { title: t("当前版本", "Revision"), className: centered },
+                        { title: t("更新时间", "Updated"), className: "vq-table-compact" },
                     ]
                   : [
                         { title: t("当前值", "Current value") },
                         { title: t("目标值", "Proposed value") },
                         ...(proposals
                             ? [
-                                  { title: tx("Status") },
+                                  { title: tx("Status"), className: centered },
                                   { title: t("提交人", "Author") },
                                   { title: t("审批", "Approval") },
                               ]
-                            : [{ title: t("版本", "Revision"), center: true }, { title: t("发布人", "Publisher") }]),
+                            : [
+                                  { title: t("版本", "Revision"), className: centered },
+                                  { title: t("发布人", "Publisher") },
+                              ]),
                         { title: t("原因", "Reason") },
-                        { title: tx("Created") },
+                        { title: tx("Created"), className: "vq-table-compact" },
                     ]),
           ];
     const actions = (row: Row) => {
@@ -297,8 +301,8 @@ function ConfigurationTable({ view, open }: { view: View; open: (view: View) => 
                     <Table appearance="standard" aria-label={label(view)}>
                         <thead>
                             <tr>
-                                {heads.map(({ title, center }) => (
-                                    <th key={title} scope="col" className={center ? "vq-table-center" : undefined}>
+                                {heads.map(({ title, className }) => (
+                                    <th key={title} scope="col" className={className}>
                                         {title}
                                     </th>
                                 ))}
@@ -327,7 +331,7 @@ function ConfigurationTable({ view, open }: { view: View; open: (view: View) => 
                                         {consumers ? (
                                             <>
                                                 <td>
-                                                    <Tooltip content={row.id ?? ""}>
+                                                    <Tooltip focusable content={row.id} disableHoverableContent>
                                                         <span>{row.instance}</span>
                                                     </Tooltip>
                                                 </td>

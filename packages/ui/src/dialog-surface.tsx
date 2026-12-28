@@ -25,10 +25,14 @@ export function focusDialogOnOpen(event: Event) {
     if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });
 }
 
-// An embedded dialog (for example a date picker) owns Escape until its own
-// keyboard handler closes it. Both the capture listener and Radix run first.
-function hasInnerDialog(target: EventTarget | null) {
+// The window listener and Radix can both see Escape before the focused layer dismisses itself.
+function hasInnerLayer(target: EventTarget | null) {
     if (!(target instanceof Element)) return false;
+    if (target.hasAttribute("data-vq-local-escape")) return true;
+    if (target.hasAttribute("data-vq-focusable-hint")) {
+        const ids = target.getAttribute("aria-describedby")?.split(/\s+/);
+        if (ids?.some((id) => target.ownerDocument.getElementById(id)?.getAttribute("role") === "tooltip")) return true;
+    }
     const inner = target.closest('[role="dialog"], [role="alertdialog"]');
     return !!inner && !inner.hasAttribute("data-vq-dialog") && !!inner.closest("[data-vq-dialog]");
 }
@@ -77,7 +81,7 @@ export const DialogSurface = forwardRef<
                     data-vq-confirmation={layout === "center" && confirmation ? "" : undefined}
                     data-vq-dialog-size={layout === "center" ? size : undefined}
                     onEscapeKeyDown={(event) => {
-                        if (hasInnerDialog(event.target)) event.preventDefault();
+                        if (hasInnerLayer(event.target)) event.preventDefault();
                         else onEscapeKeyDown?.(event);
                     }}
                     onPointerDownOutside={(event) => {
@@ -181,7 +185,7 @@ export function useModalEscape(content: RefObject<HTMLElement>, dismiss: (() => 
 
             const document = dialog.ownerDocument;
             if (target !== document.body && !dialog.contains(target)) return;
-            if (hasInnerDialog(target)) return;
+            if (hasInnerLayer(target)) return;
             if (
                 target instanceof Element &&
                 target.closest('[aria-haspopup][aria-expanded="true"], [data-vq-combobox-open]')

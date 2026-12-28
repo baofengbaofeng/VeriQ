@@ -1,6 +1,5 @@
 import { rowSortFields } from "./row-sorting";
 import { Tooltip } from "../../../components/Tooltip";
-import { Spinner } from "../../../components/Spinner";
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Checkbox, DialogActions, Button } from "@veriq/ui";
@@ -25,6 +24,7 @@ import {
     isIdentifierField,
     TableViewport,
     Table,
+    TableBody,
     TableStateCell,
     DataTable,
     type TableExportColumn,
@@ -340,7 +340,7 @@ export function DatasetFields({
                     {entries.map(([key, field]) => (
                         <div key={key} className="vq-dataset-field-card">
                             <div className="vq-dataset-field-heading">
-                                <Tooltip content={key}>
+                                <Tooltip focusable content={key}>
                                     <code className="vq-dataset-field-name">{key}</code>
                                 </Tooltip>
                                 <RowActions className="vq-dataset-field-actions">
@@ -383,7 +383,7 @@ export function DatasetFields({
                                 </div>
                             </div>
                             {http && (
-                                <Tooltip content={http.mapping.values[key]}>
+                                <Tooltip focusable content={http.mapping.values[key] || tx("Root pointer")}>
                                     <code className="vq-dataset-field-pointer">
                                         {http.mapping.values[key] || tx("Root pointer")}
                                     </code>
@@ -536,21 +536,12 @@ function DatasetRows({
     const [removal, setRemoval] = useState<string>();
     const addButton = useRef<HTMLButtonElement>(null);
     const [restoreAddFocus, setRestoreAddFocus] = useState(false);
-    const viewport = useRef<HTMLDivElement>(null);
-    const [viewportWidth, setViewportWidth] = useState(0);
     useEffect(() => {
         if (readOnly) {
             setAdding(undefined);
             setRemoval(undefined);
         }
     }, [readOnly]);
-    useEffect(() => {
-        const node = viewport.current;
-        if (!node) return;
-        const observer = new ResizeObserver(([entry]) => setViewportWidth(entry?.contentRect.width ?? 0));
-        observer.observe(node);
-        return () => observer.disconnect();
-    }, []);
     const rows = dataset.source.rows,
         ids = usePrimitiveRows(rows.length);
     const removalIndex = removal ? ids.keys.indexOf(removal) : -1;
@@ -623,7 +614,7 @@ function DatasetRows({
                 exportAllowed={allowTableExport}
                 exportColumns={exportColumns}
             >
-                <TableViewport ref={viewport} className="vq-dataset-table-scroll">
+                <TableViewport className="vq-dataset-table-scroll">
                     <Table
                         className="vq-dataset-table vq-dataset-record-table"
                         aria-label={title}
@@ -654,7 +645,7 @@ function DatasetRows({
                                     </>
                                 )}
                                 {visibleFields.map(([key]) => (
-                                    <Tooltip content={key} key={key}>
+                                    <Tooltip focusable content={key} key={key}>
                                         <th scope="col" className="vq-dataset-value-heading">
                                             {key}
                                         </th>
@@ -663,34 +654,14 @@ function DatasetRows({
                                 <TableActionHeader scope="col" className="vq-dataset-actions-column" />
                             </tr>
                         </thead>
-                        <tbody>
-                            {state.busy && view.rows.length === 0 && (
-                                <tr>
-                                    <TableStateCell
-                                        className="vq-dataset-placeholder-cell"
-                                        colSpan={visibleFields.length + (tree ? 4 : 2)}
-                                    >
-                                        <div
-                                            className="vq-dataset-table-placeholder"
-                                            style={{ width: viewportWidth || undefined }}
-                                        >
-                                            <Spinner label={tx("正在加载 / Loading…")} size="compact" />
-                                        </div>
-                                    </TableStateCell>
-                                </tr>
-                            )}
+                        <TableBody
+                            columns={visibleFields.length + (tree ? 4 : 2)}
+                            loading={state.busy && view.rows.length === 0}
+                        >
                             {!state.busy && !state.error && view.filteredCount === 0 && (
                                 <tr>
-                                    <TableStateCell
-                                        className="vq-dataset-placeholder-cell"
-                                        colSpan={visibleFields.length + (tree ? 4 : 2)}
-                                    >
-                                        <span
-                                            className="vq-dataset-table-placeholder"
-                                            style={{ width: viewportWidth || undefined }}
-                                        >
-                                            {tx("No data")}
-                                        </span>
+                                    <TableStateCell colSpan={visibleFields.length + (tree ? 4 : 2)}>
+                                        {tx("No data")}
                                     </TableStateCell>
                                 </tr>
                             )}
@@ -781,7 +752,7 @@ function DatasetRows({
                                     </tr>
                                 );
                             })}
-                        </tbody>
+                        </TableBody>
                     </Table>
                 </TableViewport>
             </DataTable>

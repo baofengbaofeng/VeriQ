@@ -86,6 +86,10 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "偏好同步失败，请检查连接后重试",
         "Could not sync preferences. Check your connection and retry.",
     ],
+    "Preference load failed": [
+        "部分偏好未能加载，请保存当前工作后重新打开页面",
+        "Some preferences could not be loaded. Save your work and reopen the page.",
+    ],
     "Loading chart": ["正在加载图表", "Loading chart"],
     "Loading page": ["正在加载", "Loading"],
     "Date range": ["日期范围", "Date range"],

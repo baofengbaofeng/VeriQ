@@ -772,9 +772,6 @@ tbody tr:hover td {
 .vq-library-table tbody tr:last-child td {
     border-bottom: none;
 }
-.vq-library-table td:nth-child(3) {
-    color: var(--vq-muted);
-}
 .panel .vq-library-form {
     grid-template-columns: 1fr;
     gap: 12px;

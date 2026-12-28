@@ -2,7 +2,7 @@ import { PreviewButton } from "../../../components/attachments/PreviewButton";
 import { PageLoading } from "../../../components/PageLoading";
 import { Spinner } from "../../../components/Spinner";
 import { StatusTag } from "../../../components/StatusTag";
-import { useContext, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useContext, useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import type { components } from "@veriq/contracts/openapi";
@@ -295,7 +295,7 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                                 {rows.map((row) => (
                                     <tr key={row.id}>
                                         <th scope="row">
-                                            <Tooltip content={row.title}>
+                                            <Tooltip focusable content={row.title} disableHoverableContent>
                                                 <span className="vq-test-defect-title">{row.title}</span>
                                             </Tooltip>
                                         </th>
@@ -502,6 +502,12 @@ function DefectDetailsDrawer({
     });
     const defect = detail.isSuccess && detail.isFetchedAfterMount ? detail.data : undefined;
     const showEdit = writable && Boolean(editing);
+    const editTrigger = useRef<HTMLButtonElement>(null);
+    const wasEditing = useRef(false);
+    useLayoutEffect(() => {
+        if (open && wasEditing.current && !showEdit) editTrigger.current?.focus();
+        wasEditing.current = showEdit;
+    }, [open, showEdit]);
     const title = tx(showEdit ? "Edit test defect" : "Test defect details");
     return (
         <Sheet
@@ -647,7 +653,7 @@ function DefectDetailsDrawer({
                             }}
                             editAction={
                                 writable && (
-                                    <Button size="regular" onClick={() => setEditing(defect)}>
+                                    <Button ref={editTrigger} size="regular" onClick={() => setEditing(defect)}>
                                         {tx("Edit defect action")}
                                     </Button>
                                 )
@@ -698,6 +704,10 @@ function EditDefectForm({
     const existingRetest = (manual ? defect.retestExecutionId : defect.retestCaseExecutionId) ?? "";
     const [retestId, setRetestId] = useState(existingRetest);
     const [invalidRetest, setInvalidRetest] = useState(false);
+    const issueKeyField = useRef<HTMLInputElement>(null);
+    useLayoutEffect(() => {
+        issueKeyField.current?.focus();
+    }, []);
     const closing = defect.state !== "CLOSED" && state === "CLOSED";
     const showRetest = state === "READY_FOR_RETEST" || closing;
     const availableStates: DefectState[] = [defect.state, ...transitions[defect.state]];
@@ -737,7 +747,13 @@ function EditDefectForm({
                 htmlFor={`${id}-issue`}
                 hint={tx("Enter the external ticket key, if available (for example, QA-123).")}
             >
-                <Input id={`${id}-issue`} name="issueKey" defaultValue={defect.issueKey ?? ""} maxLength={100} />
+                <Input
+                    ref={issueKeyField}
+                    id={`${id}-issue`}
+                    name="issueKey"
+                    defaultValue={defect.issueKey ?? ""}
+                    maxLength={100}
+                />
             </Field>
             <Field
                 label={tx("Status")}

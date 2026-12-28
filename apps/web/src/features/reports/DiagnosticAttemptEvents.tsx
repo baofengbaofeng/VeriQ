@@ -6,7 +6,7 @@ import { Button, Dialog, DialogTrigger, Heading, OverlayArrow, Popover } from "r
 import { useTranslation } from "react-i18next";
 import { StatusTag, type StatusTone } from "../../components/StatusTag";
 import { DetailTable } from "../../components/DetailTable";
-import { TableActionCell } from "../../components/TableActions";
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { Tooltip } from "../../components/Tooltip";
 import { DataTable, Table, TableBody, TableStateCell, TableViewport } from "../../components/table-view";
 import { useTableTimestamp } from "../../i18n/display-time-zone";
@@ -209,14 +209,8 @@ export const DiagnosticAttemptEvents = memo(function DiagnosticAttemptEvents({
         },
     });
     const table = (
-        <TableViewport pinEdges={false}>
-            <Table
-                appearance="standard"
-                numberRows={false}
-                className="report-event-table"
-                aria-label={t("steps")}
-                aria-busy={busy}
-            >
+        <TableViewport>
+            <Table appearance="standard" className="report-event-table" aria-label={t("steps")} aria-busy={busy}>
                 <thead>
                     <tr>
                         {local.header("sequence", t("eventSequence"), "vq-table-sequence")}
@@ -239,9 +233,7 @@ export const DiagnosticAttemptEvents = memo(function DiagnosticAttemptEvents({
                                 </th>
                             ),
                         )}
-                        <th scope="col" className="vq-table-action-column">
-                            {t("requests")}
-                        </th>
+                        <TableActionHeader aria-label={t("requests")} />
                     </tr>
                 </thead>
                 <TableBody columns={columnCount} loading={busy && !events.length}>

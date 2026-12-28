@@ -198,6 +198,10 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await expect(otherRow).toHaveCount(0);
     await expect(search).toHaveValue("Linux");
     await expect(page.getByText("Sessions could not be loaded.", { exact: true })).toBeVisible();
+    await expect(table.getByRole("columnheader")).toHaveCount(7);
+    await expect(table.getByRole("cell")).toHaveAttribute("colspan", "7");
+    await expect(table.getByRole("alert")).toHaveText("Sessions could not be loaded.");
+    await expect(table.locator("tbody tr")).toHaveCSS("height", "48px");
     await expect(page.getByText("Showing 0 to 0", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Retry sessions", exact: true }).press("Enter");
     await expect(search).toBeFocused();

@@ -59,14 +59,14 @@ function previewIssues(decision: { issues: DatasetImportIssue[] }) {
     return decision.issues;
 }
 
-function ImportIssues({ issues, inline = false }: { issues: DatasetImportIssue[]; inline?: boolean }) {
+function ImportIssues({ issues, inline = false, id }: { issues: DatasetImportIssue[]; inline?: boolean; id?: string }) {
     const messages = new Set(
         issues.map(({ row, field, code }) =>
             [row, field, code === "FIELD_NAME_TOO_LONG" ? tx("Correct overlong import field") : code].join(" · "),
         ),
     );
     return (
-        <ul role={inline ? "alert" : undefined}>
+        <ul id={id} role={inline ? "alert" : undefined}>
             {[...messages].map((message) => (
                 <li key={message}>{message}</li>
             ))}
@@ -95,6 +95,7 @@ function readImportFile(file: File, signal: AbortSignal, progress: (value: numbe
 
 type ImportPreviewRow = { row: DataRowV2; index: number };
 type ImportMapping = DatasetImportPlan["columns"][number];
+type RenameResult = true | string | DatasetImportIssue[];
 type ImportPreviewColumn = TableExportColumn<ImportPreviewRow> & {
     id: string;
     mapping?: ImportMapping;
@@ -153,14 +154,20 @@ function ImportColumnName({
     busy: boolean;
     onEdit: () => void;
     onClose: () => void;
-    onRename: (name: string) => Promise<boolean>;
+    onRename: (name: string) => Promise<RenameResult>;
 }) {
     const [name, setName] = useState(mapping.field);
-    const [invalid, setInvalid] = useState(false);
+    // A repeated rejection still needs to move focus back from the Save button.
+    const [error, setError] = useState<{ message: Exclude<RenameResult, true> }>();
+    const message = name.length > datasetFieldNameLimit ? tx("Dataset field too long") : error?.message;
+    const messageId = useId();
     const editor = useRef<HTMLFieldSetElement>(null);
     const input = useRef<HTMLInputElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const restoreFocus = useRef(false);
+    useLayoutEffect(() => {
+        if (error && !busy) input.current?.focus({ preventScroll: true });
+    }, [error, busy]);
     useLayoutEffect(() => {
         if (editing) {
             editor.current?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -189,20 +196,18 @@ function ImportColumnName({
     }, [busy, editing, onClose]);
     async function save() {
         if (busy) return;
-        if (await onRename(name)) {
+        const result = await onRename(name);
+        if (result === true) {
             restoreFocus.current = true;
             onClose();
-        } else {
-            input.current?.focus({ preventScroll: true });
-            setInvalid(true);
-        }
+        } else setError({ message: result });
     }
     return editing ? (
         <fieldset
             ref={editor}
             aria-label={tx("Dataset field")}
             className="vq-dataset-import-column-editor vq-field"
-            data-invalid={invalid ? "true" : undefined}
+            data-invalid={message ? "true" : undefined}
             onBlur={(event) => {
                 const group = event.currentTarget;
                 if (busy || group.contains(event.relatedTarget)) return;
@@ -222,9 +227,12 @@ function ImportColumnName({
                 size={Math.max(1, name.length)}
                 disabled={busy}
                 aria-label={tx("Dataset field")}
-                aria-invalid={invalid || undefined}
-                onFocus={() => setInvalid(false)}
-                onChange={(event) => setName(event.target.value)}
+                aria-invalid={message ? true : undefined}
+                aria-describedby={message ? messageId : undefined}
+                onChange={(event) => {
+                    setName(event.target.value);
+                    setError(undefined);
+                }}
                 onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                         event.preventDefault();
@@ -233,7 +241,13 @@ function ImportColumnName({
                     }
                 }}
             />
-            {name.length > datasetFieldNameLimit && <span role="alert">{tx("Dataset field too long")}</span>}
+            {typeof message === "string" ? (
+                <span id={messageId} role="alert">
+                    {message}
+                </span>
+            ) : (
+                message && <ImportIssues id={messageId} issues={message} inline />
+            )}
             <Tooltip content={tx("Save")}>
                 <button
                     data-vq-icon-only=""
@@ -269,7 +283,7 @@ function ImportColumnName({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
                 setName(mapping.field);
-                setInvalid(false);
+                setError(undefined);
                 onEdit();
             }}
         >
@@ -301,7 +315,7 @@ function ImportRowPreview({
     allowTableExport: boolean;
     readOnly: boolean;
     renaming: boolean;
-    onRename: (previous: string, name: string) => Promise<boolean>;
+    onRename: (previous: string, name: string) => Promise<RenameResult>;
     editing: string | undefined;
     setEditing: React.Dispatch<React.SetStateAction<string | undefined>>;
     onReadyChange: (ready: boolean) => void;
@@ -449,7 +463,11 @@ function ImportRowPreview({
                     <thead>
                         <tr>
                             {columns.map(({ id, label, mapping }) => (
-                                <th key={id} scope="col">
+                                <th
+                                    key={id}
+                                    scope="col"
+                                    className={id === "order" ? "vq-table-center vq-table-compact" : undefined}
+                                >
                                     {mapping ? (
                                         <div className="vq-dataset-import-field-heading">
                                             {readOnly ? (
@@ -464,7 +482,8 @@ function ImportRowPreview({
                                                         setEditing((current) => (current === id ? undefined : current))
                                                     }
                                                     onRename={async (name) => {
-                                                        if (!(await onRename(mapping.field, name))) return false;
+                                                        const result = await onRename(mapping.field, name);
+                                                        if (result !== true) return result;
                                                         if (
                                                             mapped.view.search.trim() === mapping.field &&
                                                             name !== mapping.field
@@ -494,7 +513,15 @@ function ImportRowPreview({
                         {state.view.rows.map((record) => (
                             <tr key={record.index}>
                                 {columns.map(({ id, mapping, value }) => (
-                                    <td key={id} data-vq-identifier={isIdentifierField(mapping?.field) || undefined}>
+                                    <td
+                                        key={id}
+                                        data-vq-identifier={
+                                            id === "key" ||
+                                            id === "parent" ||
+                                            isIdentifierField(mapping?.field) ||
+                                            undefined
+                                        }
+                                    >
                                         {String(value(record) ?? "")}
                                     </td>
                                 ))}
@@ -719,10 +746,13 @@ export function ImportRows({
         }
     }
 
-    async function renameField(previous: string, name: string) {
-        if (!result || !transport || pending || isLocked()) return false;
+    async function renameField(previous: string, name: string): Promise<RenameResult> {
+        if (!result || !transport || pending || isLocked()) return tx("Dataset field unavailable");
         const candidate = renameDatasetImportField(result, dataset.fields, previous, name);
-        if (!candidate) return false;
+        if (!candidate)
+            return Object.hasOwn(result.plan?.fields ?? dataset.fields, name)
+                ? tx("Duplicate dataset field name")
+                : tx("Dataset field name format");
         if (candidate === result) return true;
         const controller = new AbortController();
         previewRequest.current = controller;
@@ -738,12 +768,13 @@ export function ImportRows({
                 candidate.plan?.columns ?? [],
                 controller.signal,
             );
-            if (controller.signal.aborted || previewIssues(decision).length) return false;
+            if (controller.signal.aborted) return tx("Dataset field unavailable");
+            const issues = previewIssues(decision);
+            if (issues.length) return issues;
             setPreview((latest) => (latest?.result === result ? { baseline, result: candidate } : latest));
             return true;
         } catch (failure) {
-            if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "FILE_READ_FAILED");
-            return false;
+            return failure instanceof Error ? failure.message : "FILE_READ_FAILED";
         } finally {
             if (!controller.signal.aborted) setPending(undefined);
         }

@@ -5,6 +5,75 @@ import { workspaceResponse } from "./control-session";
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 
+/** Constrain the scroll area without changing the console's supported viewport. */
+export async function expectDirectoryColumns(table: Locator, name: number, email: number) {
+    await expect(table.locator("tbody tr td:not([colspan])").first()).toBeVisible();
+    const samples = await table.evaluate(
+        (element, columns) => {
+            const pane = element.parentElement;
+            if (!pane) throw new Error("Missing directory scroll area");
+            const original = pane.style.maxInlineSize;
+            const initial = pane.scrollLeft;
+            try {
+                return ["760px", "425px", "320px"].map((width) => {
+                    pane.style.maxInlineSize = width;
+                    pane.scrollLeft = 0;
+                    const measure = (selector: string) => {
+                        const cells = element.querySelectorAll(selector);
+                        const n = cells.item(columns.name).getBoundingClientRect();
+                        const e = cells.item(columns.email).getBoundingClientRect();
+                        return {
+                            name: n.width,
+                            email: e.width,
+                            overlap: Math.min(n.right, e.right) - Math.max(n.left, e.left),
+                        };
+                    };
+                    const head = measure("thead tr:first-child > th");
+                    const body = measure("tbody tr:first-child > td");
+                    const edges = () =>
+                        [...element.querySelectorAll("tbody tr:first-child > td")]
+                            .filter((cell) => getComputedStyle(cell).position === "sticky")
+                            .map((cell) => cell.getBoundingClientRect().left);
+                    const start = edges();
+                    pane.scrollLeft = pane.scrollWidth;
+                    const drift = edges().map((x, i) => Math.abs(x - start[i]));
+                    return { width, head, body, drift, distance: pane.scrollLeft };
+                });
+            } finally {
+                pane.style.maxInlineSize = original;
+                pane.scrollLeft = initial;
+            }
+        },
+        { name, email },
+    );
+    for (const { width, head, body, drift, distance } of samples) {
+        for (const cells of [head, body]) {
+            expect(cells.name, width).toBeGreaterThanOrEqual(100);
+            expect(cells.email / cells.name, width).toBeCloseTo(254 / 160, 2);
+            expect(cells.overlap, width).toBeLessThanOrEqual(0.5);
+        }
+        expect(head.name).toBeCloseTo(body.name, 1);
+        expect(drift).toHaveLength(3);
+        expect(Math.max(...drift)).toBeLessThanOrEqual(1);
+        if (width !== "760px") expect(distance).toBeGreaterThan(0);
+    }
+}
+
+/**
+ * Walk from the table toolbar into the first row. The available sort, export and create controls vary by view.
+ */
+export async function expectTableTooltipByTab(page: Page, trigger: Locator, text: string) {
+    await expect(trigger).toBeVisible();
+    for (let step = 0; step < 8; step++) {
+        await page.keyboard.press("Tab");
+        if (await trigger.evaluate((element) => element === document.activeElement)) break;
+    }
+    await expect(trigger).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveText(text);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+}
+
 /**
  * Measure the rendered gap so extra spacing inside a panel cannot hide behind its outer box.
  */

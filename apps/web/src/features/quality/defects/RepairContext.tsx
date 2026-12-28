@@ -1,6 +1,6 @@
 import type { PlatformComponents } from "@veriq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { Link } from "react-router-dom";
 import { DetailTable } from "../../../components/DetailTable";
 import { Spinner } from "../../../components/Spinner";
@@ -33,6 +33,7 @@ export function RepairContext({
     onAnalyze: (context: Context, repository: boolean) => void;
 }) {
     const { language } = useAppLocale();
+    const region = useRef<HTMLElement>(null);
     const repair = useQuery({
         queryKey: ["workspace", workspaceId, "defect-repair-context", path],
         gcTime: 0,
@@ -52,11 +53,19 @@ export function RepairContext({
     const title = tx("Repair context");
     return (
         <>
-            <section className="vq-repair-context" aria-label={title}>
+            <section ref={region} tabIndex={-1} className="vq-repair-context" aria-label={title}>
                 <span aria-hidden="true" className="vq-repair-ribbon">
                     <span>Context</span>
                 </span>
-                {repair.error && <ErrorState error={repair.error} retry={() => void repair.refetch()} />}
+                {repair.error && (
+                    <ErrorState
+                        error={repair.error}
+                        retry={() => {
+                            region.current?.focus();
+                            void repair.refetch();
+                        }}
+                    />
+                )}
                 {!data && !repair.error && <Spinner label={tx("Loading VeriQ…")} />}
                 {data && (
                     <>

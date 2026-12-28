@@ -62,8 +62,7 @@
 }
 
 .report-summary-metric strong {
-    font-size: 2rem;
-    line-height: 1.1;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 

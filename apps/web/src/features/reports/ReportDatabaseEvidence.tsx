@@ -81,10 +81,12 @@ export function ReportDatabaseEvidence({
 }) {
     const title = tx("Database evidence");
     const scope = useRequestLifetime(signal)?.signal;
+    const section = useRef<HTMLElement>(null);
     const client = useQueryClient();
     const action = useAction();
     const [objects, setObjects] = useState<string[]>([]);
     const [results, setResults] = useState<string[]>([]);
+    const [retriedAttempt, setRetriedAttempt] = useState<string>();
     const [verificationOpen, setVerificationOpen] = useState(false);
     const [choice, setChoice] = useState("");
     const [rule, setRule] = useState("");
@@ -124,9 +126,13 @@ export function ReportDatabaseEvidence({
                 scope ? AbortSignal.any([scope, current]) : current,
             ),
     });
-    if (evidence.error) return <ErrorState error={evidence.error} retry={() => void evidence.refetch()} />;
-    if (!scope || !evidence.isSuccess || (!evidence.isFetchedAfterMount && !evidence.isPlaceholderData)) return null;
-    const { plans, items, objectOptions = [] } = evidence.data;
+    if (!scope) return null;
+    // Keep the toolbar mounted during a read without exposing cached rows or plans after a failed refresh.
+    const data =
+        evidence.isSuccess && (evidence.isFetchedAfterMount || evidence.isPlaceholderData) ? evidence.data : undefined;
+    const plans = data?.plans ?? [];
+    const items = data?.items ?? [];
+    const objectOptions = data?.objectOptions ?? [];
     const snapshot = items.find((item) => item.snapshotId === snapshotId);
     const selected = plans.find((plan) => planId(plan) === choice);
     const valid =
@@ -136,13 +142,21 @@ export function ReportDatabaseEvidence({
             : selected.rules.includes(rule.slice(5)) && rule.startsWith("rule:"));
     if (
         attemptId &&
+        attemptId !== retriedAttempt &&
+        data &&
         !evidence.isPlaceholderData &&
-        !evidence.data.total &&
+        !data.total &&
         !objects.length &&
         !results.length &&
         !(access.canVerify && plans.length)
     )
         return null;
+    function retryRead() {
+        // Keep this attempt's empty result visible so the focused filter survives the retry.
+        if (attemptId) setRetriedAttempt(attemptId);
+        section.current?.querySelector<HTMLButtonElement>(".vq-table-filter-button")?.focus();
+        void evidence.refetch();
+    }
     function closeVerification() {
         setVerificationOpen(false);
         setChoice("");
@@ -216,7 +230,7 @@ export function ReportDatabaseEvidence({
         <Button onClick={() => setVerificationOpen(true)}>{tx("Verify database state")}</Button>
     );
     return (
-        <section aria-label={title} className="report-database-evidence">
+        <section ref={section} aria-label={title} className="report-database-evidence">
             {attemptId && canVerify && (
                 <div className="report-database-heading">
                     <strong>{title}</strong>
@@ -225,7 +239,12 @@ export function ReportDatabaseEvidence({
             )}
             <DataTable
                 label={title}
-                view={{ ...evidence.view, rows: items }}
+                view={{
+                    ...evidence.view,
+                    rows: items,
+                    filteredCount: data?.total ?? 0,
+                    pageCount: data?.totalPages || 1,
+                }}
                 compactControls={!!attemptId}
                 beforeDownload={filters}
                 busy={evidence.isFetching}
@@ -235,21 +254,31 @@ export function ReportDatabaseEvidence({
                     <Table aria-label={title} appearance="standard">
                         <thead>
                             <tr>
-                                <th scope="col">{tx("Evidence time")}</th>
-                                <th scope="col" className="report-database-result">
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Evidence time")}
+                                </th>
+                                <th scope="col" className="report-database-result vq-table-center vq-table-compact">
                                     {tx("Verification result")}
                                 </th>
-                                <th>{tx("Attempt ID")}</th>
+                                <th scope="col" className="vq-table-compact">
+                                    {tx("Attempt ID")}
+                                </th>
                                 <th>{tx("Connection name")}</th>
                                 <th>{tx("Evidence object")}</th>
                                 <th>{tx("Verification rule")}</th>
                                 <TableActionHeader />
                             </tr>
                         </thead>
-                        <TableBody columns={7} loading={evidence.isPlaceholderData}>
+                        <TableBody columns={7} loading={evidence.isFetching && !items.length}>
                             {!items.length && (
                                 <tr>
-                                    <TableStateCell colSpan={7}>{tx("No database evidence recorded.")}</TableStateCell>
+                                    <TableStateCell colSpan={7}>
+                                        {evidence.error ? (
+                                            <ErrorState error={evidence.error} retry={retryRead} />
+                                        ) : (
+                                            tx("No database evidence recorded.")
+                                        )}
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {items.map((item) => (
@@ -278,7 +307,7 @@ export function ReportDatabaseEvidence({
                                         </Tooltip>
                                     </td>
                                     <td>{item.object}</td>
-                                    <td>{item.rule ?? "—"}</td>
+                                    <td>{item.rule}</td>
                                     <TableActionCell>
                                         <RowActions>
                                             <Tooltip

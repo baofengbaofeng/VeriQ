@@ -1,4 +1,4 @@
-import { Tooltip, UuidText, compactUuidText } from "@veriq/ui";
+import { ChoiceTooltip, Tooltip, UuidText, compactUuidText } from "@veriq/ui";
 /**
  * The Select component builds on Radix Select to provide accessible dropdown selection: triggers, popovers, and options
  * all preserve keyboard arrow-key, screen reader, and focus management semantics. It is used for form dropdowns and
@@ -142,6 +142,13 @@ export function Select({
                     data-size={size}
                     position="popper"
                     sideOffset={4}
+                    onCloseAutoFocus={(event) => {
+                        // Selecting a value can add or remove the tooltip and replace the original trigger.
+                        const button = trigger.current;
+                        if (!button?.isConnected) return;
+                        event.preventDefault();
+                        button.focus({ preventScroll: true });
+                    }}
                 >
                     <SelectPrimitive.Viewport>
                         {columnHeaders ? (
@@ -193,9 +200,9 @@ export function SelectItem({
     );
     if (tooltip)
         return (
-            <Tooltip content={tooltip} className="vq-combobox-tooltip" disableHoverableContent>
+            <ChoiceTooltip content={tooltip} className="vq-combobox-tooltip">
                 {item}
-            </Tooltip>
+            </ChoiceTooltip>
         );
-    return compact ? <Tooltip content={label}>{item}</Tooltip> : item;
+    return compact ? <ChoiceTooltip content={label}>{item}</ChoiceTooltip> : item;
 }

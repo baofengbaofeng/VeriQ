@@ -100,10 +100,13 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     const remote = table.getByRole("row", { name: /Remote dataset/ });
     await expect(flat.getByRole("cell", { name: "Static table", exact: true })).toBeVisible();
     await expect(flat.getByRole("cell", { name: "1 row", exact: true })).toBeVisible();
-    for (const id of ["datasetFields", "datasetSize", "datasetReferences", "datasetVersion", "status"]) {
+    for (const id of ["datasetFormat", "datasetFields", "datasetSize", "datasetReferences", "datasetVersion"]) {
         await expect(table.locator(`th[data-column-id="${id}"]`)).toHaveCSS("text-align", "center");
         await expect(flat.locator(`td[data-column-id="${id}"]`)).toHaveCSS("text-align", "center");
     }
+    // Publication and pending changes share a column, even when all rows are single-badge drafts.
+    await expect(table.locator('th[data-column-id="status"]')).toHaveCSS("text-align", /^(start|left)$/);
+    await expect(flat.locator('td[data-column-id="status"]')).toHaveCSS("text-align", /^(start|left)$/);
     await expect(tree.getByRole("cell", { name: "Static tree", exact: true })).toBeVisible();
     await expect(tree.getByRole("cell", { name: "1 node", exact: true })).toBeVisible();
     await expect(remote.getByRole("cell", { name: "HTTP table", exact: true })).toBeVisible();

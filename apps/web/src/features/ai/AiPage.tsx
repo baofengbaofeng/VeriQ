@@ -201,7 +201,11 @@ function AiWorkbench({
     useAppLocale();
     const timeZone = useDisplayTimeZone();
     const t = useLabels();
-    const { signal, providers, rows, busy, error, setError, action } = useProviderDirectory(workspace, adapter, parent);
+    const { signal, providers, rows, accessDenied, busy, error, setError, action } = useProviderDirectory(
+        workspace,
+        adapter,
+        parent,
+    );
     const showGeneration = section !== "history";
     const showHistory = section !== "generation-analysis";
     const edit = hasWorkspacePermission(workspace, "edit") && !workspace.archived;
@@ -358,13 +362,21 @@ function AiWorkbench({
     const caller = (entry: Generation) => (entry.taskId ? t("analysisTask") : entry.actorName);
     const choices = useSelectedOptions(
         ["workspace", workspace.id, "ai-provider"],
-        [providerId],
+        accessDenied ? [] : [providerId],
         rows,
         (row) => row.id,
         (id, qs) => adapter.provider(id, AbortSignal.any([qs, signal])),
     );
     const provider = choices.find((p) => p.id === providerId);
     const setProvider = useCallback((id: string) => changeInput("providerId", id), [changeInput]);
+    // Authorization loss invalidates both reviewed and in-flight previews. Never clear a
+    // generation that was already submitted or its result when refreshing the directory.
+    const previewGeneration = useRef(0);
+    useLayoutEffect(() => {
+        if (!accessDenied || hasResult || !providerId) return;
+        previewGeneration.current++;
+        setProvider("");
+    }, [accessDenied, hasResult, providerId, setProvider]);
     const firstProviderId = rows[0]?.id;
     useEffect(() => {
         if (!providerId && firstProviderId) setProvider(firstProviderId);
@@ -381,7 +393,7 @@ function AiWorkbench({
     const previewDisabled = requestDisabled || !provider?.enabled;
     const runRequired = purpose === "FAILURE_ANALYSIS";
     const generateFromPreview = async () => {
-        if (requestDisabled || !reviewedRequest || signal.aborted) return;
+        if (accessDenied || requestDisabled || !reviewedRequest || signal.aborted) return;
         const currentRequest = reviewedRequest;
         setGenerating(true);
         setError("");
@@ -437,9 +449,11 @@ function AiWorkbench({
             ...(resourceId ? { resourceId } : {}),
             ...(runId ? { runId } : {}),
         };
+        const generation = previewGeneration.current;
         void action(async () => {
             const p = await adapter.preview(req, signal);
             if (signal.aborted) return;
+            if (generation !== previewGeneration.current) throw new Error(tx("FORBIDDEN"));
             setRequestState((current) =>
                 current.inputs === inputs
                     ? { inputs, preview: p, reviewedRequest: { ...req, contextHash: p.contextHash } }

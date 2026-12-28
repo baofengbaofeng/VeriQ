@@ -1,4 +1,4 @@
-import { AccountPreferences, useSavePreference } from "./AccountPreferences";
+import { AccountPreferences, PreferenceNotice, useSavePreference } from "./AccountPreferences";
 import { resourcePageAt } from "../features/resources/resource-routes";
 import { aiGenerationAnalysisPath, aiHistoryPath } from "../features/ai/ai-routes";
 import { reportDiagnosticTarget, reportOverviewSearch } from "../features/reports/report-location";
@@ -249,7 +249,7 @@ function SidebarGroup({
             {group.items.map((item) => {
                 const label = tx(item.label);
                 return (
-                    <Tooltip key={item.path} content={collapsed ? label : null} side="right">
+                    <Tooltip key={item.path} content={collapsed ? label : null} side="right" focusable={collapsed}>
                         <NavLink className="vq-nav-sub" aria-label={collapsed ? label : undefined} to={item.path}>
                             <Icon name={item.icon} />
                             {!collapsed && <span>{label}</span>}
@@ -329,7 +329,7 @@ function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => 
                 {renderGroup(aiNavigation)}
                 {user?.systemAdmin && renderGroup(administration)}
                 {desktop && (
-                    <Tooltip content={collapsed ? tx("Desktop tools") : null} side="right">
+                    <Tooltip content={collapsed ? tx("Desktop tools") : null} side="right" focusable={collapsed}>
                         <button
                             type="button"
                             className="vq-nav-item"
@@ -775,6 +775,7 @@ function ConsoleShell({ children, onLogout }: { children: ReactNode; onLogout: (
                         <NewInboxNotices />
                         <div className="vq-content-inner">
                             <PageBreadcrumb showGuide={!user} />
+                            <PreferenceNotice />
                             <PageLoadingArea>{children}</PageLoadingArea>
                         </div>
                     </main>

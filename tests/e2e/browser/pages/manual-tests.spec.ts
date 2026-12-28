@@ -605,3 +605,91 @@ test("manual retest reuses one sheet and assignees collapse back to the first pa
     await page.keyboard.press("Escape");
     await expect(assign).toBeFocused();
 });
+
+test("manual test links reject two execution IDs before opening either detail", async ({ page }) => {
+    await consoleFixture(page);
+    const root = `/api/v1/workspaces/${workspace.id}/manual-tests`;
+    const item = {
+        id: randomUUID(),
+        state: "PENDING",
+        title: "Original test",
+        assigneeId: user.id,
+        revision: 1,
+        createdAt: "2026-12-07T01:00:00Z",
+        steps: [{ number: 1, instruction: "Check", expected: "Ready" }],
+    };
+    const reads: string[] = [];
+    await page.route(`**${root}?*`, (route) => route.fulfill({ json: pageData([item]) }));
+    await page.route(`**${root}/*`, (route) => {
+        reads.push(new URL(route.request().url()).pathname);
+        return route.fulfill({ json: item });
+    });
+    const target = `/quality/manual-tests?workspaceId=${workspace.id}&manualExecutionId=${item.id}`;
+    await page.goto(target + "&manualExecutionId=" + randomUUID());
+    await expect(page.locator(".vq-manual-table tbody th")).toHaveText(item.title);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toContainText("Invalid manual test link");
+    expect(reads).toEqual([]);
+    await page.goto(target);
+    await expect(page.getByRole("dialog", { name: item.title })).toBeVisible();
+    expect(reads).toEqual([`${root}/${item.id}`]);
+});
+
+for (const language of ["zh", "en"] as const) {
+    test(`manual tests retry a failed page 2 refresh inside the table in ${language}`, async ({ page }) => {
+        const zh = language === "zh";
+        await consoleFixture(page, language);
+        await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), zh ? "dark" : "light");
+        const items = Array.from({ length: 11 }, (_, index) => ({
+            id: randomUUID(),
+            title: `Invoice ${index + 1}`,
+            assigneeId: user.id,
+            state: "PENDING",
+            createdAt: "2026-12-07T01:00:00Z",
+            stepCount: 1,
+        }));
+        const queries: string[] = [];
+        await page.route(`**/api/v1/workspaces/${workspace.id}/manual-tests?*`, (route) => {
+            const url = new URL(route.request().url());
+            const number = Number(url.searchParams.get("page"));
+            if (number === 2) {
+                queries.push(url.search);
+                if (queries.length === 2) {
+                    return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Read failed" } });
+                }
+            }
+            const rows = number === 1 ? items.slice(0, 10) : items.slice(10);
+            return route.fulfill({ json: { ...pageData(rows), page: number, size: 10, total: 11, totalPages: 2 } });
+        });
+        await page.goto(`/quality/manual-tests?workspaceId=${workspace.id}`);
+        const label = zh ? "人工测试" : "Manual tests";
+        const table = page.getByRole("table", { name: label, exact: true });
+        const pages = page.getByRole("navigation", { name: label, exact: true }).locator(".vq-page");
+        const count = page.locator(".vq-data-table").filter({ has: table }).locator(".vq-data-table-count");
+        const search = page.getByRole("searchbox", { name: zh ? "搜索人工测试" : "Search manual tests" });
+        const view = table.getByRole("button", { name: zh ? "查看人工测试" : "View manual test" });
+        const filtered = page.waitForResponse(
+            (response) => new URL(response.url()).searchParams.get("q") === "Invoice",
+        );
+        await search.fill("Invoice");
+        await filtered;
+        await pages.nth(1).press("Enter");
+        await expect(table.getByText("Invoice 11", { exact: true })).toBeVisible();
+        const columns = await table.getByRole("columnheader").count();
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        const error = table.getByRole("cell").filter({ has: page.getByRole("alert") });
+        await expect(error).toContainText("Read failed");
+        await expect(error).toHaveAttribute("colspan", String(columns));
+        expect(await error.evaluate((cell) => cell.getBoundingClientRect().height)).toBeCloseTo(48, 0);
+        await expect(view).toHaveCount(0);
+        await expect(pages).toHaveText(["1"]);
+        await expect(count).toHaveText(zh ? "显示第 0 至 0 条" : "Showing 0 to 0");
+        await error.getByRole("button").press("Enter");
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue("Invoice");
+        await expect(view).toBeVisible();
+        await expect(pages.nth(1)).toHaveAttribute("aria-current", "page");
+        await expect(count).toContainText(zh ? "共 11 条" : "of 11 entries");
+        expect(queries).toEqual([queries[0], queries[0], queries[0]]);
+    });
+}

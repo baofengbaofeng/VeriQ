@@ -37,6 +37,11 @@
     margin: 0;
 }
 
+/* Keep the overall directory track minimum while fitting short values in their own cells. */
+.vq-directory-accounts :is(th, td) {
+    --vq-table-column-min-width: 0px;
+}
+
 /*
  * Keep the member directory on one line. Long names and email addresses reveal their full value in a tooltip.
  */
@@ -343,6 +348,7 @@
 }
 
 .vq-directory-accounts {
+    min-inline-size: min-content;
     --vq-directory-columns: repeat(2, max-content) var(--vq-directory-email) var(--vq-directory-name)
         repeat(4, max-content) var(--vq-directory-action, 0px);
 }

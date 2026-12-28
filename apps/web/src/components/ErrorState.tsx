@@ -6,7 +6,11 @@ import { Button } from "./Button";
  * A retry can remove its trigger. Keep keyboard navigation inside the same table.
  */
 export function retryTable(trigger: HTMLElement, retry: () => unknown) {
-    trigger.closest(".vq-data-table")?.querySelector<HTMLInputElement>('input[type="search"]:enabled')?.focus();
+    const table = trigger.closest(".vq-data-table");
+    const target =
+        table?.querySelector<HTMLInputElement>('input[type="search"]:enabled') ??
+        table?.querySelector<HTMLButtonElement>('.vq-data-table-controls button[aria-haspopup="menu"]:enabled');
+    target?.focus();
     void retry();
 }
 

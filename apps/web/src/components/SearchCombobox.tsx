@@ -1,4 +1,4 @@
-import { UuidText, compactUuidText } from "@veriq/ui";
+import { ChoiceTooltip, UuidText, compactUuidText } from "@veriq/ui";
 /**
  * The searchable selector shares the workspace combobox's appearance and keyboard interaction; queries, authorization,
  * and incremental loading are maintained by the caller.
@@ -19,6 +19,7 @@ import {
 import { createPortal } from "react-dom";
 import icons from "../styles/admin-icons.svg?no-inline";
 import { tx } from "../i18n/locale";
+import { defaultSearchLength, limitSearchText } from "../lib/page-query";
 import { Tooltip } from "./Tooltip";
 import { ButtonLabel } from "./Button";
 import { Spinner } from "./Spinner";
@@ -104,7 +105,10 @@ function SelectionTags({
         <ul ref={tags} className="vq-combobox-tags" role="list" aria-label={selection.label}>
             {selection.selected.map((item, index) => (
                 <li data-vq-selection-tag key={item.id} aria-hidden={index >= visibleCount || undefined}>
-                    <Tooltip content={item.label} disableHoverableContent>
+                    <ChoiceTooltip
+                        content={item.label}
+                        focusable={!disabled && index < visibleCount && compactUuidText(item.label) !== item.label}
+                    >
                         <span>
                             {item.columns ? (
                                 <OptionSummary columns={item.columns} format={selectionSummary} />
@@ -112,12 +116,13 @@ function SelectionTags({
                                 <UuidText withTooltip={false}>{item.label}</UuidText>
                             )}
                         </span>
-                    </Tooltip>
+                    </ChoiceTooltip>
                     <button
                         type="button"
                         data-vq-icon-only
                         aria-label={item.removeLabel}
                         disabled={disabled}
+                        tabIndex={index >= visibleCount ? -1 : undefined}
                         onClick={() => onRemove(item.id)}
                     >
                         <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -254,10 +259,13 @@ export function SearchCombobox({
     const [showSelected, setShowSelected] = useState(false);
     const [active, setActive] = useState(-1);
     const [keyboard, setKeyboard] = useState(false);
+    const [showLabelHint, setShowLabelHint] = useState(false);
+    const [hoverHint, setHoverHint] = useState<string>();
     const [bounds, setBounds] = useState({ top: false, height: 256, left: 0, edge: 0, width: 240, maxWidth: 0 });
     const callbacks = useRef({ onOpenChange, onReset });
     callbacks.current = { onOpenChange, onReset };
     const changeOpen = useCallback((next: boolean) => {
+        if (next) setShowLabelHint(false);
         setOpen(next);
         callbacks.current.onOpenChange?.(next);
     }, []);
@@ -267,6 +275,10 @@ export function SearchCombobox({
         !open && !multiple && !onInputChange && value
             ? (selectedColumns ?? results.find((item) => item.id === value)?.columns)
             : undefined;
+    const labelHint =
+        labelTooltip === false && (onInputChange || compactUuidText(label) === label)
+            ? null
+            : labelTooltip || fields?.filter(Boolean).join(" · ") || label || null;
     const option = options[active];
     const isMultiple = multiple !== undefined;
     const selectedIds = new Set(multiple ? multiple.selected.map((item) => item.id) : [value]);
@@ -274,6 +286,8 @@ export function SearchCombobox({
         changeOpen(false);
         callbacks.current.onReset();
         setActive(-1);
+        setKeyboard(false);
+        setHoverHint(undefined);
         setShowSelected(false);
     }, [changeOpen]);
     function choose(item: Option) {
@@ -374,6 +388,7 @@ export function SearchCombobox({
             event.preventDefault();
             changeOpen(true);
             setKeyboard(true);
+            setHoverHint(undefined);
             const step = event.key === "ArrowDown" ? 1 : -1;
             let next = active < 0 ? (step > 0 ? 0 : options.length - 1) : active + step;
             while (options[next]?.disabled) next += step;
@@ -388,6 +403,12 @@ export function SearchCombobox({
         <div
             ref={popup}
             className="vq-workspace-menu vq-workspace-combobox-popup"
+            onClickCapture={(event) => {
+                // A retry can remove its own button. Return focus now, before the user moves elsewhere.
+                if (showSelected || !error || !(event.target instanceof Element)) return;
+                const button = event.target.closest("button");
+                if (button && button === document.activeElement) input.current?.focus({ preventScroll: true });
+            }}
             data-side={bounds.top ? "top" : "bottom"}
             data-single-line-options={singleLineOptions || undefined}
             style={{ maxHeight: bounds.height }}
@@ -406,12 +427,15 @@ export function SearchCombobox({
                     const fullLabel = item.columns?.filter(Boolean).join(" · ") ?? item.label;
                     const showsUuid = compactUuidText(fullLabel) !== fullLabel;
                     const tooltip = item.tooltip || (showsUuid ? fullLabel : item.label);
+                    const hasIdentifier = showsUuid || compactUuidText(tooltip) !== tooltip;
+                    const highlighted = keyboard && active === index;
                     const optionRow = (
                         <div
                             key={item.id}
                             id={`${listId}-${index}`}
                             role="option"
                             tabIndex={-1}
+                            data-keyboard-active={highlighted || undefined}
                             data-option-fields={item.columns ? "" : undefined}
                             aria-label={item.columns ? item.label : undefined}
                             aria-selected={selectedIds.has(item.id)}
@@ -452,6 +476,12 @@ export function SearchCombobox({
                         <Tooltip
                             key={item.id}
                             content={tooltip}
+                            open={keyboard ? highlighted && hasIdentifier : hoverHint === item.id}
+                            onOpenChange={(next) =>
+                                setHoverHint((previous) =>
+                                    next ? item.id : previous === item.id ? undefined : previous,
+                                )
+                            }
                             className="vq-combobox-tooltip"
                             disableHoverableContent
                         >
@@ -516,15 +546,19 @@ export function SearchCombobox({
             value={onInputChange ? label : !open ? compactUuidText(label) : showSelected ? "" : search}
             placeholder={!open && multiple?.selected.length ? undefined : placeholder}
             autoComplete="off"
-            maxLength={onInputChange ? undefined : 254}
+            maxLength={onInputChange ? undefined : defaultSearchLength * 2}
             onFocus={(event) => {
                 if (!open && !onInputChange) event.currentTarget.select();
+                // Returning from a menu control should reveal the option Enter would select.
+                if (open && option && !option.disabled) setKeyboard(true);
                 onFocus?.(event);
             }}
             onClick={() => changeOpen(true)}
+            onBlur={() => setKeyboard(false)}
             onChange={(event) => {
                 setShowSelected(false);
-                (onInputChange ?? onSearch)(event.target.value);
+                if (onInputChange) onInputChange(event.target.value);
+                else onSearch(limitSearchText(event.target.value, defaultSearchLength));
                 setActive(-1);
                 changeOpen(true);
             }}
@@ -571,11 +605,11 @@ export function SearchCombobox({
                         )}
                         {searchInput}
                     </div>
-                ) : labelTooltip === false && compactUuidText(label) === label ? (
-                    searchInput
                 ) : (
                     <Tooltip
-                        content={labelTooltip || fields?.filter(Boolean).join(" · ") || label || null}
+                        content={labelHint}
+                        open={!open && !!labelHint && showLabelHint}
+                        onOpenChange={(next) => setShowLabelHint(next && !open && !!labelHint)}
                         className="vq-combobox-tooltip"
                         disableHoverableContent
                     >

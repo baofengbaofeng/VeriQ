@@ -912,25 +912,29 @@ function IdentityForms({
                         { label: tx("Status"), value: ({ revoked }) => versionStatusLabel(revoked) },
                     ]}
                 >
-                    {adapters.error ? (
-                        <ErrorState error={adapters.error} retry={() => void adapters.refetch()} />
-                    ) : (
-                        <TableViewport>
-                            <Table appearance="standard" aria-label={tx("Authentication adapter versions")}>
-                                <thead>
+                    <TableViewport>
+                        <Table appearance="standard" aria-label={tx("Authentication adapter versions")}>
+                            <thead>
+                                <tr>
+                                    <th scope="col">{tx("类型 / Type")}</th>
+                                    <th scope="col">{tx("身份路径 / Identity path")}</th>
+                                    <th scope="col">{tx("Identity field path")}</th>
+                                    <th scope="col">{tx("Version ID")}</th>
+                                    <th scope="col" className="vq-table-center vq-table-compact">
+                                        {tx("Status")}
+                                    </th>
+                                    <TableActionHeader />
+                                </tr>
+                            </thead>
+                            <TableBody columns={6} loading={adapters.isFetching && !adapterTable.rows.length}>
+                                {adapters.error ? (
                                     <tr>
-                                        <th scope="col">{tx("类型 / Type")}</th>
-                                        <th scope="col">{tx("身份路径 / Identity path")}</th>
-                                        <th scope="col">{tx("Identity field path")}</th>
-                                        <th scope="col">{tx("Version ID")}</th>
-                                        <th scope="col" className="vq-table-center vq-table-compact">
-                                            {tx("Status")}
-                                        </th>
-                                        <TableActionHeader />
+                                        <TableStateCell colSpan={6}>
+                                            <ErrorState error={adapters.error} retry={() => void adapters.refetch()} />
+                                        </TableStateCell>
                                     </tr>
-                                </thead>
-                                <TableBody columns={6} loading={adapters.isFetching && !adapterTable.rows.length}>
-                                    {adapterTable.filteredCount === 0 && (
+                                ) : (
+                                    adapterTable.filteredCount === 0 && (
                                         <tr>
                                             <TableStateCell colSpan={6}>
                                                 {tx(
@@ -940,28 +944,28 @@ function IdentityForms({
                                                 )}
                                             </TableStateCell>
                                         </tr>
-                                    )}
-                                    {adapterTable.rows.map((version) => (
-                                        <tr key={version.versionId} tabIndex={-1}>
-                                            <AdapterVersionCells
-                                                version={version}
-                                                busy={busy}
-                                                scope={scope}
-                                                revoke={
-                                                    readOnly
-                                                        ? undefined
-                                                        : async () => {
-                                                              await adapter.revokeAdapter(version.versionId, scope);
-                                                          }
-                                                }
-                                                refresh={refresh}
-                                            />
-                                        </tr>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </TableViewport>
-                    )}
+                                    )
+                                )}
+                                {adapterTable.rows.map((version) => (
+                                    <tr key={version.versionId} tabIndex={-1}>
+                                        <AdapterVersionCells
+                                            version={version}
+                                            busy={busy}
+                                            scope={scope}
+                                            revoke={
+                                                readOnly
+                                                    ? undefined
+                                                    : async () => {
+                                                          await adapter.revokeAdapter(version.versionId, scope);
+                                                      }
+                                            }
+                                            refresh={refresh}
+                                        />
+                                    </tr>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </TableViewport>
                 </DataTable>
             </SettingsPanel>
             <SettingsPanel tab="credentials" prefix={tabPrefix} selected={tab}>
@@ -1193,24 +1197,31 @@ function IdentityForms({
                         { label: tx("Status"), value: ({ revoked }) => versionStatusLabel(revoked) },
                     ]}
                 >
-                    {credentials.error ? (
-                        <ErrorState error={credentials.error} retry={() => void credentials.refetch()} />
-                    ) : (
-                        <TableViewport>
-                            <Table appearance="standard" aria-label={tx("Credential version list")}>
-                                <thead>
+                    <TableViewport>
+                        <Table appearance="standard" aria-label={tx("Credential version list")}>
+                            <thead>
+                                <tr>
+                                    <th scope="col">{tx("引用 Key / Secret ref")}</th>
+                                    <th scope="col">{tx("Version ID")}</th>
+                                    <th scope="col">{tx("Allowed identities")}</th>
+                                    <th scope="col" className="vq-table-center vq-table-compact">
+                                        {tx("Status")}
+                                    </th>
+                                    <TableActionHeader />
+                                </tr>
+                            </thead>
+                            <TableBody columns={5} loading={credentials.isFetching && !credentialTable.rows.length}>
+                                {credentials.error ? (
                                     <tr>
-                                        <th scope="col">{tx("引用 Key / Secret ref")}</th>
-                                        <th scope="col">{tx("Version ID")}</th>
-                                        <th scope="col">{tx("Allowed identities")}</th>
-                                        <th scope="col" className="vq-table-center vq-table-compact">
-                                            {tx("Status")}
-                                        </th>
-                                        <TableActionHeader />
+                                        <TableStateCell colSpan={5}>
+                                            <ErrorState
+                                                error={credentials.error}
+                                                retry={() => void credentials.refetch()}
+                                            />
+                                        </TableStateCell>
                                     </tr>
-                                </thead>
-                                <TableBody columns={5} loading={credentials.isFetching && !credentialTable.rows.length}>
-                                    {credentialTable.filteredCount === 0 && (
+                                ) : (
+                                    credentialTable.filteredCount === 0 && (
                                         <tr>
                                             <TableStateCell colSpan={5}>
                                                 {tx(
@@ -1220,53 +1231,53 @@ function IdentityForms({
                                                 )}
                                             </TableStateCell>
                                         </tr>
-                                    )}
-                                    {credentialTable.rows.map((version) => {
-                                        const { secretRef, versionId, allowedIdentityIds, revoked } = version;
-                                        return (
-                                            <tr key={versionId} tabIndex={-1}>
-                                                <td>
-                                                    <code>{secretRef}</code>
-                                                </td>
-                                                <td>
-                                                    <code className="vq-user-id" data-vq-identifier>
-                                                        <UuidText>{versionId}</UuidText>
-                                                    </code>
-                                                </td>
-                                                <td data-vq-identifier>
-                                                    <UuidText>{allowedIdentityIds.join(", ")}</UuidText>
-                                                </td>
-                                                <td>
-                                                    <VersionStatus revoked={revoked} />
-                                                </td>
-                                                <TableActionCell>
-                                                    <RowActions>
-                                                        <CredentialDetails version={version} />
-                                                        {!readOnly && (
-                                                            <RevokeVersionButton
-                                                                kind="credential"
-                                                                busy={busy}
-                                                                revoked={revoked}
-                                                                scope={scope}
-                                                                revoke={async () => {
-                                                                    await adapter.revokeCredential(
-                                                                        secretRef,
-                                                                        versionId,
-                                                                        scope,
-                                                                    );
-                                                                }}
-                                                                refresh={refresh}
-                                                            />
-                                                        )}
-                                                    </RowActions>
-                                                </TableActionCell>
-                                            </tr>
-                                        );
-                                    })}
-                                </TableBody>
-                            </Table>
-                        </TableViewport>
-                    )}
+                                    )
+                                )}
+                                {credentialTable.rows.map((version) => {
+                                    const { secretRef, versionId, allowedIdentityIds, revoked } = version;
+                                    return (
+                                        <tr key={versionId} tabIndex={-1}>
+                                            <td>
+                                                <code>{secretRef}</code>
+                                            </td>
+                                            <td>
+                                                <code className="vq-user-id" data-vq-identifier>
+                                                    <UuidText>{versionId}</UuidText>
+                                                </code>
+                                            </td>
+                                            <td data-vq-identifier>
+                                                <UuidText>{allowedIdentityIds.join(", ")}</UuidText>
+                                            </td>
+                                            <td>
+                                                <VersionStatus revoked={revoked} />
+                                            </td>
+                                            <TableActionCell>
+                                                <RowActions>
+                                                    <CredentialDetails version={version} />
+                                                    {!readOnly && (
+                                                        <RevokeVersionButton
+                                                            kind="credential"
+                                                            busy={busy}
+                                                            revoked={revoked}
+                                                            scope={scope}
+                                                            revoke={async () => {
+                                                                await adapter.revokeCredential(
+                                                                    secretRef,
+                                                                    versionId,
+                                                                    scope,
+                                                                );
+                                                            }}
+                                                            refresh={refresh}
+                                                        />
+                                                    )}
+                                                </RowActions>
+                                            </TableActionCell>
+                                        </tr>
+                                    );
+                                })}
+                            </TableBody>
+                        </Table>
+                    </TableViewport>
                 </DataTable>
             </SettingsPanel>
         </section>

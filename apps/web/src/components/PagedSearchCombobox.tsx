@@ -124,6 +124,7 @@ type PagedComboboxProps<Row> = ComboboxPresentation &
         isOptionDisabled?: (row: Row) => boolean;
         fallbackLabel: string;
         fallbackColumns?: readonly string[];
+        fallbackTooltip?: string;
         emptyLabel: string | ((term: string) => string);
         emptyOption?: { label: string; when: "always" | "unfiltered" | "unfiltered-with-results" };
         eager?: boolean;
@@ -154,6 +155,7 @@ export function PagedSearchCombobox<Row>({
     gcTime,
     fallbackLabel,
     fallbackColumns,
+    fallbackTooltip,
     emptyLabel,
     emptyOption,
     eager = false,
@@ -232,7 +234,7 @@ export function PagedSearchCombobox<Row>({
             }
             label={selected ? labelFor(selected) : fallbackLabel}
             selectedColumns={selected ? rowColumns?.(selected) : fallbackColumns}
-            labelTooltip={selected ? rowTooltip?.(selected) : undefined}
+            labelTooltip={selected ? rowTooltip?.(selected) : fallbackTooltip}
             options={options}
             search={page.search}
             onSearch={page.setSearch}

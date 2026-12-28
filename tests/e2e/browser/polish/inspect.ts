@@ -145,8 +145,51 @@ export async function inspect(page: Page, accessibility = true, labels: TableLab
                 }
             }
         }
+        for (const bar of all(".vq-data-table:not([data-compact-controls]) > .vq-data-table-toolbar")) {
+            const size = bar.querySelector<HTMLElement>(":scope > .vq-data-table-size");
+            const search = bar.querySelector<HTMLElement>(":scope > .vq-data-table-controls > .vq-user-search");
+            if (!size || !search || !visible(size) || !visible(search) || bar.clientWidth > 620) continue;
+            const a = size.getBoundingClientRect();
+            const b = search.getBoundingClientRect();
+            if (a.bottom <= b.top || b.bottom <= a.top) check(bar, "search-wrap");
+        }
         for (const table of document.querySelectorAll<HTMLTableElement>("table[data-vq-table]")) {
             if (table.tHead?.rows.length !== 1 || !visible(table)) continue;
+            const area = table.parentElement;
+            if (area?.matches(".table-scroll") && area.scrollWidth > area.clientWidth + 1) {
+                const start = area.getBoundingClientRect().left + area.clientLeft;
+                let left = start;
+                let right = start + area.clientWidth;
+                let scrollable = false;
+                for (const head of table.tHead.rows[0].cells) {
+                    if (!visible(head)) continue;
+                    const style = getComputedStyle(head);
+                    const box = head.getBoundingClientRect();
+                    if (style.position !== "sticky") scrollable = true;
+                    else if (style.left !== "auto") left = Math.max(left, box.right);
+                    else if (style.right !== "auto") right = Math.min(right, box.left);
+                }
+                if (scrollable && right <= left) check(table, "pinned-overlap");
+                // Measure the label itself. A centered cell can still place its text outside the viewport.
+                for (const cell of table.querySelectorAll<HTMLElement>(":scope > tbody > tr > td.vq-table-empty")) {
+                    if (!visible(cell) || cell.querySelector("button,[role],svg")) continue;
+                    const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+                    let node = text.nextNode();
+                    while (node && !node.textContent?.trim()) node = text.nextNode();
+                    if (!node || text.nextNode()) continue;
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    const label = range.getBoundingClientRect();
+                    if (
+                        !label.width ||
+                        !label.height ||
+                        getComputedStyle(node.parentElement ?? cell).visibility !== "visible"
+                    )
+                        continue;
+                    if (Math.abs(label.left + label.width / 2 - start - area.clientWidth / 2) > 1)
+                        check(cell, "state-offset");
+                }
+            }
             for (const head of table.tHead.rows[0].cells) {
                 const cells = Array.from(table.rows, (row) => row.cells[head.cellIndex]).filter(
                     (cell) => cell?.colSpan === 1 && visible(cell),

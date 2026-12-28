@@ -167,7 +167,7 @@ export function CaseDeclarationTable<Value>({
                                     {renderName ? (
                                         renderName(name)
                                     ) : (
-                                        <Tooltip content={name}>
+                                        <Tooltip focusable content={name}>
                                             <span className="vq-case-declaration-name">{name}</span>
                                         </Tooltip>
                                     )}
@@ -365,6 +365,7 @@ export function InlineJsonInput({
             <input
                 id={id}
                 data-resource-inline-json
+                data-vq-local-escape={draft?.invalid ? "" : undefined}
                 value={draft?.text ?? JSON.stringify(value)}
                 onChange={(event) => update(event.target.value)}
                 onBlur={() => {
@@ -585,7 +586,7 @@ function FixtureObjectEditor({
                     <FixtureMemberRow
                         key={key}
                         name={
-                            <Tooltip content={key}>
+                            <Tooltip focusable content={key}>
                                 <span className="vq-case-declaration-name">{key}</span>
                             </Tooltip>
                         }

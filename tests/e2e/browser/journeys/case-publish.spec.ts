@@ -103,13 +103,38 @@ test("resource forms save a canonical case and publish only after server-side va
         await expect(page.getByText("No data")).toBeVisible();
         await openResourceCreateForm(page, "ELEMENT_CATALOG");
         await resourceCreateForm(page).getByLabel("Key", { exact: true }).fill("catalog");
-        await resourceCreateForm(page).getByLabel("Name", { exact: true }).fill("Browser catalog");
+        const catalogName = "Browser catalog v2";
+        await resourceCreateForm(page).getByLabel("Name", { exact: true }).fill(catalogName);
         await page.getByRole("button", { name: "Create resource" }).click();
         await acknowledgeOperation(page, "Resource created");
-        await expect(page.getByRole("main").getByRole("heading", { name: "Browser catalog", level: 1 })).toBeVisible();
+        await expect(page.getByRole("main").getByRole("heading", { name: catalogName, level: 1 })).toBeVisible();
         await page.getByRole("button", { name: "Save draft" }).click();
         await acknowledgeOperation(page, "Saved");
         const catalog = await compiler.publish();
+        const history = `/api/v1/workspaces/${workspace.workspaceId}/resources/${catalog.resourceId}/versions`;
+        const first = await (await page.request.get(history)).json();
+        expect(first).toMatchObject({ page: 1, size: 25, total: 1, items: [{ id: catalog.id }] });
+        for (const q of [catalog.id.toUpperCase(), catalog.id.slice(-12), " V1 ", "1"]) {
+            const response = await page.request.get(history, { params: { q, page: 1, size: 1 } });
+            expect(response.status()).toBe(200);
+            expect(await response.json()).toMatchObject({ total: 1, items: [{ id: catalog.id }] });
+        }
+        const beyond = await page.request.get(history, { params: { q: "v1", page: 2, size: 1 } });
+        expect(await beyond.json()).toMatchObject({ page: 2, total: 1, items: [] });
+        for (const q of ["%", "_", "版".repeat(254)]) {
+            const response = await page.request.get(history, { params: { q } });
+            expect(await response.json()).toMatchObject({ total: 0, items: [] });
+        }
+        for (const query of ["?q=v1&q=v1", `?q=${"z".repeat(255)}`, "?unknown=1", `/${catalog.id}?q=v1`]) {
+            expect((await page.request.get(history + query)).status()).toBe(422);
+        }
+        expect(await (await page.request.get(history)).json()).toEqual(first);
+        const options = `/api/v1/workspaces/${workspace.workspaceId}/resource-version-options`;
+        // The workspace picker still finds a resource by name even before it has a second revision.
+        expect(await (await page.request.get(options, { params: { q: "v2" } })).json()).toMatchObject({
+            total: 1,
+            items: [{ id: catalog.id, resourceName: catalogName }],
+        });
         const metadataResponse = await page.request.get(
             `/api/v1/workspaces/${workspace.workspaceId}/resources/${catalog.resourceId}/versions/${catalog.id}` +
                 `/compiled-source`,
@@ -134,6 +159,26 @@ test("resource forms save a canonical case and publish only after server-side va
             expect((await page.request.get(sourceBase, { params: { path } })).status()).toBe(404);
 
         await page.getByRole("tab", { name: "Versions", exact: true }).click();
+        const baseVersion = page.getByRole("combobox", { name: "Base version", exact: true });
+        await baseVersion.click();
+        for (const q of ["v2", "V1"]) {
+            const read = page.waitForResponse((r) => {
+                const url = new URL(r.url());
+                return (
+                    url.pathname.endsWith("/resource-version-options") &&
+                    url.searchParams.get("resourceId") === catalog.resourceId &&
+                    url.searchParams.get("q") === q
+                );
+            });
+            await baseVersion.fill(q);
+            const matches = await read;
+            expect(matches.status()).toBe(200);
+            expect(await matches.json()).toMatchObject(
+                q === "v2" ? { total: 0, items: [] } : { total: 1, items: [{ id: catalog.id }] },
+            );
+        }
+        await page.getByRole("option", { name: /^v1\b/ }).click();
+        await expect(baseVersion).toHaveValue(`v1 ${catalog.id.slice(-12)}`);
         await page.getByRole("tab", { name: "Actual generated JavaScript (read only)", exact: true }).click();
         const retainedFile = page.getByRole("table", { name: "Retained file", exact: true });
         await retainedFile
@@ -152,7 +197,7 @@ test("resource forms save a canonical case and publish only after server-side va
         await acknowledgeOperation(page, "Resource created");
         const catalogVersion = page.getByRole("combobox", { name: "Catalog version", exact: true });
         await expect(catalogVersion).toBeVisible();
-        await selectResourceOption(catalogVersion, `Browser catalog · v${catalog.versionNo}`);
+        await selectResourceOption(catalogVersion, `${catalogName} · v${catalog.versionNo}`);
         await page.getByRole("button", { name: "Edit step open", exact: true }).click();
         const assertion = await newStepItem(page, "After assertions");
         await expect(assertion.getByRole("combobox", { name: "Assertion type", exact: true })).toContainText("ui");

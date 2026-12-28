@@ -5,6 +5,16 @@
 import type { PlatformPaths } from "@veriq/contracts";
 
 export const defaultTablePageSize = 10;
+export const defaultSearchLength = 254;
+
+/**
+ * The API counts Unicode code points. HTML maxlength counts UTF-16 units, so
+ * search controls reserve two units per point and apply the exact limit here.
+ */
+export function limitSearchText(value: string, limit: number | undefined) {
+    if (limit === undefined || value.length <= limit) return value;
+    return Array.from(value).slice(0, limit).join("");
+}
 
 export type PageQuery = { page?: number; size?: number; q?: string; sort?: string };
 export type Page<T> = { items: T[]; page: number; size: number; total: number; totalPages: number };

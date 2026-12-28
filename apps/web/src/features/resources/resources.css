@@ -810,7 +810,7 @@ fieldset.vq-dataset-control-lock {
 .vq-dataset-import-preview :is(th, td:where(:not(.vq-table-empty))) {
     min-inline-size: 7.5rem;
 }
-.vq-dataset-import-preview thead th:not(.vq-table-row-number) {
+.vq-dataset-import-preview thead th:not(.vq-table-row-number, .vq-table-center) {
     text-align: start;
     font-weight: 400;
 }
@@ -854,6 +854,11 @@ fieldset.vq-dataset-control-lock {
 .vq-dataset-import-column-editor > [role="alert"] {
     grid-column: 1 / -1;
     grid-row: 2;
+    margin: 0;
+    padding: 0;
+    max-inline-size: 15rem;
+    overflow-wrap: anywhere;
+    list-style: none;
     white-space: normal;
 }
 .vq-dataset-import-column-editor [data-vq-icon-only] {
@@ -1099,21 +1104,6 @@ fieldset.vq-dataset-control-lock {
     }
 }
 
-/*
- * Keep the hint centered within the visible part of a horizontally scrollable table.
- */
-.vq-data-table .vq-dataset-record-table td.vq-dataset-placeholder-cell {
-    padding: 0;
-}
-.vq-dataset-table-placeholder {
-    position: sticky;
-    left: 0;
-    display: grid;
-    place-items: center;
-    box-sizing: border-box;
-    padding-inline: 12px;
-    text-align: center;
-}
 .vq-dataset-row-flags {
     margin-block-start: 12px;
 }

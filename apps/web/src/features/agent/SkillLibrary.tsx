@@ -1,4 +1,4 @@
-import { useState, useId, useRef } from "react";
+import { useState, useId } from "react";
 import { useDropzone } from "react-dropzone";
 import {
     CircleMinus,
@@ -24,10 +24,10 @@ import { useCollectionPage } from "../../components/collection-page";
 import { pageQueryString, type Page } from "../../lib/page-query";
 import { Button, Field, IconButton, Input } from "../../components";
 import { ActionDialog } from "../../components/ActionDialog";
-import { ErrorState } from "../../components/ErrorState";
+import { ErrorState, requestErrorMessage } from "../../components/ErrorState";
 import { FormDialog } from "../../components/FormDialog";
 import { DataTable, Table, TableViewport, TableBody, TableStateCell } from "../../components/table-view";
-import { useAction, Notice } from "../../components/ui";
+import { useAction } from "../../components/ui";
 import { useAppLocale } from "../../i18n/locale";
 import { request } from "../../transport/api";
 import { SettingsTabList, SettingsPanel } from "../../components/SettingsTabs";
@@ -144,8 +144,7 @@ export function SkillLibrary({
         a = useAction();
     const [selectedFile, setSelectedFile] = useState<File>();
     const [missingFile, setMissingFile] = useState(false);
-    const uploadTrigger = useRef<HTMLButtonElement>(null);
-    const [refreshFailedAt, setRefreshFailedAt] = useState(0);
+    const [importRefreshError, setImportRefreshError] = useState<Error | null>(null);
     const [kinds, setKinds] = useState<string[]>([]),
         [upload, setUpload] = useState<Skill | null | undefined>(),
         [preview, show] = useState<{ skill: Skill; preview: Preview; trigger: HTMLButtonElement }>(),
@@ -198,15 +197,22 @@ export function SkillLibrary({
     });
     // A failed refresh retains cached data. Hide stale actions and leave room for the table retry.
     const rows = listing.isSuccess ? listing.data.items : [];
-    // The import receipt is final. A later list read can recover without uploading the archive again.
+    // Refetch resolves with a query result on failure. Only this read can be tied to the confirmed upload.
     async function refreshImports() {
-        try {
-            await listing.refetch();
-        } catch (error) {
-            setRefreshFailedAt(Date.now());
-            throw error;
-        }
+        const result = await listing.refetch();
+        setImportRefreshError(result.error);
     }
+    const failedImportRefresh = listing.error !== null && listing.error === importRefreshError;
+    const listError = failedImportRefresh
+        ? new Error(
+              t(
+                  "技能已导入，但列表刷新失败。请重试刷新，无需再次上传",
+                  "Skills imported, but the list could not refresh. Retry without uploading again",
+              ) +
+                  " · " +
+                  requestErrorMessage(listing.error),
+          )
+        : listing.error;
     // A revoked or deleted version can still be an Agent default. Only the
     // complete, unfiltered list can distinguish it from a hidden search result.
     const unavailable =
@@ -226,27 +232,6 @@ export function SkillLibrary({
     }
     return (
         <div className="vq-skills">
-            {a.error && listing.dataUpdatedAt <= refreshFailedAt && !listing.error && (
-                <div className="vq-skills-line">
-                    <Notice
-                        error={t(
-                            "技能已导入，但列表刷新失败。请重试刷新，无需再次上传",
-                            "Skills imported, but the list could not refresh. Retry without uploading again.",
-                        )}
-                    />
-                    <Button
-                        type="button"
-                        tone="secondary"
-                        disabled={a.busy || listing.isFetching}
-                        onClick={() => {
-                            uploadTrigger.current?.focus();
-                            void a.run(refreshImports);
-                        }}
-                    >
-                        {t("重试刷新", "Retry refresh")}
-                    </Button>
-                </div>
-            )}
             {selected &&
                 unavailable?.map((id) => (
                     <div key={id} className="vq-skills-line">
@@ -320,7 +305,6 @@ export function SkillLibrary({
                     ) : (
                         personal && (
                             <Button
-                                ref={uploadTrigger}
                                 type="button"
                                 onClick={() => {
                                     setSelectedFile(undefined);
@@ -512,8 +496,13 @@ export function SkillLibrary({
                             {!rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={columnCount}>
-                                        {listing.error && (
-                                            <ErrorState error={listing.error} retry={() => void listing.refetch()} />
+                                        {listError && (
+                                            <ErrorState
+                                                error={listError}
+                                                retry={() =>
+                                                    void (failedImportRefresh ? refreshImports() : listing.refetch())
+                                                }
+                                            />
                                         )}
                                     </TableStateCell>
                                 </tr>

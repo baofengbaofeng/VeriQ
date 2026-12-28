@@ -3,15 +3,17 @@ import { pageSelection } from "../../lib/page-selection";
 import { UuidText, Checkbox } from "@veriq/ui";
 import type { PlatformComponents } from "@veriq/contracts";
 import { Button } from "../../components/Button";
+import { StatusTag } from "../../components/StatusTag";
 import type { Page, PageQuery } from "../../lib/page-query";
 import { tx } from "../../i18n/locale";
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode, type RefObject } from "react";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { runtimeApi, type Runtime } from "../runtimes/adapters";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 
 const maxPlanDevices = 20;
 const maxTokenPlans = 50;
+const trustTones = { MANAGED: "success", USER_REGISTERED: "neutral", REVOKED: "danger" } as const;
 export const addIcon = (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
         <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -74,6 +76,7 @@ type Read = (params: PageQuery & { ids?: string }, signal: AbortSignal) => Promi
 
 export function PlanDeviceTable(props: Props) {
     const { workspace, signal } = props;
+    const viewport = useRef<HTMLElement>(null);
     const queryKey = ["workspace", workspace, "plan-runtimes", "choices"];
     const read: Read = (params, current) =>
         runtimeApi.list(workspace, { ...params, purpose: "PLAN" }, AbortSignal.any([signal, current]));
@@ -90,6 +93,7 @@ export function PlanDeviceTable(props: Props) {
             <Choices
                 {...props}
                 devices
+                viewport={viewport}
                 queryKey={queryKey}
                 rows={rows}
                 loading={list.isPending}
@@ -105,7 +109,10 @@ export function PlanDeviceTable(props: Props) {
                     tone="secondary"
                     disabled={props.disabled || list.isFetching}
                     pendingLabel={list.isFetchingNextPage ? tx("Loading devices…") : undefined}
-                    onClick={() => void list.fetchNextPage()}
+                    onClick={() => {
+                        viewport.current?.focus({ preventScroll: true });
+                        void list.fetchNextPage();
+                    }}
                 >
                     {tx("Load more")}
                 </Button>
@@ -170,6 +177,7 @@ function Choices({
     loading,
     error,
     more = false,
+    viewport,
     readSelected,
 }: Props & {
     devices: boolean;
@@ -178,6 +186,7 @@ function Choices({
     loading: boolean;
     error: Error | null;
     more?: boolean;
+    viewport?: RefObject<HTMLElement>;
     readSelected: Read;
 }) {
     const limit = devices ? maxPlanDevices : maxTokenPlans;
@@ -207,8 +216,8 @@ function Choices({
     return (
         <>
             <DataTable label={label} busy={disabled || loading}>
-                <TableViewport as="section" aria-label={label} tabIndex={0} pinEdges={false}>
-                    <Table aria-label={label} numberRows={false}>
+                <TableViewport as="section" ref={viewport} aria-label={label} tabIndex={0}>
+                    <Table aria-label={label}>
                         <thead>
                             <tr>
                                 <th scope="col" className="vq-table-selection-column">
@@ -227,7 +236,7 @@ function Choices({
                                 </th>
                                 <th scope="col">{tx(devices ? "Execution device name" : "Plan name")}</th>
                                 {devices ? (
-                                    <th scope="col" className="vq-table-center">
+                                    <th scope="col" className="vq-table-center vq-table-compact">
                                         {tx("Device trust")}
                                     </th>
                                 ) : (
@@ -271,13 +280,18 @@ function Choices({
                                                 aria-label={choiceLabel}
                                                 checked={checked}
                                                 disabled={disabled || (!checked && selected.length >= limit)}
-                                                onChange={(event) =>
+                                                onChange={(event) => {
+                                                    if (!event.target.checked && missing.includes(id)) {
+                                                        event.currentTarget
+                                                            .closest("section")
+                                                            ?.focus({ preventScroll: true });
+                                                    }
                                                     onChange(
                                                         event.target.checked
                                                             ? [...selected, id]
                                                             : selected.filter((value) => value !== id),
-                                                    )
-                                                }
+                                                    );
+                                                }}
                                             />
                                         </td>
                                         <td>
@@ -287,7 +301,11 @@ function Choices({
                                         </td>
                                         {devices ? (
                                             <td className="vq-table-center">
-                                                {trustStatus && tx(`Trust: ${trustStatus}`)}
+                                                {trustStatus && (
+                                                    <StatusTag tone={trustTones[trustStatus]}>
+                                                        {tx(`Trust: ${trustStatus}`)}
+                                                    </StatusTag>
+                                                )}
                                             </td>
                                         ) : (
                                             <>

@@ -3,6 +3,7 @@ import { expect, test } from "../../support/interactive-test";
 import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 import { installed } from "../support/install-console";
+import { expectTableTooltipByTab } from "../support/console-controls";
 
 test("register a defect from a real failed manual execution and reopen it", async ({ page }) => {
     await installed(page);
@@ -176,8 +177,9 @@ for (const [theme, language] of [
             revision: 1,
             createdAt: "2026-12-07T01:00:00Z",
         };
+        const next = { ...defect, id: randomUUID(), title: "复核 · Check the refund amount" };
         await page.route(`**/api/v1/workspaces/${workspace.id}/test-defects?*`, (route) =>
-            route.fulfill({ json: pageData([defect]) }),
+            route.fulfill({ json: pageData([defect, next]) }),
         );
         await page.goto(`/quality/test-defects?workspaceId=${workspace.id}`);
         const title = page.getByRole("rowheader", { name: defect.title }).getByText(defect.title, { exact: true });
@@ -185,6 +187,20 @@ for (const [theme, language] of [
         await expect(title).toHaveCSS("font-weight", "400");
         await title.hover();
         await expect(title).toHaveCSS("font-weight", "400");
+        await expect(page.getByRole("tooltip")).toHaveText(defect.title);
+        await page.mouse.move(0, 0);
+        const scroll = page.locator(".table-scroll").filter({ has: title });
+        await scroll.evaluate((el) => (el.style.blockSize = "90px"));
+        const firstAction = scroll.getByRole("button").first();
+        await firstAction.focus();
+        await page.keyboard.press("Tab");
+        const second = scroll.getByText(next.title, { exact: true });
+        await expect(second).toBeFocused();
+        await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+        await expect(page.getByRole("tooltip")).toHaveText(next.title);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("tooltip")).toHaveCount(0);
+        await expect(second).toBeFocused();
     });
 }
 
@@ -229,7 +245,7 @@ test("test defect list and detail retry in place after a read failure", async ({
     await consoleFixture(page);
     const item = {
         id: randomUUID(),
-        title: "Retry receipt",
+        title: "Retry receipt " + "Long title ".repeat(15).trim(),
         description: "Missing payment receipt",
         state: "OPEN",
         revision: 1,
@@ -251,6 +267,19 @@ test("test defect list and detail retry in place after a read failure", async ({
     await page.goto(`/quality/test-defects?workspaceId=${workspace.id}`);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(page.getByRole("searchbox", { name: "Search defect titles or external issue keys" })).toBeFocused();
+    const title = page.getByRole("rowheader").getByText(item.title, { exact: true });
+    await expectTableTooltipByTab(page, title, item.title);
+    const row = page.getByRole("row").filter({ has: title });
+    for (const width of [1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        const free = await row.evaluate((node) => {
+            const first = node.querySelector("th")?.getBoundingClientRect();
+            const last = node.querySelector("td:last-child")?.getBoundingClientRect();
+            if (!first || !last) throw new Error("Missing title or actions");
+            return last.left - first.right;
+        });
+        expect(free).toBeGreaterThanOrEqual(100);
+    }
     await page.getByRole("button", { name: "View test defect" }).click();
     const dialog = page.getByRole("dialog", { name: "Test defect details" });
     await dialog.getByRole("button", { name: "Retry", exact: true }).press("Enter");

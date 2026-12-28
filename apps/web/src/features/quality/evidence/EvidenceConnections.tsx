@@ -4,7 +4,7 @@ import { Tooltip } from "../../../components/Tooltip";
 import { IconButton } from "../../../components/Button";
 import { ActionDialog } from "../../../components/ActionDialog";
 import { Checkbox, UuidText } from "@veriq/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryState, useQuery, useQueryClient } from "@tanstack/react-query";
 import "./quality-evidence.css";
 import { SettingsPanel, SettingsTabHeader, SettingsTabList } from "../../../components/SettingsTabs";
 import { useId, useRef, useState } from "react";
@@ -361,12 +361,12 @@ function ConnectionList({
                         ? [
                               {
                                   label: tx("环境 / Environment"),
-                                  value: (row: EvidenceConnection) =>
-                                      row.kind === "DATABASE"
-                                          ? client.getQueryData<string>(
-                                                environmentNameKey(workspaceId, row.settings.environmentId),
-                                            ) || row.settings.environmentId
-                                          : "",
+                                  value: (row: EvidenceConnection) => {
+                                      if (row.kind !== "DATABASE") return "";
+                                      const id = row.settings.environmentId;
+                                      const lookup = environmentNameKey(workspaceId, id);
+                                      return environmentLabel(id, client.getQueryState<string>(lookup));
+                                  },
                               },
                               {
                                   label: tx("Evidence object count"),
@@ -569,6 +569,12 @@ function ConnectionText({ value, id }: { value: string; id?: string }) {
 
 const environmentNameKey = (workspaceId: string, id: string) =>
     ["workspace", workspaceId, "evidence-environment-name", id] as const;
+
+// Failed refreshes retain cached data even when access to the environment has been revoked.
+function environmentLabel(id: string, query?: Pick<QueryState<string>, "status" | "data">) {
+    return query?.status === "success" && query.data ? query.data : id;
+}
+
 function EnvironmentName({ workspaceId, id, signal }: { workspaceId: string; id: string; signal?: AbortSignal }) {
     const environment = useQuery({
         queryKey: environmentNameKey(workspaceId, id),
@@ -583,5 +589,5 @@ function EnvironmentName({ workspaceId, id, signal }: { workspaceId: string; id:
         retry: false,
         gcTime: 0,
     });
-    return <ConnectionText value={environment.data || id} id={id} />;
+    return <ConnectionText value={environmentLabel(id, environment)} id={id} />;
 }

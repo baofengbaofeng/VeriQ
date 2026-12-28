@@ -1,6 +1,6 @@
 import { useTableTimestamp } from "../../i18n/display-time-zone";
 import type { PlatformComponents } from "@veriq/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
@@ -23,7 +23,7 @@ type Scope = {
     allowTableExport: boolean;
     canCollect: boolean;
     active: boolean;
-    onConfiguredChange: (configured: boolean) => void;
+    onConfiguredChange: (visible: boolean, focused: boolean) => void;
 };
 
 export function ReportSystemLogs({
@@ -62,28 +62,25 @@ export function ReportSystemLogs({
             );
         },
     });
-    // Keep the search field mounted while a changed query is waiting for its own page.
-    const [configured, setConfigured] = useState(false);
-    if (logs.isSuccess && configured !== logs.data.sourceConfigured) {
-        setConfigured(logs.data.sourceConfigured);
-    }
-    const hasLogPanel = configured || logs.isError;
+    // Once visible, keep the tab and search field mounted across retries and page changes.
+    const [hasLogPanel, setHasLogPanel] = useState(false);
+    const visible = logs.isSuccess ? logs.data.sourceConfigured : logs.isError || hasLogPanel;
     useEffect(() => {
         if (logs.data?.availableLevels) setAvailableLevels(logs.data.availableLevels);
     }, [logs.data]);
+    useLayoutEffect(() => {
+        if (visible === hasLogPanel) return;
+        onConfiguredChange(visible, !!section.current?.contains(document.activeElement));
+        setHasLogPanel(visible);
+    }, [visible, hasLogPanel, onConfiguredChange]);
     useEffect(() => {
-        onConfiguredChange(hasLogPanel);
-    }, [hasLogPanel, onConfiguredChange]);
-    useEffect(() => {
-        if (active && configured && hash === "#system-logs") section.current?.scrollIntoView({ block: "start" });
-    }, [active, configured, hash]);
-    const rows = logs.isSuccess ? logs.data.items : [];
-    const view = { ...logs.view, rows, filteredCount: logs.isError ? 0 : logs.view.filteredCount };
+        if (active && hasLogPanel && hash === "#system-logs") section.current?.scrollIntoView({ block: "start" });
+    }, [active, hasLogPanel, hash]);
+    const rows = logs.isSuccess && visible ? logs.data.items : [];
+    const view = { ...logs.view, rows };
     const title = tx("System logs");
     const timestamp = useTableTimestamp();
-    if (!configured || !scope) {
-        return logs.error ? <ErrorState error={logs.error} retry={() => void logs.refetch()} /> : null;
-    }
+    if (!hasLogPanel || !scope) return null;
     const collect = (trigger: HTMLElement) => {
         if (!canCollect || action.busy || scope.aborted) return;
         void action.submit(
@@ -123,7 +120,7 @@ export function ReportSystemLogs({
                 ]}
                 actions={
                     canCollect &&
-                    !logs.isError && (
+                    logs.isSuccess && (
                         <Button
                             tone="primary"
                             size="regular"

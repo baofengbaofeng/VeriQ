@@ -2,7 +2,7 @@ import { PreviewButton } from "../../../components/attachments/PreviewButton";
 import type { PlatformComponents } from "@veriq/contracts";
 import { UuidText } from "@veriq/ui";
 
-import { type Ref, useContext } from "react";
+import { type RefObject, useContext, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Check, Download } from "lucide-react";
 import { Button, IconButton, Tooltip } from "../../../components";
@@ -93,7 +93,7 @@ export function FileDetails({
     history: boolean;
     download: boolean;
     choose?: (row: Version) => void;
-    back?: Ref<HTMLButtonElement>;
+    back?: RefObject<HTMLButtonElement>;
     close: () => void;
 }) {
     const { user } = useContext(Auth);
@@ -109,17 +109,10 @@ export function FileDetails({
     });
     const rows: (Version | S["LibraryReference"])[] = list.isError ? [] : (list.data?.items ?? []);
     const actions = history && !!(download || choose);
+    const viewport = useRef<HTMLElement>(null);
     const columns = history ? 4 + Number(actions) : 3;
     return (
         <div className="vq-library-details">
-            {list.isError && (
-                <p role="alert">
-                    {tx("Library load failed")}{" "}
-                    <Button tone="secondary" onClick={() => void list.refetch()}>
-                        {tx("Retry")}
-                    </Button>
-                </p>
-            )}
             <DataTable
                 label={title}
                 view={{ ...list.view, rows }}
@@ -132,7 +125,7 @@ export function FileDetails({
                     )
                 }
             >
-                <TableViewport>
+                <TableViewport ref={viewport} as="section" aria-label={title} tabIndex={-1}>
                     <Table aria-label={title} appearance="standard">
                         <thead>
                             <tr>
@@ -149,7 +142,26 @@ export function FileDetails({
                                 {actions && <TableActionHeader />}
                             </tr>
                         </thead>
-                        <TableBody columns={columns} loading={list.isPending}>
+                        <TableBody columns={columns} loading={list.isFetching && !rows.length}>
+                            {list.isError && (
+                                <tr>
+                                    <TableStateCell colSpan={columns}>
+                                        <div role="alert" className="vq-query-error">
+                                            <span>{tx("Library load failed")}</span>
+                                            <Button
+                                                tone="secondary"
+                                                onClick={() => {
+                                                    // Only the embedded picker has a Back button.
+                                                    (back?.current ?? viewport.current)?.focus({ preventScroll: true });
+                                                    void list.refetch();
+                                                }}
+                                            >
+                                                {tx("Retry")}
+                                            </Button>
+                                        </div>
+                                    </TableStateCell>
+                                </tr>
+                            )}
                             {!rows.length && !list.isError && (
                                 <tr>
                                     <TableStateCell colSpan={columns} />

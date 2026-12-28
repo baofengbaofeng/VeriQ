@@ -12,7 +12,18 @@ import { VersionSelection } from "./version-selection";
 
 import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type ReactNode,
+} from "react";
 import {
     Controller,
     useFieldArray,
@@ -23,15 +34,7 @@ import {
     type FieldValues,
     type Control,
 } from "react-hook-form";
-import {
-    DndContext,
-    useDraggable,
-    useDroppable,
-    PointerSensor,
-    KeyboardSensor,
-    useSensor,
-    useSensors,
-} from "@dnd-kit/core";
+import { DndContext, useDraggable, useDroppable, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import type { DataFieldV2, JsonValue, ResourceKind, ResourceDocumentV1 } from "@veriq/contracts";
 import { Checkbox, Button, Section } from "@veriq/ui";
 import { useTranslation } from "react-i18next";
@@ -160,7 +163,7 @@ export function Field({
     showUnlistedValue?: boolean;
 }) {
     useAppLocale();
-    const { control, clearErrors } = useFormContext<EditorValues>();
+    const { control, clearErrors, getValues } = useFormContext<EditorValues>();
     const id = useId();
     const optionCheck = useContext(OptionCheckContext).find((item) => item.optionIds === options);
     function unlistedLabel(value: string) {
@@ -204,88 +207,94 @@ export function Field({
         <Controller
             control={control}
             name={name as FieldPath<EditorValues>}
-            render={({ field, fieldState }) => (
-                <DraftFieldTarget name={field.name}>
-                    <FormField
-                        label={label}
-                        htmlFor={id}
-                        required={!optional}
-                        hint={hint}
-                        longHint={longHint}
-                        invalid={fieldState.invalid}
-                    >
-                        {choice ? (
-                            <EditorChoiceSelect
-                                id={id}
-                                field={choice}
-                                label={label}
-                                value={typeof field.value === "string" ? field.value : ""}
-                                optional={optional}
-                                onChange={(value) => field.onChange(optional && !value ? undefined : value)}
-                            />
-                        ) : options ? (
-                            <ResourceSelect
-                                id={id}
-                                required={!optional}
-                                disabled={!optional && options.length === 0 && !field.value}
-                                placeholder={optional ? undefined : tx("选择 / Select")}
-                                value={typeof field.value === "string" ? field.value : ""}
-                                onValueChange={(selection) =>
-                                    field.onChange(optional && !selection ? undefined : selection)
-                                }
-                            >
-                                {optional && <ResourceSelectItem value="">—</ResourceSelectItem>}
-                                {showUnlistedValue &&
-                                    typeof field.value === "string" &&
-                                    field.value &&
-                                    !options.includes(field.value) && (
-                                        <ResourceSelectItem value={field.value} disabled>
-                                            {field.value} {unlistedLabel(field.value)}
+            render={({ field, fieldState }) => {
+                // Controller can fall back to the initial value when a cleared optional field becomes undefined.
+                const currentValue = getValues(field.name);
+                return (
+                    <DraftFieldTarget name={field.name}>
+                        <FormField
+                            label={label}
+                            htmlFor={id}
+                            required={!optional}
+                            hint={hint}
+                            longHint={longHint}
+                            invalid={fieldState.invalid}
+                        >
+                            {choice ? (
+                                <EditorChoiceSelect
+                                    id={id}
+                                    field={choice}
+                                    label={label}
+                                    value={typeof currentValue === "string" ? currentValue : ""}
+                                    optional={optional}
+                                    onChange={(value) => field.onChange(optional && !value ? undefined : value)}
+                                />
+                            ) : options ? (
+                                <ResourceSelect
+                                    id={id}
+                                    required={!optional}
+                                    disabled={!optional && options.length === 0 && !currentValue}
+                                    placeholder={optional ? undefined : tx("选择 / Select")}
+                                    value={typeof currentValue === "string" ? currentValue : ""}
+                                    onValueChange={(selection) =>
+                                        field.onChange(optional && !selection ? undefined : selection)
+                                    }
+                                >
+                                    {optional && <ResourceSelectItem value="">—</ResourceSelectItem>}
+                                    {showUnlistedValue &&
+                                        typeof currentValue === "string" &&
+                                        currentValue &&
+                                        !options.includes(currentValue) && (
+                                            <ResourceSelectItem value={currentValue} disabled>
+                                                {currentValue} {unlistedLabel(currentValue)}
+                                            </ResourceSelectItem>
+                                        )}
+                                    {options.map((o) => (
+                                        <ResourceSelectItem key={o} value={o}>
+                                            {optionLabel?.(o) ?? o}
                                         </ResourceSelectItem>
-                                    )}
-                                {options.map((o) => (
-                                    <ResourceSelectItem key={o} value={o}>
-                                        {optionLabel?.(o) ?? o}
-                                    </ResourceSelectItem>
-                                ))}
-                            </ResourceSelect>
-                        ) : (
-                            <input
-                                id={id}
-                                name={field.name}
-                                ref={field.ref}
-                                onBlur={field.onBlur}
-                                onInput={
-                                    fieldState.invalid ? () => clearErrors(name as FieldPath<EditorValues>) : undefined
-                                }
-                                aria-required={!optional || undefined}
-                                type={password ? "password" : number ? "number" : "text"}
-                                {...limits}
-                                value={
-                                    uppercase && typeof field.value === "string"
-                                        ? field.value.toUpperCase()
-                                        : typeof field.value === "string" || typeof field.value === "number"
-                                          ? field.value
-                                          : ""
-                                }
-                                onChange={(e) =>
-                                    field.onChange(
-                                        e.target.value === "" && optional
-                                            ? undefined
-                                            : number
-                                              ? e.target.value === ""
-                                                  ? undefined
-                                                  : Number(e.target.value)
-                                              : uppercase
-                                                ? e.target.value.toUpperCase()
-                                                : e.target.value,
-                                    )
-                                }
-                            />
-                        )}
-                    </FormField>
-                </DraftFieldTarget>
-            )}
+                                    ))}
+                                </ResourceSelect>
+                            ) : (
+                                <input
+                                    id={id}
+                                    name={field.name}
+                                    ref={field.ref}
+                                    onBlur={field.onBlur}
+                                    onInput={
+                                        fieldState.invalid
+                                            ? () => clearErrors(name as FieldPath<EditorValues>)
+                                            : undefined
+                                    }
+                                    aria-required={!optional || undefined}
+                                    type={password ? "password" : number ? "number" : "text"}
+                                    {...limits}
+                                    value={
+                                        uppercase && typeof currentValue === "string"
+                                            ? currentValue.toUpperCase()
+                                            : typeof currentValue === "string" || typeof currentValue === "number"
+                                              ? currentValue
+                                              : ""
+                                    }
+                                    onChange={(e) =>
+                                        field.onChange(
+                                            e.target.value === "" && optional
+                                                ? undefined
+                                                : number
+                                                  ? e.target.value === ""
+                                                      ? undefined
+                                                      : Number(e.target.value)
+                                                  : uppercase
+                                                    ? e.target.value.toUpperCase()
+                                                    : e.target.value,
+                                        )
+                                    }
+                                />
+                            )}
+                        </FormField>
+                    </DraftFieldTarget>
+                );
+            }}
         />
     );
 }
@@ -322,25 +331,28 @@ export function VersionField({
     hint?: string;
     showVersionId?: boolean;
 }) {
-    const { control } = useFormContext<EditorValues>();
+    const { control, getValues } = useFormContext<EditorValues>();
     return (
         <Controller
             control={control}
             name={name as FieldPath<EditorValues>}
-            render={({ field, fieldState }) => (
-                <DraftFieldTarget name={field.name}>
-                    <VersionSelection
-                        label={label}
-                        kind={kind}
-                        value={typeof field.value === "string" ? field.value : ""}
-                        onChange={(value) => field.onChange(optional && !value ? undefined : value)}
-                        required={!optional}
-                        hint={hint ?? tx("Select a published version in this workspace.")}
-                        invalid={fieldState.invalid}
-                        showVersionId={showVersionId}
-                    />
-                </DraftFieldTarget>
-            )}
+            render={({ field, fieldState }) => {
+                const currentValue = getValues(field.name);
+                return (
+                    <DraftFieldTarget name={field.name}>
+                        <VersionSelection
+                            label={label}
+                            kind={kind}
+                            value={typeof currentValue === "string" ? currentValue : ""}
+                            onChange={(value) => field.onChange(optional && !value ? undefined : value)}
+                            required={!optional}
+                            hint={hint ?? tx("Select a published version in this workspace.")}
+                            invalid={fieldState.invalid}
+                            showVersionId={showVersionId}
+                        />
+                    </DraftFieldTarget>
+                );
+            }}
         />
     );
 }
@@ -348,10 +360,18 @@ function DragRow({
     id,
     children,
     register,
+    picked,
+    target,
+    onKeyDown,
+    cancel,
 }: {
     id: string;
     children: ReactNode;
     register: (button: HTMLButtonElement | null) => void;
+    picked: boolean;
+    target: boolean;
+    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+    cancel: () => void;
 }) {
     useAppLocale();
     const drag = useDraggable({ id }),
@@ -360,16 +380,16 @@ function DragRow({
     useLayoutEffect(() => {
         const handle = drag.node.current;
         const section = handle?.closest("section");
-        if (!focused || drag.isDragging || !handle || !section) return;
+        if ((!target && (!focused || picked)) || drag.isDragging || !handle || !section) return;
         // Nested fields can finish loading after the destination page restores focus.
         const observer = new ResizeObserver(() => {
-            if (document.activeElement === handle) handle.scrollIntoView({ block: "nearest" });
+            if (target || document.activeElement === handle) handle.scrollIntoView({ block: "nearest" });
         });
         observer.observe(section);
         return () => observer.disconnect();
-    }, [focused, drag.isDragging, drag.node]);
+    }, [focused, picked, target, drag.isDragging, drag.node]);
     return (
-        <div ref={drop.setNodeRef} className={"vq-item" + (drop.isOver ? " vq-drop" : "")}>
+        <div ref={drop.setNodeRef} className={"vq-item" + (drop.isOver || target ? " vq-drop" : "")}>
             <Button
                 tone="secondary"
                 ref={(node) => {
@@ -378,8 +398,13 @@ function DragRow({
                 }}
                 {...drag.attributes}
                 {...drag.listeners}
+                aria-pressed={picked || drag.attributes["aria-pressed"]}
+                onKeyDown={drag.isDragging ? undefined : onKeyDown}
                 onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
+                onBlur={() => {
+                    setFocused(false);
+                    if (picked) cancel();
+                }}
                 aria-label={tx("拖动排序 / Drag to reorder")}
                 data-vq-icon-only=""
                 style={
@@ -562,23 +587,48 @@ function FieldArrayList({
         const destination = Math.floor(to / table.view.pageSize) + 1;
         if (!table.view.search && destination !== table.view.page) table.view.revealPage(destination);
     };
-    const sensors = useSensors(
-        useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-        useSensor(KeyboardSensor, {
-            scrollBehavior: "auto",
-            coordinateGetter(event, { active, context }) {
-                if (event.code !== "ArrowDown" && event.code !== "ArrowUp") return;
-                event.preventDefault();
-                const rows = table.view.rows;
-                const current = rows.findIndex((row) => row.id === (context.over?.id ?? active));
-                if (current < 0) return;
-                // A step can be taller than the viewport. Jump to its neighbor instead of moving by pixels.
-                const next = rows[current + (event.code === "ArrowDown" ? 1 : -1)];
-                const rect = next && context.droppableRects.get(next.id);
-                if (rect) return { x: rect.left + 8, y: rect.top + 8 };
-            },
-        }),
-    );
+    const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+    // A queued arrow can precede the drag sensor's deferred listener. Resolve keyboard moves by
+    // the visible row IDs, which also stay valid when nested fields resize during a move.
+    const [keyboard, setKeyboard] = useState<{ from: string; to: string }>();
+    const [announcement, announce] = useState("");
+    const cancel = useCallback(() => {
+        setKeyboard(undefined);
+        announce(tx("Reordering cancelled"));
+    }, []);
+    const rows = table.view.rows;
+    useLayoutEffect(() => {
+        if (keyboard && (!rows.some((r) => r.id === keyboard.from) || !rows.some((r) => r.id === keyboard.to))) {
+            cancel();
+        }
+    }, [keyboard, rows, cancel]);
+    const keyDown = (event: KeyboardEvent<HTMLButtonElement>, id: string, index: number) => {
+        const key = event.key;
+        const toggle = key === " " || key === "Enter";
+        if (!keyboard && !toggle) return;
+        if (!toggle && !["ArrowDown", "ArrowUp", "Escape", "Tab"].includes(key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (toggle && event.repeat) return;
+        if (!keyboard) {
+            setKeyboard({ from: id, to: id });
+            announce(tx("Moving row {{position}}", { position: index + 1 }));
+            return;
+        }
+        if (key === "Escape" || id !== keyboard.from) return cancel();
+        const current = rows.findIndex((row) => row.id === keyboard.to);
+        if (current < 0) return cancel();
+        if (toggle || key === "Tab") {
+            setKeyboard(undefined);
+            announce(tx("Reordering finished"));
+            move(index, rows[current].index);
+            return;
+        }
+        const next = rows[current + (key === "ArrowDown" ? 1 : -1)];
+        if (!next) return;
+        setKeyboard({ from: id, to: next.id });
+        announce(tx("Over row {{position}}", { position: next.index + 1 }));
+    };
     const addButton = (
         <Button
             tone="secondary"
@@ -611,10 +661,16 @@ function FieldArrayList({
     return (
         <ResourceListSection title={title} action={addButton}>
             <p>{tx("Use Move up and Move down to reorder rows with the keyboard.")}</p>
+            <span role="status" className="vq-visually-hidden">
+                {announcement}
+            </span>
             <CollectionControls label={title} view={table.view} busy={table.busy} />
             <TemporaryTableStatus state={table} />
             <DndContext
                 sensors={sensors}
+                onDragStart={() => {
+                    if (keyboard) cancel();
+                }}
                 accessibility={{
                     screenReaderInstructions: {
                         draggable: tx(
@@ -647,6 +703,10 @@ function FieldArrayList({
                     <DragRow
                         key={id}
                         id={id}
+                        picked={keyboard?.from === id}
+                        target={keyboard?.to === id}
+                        onKeyDown={(event) => keyDown(event, id, index)}
+                        cancel={cancel}
                         register={(button) => {
                             if (button) handles.current.set(id, button);
                             else handles.current.delete(id);

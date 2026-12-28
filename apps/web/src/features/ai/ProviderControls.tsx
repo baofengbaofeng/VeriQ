@@ -18,6 +18,7 @@ import icons from "../../styles/admin-icons.svg?no-inline";
 import { Button, IconButton } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
 import { modalPageFocusFallback } from "../../components/modal-escape";
+import { retryTable } from "../../components/ErrorState";
 import { Field } from "../../components/Field";
 import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { Select, SelectItem } from "../../components/Select";
@@ -315,7 +316,11 @@ function ProviderDirectory({ workspace, parentSignal }: { workspace: Workspace; 
         if (active === document.body || active === modalPageFocusFallback() || formFallback)
             control.focus({ preventScroll: true });
     };
-    const view = { ...providers.view, rows, ...(accessDenied && { page: 1, pageCount: 1, filteredCount: 0 }) };
+    const view = {
+        ...providers.view,
+        rows: providers.isError ? [] : rows,
+        ...(accessDenied && { page: 1, pageCount: 1, filteredCount: 0 }),
+    };
 
     /**
      * The budget column and downloaded file use the same summary, listing the estimated used amount and the
@@ -327,18 +332,6 @@ function ProviderDirectory({ workspace, parentSignal }: { workspace: Workspace; 
     return (
         <div className="vq-ai">
             {!manage && !accessDenied && <p>{tx("Provider configuration is read-only.")}</p>}
-            {(error || providers.error) && <p role="alert">{tx(error || providers.error?.message || "")}</p>}
-            {providers.error && (
-                <Button
-                    tone="secondary"
-                    type="button"
-                    disabled={providers.isFetching}
-                    onClick={() => void refreshProviders()}
-                >
-                    {tx("Retry")}
-                </Button>
-            )}
-
             {manage && (
                 <FormDialog
                     open={formOpen}
@@ -617,26 +610,46 @@ function ProviderDirectory({ workspace, parentSignal }: { workspace: Workspace; 
                         />
                     }
                 >
-                    {!providers.isError && (
-                        <TableViewport>
-                            <Table appearance="standard" className="vq-ai-provider-table" aria-label={t("provider")}>
-                                <thead>
+                    <TableViewport>
+                        <Table appearance="standard" className="vq-ai-provider-table" aria-label={t("provider")}>
+                            <thead>
+                                <tr>
+                                    <th>{t("name")}</th>
+                                    <th>{t("adapter")}</th>
+                                    <th>{t("model")}</th>
+                                    <th>{t("endpoint")}</th>
+                                    <th className="vq-table-center vq-table-compact">{t("status")}</th>
+                                    <th className="vq-table-center vq-table-compact">{t("budget")}</th>
+                                    {manage && <TableActionHeader className="vq-ai-provider-edit-column" />}
+                                </tr>
+                            </thead>
+                            <TableBody
+                                columns={manage ? 7 : 6}
+                                loading={providers.isFetching && !view.rows.length}
+                                loadingLabel={t("loading")}
+                            >
+                                {providers.error || error ? (
                                     <tr>
-                                        <th>{t("name")}</th>
-                                        <th>{t("adapter")}</th>
-                                        <th>{t("model")}</th>
-                                        <th>{t("endpoint")}</th>
-                                        <th className="vq-table-center vq-table-compact">{t("status")}</th>
-                                        <th className="vq-table-center">{t("budget")}</th>
-                                        {manage && <TableActionHeader className="vq-ai-provider-edit-column" />}
+                                        <TableStateCell colSpan={manage ? 7 : 6}>
+                                            <div role="alert" className="vq-query-error">
+                                                <span>{tx(error || providers.error?.message || "")}</span>
+                                                {providers.error && (
+                                                    <Button
+                                                        tone="secondary"
+                                                        type="button"
+                                                        disabled={providers.isFetching}
+                                                        onClick={(event) =>
+                                                            retryTable(event.currentTarget, refreshProviders)
+                                                        }
+                                                    >
+                                                        {tx("Retry")}
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </TableStateCell>
                                     </tr>
-                                </thead>
-                                <TableBody
-                                    columns={manage ? 7 : 6}
-                                    loading={providers.isFetching && !rows.length}
-                                    loadingLabel={t("loading")}
-                                >
-                                    {view.filteredCount === 0 && (
+                                ) : (
+                                    view.filteredCount === 0 && (
                                         <tr>
                                             <TableStateCell colSpan={manage ? 7 : 6}>
                                                 {t(
@@ -646,38 +659,38 @@ function ProviderDirectory({ workspace, parentSignal }: { workspace: Workspace; 
                                                 )}
                                             </TableStateCell>
                                         </tr>
-                                    )}
-                                    {view.rows.map((provider) => (
-                                        <tr key={provider.id}>
-                                            <td>{provider.name}</td>
-                                            <td>{provider.adapter}</td>
-                                            <td>{provider.model}</td>
-                                            <td>{provider.baseURL}</td>
-                                            <td>
-                                                <StatusTag tone={provider.enabled ? "success" : "neutral"}>
-                                                    {provider.enabled ? t("enabled") : t("disabled")}
-                                                </StatusTag>
-                                            </td>
-                                            <td>{providerBudget(provider)}</td>
-                                            {manage && (
-                                                <TableActionCell className="vq-ai-provider-edit-column">
-                                                    <IconButton
-                                                        aria-label={`${t("editProvider")} · ${provider.name}`}
-                                                        title={t("editProvider")}
-                                                        onClick={() => selectProvider(provider)}
-                                                    >
-                                                        <svg aria-hidden="true" width="16" height="16">
-                                                            <use href={`${icons}#settings`} />
-                                                        </svg>
-                                                    </IconButton>
-                                                </TableActionCell>
-                                            )}
-                                        </tr>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </TableViewport>
-                    )}
+                                    )
+                                )}
+                                {view.rows.map((provider) => (
+                                    <tr key={provider.id}>
+                                        <td>{provider.name}</td>
+                                        <td>{provider.adapter}</td>
+                                        <td>{provider.model}</td>
+                                        <td>{provider.baseURL}</td>
+                                        <td>
+                                            <StatusTag tone={provider.enabled ? "success" : "neutral"}>
+                                                {provider.enabled ? t("enabled") : t("disabled")}
+                                            </StatusTag>
+                                        </td>
+                                        <td>{providerBudget(provider)}</td>
+                                        {manage && (
+                                            <TableActionCell className="vq-ai-provider-edit-column">
+                                                <IconButton
+                                                    aria-label={`${t("editProvider")} · ${provider.name}`}
+                                                    title={t("editProvider")}
+                                                    onClick={() => selectProvider(provider)}
+                                                >
+                                                    <svg aria-hidden="true" width="16" height="16">
+                                                        <use href={`${icons}#settings`} />
+                                                    </svg>
+                                                </IconButton>
+                                            </TableActionCell>
+                                        )}
+                                    </tr>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </TableViewport>
                 </DataTable>
             </section>
         </div>

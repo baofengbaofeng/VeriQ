@@ -1,7 +1,7 @@
 import { SortMenu } from "../../components/table-sort";
-import { Checkbox } from "@veriq/ui";
+import { Checkbox, UuidText } from "@veriq/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useId } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { Avatar } from "../../components/Avatar";
 import { IconButton } from "../../components/Button";
 import { Tooltip } from "../../components/Tooltip";
@@ -17,7 +17,7 @@ import {
     TableStateCell,
     TableViewport,
 } from "../../components/table-view";
-import { Notice } from "../../components/ui";
+import { ErrorState } from "../../components/ErrorState";
 import { tx, useAppLocale } from "../../i18n/locale";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import { workspaceApi, type Member } from "../workspaces/adapters";
@@ -51,15 +51,18 @@ export function MemberShares({
 }) {
     useAppLocale();
     const hintId = useId();
+    const directory = useRef<HTMLFieldSetElement>(null);
+    const focusSearch = () => directory.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
     const members = useCollectionPage({
         sorting: { table: "deviceMembers", fields: { createdAt: tx("Created") } },
         queryKey: ["workspace", ws, "runtime-share-members"],
         queryFn: ({ pageParam, signal }) =>
             workspaceApi.members(ws, { ...pageParam, active: true, userDisabled: false }, signal),
     });
-    const rows = members.data?.items ?? [];
+    const rows = members.isSuccess ? members.data.items : [];
+    const view = members.isError ? { ...members.view, page: 1, pageCount: 1, filteredCount: 0 } : members.view;
     const shown = new Set(rows.map(({ userId }) => userId));
-    const missing = [...new Set(selected)].filter((id) => !shown.has(id));
+    const missing = members.isSuccess ? [...new Set(selected)].filter((id) => !shown.has(id)) : [];
     // Wait for the current page before resolving off-page grants. Closing the picker or
     // switching workspace aborts the single lookup and discards its private member labels.
     const details = useQuery({
@@ -74,7 +77,9 @@ export function MemberShares({
                 signal,
             ),
     });
-    const resolved = new Map(details.data?.items.map((member) => [member.userId, member]));
+    const resolved = new Map(
+        details.isSuccess ? details.data.items.map((member) => [member.userId, member] as const) : [],
+    );
     // Retain saved grants that are outside the current page or no longer eligible as individually removable rows.
     const choices: MemberChoice[] = [
         ...rows,
@@ -83,7 +88,7 @@ export function MemberShares({
             if (member) return [member];
             if (details.isSuccess || details.isError) {
                 const displayName = tx(
-                    details.isError ? "Member details unavailable ({id})" : "Unavailable member ({id})",
+                    details.isError ? "Member details unavailable ({{id}})" : "Unavailable member ({{id}})",
                     {
                         id: userId,
                     },
@@ -99,11 +104,24 @@ export function MemberShares({
     // selection. An unavailable saved member must remain removable at the upper limit.
     const setChecked = (id: string, checked: boolean) => {
         if (id === protectedUserId) return;
-        if (!checked) onChange(selected.filter((value) => value !== id));
-        else if (!selectedIds.has(id) && selectedIds.size < grantLimit) onChange([...selectedIds, id]);
+        if (!checked) {
+            // An off-page grant disappears immediately, whether removed by its checkbox or action.
+            if (!shown.has(id)) focusSearch();
+            onChange(selected.filter((value) => value !== id));
+        } else if (!selectedIds.has(id) && selectedIds.size < grantLimit) onChange([...selectedIds, id]);
     };
+    const failure = members.error && (
+        <ErrorState
+            error={members.error}
+            retry={() => {
+                focusSearch();
+                void members.refetch();
+            }}
+        />
+    );
     return (
         <fieldset
+            ref={directory}
             aria-label={table ? label : undefined}
             aria-describedby={required ? hintId : undefined}
             aria-invalid={invalid || undefined}
@@ -120,7 +138,6 @@ export function MemberShares({
                     {label}
                 </legend>
             )}
-            {members.error && <Notice error={members.error.message} />}
             {table ? (
                 <MemberGrantTable
                     label={label}
@@ -128,9 +145,10 @@ export function MemberShares({
                     pageIds={rows.map(({ userId }) => userId).filter((id) => id !== protectedUserId)}
                     selected={selectedIds}
                     protectedUserId={protectedUserId}
-                    view={members.view}
+                    view={view}
+                    failure={failure}
                     busy={members.isFetching}
-                    loading={members.isPending}
+                    loading={members.isFetching}
                     onChange={onChange}
                     setChecked={setChecked}
                 />
@@ -142,10 +160,15 @@ export function MemberShares({
                         onChange={members.view.setSearch}
                         maxLength={254}
                     />
-                    {members.isPending && <Spinner label={tx("Loading members…")} size="compact" />}
+                    {members.isFetching && !choices.length ? (
+                        <Spinner label={tx("Loading members…")} size="compact" />
+                    ) : (
+                        failure
+                    )}
                     {choices.map(({ userId, displayName, email }) => (
                         <label className="check" key={userId}>
                             <Checkbox
+                                aria-label={!email ? displayName : undefined}
                                 checked={selectedIds.has(userId)}
                                 disabled={
                                     userId === protectedUserId ||
@@ -153,14 +176,14 @@ export function MemberShares({
                                 }
                                 onChange={(event) => setChecked(userId, event.target.checked)}
                             />
-                            {displayName}
+                            <UuidText>{displayName}</UuidText>
                             {email && <> ({email})</>}
                             {userId === protectedUserId && (
                                 <small>{tx("You cannot share a device with yourself")}</small>
                             )}
                         </label>
                     ))}
-                    <TablePagination compact label={label} view={members.view} busy={members.isFetching} />
+                    <TablePagination compact label={label} view={view} busy={members.isFetching} />
                 </>
             )}
             {required && <small id={hintId}>{tx("Select at least one member.")}</small>}
@@ -175,6 +198,7 @@ function MemberGrantTable({
     selected,
     protectedUserId,
     view,
+    failure,
     busy,
     loading,
     onChange,
@@ -186,6 +210,7 @@ function MemberGrantTable({
     selected: ReadonlySet<string>;
     protectedUserId?: string;
     view: CollectionView;
+    failure: ReactNode;
     busy: boolean;
     loading: boolean;
     onChange: (ids: string[]) => void;
@@ -202,7 +227,7 @@ function MemberGrantTable({
         <div className="vq-runtime-member-directory">
             <TableSearch label={tx("Search workspace members")} value={view.search} onChange={view.setSearch} />
             <DataTable label={label} actions={view.sort && <SortMenu sort={view.sort} />}>
-                <TableViewport as="section" aria-label={label} tabIndex={0} pinEdges={false}>
+                <TableViewport as="section" aria-label={label} tabIndex={0}>
                     <Table
                         appearance="standard"
                         className="vq-runtime-member-table vq-directory-table vq-directory-sharing"
@@ -243,7 +268,9 @@ function MemberGrantTable({
                         <TableBody columns={5} loading={loading && !rows.length} loadingLabel={tx("Loading members…")}>
                             {rows.length === 0 && !loading && (
                                 <tr>
-                                    <TableStateCell colSpan={5}>{tx("No matching workspace members.")}</TableStateCell>
+                                    <TableStateCell colSpan={5}>
+                                        {failure || tx("No matching workspace members.")}
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {rows.map(({ userId, displayName, email }, index) => {
@@ -265,14 +292,18 @@ function MemberGrantTable({
                                             <span className="vq-runtime-member-name">
                                                 <Avatar name={displayName} size={24} showTitle={false} />
                                                 <Tooltip focusable content={displayName}>
-                                                    <span className="vq-runtime-member-text">{displayName}</span>
+                                                    <span className="vq-runtime-member-text">
+                                                        <UuidText withTooltip={false}>{displayName}</UuidText>
+                                                    </span>
                                                 </Tooltip>
                                             </span>
                                         </td>
                                         <td className="vq-directory-email">
-                                            <Tooltip focusable content={email}>
-                                                <span className="vq-runtime-member-text">{email}</span>
-                                            </Tooltip>
+                                            {email && (
+                                                <Tooltip focusable content={email}>
+                                                    <span className="vq-runtime-member-text">{email}</span>
+                                                </Tooltip>
+                                            )}
                                         </td>
                                         <TableActionCell>
                                             <RowActions>
@@ -286,21 +317,14 @@ function MemberGrantTable({
                                                     }
                                                     disabled={protectedMember || !checked}
                                                     onClick={(event) => {
-                                                        const button = event.currentTarget;
-                                                        // Off-page rows disappear, so return focus to search.
-                                                        const target = pageIds.includes(userId)
-                                                            ? button
-                                                                  .closest("tr")
-                                                                  ?.querySelector<HTMLInputElement>(
-                                                                      'input[type="checkbox"]',
-                                                                  )
-                                                            : button
-                                                                  .closest("fieldset")
-                                                                  ?.querySelector<HTMLInputElement>(
-                                                                      'input[type="search"]',
-                                                                  );
+                                                        if (pageIds.includes(userId))
+                                                            event.currentTarget
+                                                                .closest("tr")
+                                                                ?.querySelector<HTMLInputElement>(
+                                                                    'input[type="checkbox"]',
+                                                                )
+                                                                ?.focus();
                                                         setChecked(userId, false);
-                                                        target?.focus();
                                                     }}
                                                 >
                                                     <svg aria-hidden="true" width="16" height="16">

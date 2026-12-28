@@ -6,6 +6,7 @@ import { FormDialog } from "../../../components/FormDialog";
 import { Input, Select, SelectItem } from "../../../components";
 import { TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { DataTable, Table, TableStateCell, TableViewport } from "../../../components/table-view";
+import { Tooltip } from "../../../components/Tooltip";
 import { tx } from "../../../i18n/locale";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { ConnectionInput } from "./ConnectionFields";
@@ -91,12 +92,16 @@ function EditableCell({
     children,
     edit,
     cellRef,
+    pinned,
 }: {
     children: ReactNode;
     edit: () => void;
     cellRef: (cell: HTMLTableCellElement | null) => void;
+    pinned?: boolean;
 }) {
-    return (
+    const label = useRef<HTMLSpanElement>(null);
+    const [showName, setShowName] = useState(false);
+    const cell = (
         <td
             // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users can edit the cell with Enter or F2.
             tabIndex={0}
@@ -109,8 +114,29 @@ function EditableCell({
                 }
             }}
         >
-            {children}
+            {pinned ? (
+                <span className="vq-evidence-policy-name" ref={label}>
+                    {children}
+                </span>
+            ) : (
+                children
+            )}
         </td>
+    );
+    if (!pinned) return cell;
+    return (
+        <Tooltip
+            focusable
+            disableHoverableContent
+            content={children}
+            open={showName}
+            onOpenChange={(open) => {
+                const text = label.current;
+                setShowName(open && !!text && text.scrollWidth > text.clientWidth);
+            }}
+        >
+            {cell}
+        </Tooltip>
     );
 }
 
@@ -138,7 +164,7 @@ function PolicyTable({
 }) {
     return (
         <DataTable label={title}>
-            <TableViewport pinEdges={false} tabIndex={0} aria-label={title}>
+            <TableViewport as="section" className="vq-evidence-policy-scroll" tabIndex={0} aria-label={title}>
                 <Table aria-label={title} appearance="standard">
                     <thead>
                         <tr>
@@ -146,7 +172,9 @@ function PolicyTable({
                                 <th
                                     key={column}
                                     scope="col"
-                                    className={column === "Verification rules" ? "vq-table-center" : undefined}
+                                    className={
+                                        column === "Verification rules" ? "vq-table-center vq-table-compact" : undefined
+                                    }
                                 >
                                     {tx(column)}
                                 </th>
@@ -353,6 +381,7 @@ function RuleEditorCells({
     column,
     initial,
     rules,
+    nameRef,
     save,
     cancel,
 }: {
@@ -361,6 +390,7 @@ function RuleEditorCells({
     column?: string;
     initial?: Rule;
     rules: Rule[];
+    nameRef?: (input: HTMLInputElement | null) => void;
     save: (rule: Rule) => void;
     cancel?: () => void;
 }) {
@@ -394,6 +424,7 @@ function RuleEditorCells({
         <>
             <td>
                 <Input
+                    ref={nameRef}
                     form={id}
                     name="name"
                     aria-label={tx("Rule name")}
@@ -503,6 +534,14 @@ function RuleTable({
 }) {
     const [editing, setEditing] = useState<{ rule: Rule; column: string }>();
     const focus = useCellReturn();
+    const returnToEntry = useRef(false);
+    function focusEntry(input: HTMLInputElement | null) {
+        if (!input || !returnToEntry.current) return;
+        returnToEntry.current = false;
+        // Deleting can re-enable the entry row. Moving a rule at capacity leaves only the viewport available.
+        const target = input.disabled ? input.closest("section") : input;
+        target?.focus();
+    }
     return (
         <PolicyTable
             title={tx("Verification rules")}
@@ -513,6 +552,7 @@ function RuleTable({
                         objects={objects}
                         object={object}
                         rules={rules}
+                        nameRef={focusEntry}
                         save={(rule) => onChange([...rules, rule])}
                     />
                 </tr>
@@ -535,6 +575,7 @@ function RuleTable({
                                 }}
                                 save={(updated) => {
                                     if (updated.object === object.name) focus.remember(updated.name, editing.column);
+                                    else returnToEntry.current = true;
                                     onChange(rules.map((entry) => (entry === rule ? updated : entry)));
                                     setEditing(undefined);
                                 }}
@@ -544,6 +585,7 @@ function RuleTable({
                                 {ruleFields.map((column) => (
                                     <EditableCell
                                         key={column}
+                                        pinned={column === "name"}
                                         cellRef={focus.ref(rule.name, column)}
                                         edit={() => !editing && setEditing({ rule, column })}
                                     >
@@ -552,7 +594,10 @@ function RuleTable({
                                 ))}
                                 <DeleteAction
                                     label={`${tx("Remove rule")} · ${rule.name}`}
-                                    onClick={() => onChange(rules.filter((entry) => entry !== rule))}
+                                    onClick={() => {
+                                        returnToEntry.current = true;
+                                        onChange(rules.filter((entry) => entry !== rule));
+                                    }}
                                 />
                             </>
                         )}
@@ -650,6 +695,7 @@ export function DatabaseEvidencePolicy({
                                         return (
                                             <EditableCell
                                                 key={name}
+                                                pinned={name === "name"}
                                                 cellRef={focus.ref(obj.name, name)}
                                                 edit={() => {
                                                     if (editing) return;

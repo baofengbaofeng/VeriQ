@@ -36,7 +36,7 @@
 }
 .vq-ai-workbench > div[role="alert"],
 .vq-ai-generation-detail > div[role="alert"],
-.vq-ai-workbench :is(.vq-analytics-message, .vq-table-empty) > [role="alert"] {
+.vq-ai-workbench :is(.vq-analytics-message, .vq-table-state-content) > [role="alert"] {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -44,7 +44,7 @@
     white-space: normal;
     overflow-wrap: anywhere;
 }
-.vq-ai-workbench :is(.vq-analytics-message, .vq-table-empty) > [role="alert"] {
+.vq-ai-workbench :is(.vq-analytics-message, .vq-table-state-content) > [role="alert"] {
     justify-content: center;
 }
 .vq-ai .vq-analytics {

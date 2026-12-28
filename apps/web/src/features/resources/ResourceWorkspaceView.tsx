@@ -62,6 +62,14 @@ const datasetFormats = Object.values(datasetCreationFormats).map(({ source, shap
 
 type SummaryColumn = TableExportColumn<Resource> & { id: string; render?: (row: Resource) => ReactNode };
 
+// A filter can leave one badge per row without changing the kind of column.
+function directoryColumnClass(id: string, versioned: boolean) {
+    if (id === "name" || id === "key" || id.endsWith("ModifiedBy")) return undefined;
+    if ((versioned && id === "status") || id === "assertionTypes" || id === "assertionSeverities")
+        return "vq-table-compact vq-table-start";
+    return "vq-table-compact";
+}
+
 function tagColumn<T extends string>(
     id: string,
     label: string,
@@ -285,7 +293,6 @@ function ResourceWorkspaceContent({
         page: accessDenied ? 1 : resources.view.page,
         pageCount: accessDenied ? 1 : resources.view.pageCount,
         filteredCount: accessDenied ? 0 : resources.view.filteredCount,
-        setSearch: (value: string) => resources.view.setSearch(Array.from(value).slice(0, 254).join("")),
         rows: accessDenied ? [] : (resources.data?.items ?? []),
     };
     useEffect(() => {
@@ -756,17 +763,7 @@ function ResourceWorkspaceContent({
                                                 key={h.id}
                                                 scope="col"
                                                 data-column-id={h.column.id}
-                                                className={
-                                                    [
-                                                        "name",
-                                                        "key",
-                                                        "catalogModifiedBy",
-                                                        "fixtureModifiedBy",
-                                                        "assertionModifiedBy",
-                                                    ].includes(h.column.id)
-                                                        ? undefined
-                                                        : "vq-table-compact"
-                                                }
+                                                className={directoryColumnClass(h.column.id, !!versionedSummary)}
                                             >
                                                 {flexRender(h.column.columnDef.header, h.getContext())}
                                             </th>
@@ -801,7 +798,11 @@ function ResourceWorkspaceContent({
                                     {row.getVisibleCells().map((cell) => {
                                         const Cell = cell.column.id === "actions" ? TableActionCell : "td";
                                         return (
-                                            <Cell key={cell.id} data-column-id={cell.column.id}>
+                                            <Cell
+                                                key={cell.id}
+                                                data-column-id={cell.column.id}
+                                                data-vq-identifier={cell.column.id === "key" || undefined}
+                                            >
                                                 {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                             </Cell>
                                         );
@@ -1160,7 +1161,6 @@ function ResourceWorkspaceContent({
                           </div>
                       )
             }
-            searchMaxLength={508}
             paginationLabel={t("resourcePages")}
             beforeDownload={
                 <TableFilters

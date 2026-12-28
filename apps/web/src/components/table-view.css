@@ -119,10 +119,38 @@ table td.vq-table-empty {
     vertical-align: middle;
 }
 
-.vq-table-spinner-cell > .vq-spinner {
+.vq-table-spinner-cell > .vq-table-state-content > .vq-spinner {
     width: 100%;
     place-items: center;
     --vq-spinner-height: 0px;
+}
+
+/* Center the actual message and retry controls in the visible part of a wide table. */
+.table-scroll > table[data-vq-table] > tbody > tr > td.vq-table-empty {
+    padding-inline: 0;
+}
+
+/* Keep a one-line error and its retry button within a normal row. Longer messages can still wrap. */
+table[data-vq-table] td.vq-table-empty:has(.vq-query-error) {
+    padding-block: 2px;
+}
+
+.vq-table-state-content > .vq-query-error {
+    justify-content: center;
+    padding-block: 3px;
+}
+
+.vq-table-state-content > .vq-query-error > button {
+    margin: 0;
+}
+
+.table-scroll > table[data-vq-table] > tbody > tr > td > .vq-table-state-content {
+    position: sticky;
+    inset-inline-start: 0;
+    box-sizing: border-box;
+    padding-inline: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 :root table td.vq-table-empty,
@@ -155,6 +183,39 @@ table td.vq-table-empty {
     border-block-end: 1px solid var(--vq-border);
 }
 
+/* Let page size and search share the first line, with tools aligned to the end below them. */
+.vq-data-table:not([data-compact-controls])
+    > .vq-data-table-toolbar:has(> .vq-data-table-size + div > .vq-user-search) {
+    container: table-tools / inline-size;
+    justify-content: flex-end;
+}
+
+@container table-tools (max-width: 620px) {
+    .vq-data-table-toolbar > .vq-data-table-controls {
+        display: contents;
+    }
+
+    .vq-data-table-toolbar > .vq-data-table-size {
+        order: -1;
+        flex: none;
+    }
+
+    .vq-data-table-toolbar > .vq-data-table-controls > .vq-user-search {
+        order: -1;
+        flex: 1 1 0;
+    }
+
+    .vq-data-table-toolbar > .vq-data-table-controls > .vq-user-search input {
+        flex: 1 1 0;
+        text-overflow: ellipsis;
+    }
+
+    .vq-data-table-toolbar > .vq-data-table-controls::before {
+        content: "";
+        flex-basis: 100%;
+    }
+}
+
 .vq-data-table-footer {
     border-block-start: 1px solid var(--vq-border);
 }
@@ -169,6 +230,7 @@ table td.vq-table-empty {
 }
 
 .vq-data-table-size {
+    margin-inline-end: auto;
     white-space: nowrap;
 }
 
@@ -563,8 +625,9 @@ table[data-vq-table]:has(> thead) > tbody > tr > th {
  * Employee.email and Employee.display_name share the space left by content-sized columns.
  */
 .vq-directory-table {
-    --vq-directory-email: minmax(0, 254fr);
-    --vq-directory-name: minmax(0, 160fr);
+    /* The two tracks cannot shrink below their cells, even when the fixed columns fill the viewport. */
+    --vq-directory-email: minmax(calc(var(--vq-table-column-min-width) * 254 / 160), 254fr);
+    --vq-directory-name: minmax(var(--vq-table-column-min-width), 160fr);
     display: grid;
     grid-template-columns: var(--vq-directory-columns);
 }

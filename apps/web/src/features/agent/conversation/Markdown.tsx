@@ -7,6 +7,7 @@
 import { createElement, memo, type ReactNode } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
+import { Tooltip } from "../../../components/Tooltip";
 import { tx, useAppLocale } from "../../../i18n/locale";
 
 // Conversations may display common document formatting; elements and attributes are kept within the allowed set, and
@@ -54,7 +55,6 @@ function renderNode(node: Node, index: number, tableNumbers: ReadonlyMap<HTMLTab
     const tag = node.localName;
     const props = {
         key: index,
-        title: node.getAttribute("title") ?? undefined,
         href: tag === "a" ? (node.getAttribute("href") ?? undefined) : undefined,
         start: tag === "ol" ? (node.getAttribute("start") ?? undefined) : undefined,
         align: tag === "th" || tag === "td" ? (node.getAttribute("align") ?? undefined) : undefined,
@@ -69,7 +69,15 @@ function renderNode(node: Node, index: number, tableNumbers: ReadonlyMap<HTMLTab
             </div>
         );
     }
-    return createElement(tag, props, ...children);
+    const element = createElement(tag, props, ...children);
+    // Only links that retained their destination after sanitization can expose a text hint.
+    const title = props.href !== undefined && node.getAttribute("title")?.trim();
+    if (!title) return element;
+    return (
+        <Tooltip key={index} content={title} disableHoverableContent>
+            {element}
+        </Tooltip>
+    );
 }
 
 export const Markdown = memo(function Markdown({ children }: { children: string }) {

@@ -3,6 +3,7 @@
  * * only within its own region, and overly long names and identifiers can be opened to view in full.
  */
 .vq-resources[data-console] .vq-resource-table-scroll {
+    container-type: inline-size;
     min-inline-size: 0;
     max-inline-size: 100%;
     overflow-x: auto;
@@ -30,6 +31,7 @@
         [data-column-id="fixtureOutputs"],
         [data-column-id="fixtureReferences"],
         [data-column-id="fixtureVersion"],
+        [data-column-id="datasetFormat"],
         [data-column-id="datasetFields"],
         [data-column-id="datasetSize"],
         [data-column-id="datasetReferences"],
@@ -62,7 +64,16 @@
 
 .vq-resources[data-console] .vq-resource-table-value[aria-haspopup="dialog"] {
     border: 0;
-    padding: 0;
+    margin-inline-start: calc(-1 * var(--vq-button-inline-padding));
+}
+
+/* Leave room between the pinned name or key and the row action to read the scrolling cells. */
+.vq-resources[data-console] .vq-table-row-number + td:has(.vq-resource-table-value[aria-haspopup="dialog"]) {
+    inline-size: 1px;
+}
+
+.vq-resources[data-console] .vq-table-row-number + td .vq-resource-table-value {
+    max-inline-size: min(40cqi, 64rem);
 }
 
 .vq-resource-value-dialog .vq-detail-table {
@@ -841,6 +852,7 @@ body:has(.vq-content .vq-resource-editor[data-standalone]) {
     margin: 0;
     align-items: start;
 }
+.vq-fields > [data-resource-field$=".allowedIdentityIds"] > fieldset,
 .vq-case-step-item-fields > .vq-resource-draft-field > fieldset,
 .vq-environment-fields .vq-case-basics > .vq-resource-draft-field > fieldset {
     min-inline-size: 0;

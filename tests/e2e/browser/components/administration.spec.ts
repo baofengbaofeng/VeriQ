@@ -143,11 +143,15 @@ test("a failed configuration read retries in the same draft without losing its n
     try {
         await dialog.getByRole("button", { name: "Retry", exact: true }).press("Enter");
         await expect(dialog.getByRole("status", { name: "Loading configuration" }).locator("svg")).toBeVisible();
+        await expect(name).toBeFocused();
     } finally {
         retry.resolve();
     }
     await expect(dialog.getByLabel("Host")).toHaveValue("mail.example.test");
     await expect(name).toHaveValue("Mail draft");
+    await expect(name).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByLabel("Host")).toBeFocused();
     await expect(reason).toHaveValue("Update delivery");
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Validate configuration" })).toHaveCount(0);
@@ -192,12 +196,14 @@ test("proposal review opens the difference table immediately and retries a faile
     const dialog = page.getByRole("dialog", { name: "批准" });
     await expect(dialog.getByRole("button", { name: /查看配置差异|收起配置详情/ })).toHaveCount(0);
     const comparison = dialog.getByRole("table", { name: "配置差异", exact: true });
-    await expect(comparison.getByRole("alert")).toHaveText("无法读取配置，请重试");
+    await expect(comparison.getByRole("alert")).toContainText("无法读取配置，请重试");
+    await expect(comparison.locator("tbody tr")).toHaveCSS("height", "48px");
     await comparison.getByRole("button", { name: "重试" }).press("Enter");
     await expect(comparison.getByRole("columnheader")).toHaveText(["字段", "当前值", "目标值"]);
     const row = comparison.getByRole("row").filter({ hasText: "主机" });
     await expect(row.getByRole("rowheader")).toHaveAccessibleDescription("有差异");
     await expect(row.getByRole("cell")).toHaveText(["", host]);
+    await expect(comparison.locator("..")).toBeFocused();
     await expect(comparison.getByText("••••••••", { exact: true })).toBeVisible();
     expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await dialog.screenshot({ path: test.info().outputPath("profile-changes-dark.png") });
@@ -325,3 +331,58 @@ test("row actions open separate draft forms and restore focus without carrying e
     await expect(disable).toHaveCount(0);
     expect(requests).toEqual(["inspect", "inspect", "inspect", "inspect"]);
 });
+
+for (const language of ["en", "zh"]) {
+    test(`a failed users page hides old roles and retries page two in ${language}`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const zh = language === "zh";
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+        const reads: string[] = [];
+        let unavailable = true;
+        await page.route("**/api/v1/admin/users?*", (route) => {
+            expect(route.request().method()).toBe("GET");
+            const url = new URL(route.request().url());
+            reads.push(url.search);
+            const number = Number(url.searchParams.get("page"));
+            const size = Number(url.searchParams.get("size"));
+            if (number === 2 && unavailable)
+                return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Read denied" } });
+            const offset = (number - 1) * size;
+            const items = Array.from({ length: number === 1 ? size : 1 }, (_, index) => ({
+                ...user,
+                id: crypto.randomUUID(),
+                displayName: `Reader ${offset + index + 1}`,
+                email: `reader-${offset + index + 1}@example.test`,
+                systemAdmin: false,
+            }));
+            return route.fulfill({ json: { items, page: number, size, total: size + 1, totalPages: 2 } });
+        });
+        await page.goto("/admin/users");
+        const table = page.getByRole("table", { name: zh ? "全部用户" : "All users" });
+        const area = page.locator(".vq-data-table").filter({ has: table });
+        const search = area.getByRole("searchbox");
+        await search.fill("Reader");
+        await search.press("Enter");
+        await expect.poll(() => reads.at(-1)).toContain("q=Reader");
+        await expect(table.getByText("Reader 1", { exact: true })).toBeVisible();
+        const pages = area.locator(".vq-page");
+        await pages.nth(1).press("Enter");
+        const retry = area.getByRole("button", { name: zh ? "重试用户列表" : "Retry users", exact: true });
+        await expect(retry).toBeVisible();
+        const query = reads.at(-1);
+        expect(query).toContain("page=2");
+        await expect(table.getByRole("switch")).toHaveCount(0);
+        await expect(table.getByRole("columnheader")).toHaveCount(7);
+        await expect(table.getByRole("cell")).toHaveAttribute("colspan", "7");
+        await expect(table.getByRole("alert")).toContainText("Read denied");
+        await expect(table.locator("tbody tr")).toHaveCSS("height", "48px");
+        await expect(pages).toHaveText(["1"]);
+        unavailable = false;
+        await retry.press("Enter");
+        await expect(table.getByText("Reader 11", { exact: true })).toBeVisible();
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue("Reader");
+        expect(reads.at(-1)).toBe(query);
+        await expect(pages.nth(1)).toHaveAttribute("aria-current", "page");
+    });
+}

@@ -1,6 +1,6 @@
 import { Radio, Tooltip } from "@veriq/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { request } from "../../transport/api";
 import { ErrorState } from "../../components/ErrorState";
 import { Spinner } from "../../components/Spinner";
@@ -18,6 +18,7 @@ type Info = { headless?: boolean; health: string; headedAvailable: boolean; revi
 export function BrowserMode({ workspace, id, allowed }: { workspace: string; id: string; allowed: boolean }) {
     useAppLocale();
     const group = useId();
+    const groupRef = useRef<HTMLDivElement>(null);
     const path = "/workspaces/" + workspace + "/devices/" + id + "/browser";
     const action = useAction();
     const cache = useQueryClient();
@@ -46,8 +47,7 @@ export function BrowserMode({ workspace, id, allowed }: { workspace: string; id:
                 await cache.invalidateQueries({ queryKey: ["workspace", workspace] });
                 done(tx("Browser mode saved"), () => {
                     // While the device switches modes neither radio can accept focus.
-                    if (trigger.isConnected && trigger.disabled)
-                        trigger.closest<HTMLElement>('[role="radiogroup"]')?.focus();
+                    if (trigger.isConnected && trigger.disabled) groupRef.current?.focus();
                 });
             },
             { waitingFrom: trigger, dismissible: false },
@@ -57,6 +57,7 @@ export function BrowserMode({ workspace, id, allowed }: { workspace: string; id:
         <section className="vq-runtime-browser-mode">
             <RuntimeRadioField
                 id={group}
+                groupRef={groupRef}
                 label={tx("Detail field label", { label: tx("Browser mode") })}
                 hint={tx("Applies to new claims. Windowed mode requires a display and full Chromium.")}
             >
@@ -81,7 +82,15 @@ export function BrowserMode({ workspace, id, allowed }: { workspace: string; id:
                     </Tooltip>
                 )}
             </RuntimeRadioField>
-            {error && <ErrorState error={error} retry={() => void refetch()} />}
+            {error && (
+                <ErrorState
+                    error={error}
+                    retry={() => {
+                        groupRef.current?.focus();
+                        void refetch();
+                    }}
+                />
+            )}
             {!error && data && !switching && data.health !== "READY" && (
                 <p role="status">
                     {tx("Check runtime connectivity, browser binaries and dependencies")} · {data.health}

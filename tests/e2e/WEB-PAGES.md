@@ -24,6 +24,14 @@
 
 需求列表由 `components/admin-layout.spec.ts` 验证切换工作区后的键盘横向滚动。缺陷登记由 `components/quality-evidence.spec.ts` 检查附件预览关闭后，新的焦点不会被延迟恢复操作覆盖。
 
+跨页表格回归从 `pages/component-preview.spec.ts` 的宽表开始。在受限容器内滚动到左端、中间和右端，测量加载与空态的实际中心。用 `polish/gallery.audit.ts` 检查巡检能否识别操作列遮挡、搜索控件换行及提示偏移。在 `pages/test-defects.spec.ts` 用长标题验证固定列和键盘提示，在 `components/management-consistency.spec.ts` 核对新建计划的设备表可见宽度和跨页选择。
+
+`components/account-tables.spec.ts` 和 `components/workspace-table-views.spec.ts` 在用户与成员列表中分别限制容器宽度，测量姓名和邮箱的比例、表头对齐、固定列位置与横滚范围。`components/execution-device-consistency.spec.ts` 覆盖设备共享列表以及执行矩阵读取失败后的行高。`components/administration.spec.ts` 与 `pages/runtime-configuration.spec.ts` 分别验证审批和历史对比的错误行、重试与焦点。
+
+`components/interactions.spec.ts` 核对八类资源只有一行时的标识、徽标和列宽。树形数据导入保留可滚动的非固定列，核对父子标识、同级顺序和应用后的数据。CSV 重命名时，从输入框和保存按钮连续提交相同的重复名称，核对焦点回到输入框、原值保留且没有新增预检，再验证预检拒绝和修正后应用。Agent 用例另查删除附件、更新后台任务及 Markdown 链接提示的焦点。
+
+`pages/reports.spec.ts` 在数据证据首读挂起和失败时保留表头。在运行和单次尝试的文件证据表里模拟首读失败，按 Enter 重试，检查查询不变且焦点回到筛选。再用方向键切换用例，核对完整执行标识、名称、关闭后焦点、分页及筛选。`components/workspace-tabs.spec.ts` 和 `components/workspace-table-views.spec.ts` 分别覆盖工作区概览的键盘顺序和重命名后重读失败的恢复。
+
 | 页面或入口 | 页面与跨页用例 |
 | --- | --- |
 | `/errors/404`、`/errors/500`、`/errors/503`、`/errors/maintenance`、`/errors/coming-soon` | `pages/status.spec.ts` 检查明暗主题下的字号与按钮样式。 |
@@ -65,7 +73,7 @@
 | `/admin/audit` | `pages/system-audit.spec.ts`、`journeys/rust-workspaces.mjs` |
 | `/notifications` | `pages/notifications.spec.ts`、`journeys/rust-workspaces.mjs`。受控桌面视图的轮询与操作范围另见 `components/desktop-notifications.spec.ts`。 |
 | `/integrations/mcp/review` | `pages/mcp-review.spec.ts` 核对缺少或重复参数、批准、拒绝失败后重读、拒绝结果与过期链接。`journeys/rust-mcp.mjs` 在真实服务上分别批准和拒绝两个提案，刷新前后核对终态。 |
-| `/component-preview` | `pages/component-preview.spec.ts` 核对 VQ-C003 保存后重开、取消编辑后复原各字段，以及 VQ-C035、130、140、162 的开关尺寸与交互。 |
+| `/component-preview` | `pages/component-preview.spec.ts` 核对 VQ-C003 保存后重开、取消编辑后复原各字段，VQ-C035、130、140、162 的开关尺寸与交互，以及 VQ-C172 四组样例的引用卡片边界、指针命中与键盘回焦。VQ-C094、115、116 逐项核对中文无结果时保留搜索原文。VQ-C095 切换三个、零个和一个匹配项，检查前后跳转与循环。VQ-C100 在长对话中用 Home 和 End 定位，接收新消息时保留阅读位置。VQ-C107 更换模型后重开，核对当前项、Esc 回焦与相邻面板隔离。VQ-C115 核对插入提示词和退出草稿，VQ-C116 核对键盘选择及清空，VQ-C131 检查两个面板各自结束模拟通话。VQ-C096 用键盘改变当前节点。VQ-C147、168、185 分别验证收取任务、移除记忆与关闭画布只影响当前样例。 |
 | `/`、未注册路径 | `pages/routing.spec.ts`、`journeys/00-auth.spec.ts`、`journeys/bundles.spec.ts` |
 
 ## 页面行为与维护
@@ -85,6 +93,16 @@
 4. 变更页面功能、路由、表单校验或授权呈现时，同一个 PR 更新对应的页面用例和本表。跨页业务变化同步更新流程用例。
 
 组件预览的弹窗样例核对单行尺寸、等待到结果的布局、四行文本和超长正文滚动，按钮保持可见。凭证和 HTTP 会话适配器的五行常规详情应同时可见，超长身份列表允许在正文滚动，关闭按钮保持可见。个人会话与两张认证版本表的「查看全部」由 `pages/account.spec.ts` 和 `components/account-tables.spec.ts` 验证。需求详情的关联用例及报告系统日志核对筛选后的跨页导出和授权范围。
+
+在 `pages/component-preview.spec.ts` 中验证 VQ-C004、050、052 操作后原按钮被移除或禁用时的焦点，核对 VQ-C020 四份加载预览的高度、VQ-C085 至 089 的提示边框，以及 VQ-C090、091 的进度显示与减少动态效果。展开 VQ-C121 后逐步核对中文说明。VQ-C150、151 检查终端复制文本与可见输出一致，排除控制码和提示行。
+
+`pages/notifications.spec.ts` 先悬停阅读完整回复，再按 Esc 关闭，用回车重新打开。挂起第二次详情请求，核对加载期间不显示旧正文。返回后用 PageDown 和 Home 阅读全篇，关闭后检查焦点及未读标记。
+
+另从通知列表按回车返回首页，投递发生时间更早、投递序号更大的回复。使用超过 JavaScript 安全整数上限的相邻序号，确认只提示一次。关闭后从账户菜单回到列表，全部已读只提交最新快照一次，再点首页并等待未读概览刷新，确认提示没有重现。
+
+离线包的共享视图由 `components/interactions.spec.ts` 在独立组件入口检查用例和环境版本的搜索、清空、选择及导出参数。Web 仍不开放 `/bundles` 路由。
+
+`journeys/case-publish.spec.ts` 在实际发布后直接请求版本历史，验证版本号、完整及末段 UUID、字面搜索、越界页和非法参数拒绝后的列表。在基础版本选择器中输入无结果的 `v2` 和已发布的 `V1`，验证请求限定当前资源，选中后显示正确的版本和短 ID。
 
 `pages/component-preview.spec.ts` 在浏览器后退、前进并重新打开右推窗后，继续触发「清除草稿」。按 Escape 只退出确认框，保留多行备注，焦点回到清除按钮。按 Enter 再次打开并确认后，按钮禁用，焦点回到备注框。
 
@@ -128,6 +146,14 @@ Agent 消息操作的透明样式和右对齐由 `browser/components/interaction
 
 复验按用户操作记载入口、触发条件、实际结果和焦点去向。单独记录原生宿主、隔离组件与历史组件的证据。一个弹窗的显示只说明它已打开，取消、确认、失败恢复和回调分别核对。
 
+- `pages/execution-plans.spec.ts` 在第 2 页归档后中断列表读取。检查成功回执、48px 错误行、旧操作消失和搜索框焦点。重试应恢复同一查询的第 2 页，归档只提交一次。
+- `components/interactions.spec.ts` 为同一资源号切换数据集和元素库详情。分别检查元数据挂起和类型不符时的编辑器、错误信息与草稿读取次数。账户偏好独立响应。
+- `components/execution-device-consistency.spec.ts` 在设备、部署服务账号和共享成员的第 2 页中断刷新。检查旧操作不可用、重试保留页码和检索条件、未提交的共享选择没有意外写入。
+- `pages/reports.spec.ts` 在运行和单次尝试的文件证据第 2 页中断刷新。核对中英文错误行、总数和分页，再确认重试仍请求第 2 页。在运行历史中让第 2 页恢复时只剩 9 条匹配记录，核对页脚显示真实总数且可回到第 1 页。
+- `components/quality-evidence.spec.ts` 删除和跨对象移动数据库核验规则。检查焦点落在可用操作上。满额时检查有名称的规则区域及后续键盘导航。
+- `components/authoring-fields.spec.ts` 与 `components/interactions.spec.ts` 在版本选择、离线包版本搜索和元素目录中输入补充平面字符。逐一对照输入框和请求中的 `q`，确保 254 个码点完整保留。
+- `pages/account.spec.ts` 会话列表出错时省略未知总数。先运行 `components/admin-layout.spec.ts` 的深色退出登录用例，再运行 `components/breadcrumbs.spec.ts`，检查同一测试账号恢复英文浅色起点后各路由、深色切换和中文导航仍正常。
+- `components/interactions.spec.ts` 提交其他员工的成员角色和状态，在不可取消的等待层连续按 Esc。核对底层表单保留、只发一次写请求，失败后关闭反馈，确认回到保存按钮，原选择仍可重试。
 - `journeys/00-auth.spec.ts` 从空白安装开始，检查无效输入的焦点与更正后的错误清除。`pages/password-reset-confirmation.spec.ts` 核对重置成功后旧表单退出及登录入口。
 - `pages/component-preview.spec.ts` 与 `components/attachment-preview.ts` 检查抽屉反向拖经内嵌文档、查看器加载失败和超时、恢复原版，以及连续两次 Esc 分别退出放映和关闭预览。
 - `components/interactions.spec.ts` 核对数据集只读模式、导入列翻页、HTTP 请求行编辑和菜单提示层。`pages/reports.spec.ts` 核对起止时间倒置时的提示与纠正后的提交。
@@ -204,6 +230,9 @@ pnpm --filter @veriq/desktop test:renderer
 
 ### 深层交互回归
 
+- `pages/table-sorting.spec.ts` 分开验证偏好读取失败、写入失败、同表新排序替代旧请求和不可用时区。部分保存成功后只重试未同步的值，等待时禁用重试，成功后主区域接收焦点，顶栏保持在视口顶部。对应的桌面用例在 `../desktop/renderer-feedback.spec.ts`，分别经过控制台、本机工具、Agent 对话和放大后的业务页。
+- `components/interactions.spec.ts` 用 End、Home 和鼠标切换长选项的完整提示。连续按两次 Esc，第一次保留菜单，第二次回到触发控件。`components/authoring-fields.spec.ts` 验证版本检索临时失败只在选单内显示一处重试，点击后恢复输入焦点。
+- `pages/component-preview.spec.ts` 核对空头像没有提示、长消息滚动、移除任务和记忆、关闭画布、切换会话节点、选择重新生成的模型、结束语音示例和从命令面板返回草稿。检查中英文检索和四个预览面板的状态隔离。`components/attachment-preview.ts` 测量长分支标题的文本高度、点击区域和换行。
 - `journeys/agent-domain-entry.spec.ts` 挂起新会话创建，检查旧会话不能编辑、上传、选择技能或发送，服务拒绝后原草稿恢复。`journeys/rust-assistant.mjs` 从实际创建响应取会话 ID，核对标题、发送目标和下载原件。
 - `pages/runtime-configuration.spec.ts` 检查历史版本搜索、同版本拦截、自动显示字段差异、冲突重试、切换版本、只读权限和逐层回焦。`pages/reports.spec.ts` 核对数据库证据只读内容和空结果。
 - 附件预览分别在 Agent 草稿与历史、需求及缺陷的新建和详情页、执行计划、步骤文件、工作区版本历史中操作。确认各自的原件、重试、最大化、还原及焦点去向。夹具 Schema、环境角色和套件用例的取消、校验或移除需在编辑表单内验证，再检查是否产生意外写入。
@@ -218,3 +247,5 @@ pnpm --filter @veriq/desktop test:renderer
 - `pages/component-preview.spec.ts` 检查 VQ-C080 的滑块数量、键盘步进、中英文读屏名称和禁用状态。
 - `pages/reports.spec.ts` 分别让普通报告和诊断报告连续读取失败，再恢复读取。核对重试按钮、恢复后的报告区域和请求期间主动移动的焦点。时间线中途缺号时只保留已呈现的连续记录，重试应从已呈现的游标续读并补齐后续事件。
 - `../desktop/renderer-feedback.spec.ts` 复验桌面工作台、录制、云端资源、报告、Agent 和 AI 辅助。在尝试详情中用 Esc 依次关闭请求关联、图标提示与抽屉，长按同一个键只关闭当前层。小窗口中从诊断反馈返回后，核对原按钮和下一个按钮下方的留白。桌面宿主验证单独记录。
+- 在 `pages/component-preview.spec.ts` 的 VQ-C109、VQ-C110、VQ-C111 和 VQ-C113 里尝试附加和移除 sample.txt。确认草稿与选项保留，焦点回到添加按钮，另一个面板没有附件。切换语言后用快捷操作填入同语种的草稿，提交后清除本地附件。示例不调用文件选择器或上传接口。
+- VQ-C101、VQ-C150、VQ-C151 和 VQ-C185 用隔离剪贴板比对正文与复制结果。检查拒绝、立即重试与迟到失败，分别核对提示语言、命令和控制符的排除、文档行顺序。真实剪贴板权限的验证由复制组件编号用例负责。

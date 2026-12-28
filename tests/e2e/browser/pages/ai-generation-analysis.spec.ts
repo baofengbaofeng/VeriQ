@@ -78,3 +78,103 @@ test("generation and analysis reflects the absence of a provider in a new worksp
     await expect(preview).toBeDisabled();
     await expectAiActionSize(preview);
 });
+
+/**
+ * The model list can be revoked after review. Neither an exact-selection lookup nor a late
+ * preview may restore the old consent. Successful recovery keeps the user's manual inputs.
+ */
+for (const language of ["en", "zh"] as const) {
+    const zh = language === "zh";
+    test(`provider denial invalidates a reviewed or pending generation preview (${language})`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+        await consoleFixture(page, language);
+        const model = { id: crypto.randomUUID(), name: "Review model", enabled: true };
+        const gate = Promise.withResolvers<void>();
+        let status = 200;
+        let previews = 0;
+        let details = 0;
+        let generations = 0;
+        await page.route("**/ai/providers?*", (route) =>
+            status === 200
+                ? route.fulfill({ json: pageData([model]) })
+                : route.fulfill({ status, json: { code: status === 403 ? "FORBIDDEN" : "UNAVAILABLE" } }),
+        );
+        await page.route(`**/ai/providers/${model.id}`, (route) => {
+            details++;
+            return route.fulfill({ status: 403, json: { code: "FORBIDDEN" } });
+        });
+        await page.route("**/ai/context", async (route) => {
+            expect(route.request().postDataJSON().providerId).toBe(model.id);
+            if (++previews === 2) await gate.promise;
+            await route.fulfill({
+                json: { contextHash: "synthetic", context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0 },
+            });
+        });
+        await page.route("**/ai/generations", (route) => {
+            generations++;
+            return route.abort();
+        });
+        await page.goto("/ai/generation-analysis");
+        const prompt = page.getByRole("textbox", {
+            name: zh ? "需求 / 预期结果依据" : "Requirement / expected-result basis",
+        });
+        const selected = page.getByRole("combobox", { name: "Provider", exact: true });
+        const preview = page.getByRole("button", {
+            name: zh ? "预览所选上下文与预算" : "Review selected context and estimate",
+        });
+        const submit = page.getByRole("button", {
+            name: zh ? "使用已审核上下文生成" : "Generate with reviewed context",
+        });
+        const retry = page.getByRole("button", { name: zh ? "重试" : "Retry", exact: true });
+        const result = page.locator(".vq-operation-result");
+        const acknowledge = async (outcome: "success" | "failure") => {
+            await expect(result).toHaveAttribute("data-result", outcome);
+            if (outcome === "failure")
+                await expect(result).toContainText(zh ? "没有执行此操作的权限" : "do not have permission");
+            await result.getByRole("button").last().press("Enter");
+            await expect(result).toHaveCount(0);
+        };
+        await prompt.fill("Manual requirement");
+        for (const pending of [false, true]) {
+            await expect(preview).toBeEnabled();
+            await preview.press("Enter");
+            if (!pending) {
+                await acknowledge("success");
+                await expect(submit).toBeEnabled();
+            } else await expect.poll(() => previews).toBe(2);
+            try {
+                status = 403;
+                const denied = page.waitForResponse(
+                    (response) => response.url().includes("/ai/providers?") && response.status() === status,
+                );
+                await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+                await denied;
+                await expect(page.locator(".vq-query-error")).toBeVisible();
+            } finally {
+                if (pending) gate.resolve();
+            }
+            if (pending) await acknowledge("failure");
+            await expect(retry).toBeVisible();
+            await expect(submit).toHaveCount(0);
+            await expect(page.locator(".vq-ai-context-preview")).toHaveCount(0);
+            await expect(selected).toBeDisabled();
+            await expect(preview).toBeDisabled();
+            status = 503;
+            const unavailable = page.waitForResponse(
+                (response) => response.url().includes("/ai/providers?") && response.status() === status,
+            );
+            await retry.press("Enter");
+            await unavailable;
+            await expect(selected).toBeDisabled();
+            await expect(submit).toHaveCount(0);
+            status = 200;
+            await retry.press("Enter");
+            await expect(selected).toBeFocused();
+            await expect(preview).toBeEnabled();
+            await expect(submit).toHaveCount(0);
+            await expect(prompt).toHaveValue("Manual requirement");
+        }
+        expect({ previews, generations, details }).toEqual({ previews: 2, generations: 0, details: 0 });
+    });
+}

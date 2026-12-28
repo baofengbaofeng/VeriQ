@@ -25,7 +25,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Trans, useTranslation } from "react-i18next";
 import { Auth } from "../accounts/auth-context";
 import { useUiAudit } from "../audit/audit-context";
-import { ErrorState } from "../../components/ErrorState";
+import { ErrorState, retryTable } from "../../components/ErrorState";
 import { request } from "../../transport/api";
 import { ReportAnalysisButton } from "./ReportAnalysisButton";
 import { IconButton, Button } from "../../components/Button";
@@ -339,14 +339,6 @@ function RunHistory({
     return (
         <div className="veriq-reports">
             <PageLoading pending={runs.isPending} initialOnly />
-            {runs.error && (
-                <div>
-                    <p role="alert">{runs.error.message}</p>
-                    <Button tone="secondary" onClick={() => void runs.refetch()}>
-                        {t("retry")}
-                    </Button>
-                </div>
-            )}
             <DataTable
                 label={t("history")}
                 view={runView}
@@ -423,10 +415,22 @@ function RunHistory({
                             {!runView.rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={6}>
-                                        {t(
-                                            Object.keys(query).length || runs.params.q || runs.data?.total
-                                                ? "runNoMatches"
-                                                : "empty",
+                                        {runs.error ? (
+                                            <div className="vq-query-error">
+                                                <span role="alert">{runs.error.message}</span>
+                                                <Button
+                                                    tone="secondary"
+                                                    onClick={(event) => retryTable(event.currentTarget, runs.refetch)}
+                                                >
+                                                    {t("retry")}
+                                                </Button>
+                                            </div>
+                                        ) : (
+                                            t(
+                                                Object.keys(query).length || runs.params.q || runs.data?.total
+                                                    ? "runNoMatches"
+                                                    : "empty",
+                                            )
                                         )}
                                     </TableStateCell>
                                 </tr>
@@ -546,7 +550,17 @@ function WorkspaceAudit({
             {audit.error && (
                 <>
                     <p role="alert">{audit.error.message}</p>
-                    <Button tone="secondary" disabled={audit.isFetching} onClick={() => void audit.refetch()}>
+                    <Button
+                        tone="secondary"
+                        disabled={audit.isFetching}
+                        onClick={(event) => {
+                            event.currentTarget
+                                .closest("details")
+                                ?.querySelector<HTMLInputElement>(':scope > div input[type="search"]')
+                                ?.focus();
+                            void audit.refetch();
+                        }}
+                    >
                         {t("reloadAudit")}
                     </Button>
                 </>
@@ -564,8 +578,12 @@ function WorkspaceAudit({
                     ))}
                 </ul>
             )}
-            {open && !audit.error && (
-                <CollectionControls label={t("moreAudit")} view={audit.view} busy={audit.isFetching} />
+            {open && (
+                <CollectionControls
+                    label={t("moreAudit")}
+                    view={audit.error ? { ...audit.view, page: 1, pageCount: 1, filteredCount: 0 } : audit.view}
+                    busy={audit.isFetching || audit.isError}
+                />
             )}
         </details>
     );
@@ -821,6 +839,18 @@ function ReportEvidenceTabs({
     const prefix = useId();
     const [active, setActive] = useState<EvidenceTab>(showSystemLogs && workspaceId ? "system-logs" : "document");
     const [hasLogPanel, setHasLogPanel] = useState(false);
+    const updateLogPanel = useCallback(
+        (visible: boolean, focused: boolean) => {
+            setHasLogPanel(visible);
+            if (!visible && active === "system-logs") {
+                setActive("document");
+                if (focused || document.activeElement?.id === `${prefix}-system-logs-tab`) {
+                    document.getElementById(`${prefix}-document-tab`)?.focus();
+                }
+            }
+        },
+        [active, prefix],
+    );
     const [selection, setSelection] = useState<AttemptSelection>();
     const onDismiss = useSheetDismissal();
     const dismissAttempt = useCallback(() => {
@@ -873,7 +903,7 @@ function ReportEvidenceTabs({
                         allowTableExport={allowTableExport}
                         canCollect={canCollect}
                         active={selected === "system-logs"}
-                        onConfiguredChange={setHasLogPanel}
+                        onConfiguredChange={updateLogPanel}
                     />
                 </SettingsPanel>
             )}
@@ -1071,7 +1101,6 @@ function ReportArtifactsTable({
     const view = { ...evidence.view, rows };
     return (
         <>
-            {evidence.isError && <ErrorState error={evidence.error} retry={() => void evidence.refetch()} />}
             <DataTable
                 label={label}
                 view={view}
@@ -1169,9 +1198,15 @@ function ReportArtifactsTable({
                                     </TableActionCell>
                                 </tr>
                             ))}
-                            {!rows.length && !evidence.isError && (
+                            {!rows.length && (
                                 <tr>
-                                    <TableStateCell colSpan={columns}>{t("noEvidence")}</TableStateCell>
+                                    <TableStateCell colSpan={columns}>
+                                        {evidence.isError ? (
+                                            <ErrorState error={evidence.error} retry={() => void evidence.refetch()} />
+                                        ) : (
+                                            t("noEvidence")
+                                        )}
+                                    </TableStateCell>
                                 </tr>
                             )}
                         </TableBody>
@@ -1193,6 +1228,11 @@ function AttemptViewLink({ to, label }: { to: To; label: string }) {
             </IconLink>
         </Tooltip>
     );
+}
+
+function retryDiagnostic(read: () => unknown) {
+    document.activeElement?.closest<HTMLElement>('[role="tabpanel"], .report-diagnostic-page')?.focus();
+    void read();
 }
 
 function DiagnosticAttempts({
@@ -1225,8 +1265,9 @@ function DiagnosticAttempts({
         previousGeneration.current = generation;
         void refetch();
     }, [generation, refetch]);
-    if (cases.isPending) return <PageLoading />;
-    if (cases.isError) return <ErrorState error={cases.error} retry={() => void cases.refetch()} />;
+    // The full-page loader hides the focused diagnostic section. Retry inside the existing page.
+    if (cases.isPending) return cases.isFetched ? <Spinner label={tx("Loading page")} /> : <PageLoading />;
+    if (cases.isError) return <ErrorState error={cases.error} retry={() => retryDiagnostic(cases.refetch)} />;
     const attempts = cases.data.items.flatMap((entry) => entry.attempts.map((attempt) => ({ entry, attempt })));
     if (filter.attemptId && !attempts.some(({ attempt }) => attempt.id === filter.attemptId)) {
         return <p>{t("noAttempt")}</p>;
@@ -1587,7 +1628,10 @@ function ReportAttempts({
                                         {cases.error ? (
                                             <>
                                                 <span role="alert">{cases.error.message}</span>{" "}
-                                                <Button tone="secondary" onClick={() => void refetch()}>
+                                                <Button
+                                                    tone="secondary"
+                                                    onClick={(event) => retryTable(event.currentTarget, refetch)}
+                                                >
                                                     {t("retry")}
                                                 </Button>
                                             </>
@@ -1925,10 +1969,10 @@ function ScopedAttemptDetails({
             {error && (
                 <ErrorState
                     error={error instanceof ReportSequenceError ? new Error(t("historySequence")) : error}
-                    retry={() => void load()}
+                    retry={() => retryDiagnostic(load)}
                 />
             )}
-            {metadata.error && <ErrorState error={metadata.error} retry={() => void metadata.refetch()} />}
+            {metadata.error && <ErrorState error={metadata.error} retry={() => retryDiagnostic(metadata.refetch)} />}
             {metadata.isSuccess && !display && metadata.data.metadataStatus !== "REDACTED" && (
                 <p>{t("labelsAbsent")}</p>
             )}
@@ -2086,7 +2130,6 @@ function AttemptEvidenceTable({
     return (
         <>
             <p>{t("rawHelp")}</p>
-            {error && <ErrorState error={error} retry={retry} />}
             <DataTable
                 label={t("evidence")}
                 view={view}
@@ -2099,7 +2142,7 @@ function AttemptEvidenceTable({
                     <Table appearance="standard" aria-label={t("evidence")} numberRows={false}>
                         <thead>
                             <tr>
-                                <th scope="col" className="vq-table-sequence" aria-label={tx("Line number")}>
+                                <th scope="col" className="vq-table-row-number" aria-label={tx("Line number")}>
                                     #
                                 </th>
                                 <th scope="col">{t("evidenceName")}</th>
@@ -2130,9 +2173,11 @@ function AttemptEvidenceTable({
                                     <TableActionCell>{actions(artifact)}</TableActionCell>
                                 </tr>
                             ))}
-                            {!view.rows.length && !error && (
+                            {!view.rows.length && (
                                 <tr>
-                                    <TableStateCell colSpan={6}>{t("noEvidence")}</TableStateCell>
+                                    <TableStateCell colSpan={6}>
+                                        {error ? <ErrorState error={error} retry={retry} /> : t("noEvidence")}
+                                    </TableStateCell>
                                 </tr>
                             )}
                         </TableBody>

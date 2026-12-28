@@ -892,7 +892,7 @@ function MaskedSample({
                                             ? (view.filteredCount ?? 0) - (view.page - 1) * view.pageSize - index
                                             : (view.page - 1) * view.pageSize + index + 1}
                                     </td>
-                                    <Tooltip content={row.value.fields.join(", ")}>
+                                    <Tooltip focusable content={row.value.fields.join(", ")}>
                                         <td>{row.value.fields.join(", ")}</td>
                                     </Tooltip>
                                 </tr>

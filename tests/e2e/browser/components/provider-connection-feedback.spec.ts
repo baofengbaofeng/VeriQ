@@ -145,6 +145,13 @@ test("provider directory groups filters and aligns the labeled create action", a
     await expect(sheet.locator(".vq-data-table-filters")).toHaveCount(0);
     await expect(heading).toBeVisible();
     await expect(sheet.getByRole("button", { name: "New provider", exact: true })).toHaveCount(0);
+    const budget = table.getByRole("columnheader", { name: "Budget", exact: true });
+    await expect(table.getByText(provider.name, { exact: true })).toBeVisible();
+    const budgetWidth = () => budget.evaluate((cell) => cell.getBoundingClientRect().width);
+    const before = await budgetWidth();
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    expect(Math.abs((await budgetWidth()) - before)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1280, height: 800 });
     const controls = [search, filter, reset, download];
     const bounds = await Promise.all(controls.map((control) => control.boundingBox()));
     for (let index = 1; index < bounds.length; index++) {
@@ -274,7 +281,7 @@ test("provider access denial closes deletion and clears the edit draft until a s
             times: 1,
         });
     const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-    const error = page.locator(".vq-ai > [role=alert]");
+    const error = page.locator(".vq-ai-provider-table [role=alert]");
     await fail(503, "UNAVAILABLE");
     await refresh();
     await expect(error).toContainText("temporarily unavailable");
@@ -569,3 +576,74 @@ test("leaving provider settings dismisses its pending connection feedback", asyn
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(posts()).toBe(1);
 });
+
+/**
+ * A failed background query removes all previously editable records. The retry must preserve
+ * the filter, page and keyboard origin even when the permission response changes the action column.
+ */
+for (const language of ["en", "zh"] as const) {
+    test(`provider page 2 keeps headers and retry focus across failed refreshes (${language})`, async ({ page }) => {
+        const zh = language === "zh";
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+        const records = Array.from({ length: 11 }, (_, i) => ({
+            ...provider,
+            id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+            name: `Adapter ${i + 1}`,
+        }));
+        const { posts } = await providerSettings(page, false, records, language);
+        const table = page.getByRole("table", { name: "Provider", exact: true });
+        const search = page.getByRole("searchbox", { name: zh ? "搜索 Provider" : "Search providers" });
+        const pages = page.locator(".vq-ai .vq-page");
+        const retry = page.getByRole("button", { name: zh ? "重试" : "Retry", exact: true });
+        const reads: string[] = [];
+        const resume = Promise.withResolvers<void>();
+        await page.route(`**${base}/providers?*`, async (route) => {
+            const url = new URL(route.request().url());
+            expect(route.request().method()).toBe("GET");
+            if (url.searchParams.get("page") === "2") {
+                reads.push(url.search);
+                if (reads.length >= 2 && reads.length <= 4) {
+                    const denied = reads.length === 3;
+                    return route.fulfill({
+                        status: denied ? 403 : 503,
+                        json: { code: denied ? "FORBIDDEN" : "UNAVAILABLE", message: "Query failed" },
+                    });
+                }
+                if (reads.length === 5) await resume.promise;
+            }
+            return route.fallback();
+        });
+        await search.fill("Adapter");
+        await expect(pages).toHaveText(["1", "2"]);
+        await pages.last().press("Enter");
+        const row = table.getByRole("row").filter({ hasText: "Adapter 11" });
+        await expect(row.getByRole("button")).toBeEnabled();
+        try {
+            await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+            const state = table.getByRole("cell");
+            for (const columns of [8, 7, 7]) {
+                await expect(retry).toBeVisible();
+                await expect(row).toHaveCount(0);
+                await expect(table.getByRole("columnheader")).toHaveCount(columns);
+                await expect(state).toHaveAttribute("colspan", String(columns));
+                await expect(state).toHaveCSS("height", "48px");
+                await expect(pages).toHaveText(["1"]);
+                await retry.press("Enter");
+                await expect(search).toBeFocused();
+            }
+            await expect(retry).toHaveCount(0);
+            await expect(state).toHaveCSS("height", "48px");
+            resume.resolve();
+            await expect(row.getByRole("button")).toBeEnabled();
+            await expect(search).toBeFocused();
+            await expect(pages.last()).toHaveAttribute("aria-current", "page");
+            expect(reads).toHaveLength(5);
+            expect(new URLSearchParams(reads[0]).get("q")).toBe("Adapter");
+            expect(new Set(reads).size).toBe(1);
+            expect(posts()).toBe(0);
+        } finally {
+            resume.resolve();
+        }
+    });
+}

@@ -76,8 +76,8 @@ const zh = {
     },
     fixtureList: {
         lifetime: "有效期",
-        inputs: "输入参数数",
-        outputs: "输出参数数",
+        inputs: "输入参数数量",
+        outputs: "输出参数数量",
         references: "被引用数",
         latestVersion: "最新版本",
     },

@@ -201,31 +201,26 @@
 .vq-requirement-links {
     --vq-table-column-min-width: 0px;
     min-inline-size: 0;
-}
-
-/*
- * Pin the unlink action only when there are rows to act on.
- */
-.vq-requirement-links .table-scroll:has(tbody .vq-table-action-column) .vq-table-action-column {
-    position: sticky;
-    inset-inline-end: 0;
-    z-index: var(--vq-pinned-cell-layer);
-    background: var(--vq-pinned-cell-background);
-}
-
-.vq-requirement-links .table-scroll {
     container-type: inline-size;
 }
 
-.vq-requirement-links .table-scroll td.vq-table-empty {
-    padding-inline: 0;
+/* Leave the source and result columns readable between the pinned name and unlink action. */
+.vq-requirement-links .vq-resource-table-value {
+    display: inline-block;
+    max-inline-size: 35cqi;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: start;
+    vertical-align: middle;
+    white-space: nowrap;
 }
 
-.vq-requirement-links .vq-table-empty > :is(span, .vq-spinner) {
-    display: grid;
-    position: sticky;
-    inset-inline-start: 0;
-    inline-size: 100cqi;
+.vq-requirement-links .vq-resource-table-value[aria-haspopup="dialog"] {
+    margin-inline-start: calc(-1 * var(--vq-button-inline-padding));
+}
+
+.vq-requirement-links .vq-table-row-number + td:has([aria-haspopup="dialog"]) {
+    inline-size: 1px;
 }
 
 .vq-requirement-actions {

@@ -43,7 +43,7 @@ function Radar({ axes, names }: { axes: Axis[]; names: string[] }) {
                 <polygon key={n} points={ring(n)} fill="none" stroke="currentColor" opacity=".2" />
             ))}
             {axes.map((v, i) => {
-                const [x, y] = point(i, 124);
+                const [x, y] = point(i, 118);
                 return (
                     <g key={names[i]}>
                         <line

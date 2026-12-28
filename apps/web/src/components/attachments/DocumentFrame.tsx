@@ -112,7 +112,7 @@ export function DocumentFrame({
                 srcDoc={html}
                 style={ready ? undefined : { position: "absolute", inset: 0, opacity: 0, pointerEvents: "none" }}
                 tabIndex={ready ? 0 : -1}
-                onError={fail}
+                onErrorCapture={fail}
                 onLoad={() => {
                     if (channel.current || !frame.current?.contentWindow) return;
                     const { port1, port2 } = new MessageChannel();

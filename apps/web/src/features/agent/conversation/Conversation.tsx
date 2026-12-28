@@ -1236,6 +1236,7 @@ function Thread({
             attachments={[...attachments, ...sourceSelections]}
             compactDraft={!!presentation}
             remove={(id) => {
+                if (attachmentCount === 1) inputRef.current?.focus({ preventScroll: true });
                 setAttachments((files) => files.filter((file) => file.id !== id));
                 setSourceAttachments((files) => files.filter((file) => file.id !== id));
             }}

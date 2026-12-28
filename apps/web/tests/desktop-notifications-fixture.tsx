@@ -1,4 +1,6 @@
 import "../src/app/register-locales";
+import "../src/styles/style.css";
+import "../src/styles/admin.css";
 /**
  * Mount an observable host transport and a standalone report adapter within the inbox form's real route,
  * verifying form ownership, private details, and report navigation.

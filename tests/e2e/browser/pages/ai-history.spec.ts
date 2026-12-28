@@ -116,6 +116,7 @@ test("a pending history detail can be closed and a different call retried in the
         hold = resolve;
     });
     await page.route(`**/ai/generations/${first.id}`, hold);
+    const retryRead = Promise.withResolvers<void>();
     let reads = 0;
     await page.route(`**/ai/generations/${second.id}`, (route) => {
         reads++;
@@ -124,7 +125,7 @@ test("a pending history detail can be closed and a different call retried in the
                   status: 503,
                   json: { code: "UNAVAILABLE", message: "Detail unavailable", requestId: "synthetic" },
               })
-            : route.fulfill({ json: second });
+            : retryRead.promise.then(() => route.fulfill({ json: second }));
     });
     await page.goto("/ai/history");
     const views = page.getByRole("table", { name: "Call history" }).getByRole("button", { name: "View" });
@@ -141,7 +142,16 @@ test("a pending history detail can be closed and a different call retried in the
     await firstRead.fulfill({ json: first });
     await drawer.getByRole("button", { name: "Retry", exact: true }).press("Enter");
     const message = drawer.getByText("Local demo for previewing search case review");
-    await message.focus();
+    try {
+        await expect(drawer.getByRole("status", { name: /Loading/ })).toBeVisible();
+        await expect(drawer).toBeFocused();
+    } finally {
+        retryRead.resolve();
+    }
+    await expect(message).toBeVisible();
+    await expect(drawer).toBeFocused();
+    for (let step = 0; step < 5 && !(await message.evaluate((node) => node === document.activeElement)); step++)
+        await page.keyboard.press("Tab");
     await expect(message).toBeFocused();
     const diagnostic = page.getByRole("tooltip");
     await expect(diagnostic).toHaveText(second.errorCode);

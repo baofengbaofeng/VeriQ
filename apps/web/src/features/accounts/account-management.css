@@ -19,23 +19,21 @@
     background: transparent;
 }
 
-.vq-admin-user-query-error {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-}
-
-.vq-admin-user-query-error p {
+.vq-admin-user-table .vq-query-error p,
+.vq-account-sessions-table .vq-query-error p {
+    min-width: 0;
     margin: 0;
+    padding-block: 6px;
+    overflow-wrap: anywhere;
 }
 
 .vq-admin-user-table {
+    min-inline-size: min-content;
     --vq-directory-columns: max-content var(--vq-directory-name) var(--vq-directory-email) repeat(4, max-content);
 }
 
 .vq-admin-user-table.vq-user-table :is(th, td) {
+    --vq-table-column-min-width: 0px;
     padding: 8px 12px;
     white-space: nowrap;
 }
@@ -107,18 +105,6 @@
     min-block-size: 28px;
     margin: 0;
     padding: 0;
-}
-
-.vq-account-session-read-error {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 12px;
-}
-
-.vq-account-session-read-error p {
-    margin: 0;
 }
 
 .vq-admin-user-create {

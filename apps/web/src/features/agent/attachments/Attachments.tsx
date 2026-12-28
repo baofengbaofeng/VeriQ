@@ -3,7 +3,7 @@ import { PreviewButton } from "../../../components/attachments/PreviewButton";
  * Files awaiting send exist only in the current session view. Saved turns render only the file metadata
  * persisted by the server.
  */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { attachmentBatchCount, attachmentFileBytes, attachmentNameCharacters } from "@veriq/contracts";
 import { IconButton } from "../../../components/Button";
@@ -178,6 +178,7 @@ export function AgentAttachmentList({
     disabled?: boolean;
 }) {
     const listId = useId();
+    const removeButtons = useRef<(HTMLButtonElement | null)[]>([]);
     const [expanded, setExpanded] = useState(false);
     if (!attachments.length) return null;
     const canExpand = compactDraft && attachments.length > draftPreviewCount;
@@ -234,11 +235,17 @@ export function AgentAttachmentList({
                         {unavailable && <small>{tx("Unsupported attachment format")}</small>}
                         {selectionId && remove && (
                             <button
+                                ref={(button) => {
+                                    removeButtons.current[index] = button;
+                                }}
                                 data-vq-icon-only=""
                                 type="button"
                                 disabled={disabled}
                                 aria-label={tx("Remove {{name}}", { name: attachment.name })}
                                 onClick={() => {
+                                    const adjacent =
+                                        removeButtons.current[index + 1] ?? removeButtons.current[index - 1];
+                                    adjacent?.focus();
                                     if (compactDraft && attachments.length === draftPreviewCount + 1)
                                         setExpanded(false);
                                     remove(selectionId);

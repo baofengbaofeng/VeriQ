@@ -40,30 +40,6 @@
     table.vq-notification-table[data-vq-table] > :is(thead, tbody) > tr > :is(th, td) {
         padding-inline: 4px;
     }
-    .vq-notification-table .vq-notice-kind {
-        max-inline-size: 10ch;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .vq-notification-table .vq-notice-actions > .vq-btn:not(.vq-icon-button) {
-        max-inline-size: 10ch;
-        block-size: auto;
-        padding-inline: 4px;
-        white-space: normal;
-    }
-    .vq-notification-table .vq-notice-actions {
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 2px;
-    }
-}
-@container (max-width: 479.98px) {
-    table.vq-notification-table[data-vq-table] > thead > tr > th {
-        white-space: normal;
-    }
-    .vq-notification-table .vq-notice-kind {
-        max-inline-size: 7ch;
-    }
 }
 .vq-inbox-alert-anchor {
     display: flex;

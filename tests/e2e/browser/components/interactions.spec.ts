@@ -477,18 +477,48 @@ test("offline bundle choices and exports survive StrictMode effect replay", asyn
     const suiteVersion = { id: "00000000-0000-4000-8000-000000000021", versionNo: 3 };
     const environmentVersion = { id: "00000000-0000-4000-8000-000000000022", versionNo: 5 };
     const exports: unknown[] = [];
+    const bundleReads: string[] = [];
+    const existing = {
+        id: crypto.randomUUID(),
+        workspaceId: "00000000-0000-4000-8000-000000000001",
+        manifestSha256: "a".repeat(64),
+        snapshotSha256: "b".repeat(64),
+        validationStatus: "VALIDATED",
+        createdAt: "2026-12-22T15:00:00Z",
+    };
+    const first = Array.from({ length: 10 }, () => ({ ...existing, id: crypto.randomUUID() }));
+    const downloads: string[] = [];
+    let denied = false;
     await page.route("**/api/v1/workspaces/*/**", async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        if (url.pathname.endsWith("/download")) {
+            downloads.push(url.pathname);
+            return route.fulfill({ contentType: "application/zip", body: "synthetic" });
+        }
         if (url.pathname.endsWith("/bundles")) {
             if (request.method() === "POST") {
                 exports.push(request.postDataJSON());
-                return route.fulfill({ status: 201, json: { id: crypto.randomUUID() } });
+                denied = true;
+                return route.fulfill({
+                    status: 201,
+                    json: { requestId: "export", data: { ...existing, id: crypto.randomUUID() } },
+                });
             }
-            return route.fulfill({ json: pageData() });
+            bundleReads.push(url.search);
+            if (denied)
+                return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Bundle listing denied" } });
+            const number = Number(url.searchParams.get("page"));
+            const items = number === 2 ? [existing] : first;
+            return route.fulfill({
+                json: { requestId: "list", data: { items, page: number, size: 10, total: 11, totalPages: 2 } },
+            });
         }
         if (url.pathname.endsWith("/versions")) {
-            if (url.pathname.includes(invoice.id)) return route.fulfill({ json: pageData(versions) });
+            if (url.pathname.includes(invoice.id)) {
+                const matches = url.searchParams.get("q") === versions[1].id ? [versions[1]] : versions;
+                return route.fulfill({ json: pageData(matches) });
+            }
             const version = url.pathname.includes(environment.id) ? environmentVersion : suiteVersion;
             return route.fulfill({ json: pageData([version]) });
         }
@@ -499,8 +529,34 @@ test("offline bundle choices and exports survive StrictMode effect replay", asyn
     });
     await page.goto("/tests/interaction-fixture.html?bundle-workspace");
     const choice = (name: string) => page.getByRole("combobox", { name, exact: true });
+    async function searchVersions(name: string, id: string, value: string) {
+        const response = page.waitForResponse((r) => {
+            const url = new URL(r.url());
+            return url.pathname.endsWith(`/${id}/versions`) && url.searchParams.get("q") === value;
+        });
+        await page.getByRole("searchbox", { name, exact: true }).fill(value);
+        const params = new URL((await response).url()).searchParams;
+        expect(params.getAll("q")).toEqual([value]);
+        expect(params.get("page")).toBe("1");
+        expect(params.get("size")).toBe("10");
+    }
     await choice("Resource").selectOption(invoice.id);
     const published = choice("Published version");
+    const query = "a" + "𠮷".repeat(253);
+    const requested = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname.endsWith(`/${invoice.id}/versions`) && url.searchParams.has("q");
+    });
+    const search = page.getByRole("searchbox", { name: "More versions", exact: true });
+    await search.fill(query + "余");
+    expect(new URL((await requested).url()).searchParams.getAll("q")).toEqual([query]);
+    await expect(search).toHaveValue(query);
+    await searchVersions("More versions", invoice.id, versions[1].id);
+    await published.click();
+    await expect(page.getByRole("option", { name: /^v2/ })).toBeVisible();
+    await expect(page.getByRole("option", { name: /^v[13]/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("searchbox", { name: "More versions", exact: true }).clear();
     await published.click();
     for (const { versionNo } of versions) {
         await page.getByRole("option", { name: new RegExp("^v" + versionNo) }).click();
@@ -526,13 +582,122 @@ test("offline bundle choices and exports survive StrictMode effect replay", asyn
     await choice("Published version").click();
     await page.getByRole("option", { name: /^v3/ }).click();
     await choice("Environment").selectOption(environment.id);
+    await searchVersions("More environment versions", environment.id, "v5");
     await choice("Environment version").click();
     await page.getByRole("option", { name: /^v5/ }).click();
+    const find = page.getByRole("searchbox", { name: "More bundles", exact: true });
+    const pages = page.getByRole("navigation", { name: "More bundles", exact: true }).locator(".vq-page");
+    await find.fill("validated");
+    await expect.poll(() => bundleReads.at(-1)).toContain("q=validated");
+    await pages.nth(1).press("Enter");
+    const previous = page.getByRole("article").filter({ hasText: existing.id.slice(-12) });
+    await expect(previous).toBeVisible();
+    const submitted = bundleReads.at(-1);
+    expect(submitted).toContain("page=2");
     await page.getByRole("button", { name: "Export signed bundle" }).click();
     await expect(page.getByRole("dialog")).toContainText("Bundle exported");
     expect(exports).toEqual([
         { suiteVersionId: suiteVersion.id, environmentVersionId: environmentVersion.id, validationStatus: "VALIDATED" },
     ]);
+    await page.getByRole("dialog").getByRole("button", { name: "OK", exact: true }).press("Enter");
+    const failure = page.getByRole("alert").filter({ hasText: "Bundle listing denied" });
+    await expect(failure).toBeVisible();
+    await expect(page.getByRole("article")).toHaveCount(0);
+    await expect(pages).toHaveText(["1"]);
+    expect(bundleReads.at(-1)).toBe(submitted);
+    denied = false;
+    await failure.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(previous).toBeVisible();
+    await expect(find).toBeFocused();
+    await expect(find).toHaveValue("validated");
+    await expect(pages.nth(1)).toHaveAttribute("aria-current", "page");
+    expect(bundleReads.at(-1)).toBe(submitted);
+    expect(exports).toHaveLength(1);
+    const control = previous.getByRole("button", { name: "Download", exact: true });
+    const [file] = await Promise.all([page.waitForEvent("download"), control.press("Enter")]);
+    try {
+        expect(file.suggestedFilename()).toBe(`veriq-${existing.id}.zip`);
+        expect(downloads).toEqual([`/api/v1/workspaces/${existing.workspaceId}/bundles/${existing.id}/download`]);
+    } finally {
+        await file.delete();
+    }
+});
+
+test("offline bundle selection responds to revoked rights and stale versions", async ({ page }) => {
+    const environment = { id: crypto.randomUUID(), name: "Staging" };
+    const selected = { id: crypto.randomUUID(), name: "Checkout" };
+    const version = { id: crypto.randomUUID(), versionNo: 2 };
+    const target = { id: crypto.randomUUID(), versionNo: 5 };
+    let failedList = "";
+    const writes: string[] = [];
+    await page.route("**/api/v1/workspaces/*/**", (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() !== "GET") {
+            writes.push(url.pathname);
+            return route.fulfill({ status: 403 });
+        }
+        if (url.pathname.endsWith("/bundles")) {
+            return route.fulfill({ json: { requestId: "list", data: pageData([]) } });
+        }
+        const versions = url.pathname.endsWith("/versions");
+        const env = versions ? url.pathname.includes(environment.id) : url.searchParams.get("kind") === "ENVIRONMENT";
+        const label = versions
+            ? env
+                ? "More environment versions"
+                : "More versions"
+            : env
+              ? "Environment"
+              : "More resources";
+        if (failedList === label)
+            return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: label + " unavailable" } });
+        if (versions) return route.fulfill({ json: pageData([env ? target : version]) });
+        const rows = [env ? environment : selected];
+        return route.fulfill({ json: pageData(rows) });
+    });
+    await page.goto("/tests/interaction-fixture.html?bundle-workspace&permissions");
+    const choice = (name: string) => page.getByRole("combobox", { name, exact: true });
+    const action = (name: string) => page.getByRole("button", { name, exact: true });
+    const submit = action("Export signed bundle");
+    await expect(page.getByText("No bundles", { exact: true })).toBeVisible();
+    await choice("Selection").selectOption("DRAFT");
+    await choice("Resource").selectOption(selected.id);
+    await choice("Environment").selectOption(environment.id);
+    await choice("Environment version").click();
+    await page.getByRole("option", { name: /^v5/ }).click();
+    await expect(submit).toBeEnabled();
+    await expect(page.getByText(/Unvalidated DSL snapshot/)).toBeVisible();
+    await action("Revoke editing").press("Enter");
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText(/Unvalidated DSL snapshot/)).toHaveCount(0);
+    await expect(choice("Selection")).toHaveValue("CASE");
+    await expect(choice("Resource")).toHaveValue("");
+    await expect(choice("Selection").locator('option[value="DRAFT"]')).toHaveCount(0);
+    await choice("Selection").selectOption("SUITE");
+    await choice("Resource").selectOption(selected.id);
+    await choice("Published version").click();
+    await page.getByRole("option", { name: /^v2/ }).click();
+    await expect(submit).toBeEnabled();
+    for (const label of ["More environment versions", "Environment", "More versions", "More resources"]) {
+        const env = label.toLowerCase().includes("environment");
+        const trigger = choice(env ? "Environment version" : "Published version");
+        failedList = label;
+        await action("Reload choices").press("Enter");
+        await expect(page.getByRole("alert")).toContainText(label + " unavailable");
+        await expect(submit).toBeDisabled();
+        await expect(trigger).not.toContainText(env ? "v5" : "v2");
+        failedList = "";
+        await action("Retry").press("Enter");
+        await expect(page.getByRole("alert")).toHaveCount(0);
+        await expect(page.getByRole("searchbox", { name: label, exact: true })).toBeFocused();
+        await expect(trigger).toContainText(env ? "v5" : "v2");
+        await expect(submit).toBeEnabled();
+    }
+    await action("Revoke downloads").press("Enter");
+    await expect(page.getByText("Download permission required")).toBeVisible();
+    await expect(page.getByRole("combobox")).toHaveCount(0);
+    await expect(submit).toHaveCount(0);
+    expect(writes).toEqual([]);
 });
 
 /**
@@ -748,6 +913,32 @@ async function expectAgentPanelComposer(page: Page) {
         expect(originalReads).toBe(failedReads + 1);
         await files.getByRole("button", { name: "Remove sample.txt", exact: true }).click();
         await expect(files).toHaveCount(0);
+        const messageInput = composer.getByRole("textbox", { name: "Message", exact: true });
+        await expect(messageInput).toBeFocused();
+        await messageInput.fill(draft);
+        const [batch] = await Promise.all([page.waitForEvent("filechooser"), attachment.press("Enter")]);
+        await batch.setFiles(
+            ["first.txt", "middle.txt", "last.txt"].map((name) => ({
+                name,
+                mimeType: "text/plain",
+                buffer: Buffer.from(draft),
+            })),
+        );
+        const expand = composer.getByRole("button", { name: "Show all 3 attachments" });
+        await expect(files.getByRole("listitem")).toHaveCount(2);
+        await expand.press("Enter");
+        await expect(files.getByRole("listitem")).toHaveCount(3);
+        const remove = (name: string) => files.getByRole("button", { name: "Remove " + name, exact: true });
+        await remove("middle.txt").press("Enter");
+        await expect(composer.getByRole("button", { name: "Collapse attachments" })).toHaveCount(0);
+        await expect(remove("last.txt")).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(remove("first.txt")).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(files).toHaveCount(0);
+        await expect(messageInput).toBeFocused();
+        await expect(messageInput).toHaveValue(draft);
+        await messageInput.clear();
 
         const setLanguage = (newValue: "en" | "zh") =>
             page.evaluate(
@@ -790,7 +981,8 @@ async function expectAgentPanelComposer(page: Page) {
         await expect(control.locator("svg")).toBeVisible();
     }
     await followUp.hover();
-    await expect(page.getByRole("tooltip")).toHaveText("Run follow-up · Auto follow-up");
+    // The focus hint on More can still be closing when the hover hint mounts.
+    await expect(page.getByRole("tooltip")).toHaveText(["Run follow-up · Auto follow-up"]);
     await followUp.press("Enter");
     await expect(page.getByRole("option", { name: "Auto follow-up" })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Escape");
@@ -1516,6 +1708,13 @@ test("workspace list choice filters keep their inline layout and accessible summ
     const disabled = menu.getByRole("menuitemradio", { name: "Disabled", exact: true });
     await page.keyboard.press("End");
     await expect(disabled).toBeFocused();
+    const hint = page.getByRole("tooltip");
+    await expect(hint).toHaveText("Disabled");
+    await expect(disabled).toHaveAccessibleDescription("Disabled");
+    await expect(all.locator(".vq-dropdown-check svg")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(hint).toHaveCount(0);
+    await expect(disabled).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(menu).toBeHidden();
     await expect(trigger).toBeFocused();
@@ -1523,6 +1722,15 @@ test("workspace list choice filters keep their inline layout and accessible summ
     await expect(trigger).toHaveAccessibleDescription("Disabled");
     await trigger.click();
     await expect(disabled).toBeChecked();
+    await expect(disabled.locator(".vq-dropdown-check svg")).toBeVisible();
+    await all.hover();
+    await expect(hint).toHaveText("All");
+    await page.keyboard.press("Escape");
+    await expect(hint).toHaveCount(0);
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
 });
 
 /**
@@ -1534,7 +1742,8 @@ for (const type of ["dropdown", "select"] as const) {
         await page.goto("/tests/interaction-fixture.html?focus=long-menu");
         const trigger = page.getByRole(type === "select" ? "combobox" : "button", { name: `Synthetic ${type}` });
         const popup = page.getByRole(type === "select" ? "listbox" : "menu");
-        const item = popup.getByRole(type === "select" ? "option" : "menuitem", { name: /^Long synthetic option / });
+        const label = `Long synthetic option ${"identifier".repeat(20)}`;
+        const item = popup.getByRole(type === "select" ? "option" : "menuitem", { name: label, exact: true });
         const triggerBox = await trigger.boundingBox();
         await trigger.press("Enter");
         await expect(item).toBeVisible();
@@ -1545,6 +1754,21 @@ for (const type of ["dropdown", "select"] as const) {
         expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(1280.5);
         expect(itemBox.height).toBe(triggerBox.height);
         expect(await popup.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        await expect(item.locator("[title]")).toHaveCount(0);
+        await page.keyboard.press("End");
+        await expect(item).toBeFocused();
+        const hint = page.getByRole("tooltip");
+        await expect(hint).toHaveText(label);
+        await page.keyboard.press("Home");
+        await expect(hint).toHaveCount(0);
+        await item.hover();
+        await expect(hint).toHaveText(label);
+        await page.keyboard.press("Escape");
+        await expect(hint).toHaveCount(0);
+        await expect(popup).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(popup).toBeHidden();
+        await expect(trigger).toBeFocused();
     });
 }
 
@@ -1702,6 +1926,11 @@ test("dataset field summaries edit through a cancellable dialog and rename row v
     await expect(fields.locator(".vq-dataset-field-card")).toHaveCount(1);
     await expect(fields.getByRole("textbox")).toHaveCount(0);
     await expect(fields.getByRole("combobox")).toHaveCount(0);
+    const fieldName = fields.getByText("name", { exact: true });
+    await fieldName.focus();
+    await expect(page.getByRole("tooltip")).toHaveText("name");
+    await page.keyboard.press("Tab");
+    await expect(fields.getByRole("button", { name: "Edit field", exact: true })).toBeFocused();
     await expect(drawer.getByRole("searchbox", { name: "Search dataset fields", exact: true })).toHaveCount(0);
     await expect(drawer.getByRole("navigation", { name: "Dataset field pagination", exact: true })).toHaveCount(0);
     await rows.getByRole("textbox", { name: "name", exact: true }).fill("Keep this value");
@@ -2608,6 +2837,10 @@ test("dataset CSV import applies inferred fields and identifier-derived row keys
     const keyHeader = "Employee delivery location department regional office system account source identifier code";
     const keyField = keyHeader.replaceAll(" ", "_");
     const initialPreflight = Promise.withResolvers<void>();
+    let preflights = 0;
+    page.on("request", (request) => {
+        if (new URL(request.url()).pathname.endsWith("/table-queries/import-preview")) preflights++;
+    });
     await page.route(
         "**/table-queries/import-preview",
         async (route) => {
@@ -2697,6 +2930,16 @@ test("dataset CSV import applies inferred fields and identifier-derived row keys
         .getByRole("columnheader", { name: "employee_name (String)", exact: true })
         .evaluate((header) => header.getBoundingClientRect().width);
     await editName.click();
+    await expect(nameInput).toHaveCSS("height", "36px");
+    await expect(nameInput).toHaveCSS("padding-left", "12px");
+    await expect(nameInput).toHaveCSS("padding-right", "12px");
+    await nameInput.fill("cancelled");
+    await cancelName.click();
+    await expect(editName).toBeFocused();
+    await expect(nameInput).toHaveCount(0);
+    expect(preflights).toBe(1);
+    await editName.press("Enter");
+    await expect(nameInput).toHaveValue("employee_name");
     const [nameBox, saveBox, cancelBox] = await Promise.all([
         nameInput.boundingBox(),
         saveName.boundingBox(),
@@ -2742,8 +2985,32 @@ test("dataset CSV import applies inferred fields and identifier-derived row keys
     await nameInput.fill("enabled");
     await nameInput.press("Enter");
     await expect(nameInput).toHaveAttribute("aria-invalid", "true");
+    await nameInput.press("Tab");
+    await expect(saveName).toBeFocused();
+    await saveName.press("Enter");
+    await expect(nameInput).toBeFocused();
+    await expect(nameInput).toHaveValue("enabled");
+    await expect(fieldNames).toHaveText("name");
+    expect(preflights).toBe(1);
+    await nameInput.press("Tab");
+    await saveName.press("Shift+Tab");
+    await expect(nameInput).toHaveAttribute("aria-invalid", "true");
+    await expect(nameInput).toHaveAccessibleDescription("This field name already exists.");
+    await nameInput.fill("candidate");
+    await expect(nameInput).not.toHaveAttribute("aria-invalid", "true");
+    await expect(preview.getByRole("alert")).toHaveCount(0);
+    await page.route(
+        "**/table-queries/import-preview",
+        (route) => route.fulfill({ json: { issues: [{ row: 2, field: "candidate", code: "FIELD_TYPE" }] } }),
+        { times: 1 },
+    );
+    await nameInput.press("Enter");
+    await expect(nameInput).toHaveAccessibleDescription("2 · candidate · FIELD_TYPE");
+    await expect(nameInput).toBeFocused();
+    await expect(fieldNames).toHaveText("name");
     await expect(apply).toBeDisabled();
     await nameInput.press("Escape");
+    await expect(preview.getByRole("alert")).toHaveCount(0);
     await expect(drawer).toBeVisible();
     await expect(editName).toBeFocused();
 
@@ -2792,7 +3059,14 @@ test("dataset tree import previews parent aliases and applies generated sibling 
     ).toBeVisible();
     const preview = drawer.getByRole("table", { name: "Import preview", exact: true });
     await expect(preview.getByRole("columnheader", { name: "Parent node", exact: true })).toBeVisible();
-    await expect(preview.getByRole("columnheader", { name: "Sibling order", exact: true })).toBeVisible();
+    const orderHeading = preview.getByRole("columnheader", { name: "Sibling order", exact: true });
+    const example = preview.getByRole("row", { name: /^\d+ id_004/u }).getByRole("cell");
+    await expect(orderHeading).toHaveCSS("text-align", "center");
+    await expect(example.nth(3)).toHaveCSS("text-align", "center");
+    for (const index of [1, 2]) {
+        await expect(example.nth(index)).toHaveCSS("font-family", /mono|consolas|menlo/i);
+        await expect(example.nth(index)).toHaveCSS("position", "static");
+    }
     await expect(preview.getByRole("row", { name: /^\d+ id_004/u }).locator("td:not(.vq-table-row-number)")).toHaveText(
         ["id_004", "id_001", "1", "001", "004", "A2", "A"],
     );
@@ -3438,6 +3712,18 @@ test("dataset editor keeps column headers above empty results", async ({ page })
     const filtered = rows.getByRole("cell", { name: "No data" });
     await expect(filtered).toHaveAttribute("colspan", "4");
     await expect(filtered).toHaveCSS("text-align", "center");
+    const offset = await filtered.evaluate((cell) => {
+        const viewport = cell.closest(".table-scroll");
+        if (!viewport) throw new Error("Missing dataset viewport");
+        const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
+        if (!text) throw new Error("Missing empty result");
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const bounds = viewport.getBoundingClientRect();
+        const label = range.getBoundingClientRect();
+        return Math.abs((label.left + label.right - bounds.left - bounds.right) / 2);
+    });
+    expect(offset).toBeLessThanOrEqual(1);
     await fields.getByRole("button", { name: "Remove field", exact: true }).click();
     await page
         .getByRole("dialog", { name: "Remove field", exact: true })
@@ -3513,6 +3799,7 @@ test("background following survives reopening and leaves the conversation and ru
     };
     const queries: string[] = [];
     const taskPages: number[] = [];
+    let failNextTaskPage = false;
     let created = false;
     let revoked = false;
     let finished = false;
@@ -3573,6 +3860,10 @@ test("background following survives reopening and leaves the conversation and ru
             expect(searchParams.get("size")).toBe("100");
             const number = Number(searchParams.get("page"));
             taskPages.push(number);
+            if (number === 2 && failNextTaskPage) {
+                failNextTaskPage = false;
+                return route.fulfill({ status: 503, json: { code: "SERVICE_UNAVAILABLE" } });
+            }
             if (searchParams.has("q")) {
                 queries.push(requirePresent(searchParams.get("q")));
                 await new Promise((resolve) => setTimeout(resolve, 180));
@@ -3653,12 +3944,20 @@ test("background following survives reopening and leaves the conversation and ru
     await expect(tasks).toContainText("Following run");
     await expect(tasks.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
     expect(taskPages).not.toContain(2);
-    await tasks.getByRole("button", { name: "Load more", exact: true }).click();
+    const search = tasks.getByRole("combobox", { name: "Search background tasks" });
+    await tasks.getByRole("button", { name: "Load more", exact: true }).press("Enter");
     await expect(tasks).toContainText("loaded-extra-run");
+    await expect(search).toBeFocused();
     await tasks.getByRole("button", { name: "Load less", exact: true }).click();
     await expect(tasks).not.toContainText("loaded-extra-run");
     await expect(tasks.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
-    const search = tasks.getByRole("combobox", { name: "Search background tasks" });
+    await expect(search).toBeFocused();
+    failNextTaskPage = true;
+    await tasks.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(tasks.getByRole("alert")).toBeVisible();
+    await tasks.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(tasks).toContainText("loaded-extra-run");
+    await expect(search).toBeFocused();
     await search.pressSequentially("sam", { delay: 35 });
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("sam");
@@ -3693,8 +3992,12 @@ test("background following survives reopening and leaves the conversation and ru
     await page.reload();
     await choose(first.title);
     await openTasks();
-    await tasks.getByRole("button", { name: "Stop following" }).click();
+    await tasks.getByRole("button", { name: "Stop following" }).press("Enter");
     await expect(tasks).toContainText("Stopped following");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(tasks).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "More conversation actions", exact: true })).toBeFocused();
     await expect(report).toContainText("RUNNING");
     expect(requests).toEqual([thread + "/tasks", thread + "/turns/stream", `${thread}/tasks/${taskId}/stop`]);
     finished = true;
@@ -3840,16 +4143,23 @@ test("workspace administrators edit roles and membership status and confirm remo
     await dialog.getByRole("combobox", { name: "Membership status" }).click();
     await page.getByRole("option", { name: "Disabled", exact: true }).click();
     const save = dialog.getByRole("button", { name: "Save member" });
+    const membershipForm = page.locator('[data-vq-dialog="center"] form');
     await save.click();
     const feedback = page.locator(".vq-operation-result");
     try {
         await expect(feedback).toHaveAttribute("data-result", "pending");
         await page.keyboard.press("Escape");
         await expect(feedback).toBeVisible();
+        // The feedback temporarily hides the parent from the accessibility tree.
+        await expect(membershipForm).toBeAttached();
+        await page.keyboard.press("Escape");
+        await expect(feedback).toHaveAttribute("data-result", "pending");
     } finally {
         rejectUpdate();
     }
     await expect(feedback).toHaveAttribute("data-result", "failure");
+    await expect(membershipForm).toBeAttached();
+    expect(requests).toEqual(["PUT"]);
     await feedback.getByRole("button", { name: "OK" }).click();
     await expect(save).toBeFocused();
     await expect(dialog.getByRole("combobox", { name: "Role", exact: true })).toContainText("Executor");
@@ -4107,6 +4417,12 @@ test("case binding choices use one raw editor source and load more and recover a
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&editor-choices");
     const bindings = page.getByRole("table", { name: "Fixture input bindings", exact: true });
+    const binding = bindings.getByText("destination", { exact: true });
+    await expect(binding).toBeVisible({ timeout: 30000 });
+    await binding.focus();
+    await expect(binding).toBeFocused();
+    await expect(binding).toBeInViewport();
+    await expect(page.getByRole("tooltip")).toHaveText("destination");
     const select = bindings.getByRole("combobox", { name: "Fixture input bindings.destination", exact: true });
     await expect(select).toBeEditable();
     await select.click();
@@ -4119,7 +4435,12 @@ test("case binding choices use one raw editor source and load more and recover a
     await more.click();
     await page.getByRole("option", { name: "{{vars.key200}}", exact: true }).click();
     await expect(select).toHaveValue("{{vars.key200}}");
+    const literalId = "12222222-2222-4222-8222-222222222222";
+    await select.fill(literalId);
+    await expect(select).toBeFocused();
+    await expect(select).toHaveValue(literalId);
     await select.fill("literal draft value");
+    await expect(select).toBeFocused();
     await expect(page.getByRole("option", { name: "{{vars.key0}}", exact: true })).toBeVisible();
     await more.click();
     await expect(page.getByRole("option", { name: "{{vars.key100}}", exact: true })).toBeVisible();
@@ -4466,6 +4787,7 @@ test("paged form keeps input identity and existing row order for legacy", async 
 test("audit retains focus and report refresh loads only the selected case page", async ({ page }) => {
     const queries: string[] = [],
         pages: number[] = [];
+    const periods: string[] = [];
     let full = 0;
     const report = {
         run: { id: "sample", workspaceId: "bindings", state: "RUNNING", source: "MANUAL", createdAt: "2026" },
@@ -4492,13 +4814,15 @@ test("audit retains focus and report refresh loads only the selected case page",
         const n = Number(u.searchParams.get("page") ?? 1),
             size = Number(u.searchParams.get("size") ?? 25);
         if (u.pathname.endsWith("/audit")) {
+            const period = u.searchParams.get("period");
+            if (period) periods.push(period);
             queries.push(u.searchParams.get("q") ?? "");
             await new Promise((resolve) => setTimeout(resolve, 250));
         }
         if (u.pathname.endsWith("/report/cases")) pages.push(n);
         return route.fulfill({ json: { items: [], page: n, size, total: 61, totalPages: 3 } });
     });
-    await page.goto("/tests/interaction-fixture.html?review-report");
+    await page.goto("/tests/interaction-fixture.html?review-report&audit");
     const search = page.locator("details input[type=search]");
     await search.pressSequentially("sam", { delay: 40 });
     await expect(search).toBeFocused();
@@ -4510,6 +4834,17 @@ test("audit retains focus and report refresh loads only the selected case page",
         .last();
     await nav.getByRole("button", { name: "3", exact: true }).click();
     await expect.poll(() => pages.filter((n) => n === 3).length).toBeGreaterThan(1);
+    const nested = page.locator("details > details");
+    const summary = nested.locator("summary");
+    await expect(summary).toHaveText("Open operation audit");
+    expect(periods).toEqual([]);
+    await summary.press("Enter");
+    await expect(nested.getByRole("columnheader")).toHaveCount(8);
+    await expect.poll(() => periods).toContain("ALL");
+    await summary.press("Space");
+    await expect(nested.getByRole("table")).toHaveCount(0);
+    await expect(summary).toBeFocused();
+    await expect(search).toHaveValue("sam");
     expect(full).toBe(0);
 });
 
@@ -4553,6 +4888,46 @@ test("choice blur aborts its outstanding GET after the last shared observer leav
     await page.evaluate(() => Reflect.get(window, "choicePeer")(false));
     await expect.poll(statuses).toEqual([true, true]);
     pending.resolve();
+});
+
+test("Agent Markdown shows sanitized link titles on hover and keyboard focus", async ({ page }) => {
+    const requests: string[] = [];
+    await page.route(/https:\/\/example\.invalid\/|\/api\/v1\//, (route) => {
+        requests.push(route.request().url());
+        return route.abort();
+    });
+    await page.goto("/tests/interaction-fixture.html?markdown-links");
+    const message = page.locator(".vq-agent-md");
+    const plain = message.getByRole("link", { name: "Plain", exact: true });
+    const guide = message.getByRole("link", { name: "Guide", exact: true });
+    const tableGuide = message.getByRole("table").getByRole("link", { name: "Table guide" });
+    await expect(guide).toHaveAttribute("href", "https://example.invalid/docs");
+    await expect(plain).toHaveAttribute("href", "/help");
+    await expect(tableGuide).toHaveAttribute("href", "/table");
+    await expect(message).toContainText("Unsupported");
+    await expect(message.getByRole("link")).toHaveCount(3);
+    await expect(message.locator("img")).toHaveCount(0);
+    await expect(message.locator("[title]")).toHaveCount(0);
+    const tooltip = page.getByRole("tooltip");
+    await guide.hover();
+    await expect(tooltip).toHaveText("Read <b>carefully</b>");
+    await expect(tooltip.locator("b")).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toHaveCount(0);
+    await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+    await plain.focus();
+    await expect(tooltip).toHaveCount(0);
+    await page.keyboard.press("Tab");
+    await expect(guide).toBeFocused();
+    await expect(tooltip).toHaveText("Read <b>carefully</b>");
+    await expect(guide).toHaveAccessibleDescription("Read <b>carefully</b>");
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+    await expect(guide).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(tableGuide).toBeFocused();
+    await expect(tooltip).toHaveText("Table details");
+    expect(requests).toEqual([]);
 });
 
 test("seventeen messages keep all thirty-four tables readable under the shared quota", async ({ page }) => {
@@ -4852,6 +5227,12 @@ test("version comparison reads only selected bodies and the selected version fil
     await sourceTab.click();
     const filesTable = page.getByRole("table", { name: "Retained file", exact: true });
     await expect(filesTable.getByRole("cell", { name: "case1.ts", exact: true })).toBeVisible();
+    await filesTable.getByText("case1.ts", { exact: true }).focus();
+    await expect(page.getByRole("tooltip")).toHaveText("case1.ts");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("tooltip")).toHaveText(generatedSha);
+    await page.keyboard.press("Tab");
+    await expect(filesTable.getByRole("button", { name: "View source" })).toBeFocused();
     const basePicker = page.locator(".vq-resource-source-panel .vq-workspace-picker");
     for (const width of [1600, 1280]) {
         await page.setViewportSize({ width, height: 800 });
@@ -5463,17 +5844,18 @@ test("HTTP request sections stay stacked while adding, editing and removing entr
         await dialog.getByRole("combobox", { name: label, exact: true }).click();
         await page.getByRole("option", { name: value, exact: true }).click();
     };
-    for (const [action, name] of [
-        ["Add parameter", "limit"],
-        ["Add query parameter", "pageSize"],
-        ["Add header", "X-Trace-Id"],
+    for (const [action, name, value] of [
+        ["Add parameter", "limit", "Number"],
+        ["Add query parameter", "pageSize", "Parameter: limit"],
+        ["Add header", "X-Trace-Id", "example"],
     ] as const) {
         const add = lists.getByRole("button", { name: action, exact: true });
         await expect(add).toHaveText("");
         await expect(add.locator("svg")).toBeVisible();
         if (action === "Add parameter") await add.focus();
         else await add.hover();
-        await expect(page.getByRole("tooltip")).toHaveText(action);
+        // The previous cell can keep its focus while the pointer enters a different trigger.
+        await expect(page.getByRole("tooltip")).toHaveText([action]);
         await add.click();
         await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
         if (action === "Add parameter") await choose("Type", "Number");
@@ -5487,6 +5869,15 @@ test("HTTP request sections stay stacked while adding, editing and removing entr
         await apply.click();
         const cell = lists.getByRole("cell", { name, exact: true });
         await expect(cell).toBeVisible();
+        await expect(dialog).toHaveCount(0);
+        const edit = cell.locator("..").getByRole("button", { name: "Edit entry" });
+        await edit.focus();
+        await expect(edit).toBeInViewport();
+        await page.keyboard.press("Shift+Tab");
+        await expect(page.getByRole("tooltip")).toHaveText(value);
+        await page.keyboard.press("Shift+Tab");
+        await expect(cell).toBeFocused();
+        await expect(page.getByRole("tooltip")).toHaveText(name);
         expect(requirePresent(await cell.boundingBox()).height).toBeCloseTo(emptyHeight, 0);
         await expect(add).toHaveText("");
         await expect(add.locator("svg")).toBeVisible();
@@ -5501,6 +5892,7 @@ test("HTTP request sections stay stacked while adding, editing and removing entr
     await expect(lists.getByRole("cell", { name: "X-Trace-Id" })).toBeVisible();
     await search.clear();
     await expect(emptyRows).toHaveCount(0);
+    await expect(lists.getByRole("cell", { name: "pageSize", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 1300 });
     await lists.screenshot({ path: test.info().outputPath("request-tables.png") });
     for (const title of ["Query parameters", "Request headers", "Declared parameters"]) {
@@ -5512,6 +5904,14 @@ test("HTTP request sections stay stacked while adding, editing and removing entr
             await apply.click();
             await expect(table.getByRole("cell", { name: "25", exact: true })).toBeVisible();
             await expect(table.getByRole("button", { name: "Edit entry", exact: true })).toBeFocused();
+            await page.keyboard.press("Enter");
+            await dialog.getByRole("textbox", { name: "Name", exact: true }).clear();
+            await dialog.getByRole("textbox", { name: "Value", exact: true }).clear();
+            await apply.click();
+            await expect(table.getByRole("button", { name: "Edit entry", exact: true })).toBeFocused();
+            await expect(table.locator("tbody td[tabindex='0']")).toHaveCount(0);
+            await page.keyboard.press("Shift+Tab");
+            await expect(table.locator("tbody td:focus")).toHaveCount(0);
         } else await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await table.getByRole("button", { name: "Remove entry", exact: true }).click();
         await dialog.getByRole("button", { name: "Remove entry", exact: true }).click();
@@ -5631,6 +6031,8 @@ for (const shape of ["TABLE", "TREE"]) {
         await adding.getByRole("textbox", { name: "Field pointer", exact: true }).fill("/display_name");
         await adding.getByRole("button", { name: "Apply", exact: true }).click();
         const card = fields.locator(".vq-dataset-field-card").filter({ has: page.getByText("title", { exact: true }) });
+        await card.getByText("/display_name", { exact: true }).focus();
+        await expect(page.getByRole("tooltip")).toHaveText("/display_name");
         await card.getByRole("button", { name: "Edit field", exact: true }).click();
         const editing = page.getByRole("dialog", { name: "Edit field", exact: true });
         await expect(editing.getByRole("textbox", { name: "Field pointer", exact: true })).toHaveValue("/display_name");
@@ -5911,6 +6313,15 @@ test("masked sample pages reuse one preview receipt and release it when closed",
     const sample = page.getByRole("table", { name: "Masked preview", exact: true });
     await expect(sample.getByRole("cell", { name: "label", exact: true })).toHaveCount(10);
     await expect(sample.getByRole("columnheader")).toHaveText(["#", "Sample row", "Mapped fields"]);
+    const mapped = sample.getByRole("cell", { name: "label", exact: true });
+    await sample.scrollIntoViewIfNeeded();
+    await expect(sample).toBeInViewport({ ratio: 1 });
+    await mapped.first().focus();
+    await page.keyboard.press("Tab");
+    await expect(mapped.nth(1)).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveText("label");
+    await expect(sample.getByRole("columnheader", { name: "Sample row" })).toHaveCSS("text-align", "center");
+    await expect(sample.locator("tbody tr").first().getByRole("cell").nth(1)).toHaveCSS("text-align", "center");
     await page.getByRole("combobox", { name: "Dataset rows per page", exact: true }).click();
     await page.getByRole("option", { name: "5", exact: true }).click();
     await expect(sample.getByRole("cell", { name: "label", exact: true })).toHaveCount(5);
@@ -6079,6 +6490,162 @@ for (const [status, code] of [
         expect([starts, closes]).toEqual([2, 1]);
     });
 }
+test("environment roles expose each allowed identity and retain full editable IDs", async ({ page }) => {
+    await consoleFixture(page);
+    await serveFormPages(page);
+    const id = randomUUID();
+    const identity = randomUUID();
+    const path = `**/workspaces/${workspace.id}/resources/${id}`;
+    const resource = { id, workspaceId: workspace.id, kind: "ENVIRONMENT", key: "ENV", name: "QA", status: "DRAFT" };
+    const role = {
+        roleKey: "reader",
+        authAdapterVersionId: randomUUID(),
+        secretRef: "login_ref",
+        secretVersionId: randomUUID(),
+        allowedIdentityIds: ["editor", identity],
+    };
+    const document = {
+        schemaVersion: "1.0",
+        baseURL: "https://example.test",
+        allowedOrigins: ["https://example.test"],
+        roles: [role],
+        locale: "en-US",
+        timezone: "UTC",
+    };
+    const draft = {
+        resourceId: id,
+        revision: 1,
+        documentHash: "a".repeat(64),
+        content: { kind: resource.kind, document },
+    };
+    await page.route(path, (route) => route.fulfill({ json: resource }));
+    await page.route(path + "/draft", (route) => route.fulfill({ json: draft }));
+    await page.goto(`/resources/environments/${id}?workspaceId=${workspace.id}`);
+    const table = page.getByRole("table", { name: "Business role identities" });
+    const identities = table.getByRole("cell", { name: /editor/ });
+    await expect(identities).toHaveText("editor, " + identity.slice(-12));
+    await expect(identities).toHaveCSS("font-family", /monospace/);
+    const shortId = identities.getByText(identity.slice(-12), { exact: true });
+    await shortId.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(identity);
+    await page.keyboard.press("Escape");
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toBeHidden();
+    await shortId.focus();
+    await expect(page.getByRole("tooltip")).toHaveText(identity);
+    await table.getByRole("button", { name: /Edit.*reader/i }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit business role" });
+    await expect(dialog.getByRole("textbox", { name: "Allowed identity IDs 2" })).toHaveValue(identity);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+});
+
+test("long pinned resource names leave space to read the next column and open the full name", async ({ page }) => {
+    await consoleFixture(page);
+    const name = "Workflow " + "W".repeat(140);
+    const item = { workspaceId: workspace.id, id: randomUUID(), kind: "FLOW", name, key: "ORDERS", status: "DRAFT" };
+    await page.route("**/resources?*", (route) => route.fulfill({ json: pageData([item]) }));
+    await page.goto("/resources/flows");
+    const viewport = page.locator(".vq-resource-table-scroll");
+    const row = viewport.locator("tbody tr").first();
+    const opener = row.getByRole("button", { name, exact: true });
+    await expect(opener).toBeVisible();
+    await viewport.evaluate((element) => (element.style.maxInlineSize = "448px"));
+    await viewport.evaluate((element) => (element.scrollLeft = element.scrollWidth));
+    const pinned = requirePresent(await row.getByRole("cell", { name, exact: true }).boundingBox());
+    const action = requirePresent(await row.getByRole("link").boundingBox());
+    expect(action.x - pinned.x - pinned.width).toBeGreaterThanOrEqual(100);
+    const textStart = (node: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().left;
+    };
+    const heading = viewport.getByRole("columnheader", { name: "Name", exact: true });
+    expect(Math.abs((await heading.evaluate(textStart)) - (await opener.evaluate(textStart)))).toBeLessThanOrEqual(1);
+    await viewport.screenshot({ path: test.info().outputPath("pinned-flow.png") });
+    await opener.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Name", exact: true });
+    await expect(dialog).toContainText(name);
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+});
+
+for (const [kind, route] of [
+    ["DATASET", "datasets"],
+    ["ASSERTION", "assertion"],
+    ["FIXTURE", "fixtures"],
+    ["ELEMENT_CATALOG", "element-catalogs"],
+    ["CASE", "cases"],
+    ["SUITE", "suites"],
+    ["ENVIRONMENT", "environments"],
+    ["FLOW", "flows"],
+] as const) {
+    test(`resource directory keeps sparse badge alignment and readable identifiers · ${kind}`, async ({ page }) => {
+        await consoleFixture(page);
+        const summary = {
+            referenceCount: 0,
+            lastModifiedBy: { id: randomUUID(), displayName: "Editor" },
+            lastSavedAt: "2026-12-01T02:30:00Z",
+            hasUnpublishedChanges: false,
+        };
+        const row = {
+            workspaceId: workspace.id,
+            id: randomUUID(),
+            kind,
+            key: "SAMPLE",
+            name: "Sample",
+            status: "DRAFT",
+            datasetSummary: { ...summary, format: "STATIC_TABLE", fieldCount: 1, entryCount: 0 },
+            fixtureSummary: { ...summary, ttlSeconds: 60, inputParameterCount: 1, outputParameterCount: 0 },
+            assertionSummary: {
+                ...summary,
+                assertionCount: 1,
+                parameterCount: 0,
+                assertionTypes: ["ui"],
+                severities: ["WARN"],
+            },
+        };
+        await page.route("**/resources?*", async (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            expect(params.get("kind")).toBe(kind);
+            const items = params.get("q") === "absent" ? [] : [row];
+            await route.fulfill({ json: { ...pageData(items), size: Number(params.get("size")) } });
+        });
+        await page.goto("/resources/" + route);
+        const table = page.locator(".vq-resource-table-scroll table");
+        const first = table.locator("tbody tr").first();
+        await expect(first.locator("[data-column-id=status] .vq-state")).toHaveText("Draft");
+        const grouped = ["ASSERTION", "FIXTURE", "DATASET"].includes(kind);
+        const columns = kind === "ASSERTION" ? ["status", "assertionTypes", "assertionSeverities"] : ["status"];
+        for (const id of columns) {
+            const cells = table.locator(`[data-column-id="${id}"]`);
+            await expect(cells).toHaveCount(2);
+            for (const cell of await cells.all()) {
+                await expect(cell).toHaveCSS("text-align", grouped ? /^(start|left)$/ : "center");
+            }
+        }
+        const key = first.getByText(row.key, { exact: true });
+        await expect(key).toHaveCSS("font-family", /monospace/);
+        const name = first.getByText(row.name, { exact: true });
+        await expect(name).toHaveCSS("color", await key.evaluate((element) => getComputedStyle(element).color));
+        if (grouped) {
+            const editor = first.getByRole("cell", { name: "Editor", exact: true });
+            const timestamp = first.locator("time").locator("..");
+            const editorWidth = requirePresent(await editor.boundingBox()).width;
+            const timeWidth = requirePresent(await timestamp.boundingBox()).width;
+            await page.setViewportSize({ width: 1920, height: 1080 });
+            expect(requirePresent(await editor.boundingBox()).width).toBeGreaterThan(editorWidth);
+            expect(requirePresent(await timestamp.boundingBox()).width).toBeCloseTo(timeWidth, 0);
+        }
+        const alignment = () =>
+            table.locator("thead th").evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).textAlign));
+        const initial = await alignment();
+        await page.getByRole("main").getByRole("searchbox").fill("absent");
+        await expect(table.locator("td.vq-table-empty:not(.vq-table-spinner-cell)")).toBeVisible();
+        expect(await alignment()).toEqual(initial);
+    });
+}
+
 for (const zh of [false, true]) {
     test("dataset directory filters formats and exports selected rows · " + (zh ? "zh" : "en"), async ({ page }) => {
         await consoleFixture(page, zh ? "zh" : "en");
@@ -6173,6 +6740,29 @@ for (const zh of [false, true]) {
         await page.getByRole("button", { name: zh ? "查看全部" : "All", exact: true }).click();
         await expect(table.locator("tbody tr")).toHaveCount(4);
         expect(reads.at(-1)?.has("datasetFormats")).toBe(false);
+
+        // Moving diagonally from the first category to the second radio option can briefly focus the parent.
+        const sort = page.getByRole("button", { name: zh ? "排序" : "Sort", exact: true });
+        const created = page.getByRole("menuitem", { name: zh ? "创建时间" : "Created", exact: true });
+        const status = page.getByRole("menuitem", { name: zh ? "状态" : "Status", exact: true });
+        await sort.click();
+        await created.hover();
+        const ascending = page.getByRole("menuitemradio", { name: zh ? "正序" : "Ascending", exact: true });
+        await ascending.click();
+        await expect(ascending).toBeChecked();
+        await page.keyboard.press("Escape");
+        await expect(created).toBeFocused();
+        await status.hover();
+        const descending = page.getByRole("menuitemradio", { name: zh ? "倒序" : "Descending", exact: true });
+        await descending.click();
+        await expect.poll(() => reads.at(-1)?.get("sort")).toBe("createdAt:asc,status:desc");
+        await expect(descending).toBeChecked();
+        await expect(created).toContainText("1.");
+        await expect(status).toContainText("2.");
+        await page.keyboard.press("Escape");
+        await expect(status).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(sort).toBeFocused();
     });
 }
 
@@ -6459,6 +7049,13 @@ test("fixture directory shares draft counts, published versions and timestamps w
     const sheet = await tableDownload(page, await downloaded);
     expect(sheet[0]).toEqual(labels);
     expect(sheet[1]).toEqual([...values.slice(0, 7), "Published · Unpublished changes", "Editor", timestamp]);
+    await chooseLanguage(page, "zh");
+    const counts = table.locator("[data-column-id=fixtureInputs], [data-column-id=fixtureOutputs]");
+    await expect(counts).toHaveText(["输入参数数量", "输出参数数量", "2", "0", "2", "0"]);
+    for (const cell of await counts.all()) {
+        await expect(cell).toHaveCSS("text-align", "center");
+        expect(await cell.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
 });
 
 test("catalog creation matches the dataset button position and appearance", async ({ page }) => {
@@ -7912,6 +8509,7 @@ test.describe("element catalog upgrade", () => {
                 language === "en" ? ["#", "Name", "Key", "Kind", "Status"] : ["#", "名称", "标识", "类型", "状态"],
             );
             await expect(impactTable.getByRole("cell", { name: "Reference 1", exact: true })).toBeVisible();
+            await expect(impactTable.getByText("ref-1", { exact: true })).toHaveCSS("font-family", /monospace/);
             await page
                 .getByRole("navigation", { name: language === "en" ? "Reference impact" : "引用影响", exact: true })
                 .getByRole("button", { name: "2", exact: true })
@@ -8118,6 +8716,7 @@ test.describe("resource detail cache isolation", () => {
             const responses: Record<string, unknown> = {
                 "/api/v1/setup": { initialized: true },
                 "/api/v1/me": identityFixture(user),
+                "/api/v1/account/preferences": { language: "en", sorts: {} },
                 "/api/v1/workspaces": {
                     items: [{ ...workspace, workspaceId: workspace.id }],
                     page: 1,
@@ -8365,3 +8964,105 @@ for (const dimension of ["row", "column"] as const) {
         );
     });
 }
+
+for (const language of ["en", "zh"] as const) {
+    test(`catalog role shows the full value on hover and keyboard focus in ${language}`, async ({ page }) => {
+        await page.addInitScript((value) => localStorage.setItem("veriq.language", value), language);
+        await serveFormPages(page);
+        await page.goto("/tests/interaction-fixture.html?catalog-form&legacy-role");
+        await page.getByRole("button", { name: language === "en" ? "Edit element" : "编辑元素", exact: true }).click();
+        const role = page.getByRole("combobox", { name: "ARIA role", exact: true });
+        await expect(role).toHaveValue(/legacy-role/);
+        const original = await role.inputValue();
+        const hint = page.getByRole("tooltip").filter({ hasText: original });
+        await expect(role).not.toHaveAttribute("title", /.+/);
+        await role.hover();
+        await expect(hint).toHaveText(original);
+        await page.mouse.move(0, 0);
+        await expect(hint).toHaveCount(0);
+        await role.focus();
+        await expect(hint).toHaveText(original);
+        await role.press("Enter");
+        await expect(role).toHaveAttribute("aria-expanded", "true");
+        await expect(hint).toHaveCount(0);
+        await role.fill("Link");
+        const label = language === "en" ? "Link" : "Link — 链接";
+        const option = page.getByRole("option", { name: label, exact: true });
+        await option.locator("span").first().hover();
+        await expect(page.locator(".vq-tooltip").filter({ hasText: label })).toBeVisible();
+        await option.click();
+        await expect(role).toHaveValue(label);
+        await page.mouse.move(0, 0);
+        await role.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        await expect(role).toBeFocused();
+        await expect(page.getByRole("tooltip")).toHaveText(label);
+        await expect(role).toHaveAccessibleDescription(
+            language === "en" ? /Choose the element’s role/ : /选择元素在无障碍树中的角色/,
+        );
+        await role.press("Enter");
+        await expect(page.getByRole("listbox")).toBeVisible();
+        await role.press("Escape");
+        await expect(role).toBeFocused();
+        await expect(role).toHaveValue(label);
+        await expect(page.getByRole("dialog")).toBeVisible();
+    });
+}
+
+test.describe("catalog role input", () => {
+    test.use({ hasTouch: true });
+
+    test("catalog role retry preserves the search and keyboard selection", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        await serveFormPages(page);
+        let reject = true;
+        const searches: URLSearchParams[] = [];
+        const loading = Promise.withResolvers<void>();
+        await page.route("**/table-queries/**", async (route) => {
+            const query = new URL(route.request().url()).searchParams;
+            if (query.get("q") !== "Link") return route.fallback();
+            searches.push(query);
+            await loading.promise;
+            return reject
+                ? route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Try again" } })
+                : route.fallback();
+        });
+        await page.goto("/tests/interaction-fixture.html?catalog-form&legacy-role");
+        await page.getByRole("button", { name: "Edit element", exact: true }).click();
+        const role = page.getByRole("combobox", { name: "ARIA role", exact: true });
+        await expect(role).toHaveValue(/legacy-role/);
+        try {
+            await role.fill("Link");
+            await expect.poll(() => searches.length).toBeGreaterThan(0);
+            await expect(page.locator(".vq-aria-role-popup").getByRole("status")).toBeVisible();
+        } finally {
+            loading.resolve();
+        }
+        const retry = page.getByRole("button", { name: "Retry", exact: true });
+        await expect(retry).toBeVisible();
+        for (const retrySearch of [() => role.press("Enter"), () => retry.tap()]) {
+            const initial = searches.length;
+            await retrySearch();
+            await expect.poll(() => searches.length).toBeGreaterThan(initial);
+            await expect(retry).toBeEnabled();
+            await expect(role).toBeFocused();
+            await expect(role).toHaveValue("Link");
+            await expect(role).toHaveAttribute("aria-expanded", "true");
+        }
+        const before = searches.length;
+        reject = false;
+        await retry.click();
+        await expect.poll(() => searches.length).toBeGreaterThan(before);
+        expect(searches.at(-1)?.get("page")).toBe("1");
+        expect(searches.at(-1)?.get("size")).toBe("100");
+        await expect(role).toBeFocused();
+        await expect(role).toHaveValue("Link");
+        await expect(page.getByRole("option", { name: "Link", exact: true })).toBeVisible();
+        await role.press("ArrowDown");
+        await role.press("Enter");
+        await expect(role).toHaveValue("Link");
+        await expect(role).toHaveAttribute("aria-expanded", "false");
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await expect(role).toHaveAccessibleDescription(/Choose the element’s role/);
+    });
+});

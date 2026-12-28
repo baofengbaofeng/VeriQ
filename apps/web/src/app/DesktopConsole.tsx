@@ -34,6 +34,7 @@ import { isScopedFormPath } from "./agent-forms/form-destination";
 import { AgentFormPageScope } from "./agent-forms/WebAgentFormHost";
 import { resourceListPathForDetail } from "./workspace-route";
 import { AppShell, PageBreadcrumb, UserMenu } from "./layout";
+import { PreferenceNotice } from "./AccountPreferences";
 import { employeePages } from "./ConsoleApp";
 import { DesktopHost, type DesktopBindings } from "./desktop-host";
 import { ConsoleRenderBoundary } from "./StatusPage";
@@ -366,8 +367,9 @@ function AgentLayout({ children, onLogout }: { children: ReactNode; onLogout: ()
                                 {tx("Close page")}
                             </Button>
                         </header>
-                        <main ref={body} className="vq-content vq-sheet-layout-body" id="main-content">
+                        <main ref={body} className="vq-content vq-sheet-layout-body" id="main-content" tabIndex={-1}>
                             <div className="vq-content-inner">
+                                {wide && <PreferenceNotice />}
                                 <PageLoadingArea>{children}</PageLoadingArea>
                             </div>
                         </main>

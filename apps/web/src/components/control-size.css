@@ -70,6 +70,7 @@
         .vq-combobox-multiple-content > input,
         .monaco-editor *,
         .monaco-component *,
+        .vq-map-graph button[data-topic],
         .vq-icon-button,
         .vq-admin-user-row-action,
         .vq-resource-row-action,

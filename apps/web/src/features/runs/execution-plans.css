@@ -139,6 +139,10 @@ form.vq-plan-section {
 
 .vq-plan-token-toolbar {
     display: grid;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
     grid-template-columns: minmax(0, 340px) max-content;
     justify-content: space-between;
     align-items: center;
@@ -154,8 +158,7 @@ form.vq-plan-section {
     inline-size: 1%;
 }
 
-.vq-plan-table :is(th, td).vq-plan-numeric,
-.vq-service-account-table :is(th, td).vq-plan-numeric {
+.vq-plan-table :is(th, td).vq-plan-numeric {
     text-align: center;
 }
 

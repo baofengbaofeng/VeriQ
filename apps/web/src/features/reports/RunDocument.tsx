@@ -98,7 +98,16 @@ export function RunDocument({ workspace, id }: { workspace: string; id: string }
             !q.state.data?.latest || ["QUEUED", "CLEANING"].includes(q.state.data?.archive?.state ?? "") ? 4000 : false,
     });
     const d = query.data;
-    if (query.error) return <ErrorState error={query.error} retry={() => void query.refetch()} />;
+    if (query.error)
+        return (
+            <ErrorState
+                error={query.error}
+                retry={() => {
+                    document.activeElement?.closest<HTMLElement>('[role="tabpanel"]')?.focus();
+                    void query.refetch();
+                }}
+            />
+        );
     if (!d) return <Spinner label={tx("Loading page")} />;
     const tabs = zh
         ? ["整体结论", "测试范围", "执行指标", "置信度", "缺陷分析", "修复方案", "遗留风险", "评分方法", "证据索引"]

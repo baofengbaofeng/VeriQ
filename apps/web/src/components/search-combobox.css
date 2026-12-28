@@ -50,7 +50,9 @@
     box-shadow: none;
     background: transparent;
     color: inherit;
-    font: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
     text-overflow: ellipsis;
 }
 
@@ -281,7 +283,8 @@
     white-space: nowrap;
 }
 
-.vq-workspace-combobox-option:hover:where(:not([aria-disabled="true"])) {
+.vq-workspace-combobox-option[data-keyboard-active],
+:where(:not(:has(> [data-keyboard-active]))) > .vq-workspace-combobox-option:hover:where(:not([aria-disabled="true"])) {
     background: var(--vq-hover);
 }
 

@@ -291,8 +291,10 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     const rowButton = editor.getByRole("button", { name: "Add row", exact: true });
     const rowTable = editor.locator(".vq-dataset-row-section .vq-data-table");
     const download = rowTable.getByRole("button", { name: "Download", exact: true });
-    // The field editor mounts before the row query completes. Measure a
-    // single, visible toolbar after the loading state has been replaced.
+    // Loading also renders the toolbar. Its disabled download trigger is replaced
+    // when the empty tree arrives, so use the row result as the measurement boundary.
+    await expect(rowTable.getByRole("cell", { name: "No data", exact: true })).toBeVisible();
+    await expect(rowButton).toBeEnabled();
     const controls = [rowsHeading, download, rowButton, rowTable];
     for (const control of controls) await expect(control).toBeVisible();
     const [rowHeadingBox, downloadBox, rowBox, tableBox] = await Promise.all(

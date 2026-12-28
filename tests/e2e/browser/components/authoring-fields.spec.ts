@@ -184,6 +184,7 @@ test("long form rows move by keyboard and retain focus across pages", async ({ p
         await expect(handle(destination)).toBeFocused();
         await expect(handle(destination)).toBeInViewport();
     }
+    await checkRapidRowKeys(handle(1), rows);
 });
 
 test("dataset row controls and the first line of the note share a center", async ({ page }) => {
@@ -567,12 +568,21 @@ test("version search keeps a single retry inside the open picker", async ({ page
     });
     await page.getByRole("tab", { name: "Versions", exact: true }).click();
     const picker = page.getByRole("combobox", { name: "Base version" });
+    const query = "𠮷".repeat(253) + "a";
+    const requested = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname.endsWith("/resource-version-options") && url.searchParams.has("q");
+    });
+    await picker.fill(query + "余");
+    expect(new URL((await requested).url()).searchParams.getAll("q")).toEqual([query]);
+    await expect(picker).toHaveValue(query);
     await picker.fill("v3");
     const retry = page.getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toHaveCount(1);
     await retry.click();
     await expect(page.getByRole("option", { name: /v3/ })).toBeVisible();
     await expect(retry).toHaveCount(0);
+    await expect(picker).toBeFocused();
 });
 
 test("fixture schema exposes only scalar and JSON children for both roots", async ({ page }) => {
@@ -692,7 +702,53 @@ test("environment credential reference changes clear only the dependent version"
     const picker = dialog.getByRole("combobox", { name: "Credential version" });
     await expect(picker).toHaveValue("");
     await picker.click();
-    await page.getByRole("option", { name: /000000000003/ }).click();
+    const credential = page.getByRole("option", { name: version.slice(-12), exact: true });
+    await expect(credential).toBeVisible();
+    await page.mouse.move(0, 0);
+    const optionId = await credential.evaluate((element) => element.id);
+    expect(optionId).not.toBe("");
+    const resting = await credential.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await picker.press("ArrowDown");
+    await expect(picker).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveText(`writer · ${version}`);
+    await expect(credential.locator("[data-vq-identifier]")).toHaveCSS("font-family", /monospace/);
+    const highlighted = await credential.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(highlighted).not.toBe(resting);
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Credential version", exact: true })).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(credential).toHaveCSS("background-color", resting);
+    await page.keyboard.press("Shift+Tab");
+    await expect(picker).toBeFocused();
+    await expect(picker).toHaveAttribute("aria-activedescendant", optionId);
+    await expect(credential).toHaveCSS("background-color", highlighted);
+    await expect(page.getByRole("tooltip")).toHaveText(`writer · ${version}`);
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveValue(version.slice(-12));
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+    await expect(picker).toHaveCSS("font-family", /monospace/);
+    await expect(picker).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(picker).toBeFocused();
+    await expect(page.getByRole("tooltip")).toContainText(version);
+    await picker.press("ArrowDown");
+    await expect(picker).toHaveAttribute("aria-expanded", "true");
+    await expect(picker).toHaveAccessibleDescription("Choose an active version of this reference.");
+    expect(
+        await picker.evaluate((input) =>
+            (input.getAttribute("aria-describedby") ?? "")
+                .split(/\s+/)
+                .filter(Boolean)
+                .every((id) => document.getElementById(id)),
+        ),
+    ).toBe(true);
+    await picker.press("Escape");
+    await expect(picker).toBeFocused();
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+    await expect(picker).not.toHaveAttribute("aria-activedescendant", /.+/);
+    await expect(credential).toHaveCount(0);
+    await expect(dialog).toBeVisible();
     expect(lookups.some((params) => params.get("secretRef") === "writer" && params.get("revoked") === "false")).toBe(
         true,
     );
@@ -1313,3 +1369,50 @@ test("source editor loads with visible feedback and accepts keyboard focus", asy
     expect(writes).toEqual([]);
     expect(errors).toEqual([]);
 });
+
+async function checkRapidRowKeys(handle: Locator, rows: Locator) {
+    // Deliver the next queued key before the browser runs any zero-delay timers.
+    await handle.evaluate(async (button) => {
+        for (const [code, key] of [
+            ["Space", " "],
+            ["ArrowUp", "ArrowUp"],
+        ] as const) {
+            for (const type of ["keydown", "keyup"]) {
+                button.dispatchEvent(new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true }));
+                await Promise.resolve();
+            }
+        }
+    });
+    await expect(handle).toHaveAttribute("aria-pressed", "true");
+    await expect(rows.first()).toHaveClass(/vq-drop/);
+    await expect(rows.first().getByRole("button", { name: "Drag to reorder" }).first()).toBeInViewport();
+    await handle.page().keyboard.press("Escape");
+    await expect(rows.first()).not.toHaveClass(/vq-drop/);
+    await expect(handle).not.toHaveAttribute("aria-pressed", "true");
+    await expect(handle).toBeFocused();
+    await expect(handle).toBeInViewport();
+}
+
+for (const kind of ["CASE", "ASSERTION"] as const) {
+    test(kind + " invalid inline JSON consumes only the first Escape", async ({ page }) => {
+        const { writes, errors } = await openEditor(page, kind);
+        const name = kind === "CASE" ? "Edit step request" : "Edit check";
+        const opener = page.getByRole("button", { name, exact: true });
+        await opener.press("Enter");
+        const dialog = page.getByRole("dialog");
+        const input = dialog.locator("[data-resource-inline-json]");
+        const original = await input.inputValue();
+        await input.fill("{");
+        await expect(input).toHaveAttribute("aria-invalid", "true");
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeVisible();
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue(original);
+        await expect(input).not.toHaveAttribute("aria-invalid", "true");
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(opener).toBeFocused();
+        expect(writes).toEqual([]);
+        expect(errors).toEqual([]);
+    });
+}

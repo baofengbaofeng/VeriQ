@@ -5,6 +5,7 @@ import { DeviceQuota } from "./DeviceQuota";
 import { OneTimeTokenField } from "../../components/OneTimeTokenField";
 import { Checkbox, Radio, DialogActions } from "@veriq/ui";
 import { PageLoading } from "../../components/PageLoading";
+import { ErrorState, requestErrorMessage } from "../../components/ErrorState";
 import { Spinner } from "../../components/Spinner";
 import { StatusTag } from "../../components/StatusTag";
 import { RowActions, RowActionSlot, TableActionCell, TableActionHeader } from "../../components/TableActions";
@@ -83,6 +84,9 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
         a = useAction();
     const [tab, setTab] = useState<"devices" | "accounts">("devices");
     const [approvalOpen, setApprovalOpen] = useState(false);
+    const [approvalReadError, setApprovalReadError] = useState<Error>();
+    const [editingDevice, setEditingDevice] = useState<string>();
+    const deviceList = useRef<HTMLDivElement>(null);
     const [excludeStatus, setExcludeStatus] = useState<(typeof deviceStatuses)[number]>();
     const [code, setCode] = useState(""),
         [preview, setPreview] = useState<Awaited<ReturnType<typeof runtimeApi.inspect>> | null>(null),
@@ -233,7 +237,13 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                                 complete("Device approved. Return to the device to finish registration.", () => {
                                     if (!signal?.aborted) setApprovalOpen(false);
                                 });
-                                await refresh();
+                                // Only this failed read belongs to the approval receipt. A later read
+                                // must not bring the stale warning back or resubmit the approval.
+                                try {
+                                    await refresh();
+                                } catch (error) {
+                                    if (!signal?.aborted && error instanceof Error) setApprovalReadError(error);
+                                }
                             },
                             { waitingFrom: (e.nativeEvent as SubmitEvent).submitter, signal, dismissible: false },
                         );
@@ -306,13 +316,39 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
         </section>
     );
     const canDeliver = form !== "access" && canEdit && canManageEnvironment;
-    const runtimeRows = (runtimes.data?.items ?? []).map((runtime) => {
+    const deviceColumns = 9;
+    const devices = runtimes.isSuccess ? runtimes.data.items : [];
+    const deviceView = runtimes.isError ? { ...runtimes.view, page: 1, pageCount: 1, filteredCount: 0 } : runtimes.view;
+    const focusDeviceSearch = () =>
+        deviceList.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+    const retryDevices = () => void runtimes.refetch();
+    const failure = runtimes.error && (
+        <ErrorState
+            error={
+                runtimes.error === approvalReadError
+                    ? new Error(tx("Device approval refresh failed") + " " + requestErrorMessage(runtimes.error))
+                    : runtimes.error
+            }
+            retry={() => {
+                if (form) focusDeviceSearch();
+                retryDevices();
+            }}
+        />
+    );
+    // The open settings dialog belongs to its row. Preserve only its recovery surface after a failed read.
+    const recovering =
+        runtimes.isError && editingDevice
+            ? runtimes.data?.items.find((runtime) => runtime.id === editingDevice)
+            : undefined;
+    const runtimeRows = (recovering ? [recovering] : devices).map((runtime) => {
         const facts = deviceFacts(runtime, timestamp);
         const entry = (
             <RuntimeEntry
                 runtime={runtime}
                 details={facts.details}
                 refresh={refresh}
+                onEdit={setEditingDevice}
+                recovery={runtimes.error && { error: runtimes.error, retry: retryDevices, close: focusDeviceSearch }}
                 accessControls={form !== "credential-delivery"}
                 direct={!!form}
                 canEdit={canEdit}
@@ -320,6 +356,12 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 canManageEnvironment={canManageEnvironment}
             />
         );
+        if (recovering)
+            return (
+                <tr key={runtime.id} hidden>
+                    <TableActionCell key="actions">{entry}</TableActionCell>
+                </tr>
+            );
         if (form)
             return (
                 <article key={runtime.id}>
@@ -330,7 +372,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
         return (
             <tr key={runtime.id}>
                 <td>
-                    <Tooltip content={runtime.id}>
+                    <Tooltip focusable content={runtime.id} disableHoverableContent>
                         <span>{runtime.name}</span>
                     </Tooltip>
                 </td>
@@ -343,20 +385,19 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 </td>
                 <td>{facts.sharing}</td>
                 <td>{facts.lastSeen}</td>
-                <TableActionCell className="vq-runtime-row-actions">{entry}</TableActionCell>
+                <TableActionCell key="actions" className="vq-runtime-row-actions">
+                    {entry}
+                </TableActionCell>
             </tr>
         );
     });
-    // If a refresh fails after the dialog closes, explain the stale list here.
-    // A list query failure already supplies its own message and takes precedence.
-    const approvalRefreshFailed = !approvalOpen && a.error && !runtimes.error;
     const empty = tx(
         runtimes.view.search.trim() || excludeStatus
             ? "No matching devices."
             : "No registered Runtimes in this Workspace.",
     );
     return (
-        <div className="vq-runtime-workspace">
+        <div className="vq-runtime-workspace" ref={deviceList}>
             {!form && <PageLoading pending={runtimes.isPending} initialOnly />}
             {!form && (
                 <SettingsTabList
@@ -400,16 +441,15 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                     </header>
                 )}
                 {!includeRevoked && <p>{tx("Revoked devices are excluded in the desktop app.")}</p>}
-                {approvalRefreshFailed && <Notice error="Device approval refresh failed" />}
-                {runtimes.error && <Notice error={runtimes.error.message} />}
                 {form ? (
                     <>
+                        {failure}
                         {runtimes.isPending && <Spinner label={tx("Loading devices…")} size="compact" />}
                         {runtimes.isSuccess && !runtimeRows.length && <p>{empty}</p>}
                         {runtimeRows}
                         <CollectionControls
                             label={tx("Load more devices")}
-                            view={runtimes.view}
+                            view={deviceView}
                             busy={runtimes.isFetching}
                         />
                     </>
@@ -424,7 +464,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                             )
                         }
                         label={tx("Registered devices")}
-                        view={{ ...runtimes.view, rows: runtimes.data?.items ?? [] }}
+                        view={{ ...runtimes.view, rows: devices }}
                         searchLabel={tx("Search devices")}
                         busy={runtimes.isFetching}
                         exportAllowed={runtimes.isSuccess && canExportWorkspaceTable(workspace)}
@@ -473,7 +513,9 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                                         <th scope="col" className="vq-table-compact">
                                             {tx("Device location")}
                                         </th>
-                                        <th scope="col">{tx("Browser mode")}</th>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Browser mode")}
+                                        </th>
                                         <th scope="col" className="vq-table-compact">
                                             {tx("Device owner type")}
                                         </th>
@@ -493,13 +535,13 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                                     </tr>
                                 </thead>
                                 <TableBody
-                                    columns={8}
+                                    columns={deviceColumns}
                                     loading={runtimes.isFetching && !runtimeRows.length}
                                     loadingLabel={tx("Loading devices…")}
                                 >
-                                    {runtimes.isSuccess && !runtimeRows.length && (
+                                    {!devices.length && (
                                         <tr>
-                                            <TableStateCell colSpan={9}>{empty}</TableStateCell>
+                                            <TableStateCell colSpan={deviceColumns}>{failure || empty}</TableStateCell>
                                         </tr>
                                     )}
                                     {runtimeRows}
@@ -522,6 +564,8 @@ function RuntimeEntry({
     runtime,
     details,
     refresh,
+    onEdit,
+    recovery,
     canEdit,
     canDeliver,
     canManageEnvironment,
@@ -531,6 +575,8 @@ function RuntimeEntry({
     runtime: Runtime;
     details: ReactNode;
     refresh: () => Promise<void>;
+    onEdit: (id: string | undefined) => void;
+    recovery: { error: Error; retry: () => void; close: () => void } | null;
     canEdit: boolean;
     canDeliver: boolean;
     canManageEnvironment: boolean;
@@ -545,6 +591,11 @@ function RuntimeEntry({
     const shareScopeId = useId();
     const deliveryId = useId();
     const [setting, setSetting] = useState<DeviceSetting>();
+    useEffect(() => {
+        if (!setting) return;
+        onEdit(runtime.id);
+        return () => onEdit(undefined);
+    }, [onEdit, runtime.id, setting]);
     const [detailsOpen, setDetailsOpen] = useState(false);
     const active = runtime.status !== "REVOKED";
     // Individual member IDs are hidden from non-owners without environment management.
@@ -654,9 +705,10 @@ function RuntimeEntry({
             {tx("Revoked devices can no longer authenticate or run tests.")}
         </ConfirmDialog>
     );
+    const controlsRef = useRef<HTMLDivElement>(null);
     const controls = (
-        <div className="vq-runtime-controls" tabIndex={-1}>
-            {canEditSharing && (direct || selectedSetting?.id === "sharing") && (
+        <div ref={controlsRef} className="vq-runtime-controls" tabIndex={-1}>
+            {!recovery && canEditSharing && (direct || selectedSetting?.id === "sharing") && (
                 <form
                     className="vq-runtime-form"
                     onSubmit={(e) => {
@@ -729,7 +781,7 @@ function RuntimeEntry({
                     </DialogActions>
                 </form>
             )}
-            {canEditTrust && (direct || selectedSetting?.id === "trust") && (
+            {!recovery && canEditTrust && (direct || selectedSetting?.id === "trust") && (
                 <form
                     className="vq-runtime-form"
                     onSubmit={(e) => {
@@ -778,7 +830,7 @@ function RuntimeEntry({
                     </DialogActions>
                 </form>
             )}
-            {canEditDelivery && (direct || selectedSetting?.id === "delivery") && (
+            {!recovery && canEditDelivery && (direct || selectedSetting?.id === "delivery") && (
                 <form
                     className="vq-runtime-form"
                     onSubmit={(e) => {
@@ -815,14 +867,23 @@ function RuntimeEntry({
                 </form>
             )}
             {direct && revoke}
+            {recovery && !a.error && !a.busy && (
+                <ErrorState
+                    error={recovery.error}
+                    retry={() => {
+                        controlsRef.current?.focus();
+                        recovery.retry();
+                    }}
+                />
+            )}
             {a.error && (
                 <div className="vq-runtime-toolbar">
                     <Notice error="Device settings refresh failed" />
                     <Button
                         type="button"
                         tone="secondary"
-                        onClick={(event) => {
-                            event.currentTarget.closest<HTMLElement>(".vq-runtime-controls")?.focus();
+                        onClick={() => {
+                            controlsRef.current?.focus();
                             void a.run(refresh);
                         }}
                     >
@@ -888,6 +949,7 @@ function RuntimeEntry({
             </Sheet>
             <FormDialog
                 open={!!selectedSetting}
+                onAfterClose={recovery?.close}
                 onOpenChange={(open) => {
                     if (!open) setSetting(undefined);
                 }}
@@ -1006,7 +1068,12 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
     const refreshAccounts = async () => {
         await accounts.refetch({ throwOnError: true });
     };
+    const cancelCreation = () => {
+        setName("");
+        setCreateOpen(false);
+    };
     const columnCount = workspace.archived ? 7 : 8;
+    const rows = accounts.isSuccess ? accounts.data.items : [];
     return (
         <section aria-label={tx("Deployment service accounts")} tabIndex={-1}>
             {!workspace.archived && (
@@ -1056,7 +1123,7 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                 />
                             </Field>
                             <DialogActions>
-                                <Button tone="secondary" disabled={a.busy} onClick={() => setCreateOpen(false)}>
+                                <Button tone="secondary" disabled={a.busy} onClick={cancelCreation}>
                                     {tx("Cancel")}
                                 </Button>
                                 <Button type="submit" tone="primary" disabled={a.busy}>
@@ -1067,19 +1134,15 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                     </FormDialog>
                 </>
             )}
-            {(a.error || accounts.error) && (
+            {a.error && (
                 <div className="vq-runtime-toolbar">
-                    <Notice error={a.error ? "Service account refresh failed" : accounts.error?.message} />
+                    <Notice error="Service account refresh failed" />
                     <Button
                         type="button"
                         tone="secondary"
                         disabled={accounts.isFetching}
                         onClick={(event) => {
                             event.currentTarget.closest("section")?.focus();
-                            if (!a.error) {
-                                void accounts.refetch();
-                                return;
-                            }
                             void a.run(refreshAccounts);
                         }}
                     >
@@ -1097,7 +1160,7 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                     )
                 }
                 label={tx("Deployment service accounts")}
-                view={{ ...accounts.view, rows: accounts.data?.items ?? [] }}
+                view={{ ...accounts.view, rows }}
                 searchLabel={tx("Search deployment accounts")}
                 busy={accounts.isFetching}
                 exportAllowed={accounts.isSuccess && metadata.allowed}
@@ -1171,21 +1234,32 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                         </thead>
                         <TableBody
                             columns={columnCount}
-                            loading={accounts.isFetching && !accounts.data?.items.length}
+                            loading={accounts.isFetching && !rows.length}
                             loadingLabel={tx("Loading service accounts…")}
                         >
-                            {accounts.isSuccess && !accounts.data.items.length && (
+                            {!rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={columnCount}>
-                                        {tx(
-                                            accounts.view.search.trim() || disabled !== undefined
-                                                ? "No matching deployment accounts."
-                                                : "No deployment service accounts.",
+                                        {accounts.error ? (
+                                            a.error ? (
+                                                <span>{requestErrorMessage(accounts.error)}</span>
+                                            ) : (
+                                                <ErrorState
+                                                    error={accounts.error}
+                                                    retry={() => void accounts.refetch()}
+                                                />
+                                            )
+                                        ) : (
+                                            tx(
+                                                accounts.view.search.trim() || disabled !== undefined
+                                                    ? "No matching deployment accounts."
+                                                    : "No deployment service accounts.",
+                                            )
                                         )}
                                     </TableStateCell>
                                 </tr>
                             )}
-                            {accounts.data?.items.map((account) => (
+                            {rows.map((account) => (
                                 <tr key={account.id}>
                                     <td>{account.name}</td>
                                     <td>

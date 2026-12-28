@@ -74,8 +74,9 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     const assignTrigger = useRef<HTMLButtonElement>(null);
     const { key: locationKey } = useLocation();
     const [selection, setSelection] = useState<{ locationKey: string; id: string }>();
-    const rawId = params.get("manualExecutionId") ?? "";
-    const validLink = manualTestId.test(rawId);
+    const executionIds = params.getAll("manualExecutionId");
+    const rawId = executionIds[0] ?? "";
+    const validLink = executionIds.length === 1 && manualTestId.test(rawId);
     const selectedId = selection?.locationKey === locationKey ? selection.id : validLink ? rawId.toLowerCase() : "";
     const rawDocument = params.get("documentId") ?? "";
     const linkedDocument = manualTestId.test(rawDocument) ? rawDocument.toLowerCase() : undefined;
@@ -115,7 +116,7 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
 
     function openTest(id?: string) {
         setSelection({ locationKey, id: id ?? "" });
-        if (id || !rawId) return;
+        if (id || !executionIds.length) return;
         const next = new URLSearchParams(params);
         next.delete("manualExecutionId");
         next.delete("workspaceId");
@@ -200,8 +201,7 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                     </>
                 }
             >
-                {rawId && !validLink && <Notice error="Invalid manual test link." />}
-                {list.error && <ErrorState error={list.error} retry={() => void list.refetch()} />}
+                {executionIds.length > 0 && !validLink && <Notice error="Invalid manual test link." />}
                 <TableViewport>
                     <Table appearance="standard" className="vq-manual-table" aria-label={title}>
                         <thead>
@@ -237,10 +237,14 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                             loading={list.isFetching && !listData}
                             loadingLabel={tx("Loading VeriQ…")}
                         >
-                            {listData && !rows.length && (
+                            {!rows.length && (list.error || listData) && (
                                 <tr>
                                     <TableStateCell colSpan={8}>
-                                        {tx(hasFilters ? "No matching manual tests." : "No manual tests.")}
+                                        {list.error ? (
+                                            <ErrorState error={list.error} retry={() => void list.refetch()} />
+                                        ) : (
+                                            tx(hasFilters ? "No matching manual tests." : "No manual tests.")
+                                        )}
                                     </TableStateCell>
                                 </tr>
                             )}

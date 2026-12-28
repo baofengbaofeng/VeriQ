@@ -103,15 +103,17 @@ export function RoleTable({
                                     const label = tx("Case step item edit", { name: role.roleKey });
                                     return (
                                         <tr key={index}>
-                                            <td>{role.roleKey}</td>
+                                            <td data-vq-identifier>{role.roleKey}</td>
                                             <td>
                                                 <UuidText>{role.authAdapterVersionId}</UuidText>
                                             </td>
-                                            <td>{role.secretRef}</td>
+                                            <td data-vq-identifier>{role.secretRef}</td>
                                             <td>
                                                 <UuidText>{role.secretVersionId}</UuidText>
                                             </td>
-                                            <td>{role.allowedIdentityIds?.join(", ")}</td>
+                                            <td data-vq-identifier>
+                                                <UuidText>{role.allowedIdentityIds?.join(", ") ?? ""}</UuidText>
+                                            </td>
                                             {!readOnly && (
                                                 <TableActionCell>
                                                     <RowActions>

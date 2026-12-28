@@ -125,7 +125,6 @@ export const plansMessages: Record<string, readonly [string, string]> = {
     "保存计划 / Save plan": ["保存计划", "Save plan"],
     "新建 / New plan": ["新建", "New plan"],
     "Service accounts": ["服务账号", "Service accounts"],
-    "服务账号与受限令牌 / Service accounts": ["服务账号与受限令牌", "Service accounts"],
     "账号名称 / Account name": ["账号名称", "Account name"],
     "Service account name": ["服务账号名称", "Service account name"],
     "创建账号 / Create account": ["创建账号", "Create account"],

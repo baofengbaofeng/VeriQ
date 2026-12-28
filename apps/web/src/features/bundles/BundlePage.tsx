@@ -2,7 +2,13 @@ import { UuidText } from "@veriq/ui";
 import { FilterMultiSelect } from "../../components/CollectionFilterFields";
 import { ResourceSelect, ResourceSelectItem } from "../resources/ResourceSelect";
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
-import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../components/collection-page";
+import {
+    useCollectionPage,
+    useSelectedOptions,
+    CollectionControls,
+    type CollectionView,
+} from "../../components/collection-page";
+import { ErrorState } from "../../components/ErrorState";
 /**
  * Offline bundle page: selects resource versions per Workspace to export a Bundle and downloads signed bundles
  * (size-limit checks live in the adapter). Export selections cannot mix versions across spaces.
@@ -79,6 +85,11 @@ export function BundleWorkspaceView({
         [environmentVersion, setEnvironmentVersion] = useState(""),
         [pending, setPending] = useState<"export" | { download: string }>();
     const busy = pending !== undefined;
+    if (kind === "DRAFT" && !canEdit) {
+        setKind("CASE");
+        setResource("");
+        setVersion("");
+    }
     const retry = useRef<{ body: string; key: string }>();
     const activeOperation = useRef<AbortController>();
     useEffect(() => () => activeOperation.current?.abort(), []);
@@ -118,31 +129,36 @@ export function BundleWorkspaceView({
         queryFn: ({ pageParam, signal: q }) => adapter.list(pageParam, scoped(q)),
         enabled: canDownload,
     });
+    const exported = bundles.isSuccess ? bundles.data.items : undefined;
+    const mayUseResource = canDownload && !list.isError;
+    const mayUseEnvironment = canDownload && !environmentResources.isError;
+    const mayUseVersion = mayUseResource && !versions.isError;
+    const mayUseEnvironmentVersion = mayUseEnvironment && !environments.isError;
     const items = useSelectedOptions(
         ["workspace", workspaceId, "bundle-resource"],
-        [resource],
-        list.data?.items ?? [],
+        mayUseResource ? [resource] : [],
+        mayUseResource ? (list.data?.items ?? []) : [],
         (row) => row.id,
         (id, qs) => resources.resource(id, scoped(qs)),
     );
     const environmentOptions = useSelectedOptions(
         ["workspace", workspaceId, "bundle-resource"],
-        [environment],
-        environmentResources.data?.items ?? [],
+        mayUseEnvironment ? [environment] : [],
+        mayUseEnvironment ? (environmentResources.data?.items ?? []) : [],
         (row) => row.id,
         (id, qs) => resources.resource(id, scoped(qs)),
     );
     const versionChoices = useSelectedOptions(
         ["workspace", workspaceId, "bundle-version", resource],
-        version.split(","),
-        versions.data?.items ?? [],
+        mayUseVersion ? version.split(",") : [],
+        mayUseVersion ? (versions.data?.items ?? []) : [],
         (row) => row.id,
         (id, qs) => resources.version(resource, id, scoped(qs)),
     );
     const environmentChoices = useSelectedOptions(
         ["workspace", workspaceId, "bundle-version", environment],
-        [environmentVersion],
-        environments.data?.items ?? [],
+        mayUseEnvironmentVersion ? [environmentVersion] : [],
+        mayUseEnvironmentVersion ? (environments.data?.items ?? []) : [],
         (row) => row.id,
         (id, qs) => resources.version(environment, id, scoped(qs)),
     );
@@ -290,19 +306,13 @@ export function BundleWorkspaceView({
                             )}
                         </label>
                     )}
-                    {kind !== "DRAFT" && (
-                        <CollectionControls
-                            label={tx("更多版本 / More versions")}
-                            view={versions.view}
-                            busy={versions.isFetching}
-                        />
-                    )}
+                    {kind !== "DRAFT" && <BundleControls label={tx("更多版本 / More versions")} query={versions} />}
                     {kind === "CASE" && (
                         <>
                             <Button
                                 tone="secondary"
                                 type="button"
-                                disabled={!version || basket.length >= 100}
+                                disabled={!version || !mayUseVersion || basket.length >= 100}
                                 onClick={() => {
                                     const selectedResource = items.find((r) => r.id === resource);
                                     if (!selectedResource) return;
@@ -373,7 +383,7 @@ export function BundleWorkspaceView({
                             {resourceOptions(environmentOptions)}
                         </select>
                     </label>
-                    <CollectionControls label={tx("环境 / Environment")} view={environmentResources.view} />
+                    <BundleControls label={tx("环境 / Environment")} query={environmentResources} />
                     <label htmlFor={controlId + "-environment-version"}>
                         {tx("环境版本 / Environment version")}
                         <ResourceSelect
@@ -386,11 +396,7 @@ export function BundleWorkspaceView({
                             {versionOptions(environmentChoices)}
                         </ResourceSelect>
                     </label>
-                    <CollectionControls
-                        label={tx("更多环境版本 / More environment versions")}
-                        view={environments.view}
-                        busy={environments.isFetching}
-                    />
+                    <BundleControls label={tx("更多环境版本 / More environment versions")} query={environments} />
                     {kind === "DRAFT" && (
                         <p>
                             {tx(
@@ -404,20 +410,22 @@ export function BundleWorkspaceView({
                         pendingLabel={pending === "export" ? tx("Operation in progress") : undefined}
                         disabled={
                             busy ||
-                            !environmentVersion ||
-                            (kind === "CASE" ? !basket.length : !resource || (kind === "SUITE" && !version))
+                            !mayUseVersion ||
+                            !mayUseEnvironmentVersion ||
+                            !environmentOptions.some((row) => row.id === environment) ||
+                            !environmentChoices.some((row) => row.id === environmentVersion) ||
+                            (kind === "CASE"
+                                ? !basket.length
+                                : !items.some((row) => row.id === resource) ||
+                                  (kind === "SUITE" && !versionChoices.some((row) => row.id === version)))
                         }
                         onClick={() => void exportBundle()}
                     >
                         {tx("导出签名包 / Export signed bundle")}
                     </Button>
-                    <CollectionControls
-                        label={tx("更多资源 / More resources")}
-                        view={list.view}
-                        busy={list.isFetching}
-                    />
+                    <BundleControls label={tx("更多资源 / More resources")} query={list} />
                     <h2>{tx("已导出 / Exports")}</h2>
-                    {(bundles.data?.items ?? []).map((b) => (
+                    {exported?.map((b) => (
                         <article key={b.id}>
                             <p>
                                 <UuidText>{b.id}</UuidText> · {b.validationStatus} ·{" "}
@@ -437,23 +445,40 @@ export function BundleWorkspaceView({
                             </Button>
                         </article>
                     ))}
-                    {bundles.data && !bundles.data.items.length && <p>{tx("暂无离线包 / No bundles")}</p>}
-                    <CollectionControls
-                        label={tx("更多离线包 / More bundles")}
-                        view={bundles.view}
-                        busy={bundles.isFetching}
-                    />
+                    {exported?.length === 0 && <p>{tx("暂无离线包 / No bundles")}</p>}
+                    <BundleControls label={tx("更多离线包 / More bundles")} query={bundles} />
                 </>
             )}
-            {(list.error || environmentResources.error || versions.error || environments.error || bundles.error) && (
-                <p role="alert">
-                    {list.error?.message ||
-                        environmentResources.error?.message ||
-                        versions.error?.message ||
-                        environments.error?.message ||
-                        bundles.error?.message}
-                </p>
-            )}
         </section>
+    );
+}
+
+/** Keep the submitted page for a retry, but never display a failed query's previous page count. */
+function BundleControls({
+    label,
+    query,
+}: {
+    label: string;
+    query: { view: CollectionView; error: Error | null; isFetching: boolean; refetch: () => Promise<unknown> };
+}) {
+    const controls = useRef<HTMLDivElement>(null);
+    const { error, isFetching, view } = query;
+    return (
+        <div ref={controls}>
+            {error && (
+                <ErrorState
+                    error={error}
+                    retry={() => {
+                        controls.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+                        if (!isFetching) void query.refetch();
+                    }}
+                />
+            )}
+            <CollectionControls
+                label={label}
+                view={error ? { ...view, page: 1, pageCount: 1 } : view}
+                busy={isFetching || !!error}
+            />
+        </div>
     );
 }

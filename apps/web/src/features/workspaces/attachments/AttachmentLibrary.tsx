@@ -346,14 +346,6 @@ function Catalog({
                     </>
                 }
             >
-                {list.isError && (
-                    <p role="alert">
-                        {tx("Library load failed")}{" "}
-                        <Button tone="secondary" onClick={(event) => retryTable(event.currentTarget, list.refetch)}>
-                            {tx("Retry")}
-                        </Button>
-                    </p>
-                )}
                 <TableViewport>
                     <Table appearance="standard" aria-label={title} className="vq-library-table">
                         <thead>
@@ -369,7 +361,22 @@ function Catalog({
                                 <TableActionHeader />
                             </tr>
                         </thead>
-                        <TableBody columns={9} loading={list.isPending}>
+                        <TableBody columns={9} loading={list.isFetching && !rows.length}>
+                            {list.isError && (
+                                <tr>
+                                    <TableStateCell colSpan={9}>
+                                        <div role="alert" className="vq-query-error">
+                                            <span>{tx("Library load failed")}</span>
+                                            <Button
+                                                tone="secondary"
+                                                onClick={(event) => retryTable(event.currentTarget, list.refetch)}
+                                            >
+                                                {tx("Retry")}
+                                            </Button>
+                                        </div>
+                                    </TableStateCell>
+                                </tr>
+                            )}
                             {!rows.length && !list.isError && (
                                 <tr>
                                     <TableStateCell colSpan={9}>{tx("No library files")}</TableStateCell>

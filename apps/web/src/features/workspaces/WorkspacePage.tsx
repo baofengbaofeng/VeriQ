@@ -67,20 +67,25 @@ function WorkspaceQueryError({
     error,
     retryLabel,
     retry,
+    inTable = false,
 }: {
+    inTable?: boolean;
     error: Error | null;
     retryLabel: string;
     retry: () => void;
 }) {
     if (error)
         return (
-            <div className="vq-workspace-query-error">
-                <Notice error={message(error)} />
+            <div
+                className={inTable ? "vq-query-error" : "vq-workspace-query-error"}
+                role={inTable ? "alert" : undefined}
+            >
+                {inTable ? <span>{tx(message(error))}</span> : <Notice error={message(error)} />}
                 <Button
                     tone="secondary"
                     onClick={(event) => {
                         const trigger = event.currentTarget;
-                        if (trigger.closest(".vq-data-table")) retryTable(trigger, retry);
+                        if (inTable) retryTable(trigger, retry);
                         else retryWorkspace(trigger, retry);
                     }}
                 >
@@ -336,8 +341,10 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         <div className="vq-workspace-overview-identity">
                             <dt>{tx("Workspace ID")}</dt>
                             <dd>
-                                <Tooltip content={id}>
-                                    <span className="vq-workspace-overview-id">{id}</span>
+                                <Tooltip focusable content={id} disableHoverableContent>
+                                    <span className="vq-workspace-overview-id" data-vq-identifier>
+                                        {id}
+                                    </span>
                                 </Tooltip>
                                 <IconButton
                                     ref={copyTrigger}
@@ -369,7 +376,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         </div>
                         <div>
                             <dt>{tx("Key")}</dt>
-                            <Tooltip content={ws.key}>
+                            <Tooltip focusable content={ws.key} disableHoverableContent>
                                 <dd>{ws.key}</dd>
                             </Tooltip>
                         </div>
@@ -690,9 +697,17 @@ function WorkspaceMembers({
             activeMembers.current = false;
         };
     }, [active]);
-    const inviteItems = invites.data?.items ?? [];
-    const inviteView = { ...invites.view, rows: inviteItems };
-    const memberRows = deniesWorkspaceAccess(users.error) ? undefined : users.data?.items;
+    const inviteView = {
+        ...invites.view,
+        rows: invitationAccessDenied || invites.isError ? [] : (invites.data?.items ?? []),
+    };
+    // A temporary error after a denied retry must not restore the old member snapshot.
+    const memberAccess = useRef(false);
+    const memberAccessDenied = deniesWorkspaceAccess(users.error) || (!users.isSuccess && memberAccess.current);
+    useLayoutEffect(() => {
+        memberAccess.current = memberAccessDenied;
+    }, [memberAccessDenied]);
+    const memberRows = memberAccessDenied ? undefined : users.data?.items;
     const hasMemberFilters = !!(q.trim() || roleFilter.length || membership || disabled || systemAdmin);
     return (
         <div className={canManage ? "vq-workspace-secondary-layout" : undefined}>
@@ -759,6 +774,7 @@ function WorkspaceMembers({
                                 read: (number, size, signal) => readMembers(number, size, signal, true),
                             },
                             rows: memberRows ?? [],
+                            readFailed: users.isError,
                             sort: {
                                 ...userSort,
                                 update: (...args) => {
@@ -857,92 +873,98 @@ function WorkspaceMembers({
                             />
                         }
                     >
-                        <WorkspaceQueryError
-                            error={users.error}
-                            retryLabel="Retry members"
-                            retry={() => void users.refetch()}
-                        />
-                        {(memberRows || users.isPending) && (
-                            <TableViewport>
-                                <Table
-                                    appearance="standard"
-                                    className="vq-workspace-table vq-directory-table vq-directory-accounts"
+                        <TableViewport>
+                            <Table
+                                appearance="standard"
+                                className="vq-workspace-table vq-directory-table vq-directory-accounts"
+                            >
+                                <caption className="vq-visually-hidden">{tx("Members")}</caption>
+                                <thead>
+                                    <tr>
+                                        <th>{tx("ID")}</th>
+                                        <th className="vq-directory-email">{tx("Email")}</th>
+                                        <th className="vq-directory-name">{tx("Display name")}</th>
+                                        <th className="vq-table-center vq-table-compact">{tx("Account status")}</th>
+                                        <th className="vq-table-center vq-table-compact">
+                                            {tx("System administrator")}
+                                        </th>
+                                        <th className="vq-table-compact">{tx("Created")}</th>
+                                        <th className="vq-table-center vq-table-compact">{tx("Membership")}</th>
+                                        {canManage && <TableActionHeader className="vq-workspace-actions-column" />}
+                                    </tr>
+                                </thead>
+                                <TableBody
+                                    columns={canManage ? 8 : 7}
+                                    loading={users.isFetching && !memberRows?.length}
+                                    loadingLabel={tx("Loading users…")}
                                 >
-                                    <caption className="vq-visually-hidden">{tx("Members")}</caption>
-                                    <thead>
+                                    {users.error ? (
                                         <tr>
-                                            <th>{tx("ID")}</th>
-                                            <th className="vq-directory-email">{tx("Email")}</th>
-                                            <th className="vq-directory-name">{tx("Display name")}</th>
-                                            <th className="vq-table-center vq-table-compact">{tx("Account status")}</th>
-                                            <th className="vq-table-center vq-table-compact">
-                                                {tx("System administrator")}
-                                            </th>
-                                            <th className="vq-table-compact">{tx("Created")}</th>
-                                            <th className="vq-table-center vq-table-compact">{tx("Membership")}</th>
-                                            {canManage && <TableActionHeader className="vq-workspace-actions-column" />}
+                                            <TableStateCell colSpan={canManage ? 8 : 7}>
+                                                <WorkspaceQueryError
+                                                    inTable
+                                                    error={users.error}
+                                                    retryLabel="Retry members"
+                                                    retry={() => void users.refetch()}
+                                                />
+                                            </TableStateCell>
                                         </tr>
-                                    </thead>
-                                    <TableBody
-                                        columns={canManage ? 8 : 7}
-                                        loading={users.isFetching && !memberRows?.length}
-                                        loadingLabel={tx("Loading users…")}
-                                    >
-                                        {memberRows?.length === 0 && (
+                                    ) : (
+                                        memberRows?.length === 0 && (
                                             <tr>
                                                 <TableStateCell colSpan={canManage ? 8 : 7}>
                                                     {tx(hasMemberFilters ? "No matching users." : "No users found.")}
                                                 </TableStateCell>
                                             </tr>
-                                        )}
-                                        {memberRows?.map((user) => (
-                                            <tr key={user.id}>
-                                                <MemberTextCell kind="id" value={user.id} />
-                                                <MemberTextCell kind="email" value={user.email} />
-                                                <MemberTextCell kind="name" value={user.displayName} />
-                                                <td>
-                                                    <StatusTag tone={user.disabled ? "neutral" : "success"}>
-                                                        {user.disabled ? tx("Disabled") : tx("Active")}
-                                                    </StatusTag>
-                                                </td>
-                                                <td>
-                                                    <StatusTag tone={user.systemAdmin ? "success" : "neutral"}>
-                                                        {tx(user.systemAdmin ? "Yes" : "No")}
-                                                    </StatusTag>
-                                                </td>
-                                                <td>
-                                                    <time dateTime={user.createdAt}>
-                                                        {workspaceTimestamp(user.createdAt)}
-                                                    </time>
-                                                </td>
-                                                <td className="vq-table-center">
-                                                    {user.role ? tx(user.role) : tx("Non-member")}
-                                                    {user.role && !user.isMember && <> · {tx("Disabled")}</>}
-                                                </td>
-                                                {canManage && (
-                                                    <TableActionCell className="vq-workspace-actions-column">
-                                                        {user.role && user.membershipRevision != null && (
-                                                            <MemberActions
-                                                                ws={ws}
-                                                                refresh={refresh}
-                                                                member={{
-                                                                    userId: user.id,
-                                                                    revision: user.membershipRevision,
-                                                                    role: user.role,
-                                                                    email: user.email,
-                                                                    userDisabled: user.disabled,
-                                                                    status: user.isMember ? "ACTIVE" : "DISABLED",
-                                                                }}
-                                                            />
-                                                        )}
-                                                    </TableActionCell>
-                                                )}
-                                            </tr>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </TableViewport>
-                        )}
+                                        )
+                                    )}
+                                    {memberRows?.map((user) => (
+                                        <tr key={user.id}>
+                                            <MemberTextCell kind="id" value={user.id} />
+                                            <MemberTextCell kind="email" value={user.email} />
+                                            <MemberTextCell kind="name" value={user.displayName} />
+                                            <td>
+                                                <StatusTag tone={user.disabled ? "neutral" : "success"}>
+                                                    {user.disabled ? tx("Disabled") : tx("Active")}
+                                                </StatusTag>
+                                            </td>
+                                            <td>
+                                                <StatusTag tone={user.systemAdmin ? "success" : "neutral"}>
+                                                    {tx(user.systemAdmin ? "Yes" : "No")}
+                                                </StatusTag>
+                                            </td>
+                                            <td>
+                                                <time dateTime={user.createdAt}>
+                                                    {workspaceTimestamp(user.createdAt)}
+                                                </time>
+                                            </td>
+                                            <td className="vq-table-center">
+                                                {user.role ? tx(user.role) : tx("Non-member")}
+                                                {user.role && !user.isMember && <> · {tx("Disabled")}</>}
+                                            </td>
+                                            {canManage && (
+                                                <TableActionCell className="vq-workspace-actions-column">
+                                                    {!users.isError && user.role && user.membershipRevision != null && (
+                                                        <MemberActions
+                                                            ws={ws}
+                                                            refresh={refresh}
+                                                            member={{
+                                                                userId: user.id,
+                                                                revision: user.membershipRevision,
+                                                                role: user.role,
+                                                                email: user.email,
+                                                                userDisabled: user.disabled,
+                                                                status: user.isMember ? "ACTIVE" : "DISABLED",
+                                                            }}
+                                                        />
+                                                    )}
+                                                </TableActionCell>
+                                            )}
+                                        </tr>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
                     </DataTable>
                 )}
             </div>
@@ -1098,7 +1120,7 @@ function WorkspaceMembers({
                     </Dialog.Root>
                     <DataTable
                         label={tx("Invitations")}
-                        view={invitationAccessDenied ? { ...inviteView, rows: [], filteredCount: 0 } : inviteView}
+                        view={inviteView}
                         searchLabel={tx("Search email")}
                         searchMaxLength={254}
                         exportAllowed={canExportWorkspaceTable(ws)}
@@ -1147,35 +1169,41 @@ function WorkspaceMembers({
                             />
                         }
                     >
-                        <WorkspaceQueryError
-                            error={invites.error}
-                            retryLabel="Retry invitations"
-                            retry={() => void invites.refetch()}
-                        />
-                        {!invitationAccessDenied && !invites.isError && (
-                            <TableViewport>
-                                <Table appearance="standard" className="vq-workspace-table">
-                                    <caption className="vq-visually-hidden">{tx("Invitations")}</caption>
-                                    <thead>
+                        <TableViewport>
+                            <Table appearance="standard" className="vq-workspace-table">
+                                <caption className="vq-visually-hidden">{tx("Invitations")}</caption>
+                                <thead>
+                                    <tr>
+                                        <th>{tx("ID")}</th>
+                                        <th>{tx("Email")}</th>
+                                        <th className="vq-table-compact">{tx("Role")}</th>
+                                        <th className="vq-table-center vq-table-compact">{tx("Status")}</th>
+                                        <th className="vq-table-compact">{tx("Created")}</th>
+                                        <th className="vq-table-compact">{tx("Expires")}</th>
+                                        <TableActionHeader
+                                            scope="col"
+                                            className="vq-workspace-invitation-actions-column"
+                                        />
+                                    </tr>
+                                </thead>
+                                <TableBody
+                                    columns={7}
+                                    loading={invites.isFetching && !inviteView.rows.length}
+                                    loadingLabel={tx("Loading invitations…")}
+                                >
+                                    {invites.error ? (
                                         <tr>
-                                            <th>{tx("ID")}</th>
-                                            <th>{tx("Email")}</th>
-                                            <th className="vq-table-compact">{tx("Role")}</th>
-                                            <th className="vq-table-center vq-table-compact">{tx("Status")}</th>
-                                            <th className="vq-table-compact">{tx("Created")}</th>
-                                            <th className="vq-table-compact">{tx("Expires")}</th>
-                                            <TableActionHeader
-                                                scope="col"
-                                                className="vq-workspace-invitation-actions-column"
-                                            />
+                                            <TableStateCell colSpan={7}>
+                                                <WorkspaceQueryError
+                                                    inTable
+                                                    error={invites.error}
+                                                    retryLabel="Retry invitations"
+                                                    retry={() => void invites.refetch()}
+                                                />
+                                            </TableStateCell>
                                         </tr>
-                                    </thead>
-                                    <TableBody
-                                        columns={7}
-                                        loading={invites.isFetching && !inviteView.rows.length}
-                                        loadingLabel={tx("Loading invitations…")}
-                                    >
-                                        {inviteView.filteredCount === 0 && (
+                                    ) : (
+                                        inviteView.filteredCount === 0 && (
                                             <tr>
                                                 <TableStateCell colSpan={7}>
                                                     {tx(
@@ -1185,79 +1213,79 @@ function WorkspaceMembers({
                                                     )}
                                                 </TableStateCell>
                                             </tr>
-                                        )}
-                                        {inviteView.rows.map((invite) => (
-                                            <tr key={invite.id}>
-                                                <MemberTextCell kind="id" value={invite.id} />
-                                                <MemberTextCell kind="email" value={invite.email} />
-                                                <td>{tx(invite.role)}</td>
-                                                <td>
-                                                    <StatusTag tone={invitationStatusTones[invite.status]}>
-                                                        {tx(invite.status)}
-                                                    </StatusTag>
-                                                </td>
-                                                <td>
-                                                    <time dateTime={invite.createdAt}>
-                                                        {workspaceTimestamp(invite.createdAt)}
-                                                    </time>
-                                                </td>
-                                                <td>
-                                                    <time dateTime={invite.expiresAt}>
-                                                        {workspaceTimestamp(invite.expiresAt)}
-                                                    </time>
-                                                </td>
-                                                <TableActionCell className="vq-workspace-invitation-actions-column">
-                                                    {invite.status === "PENDING" && (
-                                                        <ConfirmDialog
-                                                            title="Revoke invitation"
-                                                            trigger="Revoke invitation"
-                                                            confirmLabel={tx("Revoke invitation")}
-                                                            triggerClassName={invitationRevokeClass}
-                                                            triggerIcon={
-                                                                <svg
-                                                                    aria-hidden="true"
-                                                                    width="16"
-                                                                    height="16"
-                                                                    viewBox="0 0 24 24"
-                                                                >
-                                                                    <use href={`${icons}#revoke`} />
-                                                                </svg>
-                                                            }
-                                                            confirmClassName="vq-workspace-revoke-confirm"
-                                                            disabled={a.busy}
-                                                            confirmAfterClose
-                                                            onConfirm={(trigger) => {
-                                                                if (
-                                                                    !trigger ||
-                                                                    !activeMembers.current ||
-                                                                    invitationAccess.current.denied ||
-                                                                    signal?.aborted
-                                                                )
-                                                                    return;
-                                                                void a.submit(
-                                                                    async (complete) => {
-                                                                        await workspaceApi.revokeInvitation(
-                                                                            ws.id,
-                                                                            invite.id,
-                                                                            signal,
-                                                                        );
-                                                                        complete("Invitation revoked");
-                                                                        await refresh();
-                                                                    },
-                                                                    { waitingFrom: trigger, signal },
-                                                                );
-                                                            }}
-                                                        >
-                                                            {tx("Revoke invitation warning", { email: invite.email })}
-                                                        </ConfirmDialog>
-                                                    )}
-                                                </TableActionCell>
-                                            </tr>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </TableViewport>
-                        )}
+                                        )
+                                    )}
+                                    {inviteView.rows.map((invite) => (
+                                        <tr key={invite.id}>
+                                            <MemberTextCell kind="id" value={invite.id} />
+                                            <MemberTextCell kind="email" value={invite.email} />
+                                            <td>{tx(invite.role)}</td>
+                                            <td>
+                                                <StatusTag tone={invitationStatusTones[invite.status]}>
+                                                    {tx(invite.status)}
+                                                </StatusTag>
+                                            </td>
+                                            <td>
+                                                <time dateTime={invite.createdAt}>
+                                                    {workspaceTimestamp(invite.createdAt)}
+                                                </time>
+                                            </td>
+                                            <td>
+                                                <time dateTime={invite.expiresAt}>
+                                                    {workspaceTimestamp(invite.expiresAt)}
+                                                </time>
+                                            </td>
+                                            <TableActionCell className="vq-workspace-invitation-actions-column">
+                                                {invite.status === "PENDING" && (
+                                                    <ConfirmDialog
+                                                        title="Revoke invitation"
+                                                        trigger="Revoke invitation"
+                                                        confirmLabel={tx("Revoke invitation")}
+                                                        triggerClassName={invitationRevokeClass}
+                                                        triggerIcon={
+                                                            <svg
+                                                                aria-hidden="true"
+                                                                width="16"
+                                                                height="16"
+                                                                viewBox="0 0 24 24"
+                                                            >
+                                                                <use href={`${icons}#revoke`} />
+                                                            </svg>
+                                                        }
+                                                        confirmClassName="vq-workspace-revoke-confirm"
+                                                        disabled={a.busy}
+                                                        confirmAfterClose
+                                                        onConfirm={(trigger) => {
+                                                            if (
+                                                                !trigger ||
+                                                                !activeMembers.current ||
+                                                                invitationAccess.current.denied ||
+                                                                signal?.aborted
+                                                            )
+                                                                return;
+                                                            void a.submit(
+                                                                async (complete) => {
+                                                                    await workspaceApi.revokeInvitation(
+                                                                        ws.id,
+                                                                        invite.id,
+                                                                        signal,
+                                                                    );
+                                                                    complete("Invitation revoked");
+                                                                    await refresh();
+                                                                },
+                                                                { waitingFrom: trigger, signal },
+                                                            );
+                                                        }}
+                                                    >
+                                                        {tx("Revoke invitation warning", { email: invite.email })}
+                                                    </ConfirmDialog>
+                                                )}
+                                            </TableActionCell>
+                                        </tr>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
                     </DataTable>
                 </SettingsPanel>
             )}

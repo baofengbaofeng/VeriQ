@@ -2,7 +2,7 @@
  * The browser accesses each menu and guest page from the real sign-in entry, verifying that breadcrumbs are
  * navigable, change with path and language, and are presented uniformly on the content canvas.
  */
-import { test } from "../support/editor-fixture";
+import { signInWithConsoleDefaults, test } from "../support/editor-fixture";
 import { expect, type Page } from "@playwright/test";
 import { installed } from "../support/install-console";
 import { profileButton, setConsoleTheme } from "../support/console-controls";
@@ -30,10 +30,7 @@ async function expectBreadcrumb(page: Page, current: string, label = "Breadcrumb
 test("the profile breadcrumb remains visible without a second heading row", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await installed(page);
-    await page.goto("/login");
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
-    await page.getByLabel("Password").fill("Browser password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await signInWithConsoleDefaults(page);
     await expect(page).toHaveURL("/account");
     await page.goto("/admin/users");
     await profileButton(page).press("Enter");
@@ -55,10 +52,7 @@ test("the profile breadcrumb remains visible without a second heading row", asyn
 test("all console routes share the icon breadcrumb below the header", async ({ page }) => {
     test.setTimeout(90_000);
     await installed(page);
-    await page.goto("/login");
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
-    await page.getByLabel("Password").fill("Browser password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await signInWithConsoleDefaults(page);
     await expect(page).toHaveURL("/account");
     await expectBreadcrumb(page, "Profile");
 

@@ -123,11 +123,14 @@ function UserDirectory({ userId }: { userId: string }) {
                 setUsers(page.items);
                 setPagination({ number, total: page.total, pageCount: Math.max(1, page.totalPages) });
             } catch (error) {
-                if (current())
+                if (current()) {
+                    setUsers(null);
+                    setPagination(firstUserPage);
                     setFailure({
                         message: error instanceof ApiError ? error.message : "Unable to reach VeriQ. Please try again.",
                         number,
                     });
+                }
             } finally {
                 if (current()) setListing(false);
             }
@@ -373,18 +376,6 @@ function UserDirectory({ userId }: { userId: string }) {
                     }
                 >
                     <PageLoading pending={!users && !failure} initialOnly />
-                    {failure && (
-                        <div className="vq-admin-user-query-error">
-                            <Notice error={`${tx("Users could not be loaded.")} ${tx(failure.message)}`} />
-                            <Button
-                                tone="secondary"
-                                onClick={(event) => retryTable(event.currentTarget, () => load(failure.number))}
-                                disabled={listing}
-                            >
-                                {tx("Retry users")}
-                            </Button>
-                        </div>
-                    )}
                     <TableViewport>
                         <Table appearance="standard" className="vq-admin-user-table vq-directory-table">
                             <caption className="vq-visually-hidden">{tx("All users")}</caption>
@@ -409,6 +400,26 @@ function UserDirectory({ userId }: { userId: string }) {
                                 loading={(!users || listing) && !users?.length && !failure}
                                 loadingLabel={tx("Loading users…")}
                             >
+                                {failure && (
+                                    <tr>
+                                        <TableStateCell colSpan={6}>
+                                            <div className="vq-query-error">
+                                                <Notice
+                                                    error={`${tx("Users could not be loaded.")} ${tx(failure.message)}`}
+                                                />
+                                                <Button
+                                                    tone="secondary"
+                                                    onClick={(event) =>
+                                                        retryTable(event.currentTarget, () => load(failure.number))
+                                                    }
+                                                    disabled={listing}
+                                                >
+                                                    {tx("Retry users")}
+                                                </Button>
+                                            </div>
+                                        </TableStateCell>
+                                    </tr>
+                                )}
                                 {users?.length === 0 && !failure && (
                                     <tr>
                                         <TableStateCell colSpan={6}>

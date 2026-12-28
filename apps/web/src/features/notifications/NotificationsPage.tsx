@@ -220,6 +220,7 @@ export function NotificationsPage() {
                     },
                     page: selectedPage,
                     pageCount: current?.totalPages || 1,
+                    readFailed: unavailable,
                     filteredCount: current?.total,
                     rows,
                     pageSize,
@@ -282,18 +283,7 @@ export function NotificationsPage() {
                     />
                 }
             >
-                {unavailable && (
-                    <div className="vq-notification-empty">
-                        <p role="alert">{tx("Unable to load notifications.")}</p>
-                        <Button
-                            tone="secondary"
-                            onClick={(event) => retryTable(event.currentTarget, signal ? list.refetch : retry)}
-                        >
-                            {tx("Retry")}
-                        </Button>
-                    </div>
-                )}
-                <TableViewport className="vq-notification-viewport" pinEdges={false}>
+                <TableViewport className="vq-notification-viewport">
                     <Table className="vq-notification-table" appearance="standard" aria-label={label}>
                         <thead>
                             <tr>
@@ -340,6 +330,23 @@ export function NotificationsPage() {
                                     </TableActionCell>
                                 </tr>
                             ))}
+                            {unavailable && (
+                                <tr>
+                                    <TableStateCell colSpan={5}>
+                                        <div role="alert" className="vq-query-error">
+                                            <span>{tx("Unable to load notifications.")}</span>
+                                            <Button
+                                                tone="secondary"
+                                                onClick={(event) =>
+                                                    retryTable(event.currentTarget, signal ? list.refetch : retry)
+                                                }
+                                            >
+                                                {tx("Retry")}
+                                            </Button>
+                                        </div>
+                                    </TableStateCell>
+                                </tr>
+                            )}
                             {!unavailable && !rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={5} className="vq-notification-empty" role="status">

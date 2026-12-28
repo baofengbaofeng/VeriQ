@@ -10,6 +10,7 @@ export { Button, ButtonBase } from "./Button";
 import { DialogActions, DialogHeading, DialogSurface, useModalEscape } from "./dialog-surface";
 import { Tooltip } from "./Tooltip";
 export { Tooltip };
+export { ChoiceTooltip } from "./Tooltip";
 export { UuidText, compactUuidText } from "./UuidText";
 export { Checkbox, Radio } from "./choice-controls";
 export { HelpIcon } from "./help-icon";

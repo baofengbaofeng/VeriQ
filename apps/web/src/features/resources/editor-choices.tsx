@@ -429,6 +429,8 @@ export function EditorChoiceSelect({
                     tone="secondary"
                     type="button"
                     onClick={() => {
+                        // The retry button disappears when the read restarts.
+                        group.current?.querySelector<HTMLButtonElement>('[role="combobox"]')?.focus();
                         void list.refetch();
                         if (missing) void exact.refetch();
                     }}

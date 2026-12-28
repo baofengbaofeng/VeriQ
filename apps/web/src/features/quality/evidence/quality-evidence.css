@@ -101,6 +101,23 @@
     grid-column: 1 / -1;
 }
 
+/* Leave the editable columns between the pinned name and actions visible even in a 425px sheet. */
+.vq-evidence-policy-scroll {
+    container-type: inline-size;
+    scroll-padding-inline: calc(var(--vq-table-row-number-width) + 30% + 24px) var(--vq-table-column-min-width);
+}
+
+.vq-evidence-policy-name,
+.vq-evidence-policy-scroll .vq-table-row-number + td > input {
+    max-inline-size: min(30cqi, 32rem);
+}
+
+.vq-evidence-policy-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .vq-database-policy-heading > strong {
     font-weight: 600;
 }

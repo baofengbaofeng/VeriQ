@@ -3,6 +3,7 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DesktopHost } from "../desktop-host";
+import { PreferenceNotice } from "../AccountPreferences";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { focusDialogOnOpen } from "@veriq/ui";
@@ -190,7 +191,8 @@ export function AgentPanel() {
     );
     if (docked)
         return (
-            <section className="vq-desktop-chat" aria-label={title}>
+            <section className="vq-desktop-chat" aria-label={title} tabIndex={-1}>
+                <PreferenceNotice />
                 {body}
             </section>
         );

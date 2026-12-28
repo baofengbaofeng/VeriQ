@@ -19,7 +19,7 @@ import { request } from "../../transport/api";
 import { runtimeApi, serviceMetadataExport } from "../runtimes/adapters";
 import { IconButton, Button } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
-import { ErrorState } from "../../components/ErrorState";
+import { ErrorState, requestErrorMessage } from "../../components/ErrorState";
 import { OneTimeTokenField } from "../../components/OneTimeTokenField";
 import { PagedSearchCombobox, usePagedOptions } from "../../components/PagedSearchCombobox";
 import { ConfirmDialog } from "../../i18n/locale-ui";
@@ -84,15 +84,19 @@ export function ServiceAccounts({
         cache = useQueryClient();
     const { busy, error, submit, run } = useAction();
     const [createOpen, setCreateOpen] = useState(false);
-    const createAccountTrigger = useRef<HTMLButtonElement>(null);
     const [issueOpen, setIssueOpen] = useState(false);
     const issueTokenTrigger = useRef<HTMLButtonElement>(null);
+    const tokenToolbar = useRef<HTMLFieldSetElement>(null);
     const [tokenFilter, setTokenFilter] = useState("");
     const [tokenStatusFilter, setTokenStatusFilter] = useState("");
     const [accountStatus, setAccountStatus] = useState("");
     const [selectedAccount, setAccount] = useState(""),
         [name, setName] = useState(""),
         [delivery, setDelivery] = useState<{ id: string; secret: string; visible: boolean }>();
+    const cancelCreation = () => {
+        setName("");
+        setCreateOpen(false);
+    };
     const disabled = accountStatus ? accountStatus === "disabled" : undefined;
     const accounts = useCollectionPage({
         authorizeExport: metadata.authorizeExport,
@@ -105,6 +109,7 @@ export function ServiceAccounts({
             runtimeApi.accounts(workspace, { ...pageParam, disabled }, AbortSignal.any([signal, q])),
         enabled: tab === "accounts",
     });
+    const accountRows = accounts.isSuccess ? accounts.data.items : [];
     const accountSource = {
         queryKey: ["workspace", workspace, "token-account-options", executionOnly],
         read: (params: PageQuery, q: AbortSignal) =>
@@ -121,7 +126,7 @@ export function ServiceAccounts({
     const accountOptions = useSelectedOptions(
         ["workspace", workspace, "account"],
         [account],
-        [...tokenAccounts.rows, ...(accounts.data?.items ?? [])],
+        [...tokenAccounts.rows, ...accountRows],
         (row) => row.id,
         (id, q) => accountRead(id, AbortSignal.any([signal, q])),
     );
@@ -156,13 +161,13 @@ export function ServiceAccounts({
     const addedColumns = [
         {
             label: tx("Active token count"),
-            className: "vq-table-center vq-plan-numeric",
+            className: "vq-table-center vq-table-compact",
             value: (row: S["ServiceAccountDTO"]) =>
                 row.activeTokenCount === undefined ? undefined : formatCount.format(row.activeTokenCount),
         },
         {
             label: tx("Owned registered device count"),
-            className: "vq-table-center vq-plan-numeric",
+            className: "vq-table-center vq-table-compact",
             value: (row: S["ServiceAccountDTO"]) =>
                 row.registeredDeviceCount === undefined ? undefined : formatCount.format(row.registeredDeviceCount),
         },
@@ -173,11 +178,13 @@ export function ServiceAccounts({
         },
         {
             label: tx("Service account created at"),
+            className: "vq-table-compact",
             value: (row: S["ServiceAccountDTO"]) => row.createdAt && formatDate(row.createdAt),
             dateTime: (row: S["ServiceAccountDTO"]) => row.createdAt,
         },
         {
             label: tx("Last token issued at"),
+            className: "vq-table-compact",
             value: (row: S["ServiceAccountDTO"]) => row.lastIssuedAt && formatDate(row.lastIssuedAt),
             dateTime: (row: S["ServiceAccountDTO"]) => row.lastIssuedAt,
         },
@@ -187,7 +194,7 @@ export function ServiceAccounts({
         ...(executionOnly ? [] : addedColumns),
         {
             label: tx("Status"),
-            className: "vq-table-center",
+            className: "vq-table-center vq-table-compact",
             value: accountStatusLabel,
         },
     ];
@@ -206,9 +213,14 @@ export function ServiceAccounts({
         ]
             .filter(Boolean)
             .join(" · ");
-    const visibleTokens = tokens.data?.items;
+    const visibleTokens = tokens.isSuccess ? tokens.data.items : undefined;
     const tokenPlanNames = useTokenPlanNames(workspace, visibleTokens, signal, tab === "tokens");
-    const tokenView = { ...tokens.view, rows: visibleTokens ?? [] };
+    const tokenView = {
+        ...tokens.view,
+        rows: visibleTokens ?? [],
+        filteredCount: tokens.isError ? 0 : tokens.view.filteredCount,
+        pageCount: tokens.isError ? tokens.view.page : tokens.view.pageCount,
+    };
     const refreshAccounts = async () => {
         await Promise.all(
             ["service-accounts", "token-account-options", "account"].map((scope) =>
@@ -246,7 +258,9 @@ export function ServiceAccounts({
                             await request(base + "/" + account + "/disable", "POST", {}, signal);
                             if (!signal.aborted) {
                                 setAccount("");
-                                complete("Service account disabled; its devices can no longer authenticate.");
+                                complete("Service account disabled; its devices can no longer authenticate.", () =>
+                                    tokenToolbar.current?.focus({ preventScroll: true }),
+                                );
                             }
                             await refreshAccounts();
                         },
@@ -272,7 +286,7 @@ export function ServiceAccounts({
             { waitingFrom, signal },
         );
     const createAccountAction = (
-        <Button ref={createAccountTrigger} size="regular" disabled={busy} onClick={() => setCreateOpen(true)}>
+        <Button size="regular" disabled={busy} onClick={() => setCreateOpen(true)}>
             {addIcon}
             {tx("创建账号 / Create account")}
         </Button>
@@ -305,10 +319,6 @@ export function ServiceAccounts({
             <FormDialog
                 open={createOpen}
                 onOpenChange={setCreateOpen}
-                onAfterClose={() => {
-                    // A failed list read replaces the toolbar containing the original trigger.
-                    if (accounts.isError) createAccountTrigger.current?.focus({ preventScroll: true });
-                }}
                 title={tx("创建账号 / Create account")}
                 description={tx("Create a service account for issuing execution plan tokens.")}
                 busy={busy}
@@ -350,7 +360,7 @@ export function ServiceAccounts({
                         />
                     </Field>
                     <DialogActions>
-                        <Button size="regular" tone="secondary" disabled={busy} onClick={() => setCreateOpen(false)}>
+                        <Button size="regular" tone="secondary" disabled={busy} onClick={cancelCreation}>
                             {tx("Cancel")}
                         </Button>
                         <Button size="regular" type="submit" disabled={busy}>
@@ -360,125 +370,135 @@ export function ServiceAccounts({
                 </form>
             </FormDialog>
             <SettingsPanel tab="accounts" selected={tab} prefix={prefix}>
-                {accounts.isError ? (
-                    <>
-                        {!error && <ErrorState error={accounts.error} retry={() => void accounts.refetch()} />}
-                        <div className="vq-plan-identity-actions">{createAccountAction}</div>
-                    </>
-                ) : (
-                    <DataTable
-                        actions={createAccountAction}
-                        label={accountsLabel}
-                        view={{ ...accounts.view, rows: accounts.data?.items ?? [] }}
-                        searchLabel={tx("Search service accounts")}
-                        busy={busy || accounts.isFetching}
-                        exportAllowed={metadata.allowed}
-                        beforeDownload={
-                            <TableFilters
-                                filters={[
-                                    {
-                                        label: tx("Status"),
-                                        value: accountStatus,
-                                        onChange: setAccountStatus,
-                                        choices: [
-                                            ["", tx("Table show all")],
-                                            ["enabled", tx("Enabled")],
-                                            ["disabled", tx("Disabled")],
-                                        ],
-                                    },
-                                ]}
-                                onReset={() => {
-                                    setAccountStatus("");
-                                    accounts.view.setSearch("");
-                                }}
-                            />
-                        }
-                        exportColumns={accountColumns}
-                    >
-                        <TableViewport>
-                            <Table className="vq-service-account-table" aria-label={accountsLabel}>
-                                <thead>
+                <DataTable
+                    actions={createAccountAction}
+                    label={accountsLabel}
+                    view={{
+                        ...accounts.view,
+                        rows: accountRows,
+                        filteredCount: accounts.isError ? 0 : accounts.view.filteredCount,
+                        pageCount: accounts.isError ? accounts.view.page : accounts.view.pageCount,
+                    }}
+                    searchLabel={tx("Search service accounts")}
+                    busy={busy || accounts.isFetching}
+                    exportAllowed={accounts.isSuccess && metadata.allowed}
+                    beforeDownload={
+                        <TableFilters
+                            filters={[
+                                {
+                                    label: tx("Status"),
+                                    value: accountStatus,
+                                    onChange: setAccountStatus,
+                                    choices: [
+                                        ["", tx("Table show all")],
+                                        ["enabled", tx("Enabled")],
+                                        ["disabled", tx("Disabled")],
+                                    ],
+                                },
+                            ]}
+                            onReset={() => {
+                                setAccountStatus("");
+                                accounts.view.setSearch("");
+                            }}
+                        />
+                    }
+                    exportColumns={accountColumns}
+                >
+                    <TableViewport>
+                        <Table className="vq-service-account-table" aria-label={accountsLabel}>
+                            <thead>
+                                <tr>
+                                    {accountColumns.map(({ label, className }) => (
+                                        <th scope="col" key={label} className={className}>
+                                            {label}
+                                        </th>
+                                    ))}
+                                    <TableActionHeader scope="col" />
+                                </tr>
+                            </thead>
+                            <TableBody
+                                columns={accountColumns.length + 1}
+                                loading={accounts.isFetching && !accountRows.length}
+                                loadingLabel={tx("Loading service accounts…")}
+                            >
+                                {!accountRows.length && (
                                     <tr>
-                                        {accountColumns.map(({ label, className }) => (
-                                            <th scope="col" key={label} className={className}>
-                                                {label}
-                                            </th>
-                                        ))}
-                                        <TableActionHeader scope="col" />
-                                    </tr>
-                                </thead>
-                                <TableBody
-                                    columns={accountColumns.length + 1}
-                                    loading={accounts.isFetching && !accounts.data?.items.length}
-                                    loadingLabel={tx("Loading service accounts…")}
-                                >
-                                    {!accounts.data?.items.length && (
-                                        <tr>
-                                            <TableStateCell colSpan={accountColumns.length + 1}>
-                                                {tx(
+                                        <TableStateCell colSpan={accountColumns.length + 1}>
+                                            {accounts.error ? (
+                                                error ? (
+                                                    // After a write, use the Refresh action above.
+                                                    <span>{requestErrorMessage(accounts.error)}</span>
+                                                ) : (
+                                                    <ErrorState
+                                                        error={accounts.error}
+                                                        retry={() => void accounts.refetch()}
+                                                    />
+                                                )
+                                            ) : (
+                                                tx(
                                                     accounts.view.search || accountStatus
                                                         ? "No matching service accounts."
                                                         : "No service accounts yet.",
+                                                )
+                                            )}
+                                        </TableStateCell>
+                                    </tr>
+                                )}
+                                {accountRows.map((row) => (
+                                    <tr key={row.id}>
+                                        <th scope="row">{row.name}</th>
+                                        {!executionOnly &&
+                                            addedColumns.map(({ label, value, dateTime, className }) => {
+                                                const instant = dateTime?.(row);
+                                                return (
+                                                    <td key={label} className={className}>
+                                                        {instant ? (
+                                                            <time dateTime={instant}>{value(row)}</time>
+                                                        ) : (
+                                                            value(row)
+                                                        )}
+                                                    </td>
+                                                );
+                                            })}
+                                        <td>
+                                            <AccountStatus account={row} />
+                                        </td>
+                                        <TableActionCell>
+                                            <IconButton
+                                                tone="secondary"
+                                                aria-label={tx(
+                                                    executionOnly ? "Manage plan tokens" : "Manage service tokens",
                                                 )}
-                                            </TableStateCell>
-                                        </tr>
-                                    )}
-                                    {accounts.data?.items.map((row) => (
-                                        <tr key={row.id}>
-                                            <th scope="row">{row.name}</th>
-                                            {!executionOnly &&
-                                                addedColumns.map(({ label, value, dateTime, className }) => {
-                                                    const instant = dateTime?.(row);
-                                                    return (
-                                                        <td key={label} className={className}>
-                                                            {instant ? (
-                                                                <time dateTime={instant}>{value(row)}</time>
-                                                            ) : (
-                                                                value(row)
-                                                            )}
-                                                        </td>
-                                                    );
-                                                })}
-                                            <td>
-                                                <AccountStatus account={row} />
-                                            </td>
-                                            <TableActionCell>
-                                                <IconButton
-                                                    tone="secondary"
-                                                    aria-label={tx(
-                                                        executionOnly ? "Manage plan tokens" : "Manage service tokens",
-                                                    )}
-                                                    tooltip={tx(
-                                                        executionOnly ? "Manage plan tokens" : "Manage service tokens",
-                                                    )}
-                                                    disabled={busy || (executionOnly && row.disabled)}
-                                                    onClick={() => {
-                                                        setAccount(row.id);
-                                                        setDelivery(undefined);
-                                                        activate("tokens");
-                                                        requestAnimationFrame(() => {
-                                                            if (!signal.aborted)
-                                                                document
-                                                                    .getElementById(tokenAccountId)
-                                                                    ?.focus({ preventScroll: true });
-                                                        });
-                                                    }}
-                                                >
-                                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
-                                                        <use href={`${icons}#settings`} />
-                                                    </svg>
-                                                </IconButton>
-                                            </TableActionCell>
-                                        </tr>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </TableViewport>
-                    </DataTable>
-                )}
+                                                tooltip={tx(
+                                                    executionOnly ? "Manage plan tokens" : "Manage service tokens",
+                                                )}
+                                                disabled={busy || (executionOnly && row.disabled)}
+                                                onClick={() => {
+                                                    setAccount(row.id);
+                                                    setDelivery(undefined);
+                                                    activate("tokens");
+                                                    requestAnimationFrame(() => {
+                                                        if (!signal.aborted)
+                                                            document
+                                                                .getElementById(tokenAccountId)
+                                                                ?.focus({ preventScroll: true });
+                                                    });
+                                                }}
+                                            >
+                                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                                                    <use href={`${icons}#settings`} />
+                                                </svg>
+                                            </IconButton>
+                                        </TableActionCell>
+                                    </tr>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </TableViewport>
+                </DataTable>
             </SettingsPanel>
             <SettingsPanel tab="tokens" selected={tab} prefix={prefix} className="vq-plan-token-layout">
-                <div className="vq-plan-token-toolbar">
+                <fieldset className="vq-plan-token-toolbar" ref={tokenToolbar} tabIndex={-1} aria-label={tokensLabel}>
                     {account ? (
                         <PagedSearchCombobox
                             {...accountSource}
@@ -510,7 +530,13 @@ export function ServiceAccounts({
                     ) : tokenAccounts.error ? (
                         <div role="alert">
                             <p>{tx(tokenAccounts.error.message)}</p>
-                            <Button tone="secondary" onClick={tokenAccounts.retry}>
+                            <Button
+                                tone="secondary"
+                                onClick={() => {
+                                    tokenToolbar.current?.focus({ preventScroll: true });
+                                    tokenAccounts.retry();
+                                }}
+                            >
                                 {tx("Retry")}
                             </Button>
                         </div>
@@ -520,7 +546,7 @@ export function ServiceAccounts({
                         <p>{tx("No service accounts yet.")}</p>
                     )}
                     {tokenActions && <div className="vq-plan-identity-actions">{tokenActions}</div>}
-                </div>
+                </fieldset>
                 {currentAccount && (
                     <>
                         {canManageSelected && (
@@ -564,179 +590,182 @@ export function ServiceAccounts({
                                 </section>
                             </FormDialog>
                         )}
-                        {tokens.isError ? (
-                            <ErrorState error={tokens.error} retry={() => void tokens.refetch()} />
-                        ) : (
-                            <DataTable
-                                label={tokensLabel}
-                                view={tokenView}
-                                searchLabel={tx("Search service tokens")}
-                                busy={busy || tokens.isFetching || tokens.isError}
-                                exportAllowed={metadata.allowed}
-                                beforeDownload={
-                                    <TableFilters
-                                        filters={[
-                                            ...(!executionOnly
-                                                ? [
-                                                      {
-                                                          label: tx("Token purpose"),
-                                                          value: tokenFilter,
-                                                          choices: [
-                                                              ["", tx("Table show all")] as const,
-                                                              ...TOKEN_PURPOSES.map(
-                                                                  (value) =>
-                                                                      [value, tx(`Token purpose: ${value}`)] as const,
-                                                              ),
-                                                          ],
-                                                          onChange: setTokenFilter,
-                                                      },
-                                                  ]
-                                                : []),
-                                            {
-                                                label: tx("Status"),
-                                                value: tokenStatusFilter,
-                                                choices: [
-                                                    ["", tx("Table show all")],
-                                                    ...TOKEN_STATUSES.map(
-                                                        (value) =>
-                                                            [value, tx(`Token state: ${value.toLowerCase()}`)] as const,
-                                                    ),
-                                                ],
-                                                onChange: setTokenStatusFilter,
-                                            },
-                                        ]}
-                                        onReset={() => {
-                                            setTokenFilter("");
-                                            setTokenStatusFilter("");
-                                            tokenView.setSearch("");
-                                        }}
-                                    />
-                                }
-                                exportColumns={[
-                                    { label: tx("Token ID"), value: ({ id }) => id },
-                                    { label: tx("Token purpose"), value: tokenPurpose },
-                                    { label: tx("Token expiry"), value: ({ expiresAt }) => formatDate(expiresAt) },
-                                    { label: tx("操作 / Operations"), value: tokenOperations },
-                                    {
-                                        label: tx("授权计划 / Allowed plans"),
-                                        value: ({ planIds }) => planIds.join(", "),
-                                    },
-                                    { label: tx("Status"), value: tokenStatus },
-                                ]}
-                            >
-                                <TableViewport as="section" aria-label={tokensLabel} tabIndex={0}>
-                                    <Table className="vq-plan-table vq-token-table" aria-label={tokensLabel}>
-                                        <thead>
+                        <DataTable
+                            label={tokensLabel}
+                            view={tokenView}
+                            searchLabel={tx("Search service tokens")}
+                            busy={busy || tokens.isFetching || tokens.isError}
+                            exportAllowed={tokens.isSuccess && metadata.allowed}
+                            beforeDownload={
+                                <TableFilters
+                                    filters={[
+                                        ...(!executionOnly
+                                            ? [
+                                                  {
+                                                      label: tx("Token purpose"),
+                                                      value: tokenFilter,
+                                                      choices: [
+                                                          ["", tx("Table show all")] as const,
+                                                          ...TOKEN_PURPOSES.map(
+                                                              (value) =>
+                                                                  [value, tx(`Token purpose: ${value}`)] as const,
+                                                          ),
+                                                      ],
+                                                      onChange: setTokenFilter,
+                                                  },
+                                              ]
+                                            : []),
+                                        {
+                                            label: tx("Status"),
+                                            value: tokenStatusFilter,
+                                            choices: [
+                                                ["", tx("Table show all")],
+                                                ...TOKEN_STATUSES.map(
+                                                    (value) =>
+                                                        [value, tx(`Token state: ${value.toLowerCase()}`)] as const,
+                                                ),
+                                            ],
+                                            onChange: setTokenStatusFilter,
+                                        },
+                                    ]}
+                                    onReset={() => {
+                                        setTokenFilter("");
+                                        setTokenStatusFilter("");
+                                        tokenView.setSearch("");
+                                    }}
+                                />
+                            }
+                            exportColumns={[
+                                { label: tx("Token ID"), value: ({ id }) => id },
+                                { label: tx("Token purpose"), value: tokenPurpose },
+                                { label: tx("Token expiry"), value: ({ expiresAt }) => formatDate(expiresAt) },
+                                { label: tx("操作 / Operations"), value: tokenOperations },
+                                {
+                                    label: tx("授权计划 / Allowed plans"),
+                                    value: ({ planIds }) => planIds.join(", "),
+                                },
+                                { label: tx("Status"), value: tokenStatus },
+                            ]}
+                        >
+                            <TableViewport as="section" aria-label={tokensLabel} tabIndex={0}>
+                                <Table className="vq-plan-table vq-token-table" aria-label={tokensLabel}>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">{tx("Token ID")}</th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Token purpose")}
+                                            </th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Token expiry")}
+                                            </th>
+                                            <th scope="col">{tx("操作 / Operations")}</th>
+                                            <th scope="col">{tx("授权计划 / Allowed plans")}</th>
+                                            <th scope="col" className="vq-table-center vq-table-compact">
+                                                {tx("Status")}
+                                            </th>
+                                            <TableActionHeader scope="col" />
+                                        </tr>
+                                    </thead>
+                                    <TableBody
+                                        columns={7}
+                                        loading={tokens.isFetching && !tokenView.rows.length}
+                                        loadingLabel={tx("Loading tokens…")}
+                                    >
+                                        {!tokenView.rows.length && (
                                             <tr>
-                                                <th scope="col">{tx("Token ID")}</th>
-                                                <th scope="col" className="vq-table-compact">
-                                                    {tx("Token purpose")}
-                                                </th>
-                                                <th scope="col" className="vq-table-compact">
-                                                    {tx("Token expiry")}
-                                                </th>
-                                                <th scope="col">{tx("操作 / Operations")}</th>
-                                                <th scope="col">{tx("授权计划 / Allowed plans")}</th>
-                                                <th scope="col" className="vq-table-center vq-table-compact">
-                                                    {tx("Status")}
-                                                </th>
-                                                <TableActionHeader scope="col" />
-                                            </tr>
-                                        </thead>
-                                        <TableBody
-                                            columns={7}
-                                            loading={tokens.isFetching && !tokenView.rows.length}
-                                            loadingLabel={tx("Loading tokens…")}
-                                        >
-                                            {!tokenView.rows.length && (
-                                                <tr>
-                                                    <TableStateCell colSpan={7}>
-                                                        {tx(
+                                                <TableStateCell colSpan={7}>
+                                                    {tokens.error ? (
+                                                        <ErrorState
+                                                            error={tokens.error}
+                                                            retry={() => void tokens.refetch()}
+                                                        />
+                                                    ) : (
+                                                        tx(
                                                             tokenView.search || tokenFilter || tokenStatusFilter
                                                                 ? "No matching service tokens."
                                                                 : "No tokens issued for this account.",
-                                                        )}
-                                                    </TableStateCell>
-                                                </tr>
-                                            )}
-                                            {tokenView.rows.map((token) => (
-                                                <tr key={token.id}>
-                                                    <th scope="row" data-vq-identifier>
-                                                        <TokenReference
-                                                            id={token.id}
-                                                            label={tx("Token reference", {
-                                                                reference: token.id,
-                                                            })}
-                                                        />
-                                                    </th>
-                                                    <td>{tokenPurpose(token)}</td>
-                                                    <td>
-                                                        <time dateTime={token.expiresAt}>
-                                                            {formatDate(token.expiresAt)}
-                                                        </time>
-                                                    </td>
-                                                    <td>{tokenOperations(token)}</td>
-                                                    <td>
-                                                        {token.planIds.map((id) => (
-                                                            <div key={id}>
-                                                                <TokenReference
-                                                                    id={id}
-                                                                    label={
-                                                                        tokenPlanNames?.get(id) ??
-                                                                        tx("Plan reference", {
-                                                                            reference: id,
-                                                                        })
-                                                                    }
-                                                                />
-                                                            </div>
-                                                        ))}
-                                                    </td>
-                                                    <td>
-                                                        <StatusTag
-                                                            tone={
-                                                                token.revoked
-                                                                    ? "danger"
-                                                                    : token.consumed
-                                                                      ? "neutral"
-                                                                      : "success"
+                                                        )
+                                                    )}
+                                                </TableStateCell>
+                                            </tr>
+                                        )}
+                                        {tokenView.rows.map((token) => (
+                                            <tr key={token.id}>
+                                                <th scope="row" data-vq-identifier>
+                                                    <TokenReference
+                                                        id={token.id}
+                                                        label={tx("Token reference", {
+                                                            reference: token.id,
+                                                        })}
+                                                    />
+                                                </th>
+                                                <td>{tokenPurpose(token)}</td>
+                                                <td>
+                                                    <time dateTime={token.expiresAt}>
+                                                        {formatDate(token.expiresAt)}
+                                                    </time>
+                                                </td>
+                                                <td>{tokenOperations(token)}</td>
+                                                <td>
+                                                    {token.planIds.map((id) => (
+                                                        <div key={id}>
+                                                            <TokenReference
+                                                                id={id}
+                                                                label={
+                                                                    tokenPlanNames?.get(id) ??
+                                                                    tx("Plan reference", {
+                                                                        reference: id,
+                                                                    })
+                                                                }
+                                                            />
+                                                        </div>
+                                                    ))}
+                                                </td>
+                                                <td>
+                                                    <StatusTag
+                                                        tone={
+                                                            token.revoked
+                                                                ? "danger"
+                                                                : token.consumed
+                                                                  ? "neutral"
+                                                                  : "success"
+                                                        }
+                                                    >
+                                                        {tokenStatus(token)}
+                                                    </StatusTag>
+                                                </td>
+                                                <TableActionCell>
+                                                    {!token.revoked && (
+                                                        <ConfirmDialog
+                                                            title="Revoke this service token?"
+                                                            confirmClassName="vq-btn-danger"
+                                                            confirmAfterClose
+                                                            onConfirm={(button) =>
+                                                                button && void revokeToken(token.id, button)
+                                                            }
+                                                            trigger={
+                                                                <IconButton
+                                                                    tone="danger"
+                                                                    aria-label={tx("吊销 / Revoke")}
+                                                                    tooltip={tx("吊销 / Revoke")}
+                                                                    disabled={busy}
+                                                                >
+                                                                    <svg aria-hidden="true" width="16" height="16">
+                                                                        <use href={`${icons}#revoke`} />
+                                                                    </svg>
+                                                                </IconButton>
                                                             }
                                                         >
-                                                            {tokenStatus(token)}
-                                                        </StatusTag>
-                                                    </td>
-                                                    <TableActionCell>
-                                                        {!token.revoked && (
-                                                            <ConfirmDialog
-                                                                title="Revoke this service token?"
-                                                                confirmClassName="vq-btn-danger"
-                                                                confirmAfterClose
-                                                                onConfirm={(button) =>
-                                                                    button && void revokeToken(token.id, button)
-                                                                }
-                                                                trigger={
-                                                                    <IconButton
-                                                                        tone="danger"
-                                                                        aria-label={tx("吊销 / Revoke")}
-                                                                        tooltip={tx("吊销 / Revoke")}
-                                                                        disabled={busy}
-                                                                    >
-                                                                        <svg aria-hidden="true" width="16" height="16">
-                                                                            <use href={`${icons}#revoke`} />
-                                                                        </svg>
-                                                                    </IconButton>
-                                                                }
-                                                            >
-                                                                {tx("New requests using this token will be rejected.")}
-                                                            </ConfirmDialog>
-                                                        )}
-                                                    </TableActionCell>
-                                                </tr>
-                                            ))}
-                                        </TableBody>
-                                    </Table>
-                                </TableViewport>
-                            </DataTable>
-                        )}
+                                                            {tx("New requests using this token will be rejected.")}
+                                                        </ConfirmDialog>
+                                                    )}
+                                                </TableActionCell>
+                                            </tr>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </TableViewport>
+                        </DataTable>
                     </>
                 )}
             </SettingsPanel>

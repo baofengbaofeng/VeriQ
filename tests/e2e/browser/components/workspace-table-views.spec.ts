@@ -6,9 +6,9 @@ import { createWorkspace } from "../support/control-session";
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { test, editorScope } from "../support/editor-fixture";
-import { chooseWorkspace } from "../support/console-controls";
+import { chooseWorkspace, expectDirectoryColumns } from "../support/console-controls";
 import { installed } from "../support/install-console";
-import { consoleFixture, membership, workspace } from "../support/mock-console";
+import { consoleFixture, membership, user, workspace } from "../support/mock-console";
 
 test("a failed refresh after a workspace rename can be retried without replaying the write", async ({ page }) => {
     await consoleFixture(page);
@@ -46,7 +46,27 @@ test("a failed refresh after a workspace rename can be retried without replaying
     await page.getByRole("button", { name: "Refresh workspace details" }).click();
     await expect(page.getByRole("heading", { name: current.name })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Copy Workspace ID" })).toBeFocused();
+    const copy = page.getByRole("button", { name: "Copy Workspace ID" });
+    await page.mouse.move(0, 0);
+    await expect(copy).toBeFocused();
+    const summary = page.locator(".vq-workspace-overview-details");
+    for (const [value, direction] of [
+        [workspace.id, "Shift+Tab"],
+        [workspace.key, "Tab"],
+    ] as const) {
+        await page.keyboard.press(direction);
+        const trigger = summary.getByText(value, { exact: true });
+        await expect(trigger).toBeFocused();
+        await expect(page.getByRole("tooltip")).toHaveText(value);
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+        await page.keyboard.press("Tab");
+        if (value === workspace.id) await expect(copy).toBeFocused();
+    }
+    const rename = page.getByRole("button", { name: "Rename Workspace", exact: true });
+    await expect(rename).toBeFocused();
+    const dark = (await page.locator("html").getAttribute("data-theme")) === "dark";
+    await expect(rename).toHaveCSS("background-color", dark ? "rgb(66, 51, 25)" : "rgb(253, 242, 217)");
     expect(writes).toBe(1);
 });
 
@@ -95,6 +115,99 @@ test("new invitations always start as Viewer and retries preserve the current ro
     await invite.click();
     await expect(role).toContainText("Viewer");
 });
+
+for (const [role, locale] of [
+    ["OWNER", "en"],
+    ["VIEWER", "en"],
+    ["OWNER", "zh"],
+    ["VIEWER", "zh"],
+] as const) {
+    const zh = locale === "zh";
+    test(`workspace member roster keeps columns during retry for a local ${role}${zh ? " (zh dark)" : ""}`, async ({
+        page,
+    }) => {
+        await consoleFixture(page, locale, role);
+        const retry = zh ? "重试成员列表" : "Retry members";
+        const theme = zh ? "dark" : "light";
+        await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);
+        await page.route("**/api/v1/me", (route) =>
+            route.fulfill({
+                json: {
+                    accountId: user.id,
+                    email: user.email,
+                    displayName: user.displayName,
+                    systemAdmin: false,
+                    createdAt: workspace.createdAt,
+                    expiresAt: "2099-01-01T00:00:00Z",
+                    workspaces: [membership({ ...workspace, role })],
+                },
+            }),
+        );
+        const reads: string[] = [];
+        const resume = Promise.withResolvers<void>();
+        const items = ["ACTIVE", "DISABLED"].map((status, index) => ({
+            userId: `33333333-3333-4333-8333-33333333333${index}`,
+            displayName: `Reviewer ${index}`,
+            email: `reviewer${index}@example.test`,
+            userDisabled: false,
+            role: "VIEWER",
+            status,
+            revision: 1,
+        }));
+        const unexpected: string[] = [];
+        page.on("request", (request) => {
+            const path = new URL(request.url()).pathname;
+            if (path === "/api/v1/admin/users" || (path.endsWith("/members") && request.method() !== "GET"))
+                unexpected.push(path);
+        });
+        await page.route(`**/api/v1/workspaces/${workspace.id}/members?*`, async (route) => {
+            const url = new URL(route.request().url());
+            if (url.searchParams.get("q") === "review") {
+                reads.push(url.href);
+                if (reads.length === 1)
+                    return route.fulfill({
+                        status: 503,
+                        json: { code: "UNAVAILABLE", message: "Member list unavailable" },
+                    });
+                await resume.promise;
+            }
+            return route.fulfill({ json: { items, page: 1, size: 10, total: items.length, totalPages: 1 } });
+        });
+        await page.goto("/workspaces?tab=members");
+        const table = page.getByRole("table", { name: zh ? "成员" : "Members", exact: true });
+        const search = page.getByRole("searchbox", { name: zh ? "搜索用户" : "Search users" });
+        const count = role === "OWNER" ? 6 : 5;
+        const state = table.getByRole("cell");
+        await expect(table.locator("tbody tr")).toHaveCount(2);
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await search.fill("review");
+        try {
+            await expect(page.getByRole("button", { name: retry })).toBeVisible();
+            await expect(table.getByRole("columnheader")).toHaveCount(count);
+            await expect(state).toHaveAttribute("colspan", String(count));
+            await expect(state.getByRole("alert")).toBeVisible();
+            await expect(table).not.toContainText("reviewer0@example.test");
+            await expect(page.getByRole("button", { name: zh ? "下载" : "Download", exact: true })).toBeDisabled();
+            await state.getByRole("button", { name: retry }).press("Enter");
+            await expect(search).toBeFocused();
+            await expect(state.getByRole("status")).toBeVisible();
+            await expect(state).toHaveAttribute("colspan", String(count));
+            await expect(state).toHaveCSS("height", "48px");
+        } finally {
+            resume.resolve();
+        }
+        const rows = table.locator("tbody tr");
+        await expect(rows).toHaveCount(2);
+        await expect(rows.first().locator('[data-tone="success"]')).toHaveText(zh ? "启用" : "Active");
+        await expect(rows.last().locator('[data-tone="neutral"]')).toHaveText(zh ? "已禁用" : "Disabled");
+        await expect(rows.first().getByRole("cell")).toHaveCount(count);
+        await expect(search).toHaveValue("review");
+        await expect(search).toBeFocused();
+        expect(reads).toHaveLength(2);
+        expect(reads[1]).toBe(reads[0]);
+        expect(unexpected).toEqual([]);
+    });
+}
 
 test("retrying either directory restores focus to the original search", async ({ page }) => {
     await consoleFixture(page);
@@ -244,6 +357,7 @@ test("Members filters use server roles and reset only the current table", async 
     await chooseWorkspace(page, workspaceId);
     const table = page.getByRole("table", { name: "Members", exact: true });
     const wrapper = page.locator(".vq-data-table").filter({ has: table });
+    await expectDirectoryColumns(table, 3, 2);
     const search = wrapper.getByRole("searchbox", { name: "Search users", exact: true });
     const invitationSearch = page.getByRole("searchbox", { name: "Search email", exact: true });
     const size = wrapper.getByRole("combobox", { name: "Rows per page", exact: true });
@@ -320,3 +434,346 @@ test("Run history search retains the real empty result and clears on Workspace c
     await expect(search).toHaveValue("");
     await expect(page.getByText("No data", { exact: true })).toBeVisible();
 });
+
+/**
+ * A page-two background read must never expose revoked actions. A transient failure keeps the
+ * authorized member snapshot readable. Retry the same page with search focus preserved.
+ */
+for (const locale of ["en", "zh"] as const) {
+    const zh = locale === "zh";
+    for (const invitations of [false, true]) {
+        const kind = invitations ? "invitations" : "members";
+        test(`workspace ${kind} retain headers on failed page 2 refresh (${locale})`, async ({ page }) => {
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), zh ? "dark" : "light");
+            await consoleFixture(page, locale);
+            const path = invitations ? `/api/v1/workspaces/${workspace.id}/invitations` : "/api/v1/admin/users";
+            const reads: string[] = [];
+            const writes: string[] = [];
+            const resume = Promise.withResolvers<void>();
+            await page.route(
+                (url) => url.pathname === path,
+                async (route) => {
+                    const request = route.request();
+                    if (request.method() !== "GET") {
+                        writes.push(request.method());
+                        return route.abort();
+                    }
+                    const url = new URL(request.url());
+                    const number = Number(url.searchParams.get("page"));
+                    if (number === 2) {
+                        reads.push(url.search);
+                        if (reads.length >= 2 && reads.length <= 4) {
+                            return route.fulfill({
+                                status: reads.length === 3 ? 403 : 503,
+                                json: { message: reads.length === 3 ? "Access denied" : "Directory offline" },
+                            });
+                        }
+                        if (reads.length === 5) await resume.promise;
+                    }
+                    const items = Array.from({ length: 10 }, (_, index) => {
+                        const record = (number - 1) * 10 + index + 1;
+                        const common = {
+                            id: `365bb738-6efb-435d-a782-${String(record).padStart(12, "0")}`,
+                            email: `review${record}@example.test`,
+                            role: "EDITOR",
+                            createdAt: workspace.createdAt,
+                        };
+                        return invitations
+                            ? { ...common, status: "PENDING", expiresAt: "2099-01-01T00:00:00Z" }
+                            : {
+                                  ...common,
+                                  displayName: `Reviewer ${record}`,
+                                  isMember: true,
+                                  disabled: false,
+                                  systemAdmin: false,
+                                  membershipRevision: 1,
+                              };
+                    });
+                    return route.fulfill({ json: { items, page: number, size: 10, total: 21, totalPages: 3 } });
+                },
+            );
+            await page.goto("/workspaces?tab=members");
+            const title = invitations ? (zh ? "邀请" : "Invitations") : zh ? "成员" : "Members";
+            if (invitations) await page.getByRole("tab", { name: title, exact: true }).click();
+            const table = page.getByRole("table", { name: title, exact: true });
+            const search = page.getByRole("searchbox", {
+                name: invitations ? (zh ? "搜索邮箱" : "Search email") : zh ? "搜索用户" : "Search users",
+            });
+            await search.fill("review");
+            const directory = page.locator(".vq-data-table").filter({ has: table });
+            const pages = directory.locator(".vq-page");
+            await expect(pages).toHaveText(["1", "2", "3"]);
+            await pages.nth(1).press("Enter");
+            const row = table.getByRole("row").filter({ hasText: "review11@example.test" });
+            const action = row.getByRole("button", {
+                name: invitations ? (zh ? "吊销邀请" : "Revoke invitation") : zh ? "编辑成员关系" : "Edit membership",
+            });
+            const invite = page.getByRole("button", { name: zh ? "邀请成员" : "Invite a member", exact: true });
+            await expect(action).toBeEnabled();
+            const columns = await table.getByRole("columnheader").count();
+            const retry = page.getByRole("button", {
+                name: invitations ? (zh ? "重试邀请列表" : "Retry invitations") : zh ? "重试成员列表" : "Retry members",
+            });
+            try {
+                await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+                await expect(retry).toBeVisible();
+                await expect(action).toHaveCount(0);
+                await expect(table.getByRole("columnheader")).toHaveCount(columns);
+                if (!invitations) {
+                    await expect(row).toBeVisible();
+                    await expect(pages.nth(1)).toHaveAttribute("aria-current", "page");
+                } else {
+                    await expect(row).toHaveCount(0);
+                    await expect(pages).toHaveText(["1"]);
+                }
+                await retry.press("Enter");
+                await expect(search).toBeFocused();
+                const state = table.getByRole("cell").filter({ has: retry });
+                await expect(state).toHaveAttribute("colspan", String(columns));
+                await expect(table).not.toContainText("review11@example.test");
+                await expect(table.getByRole("columnheader")).toHaveCount(columns);
+                await expect(state.getByRole("alert")).toBeVisible();
+                await expect(state).toHaveCSS("height", "48px");
+                await expect(pages).toHaveText(["1"]);
+                await expect(directory.locator(".vq-data-table-count")).toContainText(zh ? "共 0 条" : "of 0 entries");
+                if (invitations) await expect(invite).toBeDisabled();
+                await retry.press("Enter");
+                await expect(search).toBeFocused();
+                await expect(state.getByRole("alert")).toContainText("Directory offline");
+                await expect(row).toHaveCount(0);
+                await expect(pages).toHaveText(["1"]);
+                if (invitations) await expect(invite).toBeDisabled();
+                await retry.press("Enter");
+                await expect(search).toBeFocused();
+                await expect(table.getByRole("status")).toBeVisible();
+                await expect(table.getByRole("cell")).toHaveCSS("height", "48px");
+                if (invitations) await expect(invite).toBeDisabled();
+            } finally {
+                resume.resolve();
+            }
+            await expect(action).toBeEnabled();
+            if (invitations) await expect(invite).toBeEnabled();
+            await expect(pages.nth(1)).toHaveAttribute("aria-current", "page");
+            await expect(search).toBeFocused();
+            await expect(search).toHaveValue("review");
+            expect(reads).toEqual(Array(5).fill(reads[0]));
+            expect(new URLSearchParams(reads[0]).get("q")).toBe("review");
+            expect(writes).toEqual([]);
+        });
+    }
+}
+
+/**
+ * The file history drawer has no search field. On retry the surviving table, or the originating
+ * catalog's search input, must retain focus even while its error row is replaced by a spinner.
+ */
+for (const locale of ["en", "zh"] as const) {
+    const zh = locale === "zh";
+    test(`attachment catalog and version history keep an error row and focus on retry (${locale})`, async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+        await consoleFixture(page, locale);
+        const root = `/api/v1/workspaces/${workspace.id}/attachment-library`;
+        const record = {
+            id: randomUUID(),
+            name: "review.txt",
+            source: "LIBRARY",
+            type: "text",
+            uploader: user.displayName,
+            version: 11,
+            references: 1,
+            createdAt: workspace.createdAt,
+            sizeBytes: 5,
+        };
+        const catalog = zh ? "附件管理" : "Attachment library";
+        const history = zh ? "版本历史" : "Version history";
+        const search = page.getByRole("searchbox", { name: zh ? "搜索文件名" : "Search filenames" });
+        const trigger = page.getByRole("button", { name: history, exact: true });
+        const sheet = page.getByRole("dialog", { name: history, exact: true });
+        const writes: string[] = [];
+        const cases = [
+            { title: catalog, endpoint: root, items: [record], total: 1 },
+            {
+                title: history,
+                endpoint: root + "/" + record.id + "/versions",
+                items: [{ ...record, version: 1 }],
+                total: 11,
+            },
+        ];
+        for (const { title, endpoint, items, total } of cases) {
+            const reads: string[] = [];
+            const gate = Promise.withResolvers<void>();
+            const versions = title === history;
+            await page.route(
+                (url) => url.pathname === endpoint,
+                async (route) => {
+                    const request = route.request();
+                    if (request.method() !== "GET") {
+                        writes.push(request.method());
+                        return route.abort();
+                    }
+                    const url = new URL(request.url());
+                    const number = Number(url.searchParams.get("page"));
+                    const target = versions ? number === 2 : url.searchParams.get("q") === "review";
+                    if (target) {
+                        reads.push(url.search);
+                        if (reads.length === 2) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+                        if (reads.length === 3) await gate.promise;
+                    }
+                    const rows =
+                        versions && number === 1
+                            ? Array.from({ length: 10 }, (_, i) => ({ ...record, id: randomUUID(), version: 11 - i }))
+                            : items;
+                    return route.fulfill({
+                        json: { items: rows, page: number, size: 10, total, totalPages: Math.ceil(total / 10) },
+                    });
+                },
+            );
+            const table = page.getByRole("table", { name: title, exact: true });
+            const wrapper = page.locator(".vq-data-table").filter({ has: table });
+            if (versions) {
+                await trigger.press("Enter");
+                await expect(sheet).toBeVisible();
+                await expect(sheet).toHaveCSS("width", "425px");
+                await wrapper.locator(".vq-page").nth(1).press("Enter");
+            } else {
+                await page.goto("/workspaces?tab=attachments");
+                await search.fill("review");
+            }
+            await expect.poll(() => reads.length).toBe(1);
+            await expect(table.getByRole("cell", { name: versions ? "V1" : "V11", exact: true })).toBeVisible();
+            const columns = await table.getByRole("columnheader").count();
+            const retry = page.getByRole("button", { name: zh ? "重试" : "Retry", exact: true });
+            const state = table.getByRole("cell");
+            const target = versions ? wrapper.locator(".table-scroll") : search;
+            try {
+                await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+                await expect(retry).toBeVisible();
+                await expect(table.getByRole("columnheader")).toHaveCount(columns);
+                await expect(state).toHaveAttribute("colspan", String(columns));
+                await expect(state).toHaveCSS("height", "48px");
+                await expect(state.getByRole("alert")).toContainText(
+                    zh ? "无法加载附件信息" : "Could not load attachments",
+                );
+                await expect(wrapper.locator(".vq-page")).toHaveText(["1"]);
+                await retry.press("Enter");
+                await expect(target).toBeFocused();
+                await expect(state.getByRole("status")).toBeVisible();
+                await expect(state).toHaveCSS("height", "48px");
+            } finally {
+                gate.resolve();
+            }
+            await expect(table.getByRole("cell", { name: versions ? "V1" : "V11", exact: true })).toBeVisible();
+            await expect(target).toBeFocused();
+            expect(reads).toEqual(Array(3).fill(reads[0]));
+            if (versions) {
+                await expect(wrapper.locator(".vq-page").nth(1)).toHaveAttribute("aria-current", "page");
+                await page.keyboard.press("Escape");
+                await expect(trigger).toBeFocused();
+            }
+        }
+        expect(writes).toEqual([]);
+    });
+}
+
+/**
+ * A revoked read grant must remove old version actions but keep the identity form, table headings
+ * and requested page. A retry can only repeat the metadata read and must focus its own search.
+ */
+for (const locale of ["en", "zh"] as const) {
+    const zh = locale === "zh";
+    for (const type of ["auth-adapters", "credentials"] as const) {
+        const credential = type === "credentials";
+        test(`workspace ${type} keep version headers through denied refresh (${locale})`, async ({ page }) => {
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+            await consoleFixture(page, locale);
+            const reads: string[] = [];
+            const writes: string[] = [];
+            const gate = Promise.withResolvers<void>();
+            await page.route(
+                (url) => url.pathname === `/api/v1/workspaces/${workspace.id}/${type}`,
+                async (route) => {
+                    const request = route.request();
+                    if (request.method() !== "GET") {
+                        writes.push(request.method());
+                        return route.abort();
+                    }
+                    const url = new URL(request.url());
+                    const number = Number(url.searchParams.get("page"));
+                    if (number === 2) {
+                        reads.push(url.search);
+                        if (reads.length === 2) return route.fulfill({ status: 403, json: { message: "Denied" } });
+                        if (reads.length === 3) await gate.promise;
+                    }
+                    const items = Array.from({ length: 10 }, (_, index) => {
+                        const row = (number - 1) * 10 + index + 1;
+                        const key = `reader-${row}`;
+                        const versionId = `365bb738-6efb-435d-a782-${String(row).padStart(12, "0")}`;
+                        const common = { versionId, createdAt: workspace.createdAt, revoked: false };
+                        return credential
+                            ? { ...common, secretRef: key, allowedIdentityIds: [workspace.id] }
+                            : {
+                                  ...common,
+                                  configuration: {
+                                      kind: "HTTP_BEARER",
+                                      identityPath: "/" + key,
+                                      identityPointer: "/id",
+                                  },
+                              };
+                    });
+                    return route.fulfill({ json: { items, page: number, size: 10, total: 20, totalPages: 2 } });
+                },
+            );
+            await page.goto("/workspaces?tab=auth-credentials");
+            if (credential) await page.getByRole("tab", { name: zh ? "凭证固定版本" : "Credential versions" }).click();
+            const search = page.getByRole("searchbox", {
+                name: credential
+                    ? zh
+                        ? "搜索凭证版本"
+                        : "Search credential versions"
+                    : zh
+                      ? "搜索适配器版本"
+                      : "Search adapter versions",
+            });
+            const collection = page.locator(".vq-data-table").filter({ has: search });
+            const table = collection.getByRole("table");
+            const columns = credential ? 6 : 7;
+            const pages = collection.locator(".vq-page");
+            const row = table.getByRole("row").filter({ hasText: "reader-11" });
+            await search.fill("reader");
+            await expect(pages).toHaveText(["1", "2"]);
+            await pages.nth(1).press("Enter");
+            await expect(row.getByRole("button").last()).toBeEnabled();
+            try {
+                await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+                const retry = collection.getByRole("button", { name: zh ? "重试" : "Retry", exact: true });
+                await expect(retry).toBeVisible();
+                await expect(row).toHaveCount(0);
+                await expect(table.getByRole("columnheader")).toHaveCount(columns);
+                const state = table.getByRole("cell");
+                await expect(state).toHaveCSS("height", "48px");
+                await expect(state).toHaveAttribute("colspan", String(columns));
+                await expect(pages).toHaveText(["1"]);
+                await retry.press("Enter");
+                await expect(search).toBeFocused();
+                await expect(state).toHaveCSS("height", "48px");
+                await expect(retry).toHaveCount(0);
+                gate.resolve();
+                await expect(row).toBeVisible();
+                await expect(search).toBeFocused();
+                await expect(search).toHaveValue("reader");
+                await expect(pages.last()).toHaveAttribute("aria-current", "page");
+                expect(reads).toHaveLength(3);
+                expect(new URLSearchParams(reads[0]).get("q")).toBe("reader");
+                expect(new Set(reads).size).toBe(1);
+                expect(writes).toEqual([]);
+            } finally {
+                gate.resolve();
+            }
+        });
+    }
+}

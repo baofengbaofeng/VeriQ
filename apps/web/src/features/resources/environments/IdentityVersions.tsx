@@ -1,6 +1,5 @@
 import { useId, useMemo } from "react";
 import { useFormContext, type FieldPath } from "react-hook-form";
-import { compactUuidText } from "@veriq/ui";
 import { Field } from "../../../components";
 import { PagedSearchCombobox } from "../../../components/PagedSearchCombobox";
 import { tx } from "../../../i18n/locale";
@@ -28,7 +27,7 @@ export function IdentityVersions({ path, role }: { path: string; role: boolean }
         return {
             id: id + name,
             value: pinned,
-            fallbackLabel: compactUuidText(pinned),
+            fallbackLabel: pinned,
             signal,
             required: true,
             portal: true,
@@ -122,7 +121,7 @@ export function IdentityVersions({ path, role }: { path: string; role: boolean }
                                 : undefined
                         }
                         rowId={(row) => row.versionId}
-                        rowLabel={(row) => compactUuidText(row.versionId)}
+                        rowLabel={(row) => row.versionId}
                         rowTooltip={(row) => row.secretRef + " · " + row.versionId}
                     />
                 </Field>

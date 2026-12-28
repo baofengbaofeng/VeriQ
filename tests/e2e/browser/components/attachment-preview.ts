@@ -446,3 +446,94 @@ test(officeLoadingTitle, async ({ page }) => {
         await dialog.getByRole("button", { name: /^(Close|关闭)$/i }).click();
     }
 });
+
+test("a frame error before the document handshake affects only that preview", async ({ page }) => {
+    // Keep the message channel silent so only the iframe's own non-bubbling error can end loading.
+    await page.addInitScript(() => {
+        if (window === window.top) return;
+        window.addEventListener(
+            "message",
+            (event) => {
+                if (event.data?.kind === "veriq-open-document") event.stopImmediatePropagation();
+            },
+            true,
+        );
+    });
+    await page.goto("/component-preview#VQ-C201");
+    const input = page.locator("input[type=file]").first();
+    const open = page.getByRole("button", { name: /^(Attachment preview|附件预览)$/i }).last();
+    await input.setInputFiles({ name: "waiting.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "waiting.pdf" });
+    const frame = dialog.locator("iframe");
+    await expect(frame).toHaveAttribute("tabindex", "-1", { timeout: 20000 });
+    const original = await frame.elementHandle();
+    await frame.dispatchEvent("error", { bubbles: false });
+    const retry = dialog.getByRole("button", { name: /^(Retry|重试)$/ });
+    await expect(retry).toBeVisible({ timeout: 3000 });
+    await expect(frame).toHaveCount(0);
+    await retry.press("Enter");
+    await expect(frame).toHaveAttribute("tabindex", "-1");
+    await original.evaluate((el) => el.dispatchEvent(new Event("error")));
+    await expect(dialog.getByRole("status").locator("svg")).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+
+    await input.setInputFiles({ name: "next.md", mimeType: "text/markdown", buffer: Buffer.from("# Other file") });
+    await open.click();
+    const next = page.getByRole("dialog", { name: "next.md" });
+    const body = next.frameLocator("iframe").locator("body");
+    await expect(body).toContainText("Other file");
+    await original.evaluate((el) => el.dispatchEvent(new Event("error")));
+    await expect(body).toContainText("Other file");
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+});
+
+test("XMind branch buttons contain wrapped labels while sheet buttons keep the standard height", async ({ page }) => {
+    const attached = ["支付与订单核验".repeat(22), "Inventory reconciliation ".repeat(7), "Membership ".repeat(12)].map(
+        (title, index) => ({ title, children: { attached: [{ title: `Leaf ${index}` }] } }),
+    );
+    const sheets = [
+        { title: "First", rootTopic: { title: "Scope", children: { attached } } },
+        { title: "Second", rootTopic: { title: "Other" } },
+    ];
+    await page.goto("/component-preview#VQ-C201");
+    await page
+        .locator("input[type=file]")
+        .first()
+        .setInputFiles({
+            name: "branches.xmind",
+            mimeType: "application/octet-stream",
+            buffer: Buffer.from(zipSync({ "content.json": strToU8(JSON.stringify(sheets)) })),
+        });
+    const open = page.getByRole("button", { name: /^(Attachment preview|附件预览)$/i }).last();
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "branches.xmind" });
+    const branches = dialog.locator("button[data-topic]");
+    await expect(branches).toHaveCount(3, { timeout: 20000 });
+    await expect(dialog.getByRole("button", { name: "First", exact: true })).toHaveCSS("height", "36px");
+    for (const branch of await branches.all()) {
+        const bounds = await branch.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const label = range.getBoundingClientRect();
+            return {
+                above: box.top - label.top,
+                below: label.bottom - box.bottom,
+                overflow: el.scrollHeight - el.clientHeight,
+            };
+        });
+        expect(bounds.overflow).toBeLessThanOrEqual(1);
+        expect(bounds.above).toBeLessThanOrEqual(1);
+        expect(bounds.below).toBeLessThanOrEqual(1);
+    }
+    await branches.first().press("Enter");
+    await expect(branches.first()).toHaveAttribute("aria-expanded", "false");
+    await branches.first().press("Space");
+    await expect(branches.first()).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+});

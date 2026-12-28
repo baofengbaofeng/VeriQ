@@ -7,20 +7,30 @@ import { installed } from "./install-console";
 
 async function createDraft(page: Page, kind: ResourceKind) {
     await installed(page);
-    const key = `e2e-${kind.toLowerCase().replaceAll("_", "-")}-${randomUUID()}`;
+    const uuid = randomUUID();
+    const key = `e2e-${kind.toLowerCase().replaceAll("_", "-")}-${uuid}`;
     const scope = await editorScope(page, key, resourcePages[kind].path);
     const resource = await createResource(page, kind, key);
     expect(resource).toMatchObject({ key: key.toUpperCase(), kind, workspaceId: scope.workspaceId });
-    return { key, scope, resource };
+    return { key, scope, resource, uuid };
 }
 
 export async function verifyResourceDirectory(page: Page, kind: ResourceKind) {
-    const { key, scope } = await createDraft(page, kind);
+    const { key, scope, uuid } = await createDraft(page, kind);
     const path = resourcePages[kind].path;
     await closeResourceEditor(page);
     await expect(page).toHaveURL((url) => url.pathname === path);
     const table = page.getByRole("main").getByRole("table");
     await expect(table.getByRole("row", { name: new RegExp(key) })).toBeVisible();
+    const columns = await table.getByRole("columnheader").count();
+    const head = table.locator("th.vq-table-row-number");
+    await expect(head).toHaveText("#");
+    await expect(head).toHaveCSS("text-align", "center");
+    const rowHeight = await table
+        .locator("tbody tr")
+        .first()
+        .evaluate((row) => row.getBoundingClientRect().height);
+    expect(rowHeight).toBeCloseTo(48, 0);
 
     const search = page
         .getByRole("textbox", { name: "Search name or key" })
@@ -29,7 +39,7 @@ export async function verifyResourceDirectory(page: Page, kind: ResourceKind) {
         ["missing-e2e-value", 0],
         [key, 1],
     ] as const) {
-        const result = page.waitForResponse((response) => {
+        const pendingRead = page.waitForResponse((response) => {
             const url = new URL(response.url());
             return (
                 response.request().method() === "GET" &&
@@ -39,10 +49,34 @@ export async function verifyResourceDirectory(page: Page, kind: ResourceKind) {
             );
         });
         await search.fill(query);
-        const response = await result;
+        const response = await pendingRead;
         expect(response.ok(), await response.text()).toBe(true);
-        expect((await response.json()).total).toBe(total);
+        const result = await response.json();
+        expect(result).toMatchObject({ page: 1, size: 10, total });
         await expect(table.getByRole("row", { name: new RegExp(key) })).toHaveCount(total);
+        await expect(table.getByRole("columnheader")).toHaveCount(columns);
+        if (total === 0) {
+            const empty = table.locator("td.vq-table-empty:not(.vq-table-spinner-cell)");
+            await expect(empty).toHaveAttribute("colspan", String(columns));
+            expect(await empty.evaluate((cell) => cell.getBoundingClientRect().height)).toBeCloseTo(rowHeight, 0);
+        } else {
+            await expect(table.locator("tbody .vq-table-row-number")).toHaveText("1");
+            const identifier = table.locator('tbody td[data-column-id="key"]');
+            expect(result.items[0].key).toBe(key.toUpperCase());
+            await expect(identifier).toHaveText(key.replace(uuid, uuid.slice(-12)).toUpperCase());
+            await expect(identifier).toHaveCSS("font-family", /mono|menlo|consolas/i);
+            const hint = identifier.locator('button, [tabindex="0"]');
+            const full = page.getByRole("tooltip").filter({ hasText: uuid.toUpperCase() });
+            await hint.hover();
+            await expect(full).toBeVisible();
+            await page.mouse.move(0, 0, { steps: 8 });
+            await expect(full).toBeHidden();
+            await hint.focus();
+            await expect(full).toBeVisible();
+            await page.keyboard.press("Escape");
+            await expect(full).toBeHidden();
+            await expect(hint).toBeFocused();
+        }
     }
 }
 

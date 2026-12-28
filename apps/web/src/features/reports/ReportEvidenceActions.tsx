@@ -15,10 +15,9 @@ import { canPreviewReportEvidence, ReportEvidencePreview } from "./ReportEvidenc
 
 export function EvidenceNumber({ id, number }: { id: string; number: number }) {
     return (
-        <td className="vq-table-sequence">
-            <Tooltip content={id} disableHoverableContent>
-                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the evidence identifier. */}
-                <span tabIndex={0}>{number}</span>
+        <td className="vq-table-row-number">
+            <Tooltip focusable content={id} disableHoverableContent>
+                <span>{number}</span>
             </Tooltip>
         </td>
     );

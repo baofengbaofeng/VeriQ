@@ -38,8 +38,10 @@ test("retries the current requirement list, drawer and linked cases independentl
     await drawer.getByRole("button", { name: "Retry" }).click();
     await expect(drawer).toContainText("Seven days.");
     const links = drawer.locator(".vq-requirement-links");
+    await expect(links.getByRole("table").getByRole("alert")).toContainText("Unavailable");
     await links.getByRole("button", { name: "Retry" }).press("Enter");
     await expect(links.getByRole("table")).toContainText("No data");
+    await expect(links.getByRole("searchbox")).toBeFocused();
     await expect(drawer.getByRole("alert")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(view).toBeFocused();
@@ -438,7 +440,7 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     const link = {
         id: caseLinkId,
         documentId: inheritedDocumentId,
-        caseName: "Refund boundary",
+        caseName: "Refund boundary " + "W".repeat(140),
         version: 1,
         caseVersionId: "11111111-2222-4333-8444-555555555556",
         location: { line: 2 },
@@ -557,7 +559,9 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     );
     const cases = drawer.getByRole("table", { name: "Linked test cases" });
     const toolbar = drawer.locator(".vq-requirement-links .vq-data-table-toolbar");
-    await expect(cases.locator("tbody tr").first()).toContainText("Refund boundary · v1");
+    const version = link.caseName + " · v1";
+    await expect(cases.locator("tbody tr").first()).toContainText(version);
+    await expect(cases.locator(".vq-state")).toHaveText("Needs retest");
     await expect(toolbar.getByRole("button", { name: /^(Download|Sort|All)$/ })).toHaveCount(0);
     const search = toolbar.getByRole("searchbox");
     await search.fill("Refund");
@@ -568,6 +572,18 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
     await expect.poll(() => viewport.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
     const unlink = cases.locator("tbody tr td:last-child").getByRole("button", { name: "Unlink case version" });
     await expect(unlink).toBeVisible();
+    const first = cases.locator("tbody tr td").nth(1);
+    const caseName = first.getByRole("button");
+    await caseName.focus();
+    await expect(page.getByRole("tooltip")).toHaveText(version);
+    await caseName.press("Enter");
+    const fullVersion = page.getByRole("dialog", { name: "Case version", exact: true });
+    await expect(fullVersion).toContainText(version);
+    await page.keyboard.press("Escape");
+    await expect(caseName).toBeFocused();
+    const left = await first.evaluate((el) => el.getBoundingClientRect().left);
+    const source = cases.locator("tbody tr td").nth(2);
+    const beforeScroll = await source.evaluate((el) => el.getBoundingClientRect().left);
     const rightGap = async () =>
         (await viewport.evaluate((element) => element.getBoundingClientRect().right)) -
         (await unlink.evaluate((element) => element.getBoundingClientRect().right));
@@ -582,6 +598,14 @@ test("shows a plain excerpt, unlinks the original case relation and stages requi
         await drawer.locator(".vq-sheet-body").evaluate((element) => element.scrollWidth - element.clientWidth),
     ).toBe(0);
     expect(await rightGap()).toBeCloseTo(gap, 0);
+    expect(await first.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(left, 0);
+    expect(await source.evaluate((el) => el.getBoundingClientRect().left)).toBeLessThan(beforeScroll);
+    const room = await cases.locator("tbody tr").evaluate((tr) => {
+        const name = tr.querySelector("td:nth-child(2)");
+        if (!tr.lastElementChild || !name) throw new Error("Expected case version and unlink action");
+        return tr.lastElementChild.getBoundingClientRect().left - name.getBoundingClientRect().right;
+    });
+    expect(room).toBeGreaterThanOrEqual(96);
     const confirm = page.getByRole("dialog", { name: "Unlink case version" });
     await unlink.click();
     await expect(confirm).toContainText("an earlier revision");

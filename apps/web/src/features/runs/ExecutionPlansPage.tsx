@@ -9,6 +9,8 @@ import { addIcon } from "./PlanChoices";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import "./execution-plans.css";
 import { requirePresent } from "@veriq/contracts/required";
+import { ErrorState } from "../../components/ErrorState";
+import { modalPageFocusFallback } from "../../components/modal-escape";
 import { PageLoading } from "../../components/PageLoading";
 import { Spinner } from "../../components/Spinner";
 import { StatusTag } from "../../components/StatusTag";
@@ -145,6 +147,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     const [planStatus, setPlanStatus] = useState("");
     const [planOverlap, setPlanOverlap] = useState("");
     const createPlanTrigger = useRef<HTMLButtonElement>(null);
+    const planSection = useRef<HTMLElement>(null);
     const [editing, setEditing] = useState<Plan | null>(null);
     const [receipt, setReceipt] = useState<S["TriggerReceipt"] | null>(null);
     const { pending, trigger, selection, closeSelection } = usePlanTrigger(
@@ -185,7 +188,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
             ),
         enabled: !!requestedPlanId,
     });
-    const rows = plans.data?.items ?? [];
+    const rows = plans.isSuccess ? plans.data.items : [];
     const planView = { ...plans.view, rows };
     const detailPlan = selectedPlan ?? (requestedPlanId === closedRequestedPlanId ? undefined : requested.data);
     const detailNames = usePlanNames(
@@ -198,9 +201,19 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
         setSelectedPlan(null);
         setClosedRequestedPlanId(requestedPlanId);
     };
+    const refreshPlans = async () => {
+        const queryKey = ["workspace", workspace.id, "plans"];
+        try {
+            await cache.invalidateQueries({ queryKey });
+        } catch {
+            // HTTP failures already render in the table. If invalidation itself failed to start, discard
+            // the pre-write rows and let only active queries reread their current filters.
+            if (!signal.aborted) await cache.resetQueries({ queryKey });
+        }
+    };
     const refresh = () =>
         Promise.all([
-            cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "plans"] }),
+            refreshPlans(),
             cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "requested-plan", requestedPlanId] }),
         ]);
     const edit = (p: Plan | null) => {
@@ -211,7 +224,11 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
         act(
             async (complete) => {
                 await request(base + "/execution-plans/" + plan.id, "DELETE", { revision: plan.revision }, signal);
-                complete("Execution plan archived.");
+                complete("Execution plan archived.", () => {
+                    const active = document.activeElement;
+                    if (active === waitingFrom || active === document.body || active === modalPageFocusFallback())
+                        planSection.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+                });
                 await refresh();
             },
             { waitingFrom, signal },
@@ -427,9 +444,8 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 variant="icons"
             />
             <SettingsPanel tab="plans" selected={tab} prefix="execution-management">
-                <section className="vq-plan-section" aria-label={tx("Plan list")}>
-                    {plans.isError && listActions}
-                    {(error || plans.error) && <p role="alert">{tx(error || plans.error?.message || "")}</p>}
+                <section ref={planSection} className="vq-plan-section" aria-label={tx("Plan list")}>
+                    {error && <p role="alert">{tx(error)}</p>}
                     {!plans.isPending && requestedPlanId && requested.isPending && (
                         <Spinner label={tx("加载计划 / Loading plans…")} size="compact" />
                     )}
@@ -437,133 +453,135 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                     {!canEdit && !canExecute && (
                         <p>{tx("Your role or the archived Workspace allows read-only plan access.")}</p>
                     )}
-                    {!plans.isError && (
-                        <DataTable
-                            actions={listActions}
-                            label={tx("Plan list")}
-                            view={planView}
-                            searchLabel={tx("Search execution plans")}
-                            busy={busy || plans.isFetching || plans.isError}
-                            exportAllowed={canExportWorkspaceTable(workspace)}
-                            beforeDownload={
-                                <TableFilters
-                                    filters={[
-                                        {
-                                            label: tx("Status"),
-                                            value: planStatus,
-                                            choices: [
-                                                ["", tx("Table show all")],
-                                                ["active", tx("Active plan")],
-                                                ["archived", tx("归档 / Archived")],
-                                            ],
-                                            onChange: setPlanStatus,
-                                        },
-                                        {
-                                            label: tx("Overlap policy"),
-                                            value: planOverlap,
-                                            choices: [
-                                                ["", tx("Table show all")],
-                                                ...OVERLAP_POLICIES.map(
-                                                    (value) => [value, tx(`Overlap: ${value}`)] as const,
-                                                ),
-                                            ],
-                                            onChange: setPlanOverlap,
-                                        },
-                                    ]}
-                                    onReset={() => {
-                                        setPlanStatus("");
-                                        setPlanOverlap("");
-                                        planView.setSearch("");
-                                    }}
-                                />
-                            }
-                            exportColumns={[
-                                { label: tx("Plan name"), value: ({ name }) => name },
-                                {
-                                    label: tx("Overlap policy"),
-                                    value: ({ overlapPolicy }) => tx(`Overlap: ${overlapPolicy}`),
-                                },
-                                { label: tx("Revision"), value: ({ revision }) => revision },
-                                {
-                                    label: tx("Status"),
-                                    value: ({ archived }) => tx(archived ? "归档 / Archived" : "Active plan"),
-                                },
-                            ]}
-                        >
-                            <TableViewport as="section" aria-label={tx("Plan list")} tabIndex={0}>
-                                <Table className="vq-plan-table" aria-label={tx("Plan list")}>
-                                    <colgroup>
-                                        <col />
-                                        <col />
-                                        <col />
-                                        <col />
-                                        <col className="vq-plan-actions-column" />
-                                    </colgroup>
-                                    <thead>
+                    <DataTable
+                        actions={listActions}
+                        label={tx("Plan list")}
+                        view={planView}
+                        searchLabel={tx("Search execution plans")}
+                        busy={busy || plans.isFetching || plans.isError}
+                        exportAllowed={canExportWorkspaceTable(workspace)}
+                        beforeDownload={
+                            <TableFilters
+                                filters={[
+                                    {
+                                        label: tx("Status"),
+                                        value: planStatus,
+                                        choices: [
+                                            ["", tx("Table show all")],
+                                            ["active", tx("Active plan")],
+                                            ["archived", tx("归档 / Archived")],
+                                        ],
+                                        onChange: setPlanStatus,
+                                    },
+                                    {
+                                        label: tx("Overlap policy"),
+                                        value: planOverlap,
+                                        choices: [
+                                            ["", tx("Table show all")],
+                                            ...OVERLAP_POLICIES.map(
+                                                (value) => [value, tx(`Overlap: ${value}`)] as const,
+                                            ),
+                                        ],
+                                        onChange: setPlanOverlap,
+                                    },
+                                ]}
+                                onReset={() => {
+                                    setPlanStatus("");
+                                    setPlanOverlap("");
+                                    planView.setSearch("");
+                                }}
+                            />
+                        }
+                        exportColumns={[
+                            { label: tx("Plan name"), value: ({ name }) => name },
+                            {
+                                label: tx("Overlap policy"),
+                                value: ({ overlapPolicy }) => tx(`Overlap: ${overlapPolicy}`),
+                            },
+                            { label: tx("Revision"), value: ({ revision }) => revision },
+                            {
+                                label: tx("Status"),
+                                value: ({ archived }) => tx(archived ? "归档 / Archived" : "Active plan"),
+                            },
+                        ]}
+                    >
+                        <TableViewport as="section" aria-label={tx("Plan list")} tabIndex={0}>
+                            <Table className="vq-plan-table" aria-label={tx("Plan list")}>
+                                <colgroup>
+                                    <col />
+                                    <col />
+                                    <col />
+                                    <col />
+                                    <col className="vq-plan-actions-column" />
+                                </colgroup>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{tx("Plan name")}</th>
+                                        <th scope="col" className="vq-table-compact">
+                                            {tx("Overlap policy")}
+                                        </th>
+                                        <th scope="col" className="vq-table-center vq-plan-numeric vq-table-compact">
+                                            {tx("Revision")}
+                                        </th>
+                                        <th scope="col" className="vq-table-center vq-table-compact">
+                                            {tx("Status")}
+                                        </th>
+                                        <TableActionHeader scope="col" />
+                                    </tr>
+                                </thead>
+                                <TableBody
+                                    columns={5}
+                                    loading={plans.isFetching && !rows.length}
+                                    loadingLabel={tx("加载计划 / Loading plans…")}
+                                >
+                                    {!planView.rows.length && (
                                         <tr>
-                                            <th scope="col">{tx("Plan name")}</th>
-                                            <th scope="col" className="vq-table-compact">
-                                                {tx("Overlap policy")}
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="vq-table-center vq-plan-numeric vq-table-compact"
-                                            >
-                                                {tx("Revision")}
-                                            </th>
-                                            <th scope="col" className="vq-table-center vq-table-compact">
-                                                {tx("Status")}
-                                            </th>
-                                            <TableActionHeader scope="col" />
-                                        </tr>
-                                    </thead>
-                                    <TableBody
-                                        columns={5}
-                                        loading={plans.isFetching && !rows.length}
-                                        loadingLabel={tx("加载计划 / Loading plans…")}
-                                    >
-                                        {!planView.rows.length && (
-                                            <tr>
-                                                <TableStateCell colSpan={5}>
-                                                    {tx(
+                                            <TableStateCell colSpan={5}>
+                                                {plans.error ? (
+                                                    <ErrorState
+                                                        error={plans.error}
+                                                        retry={() => void plans.refetch()}
+                                                    />
+                                                ) : (
+                                                    tx(
                                                         planView.search || planStatus || planOverlap
                                                             ? "No matching execution plans."
                                                             : "No execution plans yet.",
-                                                    )}
-                                                </TableStateCell>
-                                            </tr>
-                                        )}
-                                        {planView.rows.map((p) => (
-                                            <tr key={p.id}>
-                                                <th scope="row">{p.name}</th>
-                                                <td>{tx(`Overlap: ${p.overlapPolicy}`)}</td>
-                                                <td className="vq-plan-numeric">{p.revision}</td>
-                                                <td>
-                                                    <StatusTag tone={p.archived ? "neutral" : "success"}>
-                                                        {tx(p.archived ? "归档 / Archived" : "Active plan")}
-                                                    </StatusTag>
-                                                </td>
-                                                <TableActionCell>
-                                                    <RowActions>
-                                                        <IconButton
-                                                            aria-label={tx("View plan")}
-                                                            tooltip={tx("View plan")}
-                                                            onClick={() => setSelectedPlan(p)}
-                                                        >
-                                                            <svg aria-hidden="true" width="16" height="16">
-                                                                <use href={`${icons}#view`} />
-                                                            </svg>
-                                                        </IconButton>
-                                                        {planActions(p, true)}
-                                                    </RowActions>
-                                                </TableActionCell>
-                                            </tr>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </TableViewport>
-                        </DataTable>
-                    )}
+                                                    )
+                                                )}
+                                            </TableStateCell>
+                                        </tr>
+                                    )}
+                                    {planView.rows.map((p) => (
+                                        <tr key={p.id}>
+                                            <th scope="row">{p.name}</th>
+                                            <td>{tx(`Overlap: ${p.overlapPolicy}`)}</td>
+                                            <td className="vq-plan-numeric">{p.revision}</td>
+                                            <td>
+                                                <StatusTag tone={p.archived ? "neutral" : "success"}>
+                                                    {tx(p.archived ? "归档 / Archived" : "Active plan")}
+                                                </StatusTag>
+                                            </td>
+                                            <TableActionCell>
+                                                <RowActions>
+                                                    <IconButton
+                                                        aria-label={tx("View plan")}
+                                                        tooltip={tx("View plan")}
+                                                        onClick={() => setSelectedPlan(p)}
+                                                    >
+                                                        <svg aria-hidden="true" width="16" height="16">
+                                                            <use href={`${icons}#view`} />
+                                                        </svg>
+                                                    </IconButton>
+                                                    {planActions(p, true)}
+                                                </RowActions>
+                                            </TableActionCell>
+                                        </tr>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
+                    </DataTable>
                 </section>
                 <Sheet
                     open={!!detailPlan}

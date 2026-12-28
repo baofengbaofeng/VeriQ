@@ -23,7 +23,7 @@ import {
 import { UuidText, compactUuidText } from "@veriq/ui";
 import { useDisplayTimeZone, useTableTimestamp } from "../i18n/display-time-zone";
 import type { TableExportColumns } from "./table-export";
-import type { TableExportSource } from "../lib/page-query";
+import { defaultSearchLength, limitSearchText, type TableExportSource } from "../lib/page-query";
 import { SortMenu, type TableSort } from "./table-sort";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, X, type LucideIcon } from "lucide-react";
 import { Button, ButtonPath, IconButton } from "./Button";
@@ -37,11 +37,11 @@ export type { TableExportColumn } from "./table-export";
 type PaginationView = { page: number; pageCount: number; setPage: (page: number) => void };
 
 /**
- * The business page owns authorization scope, search conditions, and backend pagination requests; the shared table
- * shell handles only the visible rows of the current page and the interaction controls, and never infers the full set.
+ * The caller owns authorization, search and paging. Only the caller can supply the total match count.
  */
 export type TableDataView<Row> = PaginationView & {
     unpaged?: boolean;
+    readFailed?: boolean;
     rows: readonly Row[];
     exportSource?: TableExportSource<Row> | undefined;
     /**
@@ -251,9 +251,23 @@ TableViewport.displayName = "TableViewport";
  */
 export function TableStateCell({ className, children, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
     useAppLocale();
+    const message = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const label = message.current;
+        const area = label?.closest("table")?.parentElement;
+        if (!label || !area?.matches(".table-scroll")) return;
+        // Size containment on the viewport itself collapses tables in intrinsically sized fieldsets.
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry) label.style.maxInlineSize = entry.contentRect.width + "px";
+        });
+        observer.observe(area);
+        return () => observer.disconnect();
+    }, []);
     return (
         <td {...props} className={className ? `vq-table-empty ${className}` : "vq-table-empty"}>
-            {isValidElement(children) ? children : tx("No data")}
+            <div ref={message} className="vq-table-state-content">
+                {isValidElement(children) ? children : tx("No data")}
+            </div>
         </td>
     );
 }
@@ -362,7 +376,7 @@ export function DataTable<Row>({
     label,
     view,
     searchLabel,
-    searchMaxLength = 254,
+    searchMaxLength = defaultSearchLength,
     compactControls = false,
     exportColumns,
     exportAllowed = true,
@@ -411,10 +425,10 @@ export function DataTable<Row>({
     const format = new Intl.NumberFormat(language);
     const start = view.rows.length ? (view.page - 1) * view.pageSize + 1 : 0;
     const end = start ? start + view.rows.length - 1 : 0;
-    // The match total is returned together with the current page by the trusted data source; even when the current
-    // request is out of range, the true total is preserved, and the frontend must not guess the set size from the
-    // current row count.
-    const count = view.filteredCount;
+    // Failed refreshes can retain old totals after the caller hides the rows. Reset only the footer so
+    // retry still requests the original page. Successful out-of-range pages retain the server total.
+    const unavailable = view.readFailed && !view.rows.length;
+    const count = unavailable && view.filteredCount !== undefined ? 0 : view.filteredCount;
     const summary = {
         first: format.format(start),
         last: format.format(end),
@@ -503,7 +517,7 @@ export function DataTable<Row>({
                         )}
                     </span>
                     <TablePagination
-                        view={view}
+                        view={unavailable ? { page: 1, pageCount: 1, setPage: view.setPage } : view}
                         label={paginationLabel ?? label}
                         busy={busy}
                         compact={compactControls}
@@ -581,8 +595,8 @@ export function TableSearch({
                 aria-label={label}
                 placeholder={label}
                 value={value}
-                maxLength={maxLength}
-                onChange={(event) => onChange(event.currentTarget.value)}
+                maxLength={maxLength === undefined ? undefined : maxLength * 2}
+                onChange={(event) => onChange(limitSearchText(event.currentTarget.value, maxLength))}
             />
             {clearable && value && (
                 <IconButton

@@ -1,18 +1,21 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 export function RuntimeRadioField({
     id,
+    groupRef,
     label,
     hint,
     children,
 }: {
     id: string;
+    groupRef?: Ref<HTMLDivElement>;
     label: string;
     hint: string;
     children: ReactNode;
 }) {
     return (
         <div
+            ref={groupRef}
             className="vq-runtime-radio-field"
             role="radiogroup"
             tabIndex={-1}

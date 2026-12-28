@@ -1,4 +1,5 @@
 import { identityFixture } from "../support/control-session";
+import { expectTableTooltipByTab } from "../support/console-controls";
 /**
  * The execution plan and device pages use real routes, production components, and a fully intercepted HTTP
  * boundary; any undeclared write fails, avoiding contact with manual acceptance data.
@@ -230,9 +231,16 @@ test("matrix preview retries the same revision without leaving the dialog or tri
     await opener.press("Enter");
     const dialog = page.getByRole("dialog", label);
     await expect(dialog.getByRole("alert")).toContainText("Could not load the execution matrix");
+    const rowHeight = () =>
+        dialog
+            .locator("tbody tr")
+            .first()
+            .evaluate((row) => row.getBoundingClientRect().height);
+    const errorHeight = await rowHeight();
     await dialog.getByRole("button", { name: "Retry" }).press("Enter");
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     await expect(dialog.getByRole("table")).toContainText(runtime.name);
+    expect(Math.abs((await rowHeight()) - errorHeight)).toBeLessThanOrEqual(1);
     expect(reads).toHaveLength(2);
     expect(reads[1]).toBe(reads[0]);
     expect(new URL(reads[0]).searchParams.get("revision")).toBe(String(plan.revision));
@@ -247,6 +255,83 @@ test("execution plan overlap feedback uses the console language", async ({ page 
     await page.getByRole("button", { name: "触发", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "操作失败", exact: true })).toContainText("此计划已有运行尚未结束");
 });
+
+for (const [tokens, locale] of [
+    [false, "en"],
+    [true, "en"],
+    [false, "zh"],
+    [true, "zh"],
+] as const) {
+    const zh = locale === "zh";
+    const name = tokens ? "Service tokens" : "Service accounts";
+    test(`${name} keeps headers and search through a failed read and keyboard retry${zh ? " (zh dark)" : ""}`, async ({
+        page,
+    }) => {
+        const tab = zh ? (tokens ? "服务令牌" : "服务账号") : name;
+        const retry = zh ? "重试" : "Retry";
+        const writes = await isolatedApi(page, "OWNER", locale);
+        const theme = zh ? "dark" : "light";
+        await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);
+        const path = `/api/v1/workspaces/${workspaceId}/service-accounts${tokens ? `/${account.id}/tokens` : ""}`;
+        const reads: string[] = [];
+        const resume = Promise.withResolvers<void>();
+        const item = tokens
+            ? {
+                  id: "f22f3f20-1adb-455c-a768-3bdeee441c12",
+                  purpose: "EXECUTION",
+                  expiresAt: "2027-01-01T00:00:00Z",
+                  operations: [],
+                  planIds: [],
+                  revoked: false,
+                  consumed: false,
+              }
+            : account;
+        const term = tokens ? item.id : "Synthetic";
+        await page.route(
+            (url) => url.pathname === path && url.searchParams.get("q") === term,
+            async (route) => {
+                expect(route.request().method()).toBe("GET");
+                reads.push(route.request().url());
+                if (reads.length === 1)
+                    return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "List unavailable" } });
+                await resume.promise;
+                return route.fulfill({ json: { items: [item], page: 1, size: 10, total: 1, totalPages: 1 } });
+            },
+        );
+        await page.goto("/execution-plans");
+        await page.getByRole("tab", { name: tab, exact: true }).click();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        const panel = page.getByRole("tabpanel", { name: tab, exact: true });
+        const table = panel.getByRole("table", { name: tab, exact: true });
+        const search = panel.getByRole("searchbox", { name: zh ? `搜索${tab}` : `Search ${tab.toLowerCase()}` });
+        const count = tokens ? 8 : 9;
+        const state = table.getByRole("cell");
+        await expect(table.getByRole("columnheader")).toHaveCount(count);
+        await search.fill(term);
+        try {
+            await expect(panel.getByRole("button", { name: retry, exact: true })).toBeVisible();
+            await expect(table.getByRole("columnheader")).toHaveCount(count);
+            await expect(state).toHaveAttribute("colspan", String(count));
+            await expect(state.getByRole("alert")).toContainText("List unavailable");
+            await expect(panel.getByRole("button", { name: zh ? "下载" : "Download", exact: true })).toBeDisabled();
+            await expect(panel.getByRole("button", { name: zh ? "筛选" : "Filter", exact: true })).toBeVisible();
+            await expect(search).toHaveValue(term);
+            await state.getByRole("button", { name: retry, exact: true }).press("Enter");
+            await expect(search).toBeFocused();
+            await expect(state.getByRole("status")).toBeVisible();
+            await expect(state).toHaveCSS("height", "48px");
+            await expect(state).toHaveAttribute("colspan", String(count));
+        } finally {
+            resume.resolve();
+        }
+        await expect(table.locator("tbody tr")).toContainText(tokens ? item.id.slice(-12) : term);
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue(term);
+        expect(reads).toHaveLength(2);
+        expect(reads[1]).toBe(reads[0]);
+        expect(writes).toEqual([]);
+    });
+}
 
 test("plan service accounts and tokens are separate tasks and failed creation retains input", async ({ page }) => {
     await isolatedApi(page);
@@ -275,6 +360,15 @@ test("plan service accounts and tokens are separate tasks and failed creation re
     );
     await expect(dialog.getByRole("button", { name: "Create account", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
+    await expect(create).toBeFocused();
+    await create.press("Enter");
+    const name = dialog.getByRole("textbox", { name: "Service account name", exact: true });
+    await expect(name).toHaveValue("Retained account input");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    await expect(create).toBeFocused();
+    await create.press("Enter");
+    await expect(name).toHaveValue("");
+    await page.keyboard.press("Escape");
     await page.getByRole("tab", { name: "Service tokens", exact: true }).click();
     const tokens = page.getByRole("tabpanel", { name: "Service tokens", exact: true });
     await expect(tokens.getByRole("combobox", { name: "Service account", exact: true })).toHaveValue(
@@ -302,8 +396,30 @@ for (const locale of ["en", "zh"])
         });
         await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
         await page.setViewportSize({ width: 1280, height: 800 });
+        const initial = Promise.withResolvers<void>();
+        await page.route(
+            "**/service-accounts?*",
+            async (route) => {
+                await initial.promise;
+                await route.fulfill({
+                    status: 503,
+                    json: { code: "UNAVAILABLE", message: "Account list unavailable" },
+                });
+            },
+            { times: 1 },
+        );
         await page.goto("/execution-plans");
         await page.getByRole("tab", { name: zh ? "服务令牌" : "Service tokens", exact: true }).click();
+        const toolbar = page.locator(".vq-plan-token-toolbar");
+        await expect(toolbar).toHaveRole("group");
+        await expect(toolbar).toHaveAccessibleName(zh ? "服务令牌" : "Service tokens");
+        try {
+            await expect(toolbar.getByRole("status")).toBeVisible();
+        } finally {
+            initial.resolve();
+        }
+        await expect(toolbar.getByRole("alert")).toContainText("Account list unavailable");
+        await toolbar.getByRole("button", { name: zh ? "重试" : "Retry", exact: true }).press("Enter");
         const picker = page.getByRole("combobox", { name: zh ? "服务账号" : "Service account", exact: true });
         const issue = page.getByRole("button", { name: zh ? "签发令牌" : "Issue token", exact: true });
         const disable = page.getByRole("button", { name: zh ? "禁用账号" : "Disable account", exact: true });
@@ -311,11 +427,17 @@ for (const locale of ["en", "zh"])
         const disabledLabel = zh ? "已禁用" : "Disabled";
         const selection = picker.locator("..").locator(".vq-option-summary");
         await expect(picker).toHaveValue(`${account.name} ${enabledLabel}`);
+        await expect(toolbar).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(picker).toBeFocused();
         await expect(selection.locator('[data-tone="success"]')).toHaveText(enabledLabel);
         await expect(issue).toBeVisible();
-        const left = requirePresent(await picker.boundingBox());
+        const left = requirePresent(await toolbar.locator(".vq-workspace-picker").boundingBox());
         const middle = requirePresent(await issue.boundingBox());
         const right = requirePresent(await disable.boundingBox());
+        expect([left.height, middle.height, right.height]).toEqual([36, 36, 36]);
+        await expect(toolbar).toHaveCSS("height", "36px");
+        expect(await toolbar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
         expect(left.x + left.width).toBeLessThan(middle.x);
         expect(middle.x + middle.width).toBeLessThan(right.x);
         expect(left.y + left.height / 2).toBeCloseTo(middle.y + middle.height / 2, 0);
@@ -398,6 +520,9 @@ for (const locale of ["en", "zh"])
         await expect(success).toContainText(zh ? "服务账号已禁用" : "Service account disabled");
         await success.getByRole("button", { name: zh ? "确定" : "OK", exact: true }).press("Enter");
         await expect(picker).toHaveValue(`${account.name} ${disabledLabel}`);
+        await expect(toolbar).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(picker).toBeFocused();
         await expect(selection.locator('[data-tone="neutral"]')).toHaveText(disabledLabel);
         await expect(disable).toHaveCount(0);
         await expect(issue).toHaveCount(0);
@@ -529,6 +654,9 @@ test("device details recover browser mode without losing an unsaved concurrency 
     await expect(headless).toBeEnabled();
     await expect(quota).toHaveValue("4");
     await expect(sheet.getByRole("alert")).toHaveCount(0);
+    await expect(sheet.getByRole("radiogroup", { name: /Browser mode/ })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(headless).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
     expect(writes).toEqual([]);
@@ -635,6 +763,14 @@ test("browser mode feedback returns to the device controls on failure and succes
     await isolatedApi(page);
     let headless = true;
     let rejected = false;
+    const saved: unknown[] = [];
+    await page.route("**/devices/*/quota", (route) => {
+        const request = route.request();
+        if (request.method() === "GET") return route.fulfill({ json: { quota: 2, revision: 1 } });
+        expect(request.method()).toBe("PUT");
+        saved.push(request.postDataJSON());
+        return route.fulfill({ json: { quota: 8, revision: 2 } });
+    });
     await page.route("**/devices/*/browser", (route) => {
         if (route.request().method() === "PUT") {
             if (!rejected) {
@@ -667,6 +803,14 @@ test("browser mode feedback returns to the device controls on failure and succes
         await expect(quota).not.toHaveAttribute("aria-invalid", "true");
         await expect(quota).not.toHaveAttribute("data-vq-native-invalid");
     }
+    const save = drawer.getByRole("button", { name: "Save", exact: true });
+    await save.press("Enter");
+    const result = page.getByRole("dialog", { name: "Operation succeeded" });
+    await expect(result).toContainText("Concurrency quota saved");
+    await result.getByRole("button", { name: "OK", exact: true }).press("Enter");
+    await expect(save).toBeDisabled();
+    await expect(quota).toBeFocused();
+    expect(saved).toEqual([{ quota: 8, expectedRevision: 1 }]);
 });
 
 test("device sharing keeps sorting above its dialog and returns removed grants to the matching checkbox", async ({
@@ -705,10 +849,221 @@ test("device sharing keeps sorting above its dialog and returns removed grants t
     await page.keyboard.press("Escape");
     await expect(sort).toBeFocused();
     const share = dialog.getByRole("checkbox", { name: "Share with Reviewer", exact: true });
+    const directory = dialog.getByRole("table");
+    const headings = directory.getByRole("columnheader");
+    await expect(headings.first().getByRole("checkbox")).toBeVisible();
+    await expect(headings.nth(1)).toHaveText("#");
+    await expect(directory.locator("tbody tr").first().getByRole("cell").nth(1)).toHaveText("1");
+    for (const heading of [headings.first(), headings.nth(1), headings.nth(2), headings.last()]) {
+        await expect(heading).toHaveCSS("position", "sticky");
+    }
+    const frame = dialog.locator(".vq-data-table:has(.vq-runtime-member-table)");
+    await frame.evaluate((element) => (element.style.width = "425px"));
+    const layout = await directory.evaluate((table) => {
+        const viewport = table.parentElement;
+        if (!viewport) throw new Error("Missing member table viewport");
+        const read = () =>
+            Array.from(table.querySelectorAll("thead tr, tbody tr"), (row) =>
+                Array.from(row.children, (cell) => {
+                    const { left, right, width } = cell.getBoundingClientRect();
+                    return { left, right, width };
+                }),
+            );
+        const before = read();
+        viewport.scrollLeft = viewport.scrollWidth;
+        return { before, after: read(), distance: viewport.scrollLeft };
+    });
+    for (const [index, row] of layout.before.entries()) {
+        expect(row[3].left).toBeCloseTo(row[2].right, 0);
+        expect(row[3].width / row[2].width).toBeCloseTo(254 / 160, 2);
+        const shifted = layout.after[index];
+        for (const fixed of [0, 1, 2, 4]) expect(shifted[fixed].left).toBeCloseTo(row[fixed].left, 0);
+        expect(row[3].left - shifted[3].left).toBeCloseTo(layout.distance, 0);
+    }
+    expect(layout.distance).toBeGreaterThan(0);
+    await frame.evaluate((element) => element.style.removeProperty("width"));
     await share.check();
     await dialog.getByRole("button", { name: "Remove Reviewer from sharing" }).press("Enter");
     await expect(share).not.toBeChecked();
     await expect(share).toBeFocused();
+});
+
+for (const locale of ["en", "zh"] as const) {
+    const zh = locale === "zh";
+    for (const [list, title, query, action] of [
+        [
+            "devices",
+            zh ? "已登记设备" : "Registered devices",
+            zh ? "搜索设备" : "Search devices",
+            zh ? "设备共享" : "Device sharing",
+        ],
+        [
+            "service-accounts",
+            zh ? "部署服务账号" : "Deployment service accounts",
+            zh ? "搜索部署账号" : "Search deployment accounts",
+            zh ? "签发设备登记令牌" : "Issue enrollment token",
+        ],
+        [
+            "execution-plans",
+            zh ? "计划列表" : "Plan list",
+            zh ? "搜索执行计划" : "Search execution plans",
+            zh ? "查看计划" : "View plan",
+        ],
+        [
+            "members",
+            zh ? "允许使用此设备的成员" : "Members allowed to use this device",
+            zh ? "搜索工作区成员" : "Search workspace members",
+            zh ? "共享给 Synthetic 11" : "Share with Synthetic 11",
+        ],
+    ] as const) {
+        test(`${list} discards stale actions on a failed page 2 refresh in ${locale}`, async ({ page }) => {
+            const members = list === "members";
+            const offPage = "22222222-2222-4222-8222-000000000001";
+            const writes = await isolatedApi(page, "OWNER", locale, undefined, {
+                sharedWithUserIds: members ? [offPage] : [],
+            });
+            const reads: string[] = [];
+            const retry = Promise.withResolvers<void>();
+            await page.route(`**/api/v1/workspaces/${workspaceId}/${list}?*`, async (route) => {
+                const request = route.request();
+                const params = new URL(request.url()).searchParams;
+                expect(request.method()).toBe("GET");
+                if (params.has("userIds")) {
+                    expect(params.get("userIds")).toBe(offPage);
+                    return route.fulfill({
+                        json: {
+                            items: [{ userId: offPage, displayName: "Saved grant", email: "saved@example.test" }],
+                            page: 1,
+                            size: 1,
+                            total: 1,
+                            totalPages: 1,
+                        },
+                    });
+                }
+                if (params.get("q") !== "Synthetic") return route.fallback();
+                const current = Number(params.get("page"));
+                const size = Number(params.get("size"));
+                if (current === 2) reads.push(request.url());
+                if (current === 2 && reads.length === 2)
+                    return route.fulfill({
+                        status: 503,
+                        json: { code: "UNAVAILABLE", message: "Directory unavailable" },
+                    });
+                if (current === 2 && reads.length === 3) await retry.promise;
+                const total = reads.length === 3 ? 12 : 21;
+                const offset = (current - 1) * size;
+                const items = Array.from({ length: Math.min(size, total - offset) }, (_, index) => {
+                    const number = offset + index + 1;
+                    const id = `row-${number}`;
+                    const name = `Synthetic ${number}`;
+                    if (members) return { userId: id, displayName: name, email: `member${number}@example.test` };
+                    if (list === "service-accounts") return { ...account, id, name };
+                    if (list === "execution-plans") return { ...plan, id, name };
+                    return {
+                        ...runtime,
+                        id,
+                        name,
+                        runtimeId: id,
+                        engineId: runtime.capabilities.engineVersion,
+                        online: false,
+                    };
+                });
+                return route.fulfill({
+                    json: { items, page: current, size, total, totalPages: Math.ceil(total / size) },
+                });
+            });
+            const theme = zh ? "dark" : "light";
+            await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);
+            await page.goto(list === "execution-plans" ? "/execution-plans" : "/runtimes");
+            await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+            if (list === "service-accounts") await page.getByRole("tab", { name: title }).click();
+            if (members) await page.getByRole("button", { name: zh ? "设备共享" : "Device sharing" }).click();
+            const table = page.getByRole("table", { name: title, exact: true });
+            const search = page.getByRole("searchbox", { name: query });
+            const control = table
+                .getByRole("row")
+                .filter({ hasText: "Synthetic 11" })
+                .getByRole(members ? "checkbox" : "button", { name: action, exact: true });
+            const saved = table.getByRole("checkbox", { name: zh ? "共享给 Saved grant" : "Share with Saved grant" });
+            const navigation = page.getByRole("navigation", { name: title, exact: true });
+            const pages = navigation.locator(".vq-page");
+            const count = page.locator(".vq-data-table").filter({ has: table }).locator(".vq-data-table-count");
+            await search.fill("Synthetic");
+            await expect(pages).toHaveText(["1", "2", "3"]);
+            await pages.nth(1).press("Enter");
+            await expect.poll(() => reads.length).toBe(1);
+            await expect(control).toBeEnabled();
+            if (members) await expect(saved).toBeChecked();
+            await expect(pages.nth(1)).toHaveAttribute("aria-current", "page");
+            await expect(table.getByText("Synthetic 20", { exact: true })).toBeVisible();
+            if (!members) await expect(count).toContainText("21");
+            const columns = await table.getByRole("columnheader").count();
+            await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+            try {
+                await expect(page.getByRole("alert").filter({ hasText: "Directory unavailable" })).toBeVisible();
+                await expect(control).toHaveCount(0);
+                if (members) await expect(table.getByRole("columnheader").getByRole("checkbox")).toBeDisabled();
+                await expect(table.getByRole("columnheader")).toHaveCount(columns);
+                const state = table.getByRole("cell").filter({ has: page.getByRole("alert") });
+                await expect(state).toHaveAttribute("colspan", String(columns));
+                expect(await state.evaluate((cell) => cell.getBoundingClientRect().height)).toBeCloseTo(48, 0);
+                if (members) {
+                    await expect(navigation).toHaveCount(0);
+                    await expect(saved).toHaveCount(0);
+                } else {
+                    await expect(count).toContainText(zh ? "共 0 条" : "of 0 entries");
+                    await expect(pages).toHaveText(["1"]);
+                    await expect(pages).toHaveAttribute("aria-current", "page");
+                    await expect(navigation.locator("button:not(.vq-page):enabled")).toHaveCount(0);
+                }
+                await state.getByRole("button", { name: zh ? "重试" : "Retry" }).press("Enter");
+                await expect(search).toBeFocused();
+                await expect(search).toHaveValue("Synthetic");
+                await expect.poll(() => reads.length).toBe(3);
+                await expect(control).toHaveCount(0);
+            } finally {
+                retry.resolve();
+            }
+            await expect(control).toBeEnabled();
+            if (members) await expect(saved).toBeChecked();
+            await expect(search).toBeFocused();
+            await expect(pages).toHaveText(["1", "2"]);
+            await expect(pages.nth(1)).toHaveAttribute("aria-current", "page");
+            await expect(table.getByText("Synthetic 12", { exact: true })).toBeVisible();
+            await expect(table.getByText("Synthetic 20", { exact: true })).toHaveCount(0);
+            if (!members) await expect(count).toContainText(zh ? "共 12 条" : "of 12 entries");
+            expect(reads).toEqual([reads[0], reads[0], reads[0]]);
+            expect(writes).toEqual([]);
+        });
+    }
+}
+
+test("an unsaved device sharing choice survives repeated read failures without a save receipt", async ({ page }) => {
+    const writes = await isolatedApi(page, "OWNER", "zh");
+    await page.addInitScript(() => localStorage.setItem("veriq.theme", "dark"));
+    let reads = 0;
+    await page.route("**/devices?*", (route) => {
+        if (++reads === 1 || reads > 3) return route.fallback();
+        return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Refresh failed " + reads } });
+    });
+    await page.goto("/runtimes");
+    const sharing = page.getByRole("button", { name: "设备共享" });
+    await sharing.click();
+    const dialog = page.getByRole("dialog", { name: "设备共享" });
+    const choice = dialog.getByRole("radio", { name: "共享给工作区", exact: true });
+    await choice.check();
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    for (const count of [2, 3]) {
+        await expect(dialog.getByRole("alert")).toContainText("Refresh failed " + count);
+        await expect(choice).toHaveCount(0);
+        await dialog.getByRole("button", { name: "重试" }).press("Enter");
+    }
+    await expect(choice).toBeChecked();
+    await expect(dialog.locator(".vq-runtime-controls")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sharing).toBeFocused();
+    expect(reads).toBe(4);
+    expect(writes).toEqual([]);
 });
 
 test("registered device table keeps its columns and resets the backend query", async ({ page }) => {
@@ -737,6 +1092,7 @@ test("registered device table keeps its columns and resets the backend query", a
     await expect(table.getByRole("columnheader", { name: "Last seen" })).toBeVisible();
     await expect(table.locator("time")).toHaveAttribute("datetime", runtime.lastSeenAt);
     await expect(table.locator("time")).toHaveText("2026-07-01 14:30:00");
+    const columns = String(await table.getByRole("columnheader").count());
     const loadedHeight = await rowHeight();
     const search = page.getByRole("searchbox", { name: "Search devices" });
     await search.fill("missing");
@@ -745,11 +1101,13 @@ test("registered device table keeps its columns and resets the backend query", a
         const spinner = table.getByRole("status", { name: "Loading devices…" });
         await expect(spinner.locator("svg")).toBeVisible();
         await expect(spinner).toHaveText("");
+        await expect(table.getByRole("cell")).toHaveAttribute("colspan", columns);
         expect(Math.abs((await rowHeight()) - loadedHeight)).toBeLessThanOrEqual(1);
     } finally {
         gate.resolve();
     }
     await expect(table.getByText("No data")).toBeVisible();
+    await expect(table.getByRole("cell")).toHaveAttribute("colspan", columns);
     expect(requests.at(-1)?.get("q")).toBe("missing");
     expect(await rowHeight()).toBe(loadedHeight);
     await page.getByRole("button", { name: "All", exact: true }).click();
@@ -758,6 +1116,8 @@ test("registered device table keeps its columns and resets the backend query", a
     const cells = table.locator("tbody tr").first().getByRole("cell");
     await expect(cells.nth(0)).toHaveText("1");
     await expect(cells.nth(1)).toHaveText(runtime.name);
+    const name = cells.nth(1).getByText(runtime.name, { exact: true });
+    await expectTableTooltipByTab(page, name, runtime.id);
     const details = table.getByRole("button", { name: "View device details" });
     await expect(table.getByRole("button", { name: "Device sharing" })).toHaveCount(0);
     await details.click();
@@ -825,6 +1185,59 @@ for (const count of [0, 1, 100]) {
             await expect(selected.first()).toHaveAccessibleName(/Member 0000/);
             await expect(selected.last()).toHaveAccessibleName(new RegExp("Member " + ids[count - 1]?.slice(-4)));
         }
+    });
+}
+
+for (const missing of [true, false]) {
+    const locale = missing ? "en" : "zh";
+    test(`device sharing identifies unavailable grants before removing one (${locale})`, async ({ page }) => {
+        const ids: [string, string] = ["22222222-2222-4222-8222-000000000001", "33333333-3333-4333-8333-000000000002"];
+        const writes = await isolatedApi(page, "OWNER", locale, undefined, { sharedWithUserIds: ids });
+        const queries: string[] = [];
+        await page.route(`**/api/v1/workspaces/${workspaceId}/members?*`, async (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            const exact = params.get("userIds");
+            if (exact) {
+                queries.push(exact);
+                if (!missing)
+                    return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Lookup failed" } });
+            }
+            return route.fulfill({
+                json: { page: 1, size: Number(params.get("size")), total: 0, totalPages: 0, items: [] },
+            });
+        });
+        const title = missing ? "Device sharing" : "设备共享";
+        const label = missing ? "Unavailable member" : "无法读取成员详情";
+        await page.addInitScript((dark) => localStorage.setItem("veriq.theme", dark ? "dark" : "light"), !missing);
+        await page.goto("/runtimes");
+        await page.getByRole("button", { name: title }).click();
+        const dialog = page.getByRole("dialog", { name: title });
+        const checkboxes = dialog.getByRole("checkbox", { name: new RegExp(label) });
+        await expect(checkboxes).toHaveCount(2);
+        expect(queries).toEqual([ids.join(",")]);
+        await expect(dialog).not.toContainText("{id}");
+        for (const id of ids) {
+            const checkbox = dialog.getByRole("checkbox", { name: new RegExp(id) });
+            await expect(checkbox).toBeChecked();
+            const row = dialog.getByRole("row").filter({ has: page.getByRole("checkbox", { name: new RegExp(id) }) });
+            const tail = row.locator("[data-vq-identifier]");
+            await expect(tail).toHaveText(id.slice(-12));
+            await expect(row).not.toContainText(id);
+            await checkbox.press("Tab");
+            await expect(page.getByRole("tooltip")).toContainText(id);
+            await page.keyboard.press("Escape");
+            await expect(dialog).toBeVisible();
+        }
+        await dialog.getByRole("button", { name: new RegExp(ids[0]) }).press("Enter");
+        await expect(dialog.getByRole("searchbox")).toBeFocused();
+        await expect(checkboxes).toHaveCount(1);
+        await expect(checkboxes).toHaveAccessibleName(new RegExp(ids[1]));
+        await expect(checkboxes).toBeChecked();
+        expect(queries.at(-1)).toBe(ids[1]);
+        await checkboxes.press("Space");
+        await expect(dialog.getByRole("searchbox")).toBeFocused();
+        await expect(checkboxes).toHaveCount(0);
+        expect(writes).toEqual([]);
     });
 }
 
@@ -1033,6 +1446,14 @@ test("deployment account creation is a dialog and rejection preserves its draft"
     await result.getByRole("button", { name: "OK", exact: true }).click();
     await expect(result).toHaveCount(0);
     await expect(dialog.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Retained deployment account");
+    const create = page.getByRole("button", { name: "Create service account", exact: true });
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    await expect(create).toBeFocused();
+    await create.press("Enter");
+    await expect(input).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(create).toBeFocused();
+    expect(writes).toHaveLength(1);
 });
 
 for (const [path, tab, action] of [
@@ -1323,6 +1744,55 @@ test("device approval resets inspected identity and access grants when replacing
     expect(writes).toEqual([]);
 });
 
+test("approved device retries only the list and clears the failed refresh message", async ({ page }) => {
+    const writes = await isolatedApi(page);
+    let deny = false;
+    let approvals = 0;
+    await page.route("**/devices?*", (route) =>
+        deny
+            ? route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Device list unavailable" } })
+            : route.fallback(),
+    );
+    await page.route("**/runtime/enrollments/inspect", (route) =>
+        route.fulfill({ json: { id: runtime.id, name: runtime.name, capabilities: runtime.capabilities } }),
+    );
+    await page.route("**/runtime/enrollments/*/approve", (route) => {
+        approvals++;
+        deny = true;
+        expect(route.request().postDataJSON()).toEqual({
+            userCode: "ABCDEFGHJKLM",
+            workspaceId,
+            private: true,
+            sharedWithUserIds: [],
+        });
+        return route.fulfill({ json: { ...runtime, runtimeId: runtime.id } });
+    });
+    await page.goto("/runtimes");
+    const row = page.getByRole("row").filter({ hasText: runtime.name });
+    await expect(row).toBeVisible();
+    await page.getByRole("button", { name: "New device approval" }).press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Approve a device" });
+    await dialog.getByRole("textbox", { name: "Approval code" }).fill("ABCDEFGHJKLM");
+    await dialog.getByRole("button", { name: "Inspect device" }).press("Enter");
+    const approve = dialog.getByRole("button", { name: "Approve device", exact: true });
+    await expect(approve).toBeEnabled();
+    await approve.press("Enter");
+    const result = page.getByRole("dialog", { name: "Operation succeeded" });
+    await result.getByRole("button", { name: "OK", exact: true }).press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    const failure = page.getByRole("alert");
+    await expect(failure).toContainText("Device list unavailable");
+    await expect(failure).toContainText("Device approved");
+    deny = false;
+    await failure.getByRole("button", { name: "Retry" }).press("Enter");
+    await expect(row).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Search devices" })).toBeFocused();
+    await expect(failure).toHaveCount(0);
+    expect(approvals).toBe(1);
+    expect(writes).toEqual([]);
+});
+
 test("account and token read errors stay on their own tabs and retry without writes", async ({ page }) => {
     const writes = await isolatedApi(page);
     let rejectAccounts = true;
@@ -1358,3 +1828,99 @@ test("account and token read errors stay on their own tabs and retry without wri
     await expect(retry).toHaveCount(0);
     expect(writes).toEqual([]);
 });
+
+test("closing device sharing after losing the list returns to the surviving device search", async ({ page }) => {
+    const writes = await isolatedApi(page);
+    await page.goto("/runtimes");
+    await page.getByRole("button", { name: "Device sharing" }).click();
+    const dialog = page.getByRole("dialog", { name: "Device sharing" });
+    await expect(dialog.getByRole("radio", { name: "Share with members" })).toBeChecked();
+    await page.route("**/devices?*", (route) =>
+        route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Read unavailable" } }),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect(dialog.getByRole("alert")).toContainText("Read unavailable");
+    await expect(dialog.getByRole("button", { name: "Save sharing" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("searchbox", { name: "Search devices" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Device sharing" })).toHaveCount(0);
+    expect(writes).toEqual([]);
+});
+
+for (const language of ["en", "zh"] as const) {
+    test(`plan device choices retain keyboard focus on load and expired-device removal (${language})`, async ({
+        page,
+    }) => {
+        const zh = language === "zh";
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+        const expired = "34d0f66b-1111-4222-a1b2-bbde4455cc66";
+        const selected = { ...plan, runtimeIds: [expired] };
+        const queries: URLSearchParams[] = [];
+        const writes = await isolatedApi(page, "OWNER", language, undefined, undefined, async (path, query) => {
+            if (path.endsWith("/execution-plans"))
+                return {
+                    items: [selected],
+                    page: 1,
+                    size: 10,
+                    total: 1,
+                    totalPages: 1,
+                };
+            if (path.endsWith("/execution-plans/" + plan.id)) return selected;
+            if (!path.endsWith("/devices")) return;
+            queries.push(query);
+            if (query.has("ids")) return { items: [], page: 1, size: 1, total: 0, totalPages: 0 };
+            const current = Number(query.get("page"));
+            const items = Array.from({ length: current === 1 ? 100 : 1 }, (_, i) => {
+                const index = (current - 1) * 100 + i + 1;
+                return {
+                    runtimeId: "11111111-0000-4000-8111-" + String(index).padStart(12, "0"),
+                    name: "Candidate " + index,
+                    trustStatus: "MANAGED",
+                };
+            });
+            return { items, page: current, size: 100, total: 101, totalPages: 2 };
+        });
+        await page.goto(`/execution-plans?workspaceId=${workspaceId}&planId=${plan.id}`);
+        await page.getByRole("button", { name: zh ? "编辑" : "Edit", exact: true }).click();
+        const dialog = page.getByRole("dialog", {
+            name: zh ? "编辑计划" : "Edit plan",
+            exact: true,
+        });
+        const viewport = dialog.getByRole("region", {
+            name: zh ? "执行设备" : "Runtimes",
+            exact: true,
+        });
+        const table = viewport.getByRole("table");
+        await expect(table.locator("tbody tr")).toHaveCount(101);
+        const more = dialog.getByRole("button", {
+            name: zh ? "加载更多" : "Load more",
+            exact: true,
+        });
+        await more.click();
+        await expect(table.locator("tbody tr")).toHaveCount(102);
+        await expect(more).toHaveCount(0);
+        await expect.soft(viewport).toBeFocused({ timeout: 2000 });
+        const remove = table.getByRole("checkbox", {
+            name: (zh ? "移除 " : "Remove ") + expired,
+            exact: true,
+        });
+        await expect(remove).toBeChecked();
+        await table.getByText(expired.slice(-12), { exact: true }).hover();
+        await expect(page.getByRole("tooltip").filter({ hasText: expired })).toBeVisible();
+        await remove.press("Space");
+        await expect(remove).toHaveCount(0);
+        await expect(viewport).toBeFocused();
+        const last = table.getByRole("checkbox", { name: /Candidate 101$/ });
+        await last.click();
+        await expect(last).toBeChecked();
+        await expect(last).toBeFocused();
+        const choices = queries.filter((q) => q.get("purpose") === "PLAN");
+        expect(choices.map((q) => [q.get("page"), q.get("size")])).toEqual([
+            ["1", "100"],
+            ["2", "100"],
+        ]);
+        expect(queries.some((q) => q.get("ids") === expired && q.get("includeRevoked") === "true")).toBe(true);
+        expect(writes).toEqual([]);
+    });
+}

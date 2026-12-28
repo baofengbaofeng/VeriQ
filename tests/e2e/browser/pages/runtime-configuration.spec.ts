@@ -515,15 +515,23 @@ test("runtime history compares scoped revisions, retries inspection and restores
     const value = dialog.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Value" }) });
     await expect(value).toHaveAttribute("data-changed", "true");
     await expect(value.getByRole("cell")).toHaveText([current, previous]);
+    const identifiers = value.locator("[data-vq-identifier]");
+    await expect(identifiers).toHaveCount(2);
+    for (const identifier of await identifiers.all()) {
+        await expect(identifier).toHaveCSS("font-family", /monospace/);
+        await expect(identifier).toHaveCSS("font-weight", "400");
+    }
     await expect(review).toHaveCount(0);
     const changes = dialog.getByRole("table", { name: "Profile changes" });
     await expect(changes.getByRole("alert")).toContainText("The revision changed. Refresh and retry");
+    await expect(changes.locator("tbody tr")).toHaveCSS("height", "48px");
     unavailable = false;
     await changes.getByRole("button", { name: "Retry" }).click();
     const field = (name: string) =>
         changes.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
     const host = field("Host");
     await expect(host.getByRole("cell")).toHaveText(["primary.example.test", "backup.example.test"]);
+    await expect(changes.locator("..")).toBeFocused();
     await expect(host).toHaveAttribute("data-changed", "true");
     await expect(field("Port").getByRole("cell")).toHaveText(["587", "587"]);
     await expect(field("Port")).not.toHaveAttribute("data-changed");

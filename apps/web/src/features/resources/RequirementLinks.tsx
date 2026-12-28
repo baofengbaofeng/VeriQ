@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "@veriq/contracts/openapi";
 import { DialogActions } from "@veriq/ui";
@@ -9,6 +9,7 @@ import { originalLocations } from "./RequirementBody";
 import { Button, Field, Input } from "../../components";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { StatusTag } from "../../components/StatusTag";
 import { useCollectionPage } from "../../components/collection-page";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { useAction } from "../../components/ui";
@@ -19,6 +20,7 @@ import { pageQueryString } from "../../lib/page-query";
 import { request } from "../../transport/api";
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import { CloudResourceAdapter } from "./adapters";
+import { ResourceTableValue } from "./ResourceTableValue";
 import { VersionSelection, VersionSelectionScope } from "./version-selection";
 
 type Schemas = components["schemas"];
@@ -116,17 +118,28 @@ export function RequirementLinks({
     const title = tx("Linked test cases");
     const columns: {
         label: string;
-        value: (row: CaseLink) => string | undefined;
+        value: (row: CaseLink) => ReactNode;
         center?: boolean;
         href?: (row: CaseLink) => string | undefined;
     }[] = [
-        { label: tx("Case version"), value: (row) => row.caseName + " · v" + row.version },
+        {
+            label: tx("Case version"),
+            value: (row) => (
+                <ResourceTableValue label={tx("Case version")} value={`${row.caseName} · v${row.version}`} />
+            ),
+        },
         {
             label: tx("Source location"),
             value: (row) =>
                 "line" in row.location ? "L" + row.location.line : row.location.sheet + "!" + row.location.cell,
         },
-        { label: tx("Status"), center: true, value: (row) => tx(labels[row.status]) },
+        {
+            label: tx("Status"),
+            center: true,
+            value: (row) => (
+                <StatusTag tone={row.status === "RETEST" ? "warning" : "neutral"}>{tx(labels[row.status])}</StatusTag>
+            ),
+        },
         {
             label: tx("Manual result"),
             center: true,
@@ -260,8 +273,7 @@ export function RequirementLinks({
                     )
                 }
             >
-                {links.error && <ErrorState error={links.error} retry={() => void links.refetch()} />}
-                <TableViewport pinEdges={false}>
+                <TableViewport>
                     <Table appearance="standard" aria-label={title}>
                         <thead>
                             <tr>
@@ -278,12 +290,19 @@ export function RequirementLinks({
                             loading={links.isFetching && !data}
                             loadingLabel={tx("Loading VeriQ…")}
                         >
-                            {data && !rows.length && (
+                            {links.error ? (
                                 <tr>
                                     <TableStateCell colSpan={columnCount}>
-                                        <span>{tx("No data")}</span>
+                                        <ErrorState error={links.error} retry={() => void links.refetch()} />
                                     </TableStateCell>
                                 </tr>
+                            ) : (
+                                data &&
+                                !rows.length && (
+                                    <tr>
+                                        <TableStateCell colSpan={columnCount}>{tx("No data")}</TableStateCell>
+                                    </tr>
+                                )
                             )}
                             {rows.map((row) => (
                                 <tr key={row.id}>

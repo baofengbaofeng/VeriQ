@@ -262,7 +262,8 @@ function FilterSection({
                     collisionPadding={viewportPadding}
                     onFocusOutside={(event) => {
                         // Radix can briefly focus the parent menu surface while the pointer crosses the submenu gap.
-                        if (filter.multiple && event.target instanceof HTMLElement && event.target.role === "menu") {
+                        const parent = triggerRef?.current?.closest('[role="menu"]');
+                        if (parent && event.target === parent) {
                             event.preventDefault();
                         }
                     }}

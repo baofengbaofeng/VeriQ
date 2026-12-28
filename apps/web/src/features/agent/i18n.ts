@@ -367,7 +367,7 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     Case: ["用例", "Case"],
     Suite: ["套件", "Suite"],
     Dataset: ["数据集", "Dataset"],
-    "Element catalog": ["元素库", "Element catalog"],
+    "Element catalog": ["元素目录", "Element catalog"],
     Flow: ["流程", "Flow"],
     "Saved plan run": ["已保存计划运行", "Saved plan run"],
     "One-time run": ["单次运行", "One-time run"],

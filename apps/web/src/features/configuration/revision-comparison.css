@@ -35,10 +35,6 @@ table.vq-revision-comparison {
     background-color: var(--vq-brand-soft);
 }
 
-.vq-revision-comparison:has(.vq-revision-picker) tbody tr:first-child td {
-    font-weight: 600;
-}
-
 .vq-profile-actions {
     display: flex;
     flex-wrap: wrap;

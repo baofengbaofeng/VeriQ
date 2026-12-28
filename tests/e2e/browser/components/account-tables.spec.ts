@@ -8,7 +8,7 @@ import { tableDownload } from "../support/table-download";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test, acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { acknowledgeBrowserAudit } from "../support/browser-audit";
-import { chooseLanguage, setConsoleTheme } from "../support/console-controls";
+import { chooseLanguage, expectDirectoryColumns, setConsoleTheme } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
 /**
@@ -211,6 +211,7 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     await expect(localizedTable).toBeVisible();
     await expect(page.getByRole("button", { name: "创建用户", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 800 });
+    await expectDirectoryColumns(localizedTable, 1, 2);
     await localizedTable.locator("..").evaluate((element) => (element.style.maxInlineSize = "20rem"));
     await expect
         .poll(() =>

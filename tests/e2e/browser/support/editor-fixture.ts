@@ -75,11 +75,7 @@ export type EditorScope = {
     key: string;
     headers: SessionHeaders;
 };
-export async function editorScope(
-    page: Page,
-    key: string,
-    entry: string | null = "/resources/datasets",
-): Promise<EditorScope> {
+export async function signInWithConsoleDefaults(page: Page, reloadOnReset = true) {
     const { headers } = await signInAdministrator(page);
     // This administrator is reused across browser contexts, including retries after a worker was interrupted.
     // A new context alone cannot reset server-side preferences.
@@ -92,11 +88,20 @@ export async function editorScope(
             data: { language: "en", theme: "light" },
         });
         expect(reset.status()).toBe(200);
-        if (!entry) {
+        if (reloadOnReset) {
             await page.reload();
             await expect(profileButton(page)).toBeVisible();
         }
     }
+    return headers;
+}
+
+export async function editorScope(
+    page: Page,
+    key: string,
+    entry: string | null = "/resources/datasets",
+): Promise<EditorScope> {
+    const headers = await signInWithConsoleDefaults(page, !entry);
     const { workspaceId } = await createWorkspace(page.request, headers, { key, name: key });
     if (entry) {
         await page.goto(entry);

@@ -1,4 +1,4 @@
-import { Tooltip } from "../../components/Tooltip";
+import { ChoiceTooltip } from "@veriq/ui";
 /**
  * Single-value filters inside a table filter popup share the inline label and compact radio menu.
  */
@@ -63,26 +63,27 @@ export function ChoiceFilter({
                             }}
                         >
                             {choices.map(([item, option]) => (
-                                <MenuItem
-                                    key={item || "all"}
-                                    id={item || "all"}
-                                    className="vq-dropdown-item"
-                                    textValue={option}
-                                >
-                                    <Tooltip content={option}>
+                                <ChoiceTooltip key={item || "all"} content={option}>
+                                    <MenuItem id={item || "all"} className="vq-dropdown-item" textValue={option}>
                                         <span>{option}</span>
-                                    </Tooltip>
-                                    <SelectionIndicator className="vq-dropdown-check">
-                                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
-                                            <path
-                                                d="m3 7.5 2.5 2.5L11 4.5"
-                                                stroke="currentColor"
-                                                strokeWidth="1.5"
-                                                strokeLinecap="round"
-                                            />
-                                        </svg>
-                                    </SelectionIndicator>
-                                </MenuItem>
+                                        <SelectionIndicator className="vq-dropdown-check">
+                                            <svg
+                                                aria-hidden="true"
+                                                width="14"
+                                                height="14"
+                                                viewBox="0 0 14 14"
+                                                fill="none"
+                                            >
+                                                <path
+                                                    d="m3 7.5 2.5 2.5L11 4.5"
+                                                    stroke="currentColor"
+                                                    strokeWidth="1.5"
+                                                    strokeLinecap="round"
+                                                />
+                                            </svg>
+                                        </SelectionIndicator>
+                                    </MenuItem>
+                                </ChoiceTooltip>
                             ))}
                         </Menu>
                     </Popover>

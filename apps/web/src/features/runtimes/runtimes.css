@@ -245,7 +245,7 @@ table :is(td, th).vq-runtime-row-actions {
 }
 
 .vq-runtime-member-table {
-    min-inline-size: 24rem;
+    min-inline-size: min-content;
 }
 
 .vq-runtime-member-table thead {
@@ -283,4 +283,20 @@ table :is(td, th).vq-runtime-row-actions {
 .vq-directory-sharing {
     --vq-directory-columns: var(--vq-table-selection-width) max-content var(--vq-directory-name)
         var(--vq-directory-email) var(--vq-directory-action, 0px);
+}
+
+/* The sharing table puts its page checkbox before the line number and member name. */
+.table-scroll > table.vq-directory-sharing > :is(thead, tbody) > tr > .vq-table-selection-column {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: var(--vq-pinned-cell-layer);
+    background: var(--vq-pinned-cell-background);
+}
+
+.table-scroll > table.vq-directory-sharing > :is(thead, tbody) > tr > .vq-table-row-number {
+    inset-inline-start: var(--vq-table-selection-width);
+}
+
+.table-scroll > table.vq-directory-sharing > :is(thead, tbody) > tr > .vq-table-row-number + .vq-directory-name {
+    inset-inline-start: calc(var(--vq-table-selection-width) + var(--vq-table-row-number-width));
 }

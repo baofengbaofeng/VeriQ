@@ -33,63 +33,75 @@ function RolePickerInput({
     selected,
     label,
     onSearch,
+    retry,
 }: {
     id: string;
     selected: string;
     label: string;
     onSearch(text: string): void;
+    retry?: (() => void) | undefined;
 }) {
     const state = useContext(ComboBoxStateContext);
     const input = useRef<HTMLInputElement>(null);
+    const [hintOpen, setHintOpen] = useState(false);
     useEffect(() => {
         if (!state?.isOpen) return;
+        setHintOpen(false);
         // The drawer captures Escape at the document level. The combobox closes its own options first and preserves
         // the existing focus.
-        function closeOptions(event: KeyboardEvent) {
-            if (
-                event.key !== "Escape" ||
-                !(event.target instanceof Node) ||
-                !input.current?.parentElement?.contains(event.target)
-            )
+        function handleOptions(event: KeyboardEvent) {
+            if (!(event.target instanceof Node) || !input.current?.parentElement?.contains(event.target)) return;
+            if (event.key === "Enter" && event.target === input.current && retry && !event.isComposing) {
+                event.preventDefault();
+                event.stopPropagation();
+                retry();
                 return;
+            }
+            if (event.key !== "Escape") return;
             event.preventDefault();
             event.stopPropagation();
             state?.revert();
             input.current?.focus({ preventScroll: true });
         }
-        window.addEventListener("keydown", closeOptions, true);
-        return () => window.removeEventListener("keydown", closeOptions, true);
-    }, [state]);
+        window.addEventListener("keydown", handleOptions, true);
+        return () => window.removeEventListener("keydown", handleOptions, true);
+    }, [state, retry]);
     return (
-        <Group className="vq-workspace-picker" data-state={state?.isOpen ? "open" : "closed"}>
-            <Input
-                ref={input}
-                id={id}
-                aria-label={label}
-                title={selected}
-                placeholder={tx("Search ARIA roles")}
-                maxLength={254}
-                onFocus={(event) => {
-                    if (!state?.isOpen) event.currentTarget.select();
-                }}
-                onClick={() => state?.open(null, "manual")}
-                onChange={(event) => {
-                    onSearch(event.currentTarget.value);
-                    if (!state?.isOpen) state?.open(null, "input");
-                }}
-                onKeyDown={(event) => {
-                    if (event.key === "Enter" && !state?.isOpen && !event.nativeEvent.isComposing) {
-                        event.preventDefault();
-                        state?.open(null, "manual");
-                    }
-                }}
-            />
-            <Button data-vq-icon-only="" aria-label={tx("Select ARIA role")}>
-                <svg aria-hidden="true" width="16" height="16">
-                    <use href={`${icons}#account-chevron`} />
-                </svg>
-            </Button>
-        </Group>
+        <Tooltip
+            content={selected}
+            open={hintOpen && !state?.isOpen}
+            onOpenChange={(next) => setHintOpen(next && !state?.isOpen)}
+            disableHoverableContent
+        >
+            <Group className="vq-workspace-picker" data-state={state?.isOpen ? "open" : "closed"}>
+                <Input
+                    ref={input}
+                    id={id}
+                    aria-label={label}
+                    placeholder={tx("Search ARIA roles")}
+                    maxLength={254}
+                    onFocus={(event) => {
+                        if (!state?.isOpen) event.currentTarget.select();
+                    }}
+                    onClick={() => state?.open(null, "manual")}
+                    onChange={(event) => {
+                        onSearch(event.currentTarget.value);
+                        if (!state?.isOpen) state?.open(null, "input");
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === "Enter" && !state?.isOpen && !event.nativeEvent.isComposing) {
+                            event.preventDefault();
+                            state?.open(null, "manual");
+                        }
+                    }}
+                />
+                <Button data-vq-icon-only="" aria-label={tx("Select ARIA role")}>
+                    <svg aria-hidden="true" width="16" height="16">
+                        <use href={`${icons}#account-chevron`} />
+                    </svg>
+                </Button>
+            </Group>
+        </Tooltip>
     );
 }
 
@@ -143,7 +155,13 @@ export function AriaRoleCombobox({
                     if (typeof role === "string" && ariaRoles.includes(role as Role)) onValueChange(role as Role);
                 }}
             >
-                <RolePickerInput id={id} selected={selected} label={label} onSearch={table.view.setSearch} />
+                <RolePickerInput
+                    id={id}
+                    selected={selected}
+                    label={label}
+                    onSearch={table.view.setSearch}
+                    retry={table.error && !table.busy ? table.retry : undefined}
+                />
                 <Popover
                     className="vq-workspace-menu vq-aria-role-popup"
                     offset={6}
@@ -176,7 +194,7 @@ export function AriaRoleCombobox({
                     {!table.busy && !table.error && options.length === 0 && (
                         <div className="vq-workspace-combobox-status">{tx("No matching ARIA roles.")}</div>
                     )}
-                    <TemporaryTableStatus state={table} />
+                    <TemporaryTableStatus state={table} retryFocusId={id} keepInputFocus />
                 </Popover>
             </ComboBox>
         </Field>

@@ -99,7 +99,7 @@ export function GeneratedSources({
                             {rows.map((row) => (
                                 <tr key={row.path}>
                                     <td>
-                                        <Tooltip content={row.path}>
+                                        <Tooltip focusable content={row.path}>
                                             <code>{row.path}</code>
                                         </Tooltip>
                                     </td>
@@ -109,7 +109,7 @@ export function GeneratedSources({
                                         })}
                                     </td>
                                     <td>
-                                        <Tooltip content={row.sha256}>
+                                        <Tooltip focusable content={row.sha256}>
                                             <code className="vq-generated-file-hash">{row.sha256}</code>
                                         </Tooltip>
                                     </td>
@@ -302,7 +302,7 @@ export function Impact({
                                 <td>
                                     <ResourceTableValue value={r.name} label={t("columnName")} />
                                 </td>
-                                <td>
+                                <td data-vq-identifier>
                                     <ResourceTableValue value={r.key} label={t("columnKey")} />
                                 </td>
                                 <td>{t(`kinds.${r.kind}`)}</td>

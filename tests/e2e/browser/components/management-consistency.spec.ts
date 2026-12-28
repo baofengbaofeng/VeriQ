@@ -5,10 +5,47 @@ import { resizeDrawer } from "../support/resize-drawer";
  * The browser follows real production page routes while the test provides isolated responses at the HTTP
  * boundary, verifying console interaction without a database.
  */
-import { expect, test, type Page } from "../../support/interactive-test";
+import { expect, test, type Locator, type Page } from "../../support/interactive-test";
 import type { Runtime } from "../../../../apps/web/src/features/runtimes/adapters";
-import { editSource, expectAiActionSize, openAiSection, searchAiReference } from "../support/console-controls";
+import {
+    editSource,
+    expectAiActionSize,
+    expectTableTooltipByTab,
+    openAiSection,
+    searchAiReference,
+} from "../support/console-controls";
 import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
+
+async function expectCompactColumns(page: Page, table: Locator, headings: string[]) {
+    const initial = requirePresent(page.viewportSize());
+    const size = async (width: number) => {
+        await page.setViewportSize({ width, height: 900 });
+        return Promise.all(
+            headings.map((name) =>
+                table
+                    .getByRole("columnheader", { name, exact: true })
+                    .evaluate((cell) => cell.getBoundingClientRect().width),
+            ),
+        );
+    };
+    const normal = await size(1440);
+    const wide = await size(1920);
+    await page.setViewportSize(initial);
+    for (const [index, name] of headings.entries()) {
+        expect(Math.abs(requirePresent(wide[index]) - requirePresent(normal[index])), name).toBeLessThanOrEqual(1);
+    }
+}
+
+async function expectNumberedChoices(table: Locator, numbers: string[]) {
+    const heads = table.getByRole("columnheader");
+    await expect(heads.first()).toHaveText("#");
+    await expect(table.locator("tbody tr > td:first-child")).toHaveText(numbers);
+    for (const cell of [heads.first(), heads.nth(1)]) {
+        await expect(cell).toHaveCSS("width", "50px");
+        await expect(cell).toHaveCSS("position", "sticky");
+    }
+    await expect(heads.nth(1).getByRole("checkbox")).toBeVisible();
+}
 
 test("the console keeps its desktop layout and scrolls the page below the minimum width", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -251,6 +288,17 @@ for (const language of ["en", "zh"] as const) {
                 ? ["API 服务", "后台任务处理", "任务调度", "custom"]
                 : ["API service", "Background worker", "Task scheduler", "custom"],
         );
+        await expectCompactColumns(
+            page,
+            table,
+            zh
+                ? ["最新发布序号", "检查序号", "应用序号", "状态", "最近心跳"]
+                : ["Published", "Checked", "Applied", "Status", "Last heartbeat"],
+        );
+        const first = requirePresent(instances[0]);
+        const instance = table.getByText(first.instance, { exact: true });
+        await page.getByRole("searchbox", { name: zh ? "搜索角色或实例" : "Search roles or instances" }).click();
+        await expectTableTooltipByTab(page, instance, first.id);
         await page.getByRole("button", { name: zh ? "下一页" : "Next", exact: true }).click();
         await expect.poll(() => requests.at(-1)?.get("page")).toBe("2");
         await page.getByRole("button", { name: zh ? "筛选" : "Filter", exact: true }).click();
@@ -1368,6 +1416,40 @@ test("user directory displays an avatar and changes access only after server con
         { systemAdmin: false },
         { systemAdmin: false },
     ]);
+});
+
+test("an unnamed audit actor keeps its full identifier on keyboard selection and review", async ({ page }) => {
+    await consoleFixture(page);
+    await page.route("**/api/v1/admin/audit/options?*", (route) =>
+        route.fulfill({ json: pageData([{ id: user.id, name: null }]) }),
+    );
+    await page.route("**/api/v1/admin/audit?*", (route) =>
+        route.fulfill({ json: { ...pageData(), daily: [], trend: { unit: "day", points: [] } } }),
+    );
+    await page.goto("/admin/audit");
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Filter audit records", exact: true });
+    const actor = dialog.getByRole("combobox", { name: "Select audit actor" });
+    await actor.click();
+    await expect(dialog.getByRole("option")).toHaveText([user.id.slice(-12)]);
+    await actor.press("ArrowDown");
+    await expect(page.getByRole("tooltip")).toHaveText(user.id);
+    await actor.press("Enter");
+    await actor.press("Escape");
+    const tag = dialog.locator("[data-vq-selection-tag]");
+    await expect(tag).toHaveText(user.id.slice(-12));
+    await actor.press("Shift+Tab");
+    await expect(tag.getByRole("button")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(tag.locator(":scope > span")).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveText(user.id);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(tag.locator(":scope > span")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeFocused();
 });
 
 test("administrator audit keeps the table during loading and clears backend filters", async ({ page }) => {
@@ -3107,6 +3189,15 @@ test("service token scope has inline validation and purpose stays a server filte
 
     await page.goto("/execution-plans");
     await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
+    const accounts = page.getByRole("table", { name: "Service accounts", exact: true });
+    await expect(accounts.getByText(account.name)).toBeVisible();
+    await expectCompactColumns(page, accounts, [
+        "Active tokens",
+        "Owned registered devices",
+        "Created at",
+        "Last token issued at",
+        "Status",
+    ]);
     await page.getByRole("button", { name: "Manage service tokens", exact: true }).click();
     const tokens = page.getByRole("tabpanel", { name: "Service tokens", exact: true });
     await tokens.getByRole("button", { name: "Issue token", exact: true }).click();
@@ -3115,6 +3206,7 @@ test("service token scope has inline validation and purpose stays a server filte
     const plans = dialog.getByRole("group", { name: "Allowed plans", exact: true });
     await expect(plans).toHaveAttribute("aria-invalid", "true");
     await plans.getByRole("checkbox", { name: plan.name }).focus();
+    await expectNumberedChoices(plans.getByRole("table"), ["1"]);
     await expect(plans).not.toHaveAttribute("aria-invalid", "true");
     expect(writes).toBe(0);
     await page.keyboard.press("Escape");
@@ -3820,20 +3912,26 @@ test("plan choices keep selections when loading additional eligible devices", as
         const params = new URL(route.request().url()).searchParams;
         reads.push(params);
         const number = Number(params.get("page"));
-        const row = number === 1 ? { runtimeId: pageOne, name: "First" } : { runtimeId: pageLast, name: "Last" };
+        const row =
+            number === 1
+                ? { runtimeId: pageOne, name: "First", trustStatus: "MANAGED" }
+                : { runtimeId: pageLast, name: "Last", trustStatus: "USER_REGISTERED" };
         return route.fulfill({
             json: {
                 page: number,
                 size: Number(params.get("size")),
                 total: params.get("ids") ? 1 : 101,
                 totalPages: params.get("ids") ? 1 : 2,
-                items: [{ ...row, trustStatus: "MANAGED" }],
+                items: [row],
             },
         });
     });
     await page.goto("/execution-plans");
     await page.getByRole("button", { name: "Create plan", exact: true }).click();
     const plan = page.getByRole("dialog", { name: "Create plan" });
+    const devices = plan.getByRole("region", { name: "Runtimes" });
+    await expect(devices).toBeVisible();
+    expect(await devices.evaluate((area) => area.clientWidth)).toBeGreaterThan(250);
     await plan.getByRole("checkbox", { name: "Select execution device First" }).check();
     expect(reads).toHaveLength(1);
     await expect(plan.getByRole("button", { name: "Last page", exact: true })).toHaveCount(0);
@@ -3841,6 +3939,11 @@ test("plan choices keep selections when loading additional eligible devices", as
     await expect(plan.getByRole("combobox", { name: "Browsers", exact: true })).toHaveAccessibleDescription(/Chromium/);
     await plan.getByRole("button", { name: "Load more", exact: true }).click();
     await plan.getByRole("checkbox", { name: "Select execution device Last" }).check();
+    await expectNumberedChoices(plan.getByRole("table", { name: "Runtimes" }), ["1", "2"]);
+    const trust = devices.locator("tbody .vq-state");
+    await expect(trust).toHaveText(["Managed", "User registered"]);
+    await expect(trust.first()).toHaveAttribute("data-tone", "success");
+    await expect(trust.last()).toHaveAttribute("data-tone", "neutral");
     await expect(plan.getByRole("checkbox", { name: "Select execution device First" })).toBeChecked();
     await expect(plan.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
     expect(reads.filter((p) => !p.has("ids")).map((p) => p.get("page"))).toEqual(["1", "2"]);
@@ -3957,5 +4060,90 @@ for (const [language, errorCode, expected] of [
         await expect(page.getByRole("dialog").getByRole("alert")).toContainText(expected);
         await expect(page.locator(".vq-ai-review")).toHaveCount(0);
         expect(calls).toBe(1);
+    });
+}
+
+test("a failed skill list refresh after import retries the read without uploading again", async ({ page }) => {
+    await consoleFixture(page, "en");
+    const skill = {
+        skillId: "66666666-6666-4666-8666-666666666666",
+        versionId: "77777777-7777-4777-8777-777777777777",
+        code: "CHECK",
+        enabled: true,
+        permitted: true,
+        mine: true,
+        isLatest: true,
+        revision: 3,
+        uses: 0,
+    };
+    const uploads: unknown[] = [];
+    let failRead = false;
+    let failures = 0;
+    await page.route("**/account/skills?*", (route) => {
+        if (failRead) {
+            failures++;
+            return route.fulfill({
+                status: 503,
+                json: { code: "UNAVAILABLE", message: "Cannot read list", requestId: "read-after-import" },
+            });
+        }
+        return route.fulfill({ json: pageData([{ ...skill, name: uploads.length ? "Recovered" : "Review" }]) });
+    });
+    await page.route("**/account/skills", (route) => {
+        uploads.push(route.request().postDataJSON());
+        failRead = true;
+        return route.fulfill({ json: { imported: 2 } });
+    });
+    await page.goto("/account");
+    await page.getByRole("tab", { name: "My skills" }).click();
+    const table = page.getByRole("table", { name: "My skills" });
+    await expect(table).toContainText("Review");
+    await page.getByRole("button", { name: "Upload skill" }).click();
+    const dialog = page.getByRole("dialog", { name: "Upload skill" });
+    await dialog.locator("[name=name]").fill("Bundle");
+    await dialog.locator("[name=code]").fill("BUNDLE");
+    await dialog.locator("input[type=file]").setInputFiles({
+        name: "bundle.zip",
+        mimeType: "application/zip",
+        buffer: Buffer.from("sample"),
+    });
+    await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText("Imported 2 private document skills");
+    await page.getByRole("button", { name: "OK" }).click();
+    const alert = table.getByRole("alert");
+    const retry = table.getByRole("button", { name: /Retry/ });
+    await expect(table).not.toContainText("Review");
+    await expect(alert).toContainText("Retry without uploading again");
+    await expect(alert).toContainText("UNAVAILABLE");
+    const first = failures;
+    await retry.click();
+    await expect.poll(() => failures).toBeGreaterThan(first);
+    await expect(alert).toContainText("Retry without uploading again");
+    await expect(retry).toBeEnabled();
+    failRead = false;
+    await retry.press("Enter");
+    await expect(table).toContainText("Recovered");
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByRole("searchbox", { name: "Search by name or code" })).toBeFocused();
+    expect(uploads).toEqual([expect.objectContaining({ code: "BUNDLE", revision: 0, format: "ZIP" })]);
+});
+
+for (const language of ["zh", "en"]) {
+    test(`user avatars preserve the first grapheme and the empty-name fallback (${language})`, async ({ page }) => {
+        await consoleFixture(page, language);
+        const names = [" 王芳", "Alex", " 𠮷丽", "👩🏽‍💻 Dev", "E\u0301ric", "   "];
+        const users = names.map((displayName, index) => ({
+            ...user,
+            id: `33333333-3333-4333-8333-33333333333${index}`,
+            email: `avatar-${index}@example.test`,
+            displayName,
+        }));
+        await page.route("**/api/v1/admin/users?*", (route) => route.fulfill({ json: pageData(users) }));
+        await page.goto("/admin/users");
+        const table = page.getByRole("table", { name: language === "zh" ? "全部用户" : "All users" });
+        const avatars = table.locator(".vq-avatar");
+        await expect(avatars).toHaveText(["王", "A", "𠮷", "👩🏽‍💻", "E\u0301", "?"]);
+        await expect(table.locator(".vq-admin-user-name")).toHaveText(names);
+        await expect(table.locator('.vq-avatar[aria-hidden="true"]')).toHaveCount(names.length);
     });
 }

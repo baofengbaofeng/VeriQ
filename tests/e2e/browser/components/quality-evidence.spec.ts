@@ -4,7 +4,7 @@ import { resizeDrawer } from "../support/resize-drawer";
 import { captureUploads } from "../support/attachment-uploads";
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
 import type { PlatformComponents } from "@veriq/contracts";
-import { expect, test, type Page } from "../../support/interactive-test";
+import { expect, test, type Locator, type Page } from "../../support/interactive-test";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
 const workspacePath = `/api/v1/workspaces/${workspace.id}`;
@@ -46,10 +46,15 @@ async function defectFixture(
     page: Page,
     repositoryEvidence: RepairContext["repositoryEvidence"] = [],
     knowledgeRepository: RepairContext["knowledgeRepository"] = null,
+    failFirstRead = false,
 ) {
     await page.route(`**${workspacePath}/test-defects**`, (route) => {
         const pathname = new URL(route.request().url()).pathname;
         const data = (value: unknown) => route.fulfill({ json: value });
+        if (pathname.endsWith("/repair-context") && failFirstRead) {
+            failFirstRead = false;
+            return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Repair unavailable" } });
+        }
         if (pathname.endsWith("/repair-context"))
             return data({
                 defectId,
@@ -68,6 +73,19 @@ async function defectFixture(
         .getByRole("button", { name: /View test defect|查看测试缺陷/ })
         .click();
 }
+
+test("retrying the repair context keeps keyboard navigation inside the recovered section", async ({ page }) => {
+    await consoleFixture(page, "en", "OWNER");
+    await defectFixture(page, [], null, true);
+    const context = page.getByRole("region", { name: "Repair context" });
+    await expect(context.getByRole("alert")).toContainText("Repair unavailable");
+    await expect(context.getByRole("link")).toHaveCount(0);
+    await context.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(context.getByRole("table")).toBeVisible();
+    await expect(context).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(context.getByRole("link", { name: sourceRepository.url, exact: true })).toBeFocused();
+});
 
 test("defect filters use the server query and the row action edits in the same drawer", async ({ page }) => {
     await consoleFixture(page, "en", "OWNER");
@@ -194,11 +212,19 @@ test("defect filters use the server query and the row action edits in the same d
     await edit.click();
     const editor = page.locator(".vq-sheet").and(page.getByRole("dialog", { name: "Edit test defect" }));
     await expect(editor.locator(".vq-test-defect-form-actions")).toHaveCSS("justify-content", /end$/);
-    await editor.getByLabel("External issue key").fill("QA-28");
+    const issueKey = editor.getByLabel("External issue key");
+    await expect(issueKey).toBeFocused();
+    await issueKey.fill("Discarded draft");
+    await editor.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    await expect(edit).toBeFocused();
+    await edit.press("Enter");
+    await expect(issueKey).toHaveValue("QA-27");
+    await issueKey.fill("QA-28");
     await editor.getByRole("button", { name: "Save", exact: true }).click();
     const success = page.getByRole("dialog").filter({ hasText: "Test defect updated" });
     await success.getByRole("button", { name: "OK", exact: true }).click();
     await expect(drawer.getByText("QA-28", { exact: true })).toBeVisible();
+    await expect(edit).toBeFocused();
     await drawer.getByRole("button", { name: "Close", exact: true }).click();
     await expect(view).toBeFocused();
     await expect(row.getByText("QA-28", { exact: true })).toBeVisible();
@@ -852,9 +878,24 @@ test("database evidence objects focus invalid fields and return to the connectio
     await save.press("Enter");
     await expect(fields).toBeFocused();
     await expect(fields).toHaveAttribute("aria-invalid", "true");
-    await fields.fill("total,state");
+    await fields.fill("total,state,payment_id,external_customer_id,settlement_currency,settlement_time");
     await save.press("Enter");
     await expect(add).toBeFocused();
+    const objects = connection.getByRole("table", { name: "Evidence objects", exact: true });
+    const headers = objects.getByRole("columnheader");
+    for (const header of [headers.first(), headers.nth(1), headers.last()]) {
+        await expect(header).toHaveCSS("position", "sticky");
+    }
+    const firstObject = objects.getByRole("cell", { name: "payment", exact: true });
+    const start = requirePresent(await firstObject.boundingBox()).x;
+    const distance = await objects.evaluate((table) => {
+        const viewport = table.parentElement;
+        if (!viewport) throw new Error("Missing evidence table viewport");
+        viewport.scrollLeft = viewport.scrollWidth;
+        return viewport.scrollLeft;
+    });
+    expect(distance).toBeGreaterThan(0);
+    expect(requirePresent(await firstObject.boundingBox()).x).toBeCloseTo(start, 0);
     const rules = connection.getByRole("button", { name: "Verification rules for payment" });
     await rules.press("Enter");
     const verification = page.getByRole("dialog", { name: "Verification rules" });
@@ -864,6 +905,7 @@ test("database evidence objects focus invalid fields and return to the connectio
     await verification.getByRole("textbox", { name: "Expected value" }).fill("42");
     await verification.getByRole("button", { name: "Add verification rule" }).click();
     const cell = verification.getByRole("cell", { name: "Amount check", exact: true });
+    await expect(cell).toHaveCSS("position", "sticky");
     await cell.press("F2");
     await verification.getByRole("textbox", { name: "Rule name" }).first().fill("Discard");
     await verification.getByRole("button", { name: "Cancel" }).click();
@@ -882,6 +924,67 @@ test("database evidence objects focus invalid fields and return to the connectio
     await connection.getByRole("button", { name: "Close", exact: true }).press("Enter");
     await expect(create).toBeFocused();
     expect(writes).toEqual([]);
+});
+
+test("long database object and rule names leave editable cells reachable between pinned columns", async ({ page }) => {
+    await consoleFixture(page);
+    await page.route(`**${connectionsPath}**`, (route) => {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: pageData() });
+    });
+    await page.goto("/workspaces?tab=evidence-sources");
+    await page.getByRole("tab", { name: "Database connections", exact: true }).click();
+    await page.getByRole("button", { name: "Add database connection" }).press("Enter");
+    const connection = page.getByRole("dialog", { name: "Add database connection" });
+    await expect(connection).toHaveCSS("width", "425px");
+    await connection.getByRole("button", { name: "Add evidence object" }).press("Enter");
+    const object = page.getByRole("dialog", { name: "Add evidence object" });
+    const objectName = "W".repeat(63);
+    await object.getByRole("textbox", { name: "Table or collection" }).fill(objectName);
+    await object.getByRole("textbox", { name: "Correlation field" }).fill("runId");
+    await object.getByRole("textbox", { name: "Returned fields" }).fill("total,state");
+    await object.getByRole("button", { name: "Save", exact: true }).press("Enter");
+
+    async function checkPinnedName(cell: Locator, name: string) {
+        await expect(cell).toHaveCSS("position", "sticky");
+        const gap = await cell.evaluate((element) => {
+            const action = element.parentElement?.lastElementChild;
+            if (!action) throw new Error("Missing actions");
+            return action.getBoundingClientRect().left - element.getBoundingClientRect().right;
+        });
+        expect(gap).toBeGreaterThanOrEqual(80);
+        await cell.hover();
+        await expect(page.getByRole("tooltip")).toHaveText(name);
+        await page.mouse.move(0, 0);
+        await expect(page.getByRole("tooltip")).toHaveCount(0);
+        await cell.focus();
+        await expect(page.getByRole("tooltip")).toHaveText(name);
+    }
+    const objects = connection.getByRole("table", { name: "Evidence objects", exact: true });
+    const name = objects.getByRole("cell", { name: objectName, exact: true });
+    await checkPinnedName(name, objectName);
+    await page.keyboard.press("Tab");
+    const key = objects.getByRole("cell", { name: "runId", exact: true });
+    await expect(key).toBeFocused();
+    await key.dblclick();
+    await expect(connection.getByRole("textbox", { name: "Correlation field" })).toBeFocused();
+    await expect(connection.getByRole("textbox", { name: "Table or collection" })).toHaveValue(objectName);
+    await objects.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(key).toBeFocused();
+    const rules = connection.getByRole("button", { name: `Verification rules for ${objectName}` });
+    await rules.focus();
+    await rules.click();
+    const dialog = page.getByRole("dialog", { name: "Verification rules" });
+    const ruleName = "W".repeat(100);
+    await dialog.getByRole("textbox", { name: "Rule name" }).fill(ruleName);
+    await dialog.getByRole("textbox", { name: "Expected value" }).fill("42");
+    await dialog.getByRole("button", { name: "Add verification rule" }).click();
+    const rule = dialog.getByRole("cell", { name: ruleName, exact: true });
+    await checkPinnedName(rule, ruleName);
+    await rule.press("F2");
+    const edit = dialog.getByRole("textbox", { name: "Rule name" }).first();
+    await expect(edit).toBeFocused();
+    await expect(edit).toHaveValue(ruleName);
 });
 
 test("new log connections use one tab per type and preserve inactive drafts", async ({ page }) => {
@@ -1249,7 +1352,7 @@ test("repair context expands approved excerpts as plain text with pinned provena
 test("workspace evidence settings are absent for employees without workspace management", async ({ page }) => {
     await consoleFixture(page, "en", "VIEWER");
     let reads = 0;
-    await page.route(`**${workspacePath}/quality/evidence-sources`, (route) => {
+    await page.route(`**${workspacePath}/quality/evidence-policy**`, (route) => {
         reads++;
         return route.abort();
     });
@@ -1261,4 +1364,141 @@ test("workspace evidence settings are absent for employees without workspace man
     await expect(page.getByRole("tab", { name: "Basic information" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tab", { name: "Evidence sources" })).toHaveCount(0);
     expect(reads).toBe(0);
+});
+
+for (const action of ["remove at capacity", "move", "move at capacity"] as const) {
+    test(`verification rule focus survives a disappearing row (${action})`, async ({ page }) => {
+        await consoleFixture(page);
+        const move = action !== "remove at capacity";
+        const siblings = action === "move" ? 0 : 31;
+        const rule = { name: "Amount check", object: "payment", field: "total", expected: "42" };
+        const settings: PlatformComponents["schemas"]["EvidenceConnectionDatabaseSettings"] = {
+            engine: "MYSQL",
+            host: "db.example.test",
+            port: 3306,
+            database: "sample",
+            username: "reader",
+            environmentId: runId,
+            allowExploration: false,
+            objects: ["payment", "invoice"].map((name) => ({ name, key: "runId", fields: ["total"] })),
+            rules: [
+                rule,
+                ...Array.from({ length: siblings }, (_, index) => ({
+                    ...rule,
+                    name: `Check ${index}`,
+                    object: "invoice",
+                })),
+            ],
+        };
+        const connection = { ...sshConnection, name: "Ledger", kind: "DATABASE", settings };
+        const writes: string[] = [];
+        await page.route(`**${connectionsPath}**`, (route) => {
+            const request = route.request();
+            if (request.method() !== "GET") writes.push(request.method());
+            const kind = new URL(request.url()).searchParams.get("kind");
+            return route.fulfill({ json: pageData(kind === "DATABASE" ? [connection] : []) });
+        });
+        await page.goto("/workspaces?tab=evidence-sources");
+        await page.getByRole("tab", { name: "Database connections", exact: true }).click();
+        await page.getByRole("button", { name: "Edit connection Ledger" }).press("Enter");
+        const drawer = page.getByRole("dialog", { name: "Edit evidence connection" });
+        const source = drawer.getByRole("button", { name: "Verification rules for payment" });
+        await source.press("Enter");
+        const dialog = page.getByRole("dialog", { name: "Verification rules" });
+        const entry = dialog.getByRole("textbox", { name: "Rule name" });
+        if (siblings) await expect(entry).toBeDisabled();
+        else await entry.fill("Unsaved draft");
+        const cell = dialog.getByRole("cell", { name: rule.name, exact: true });
+        if (move) {
+            await cell.press("F2");
+            const target = dialog.getByRole("combobox", { name: "Rule object" });
+            await target.press("Enter");
+            await expect(page.getByRole("option", { name: "payment" })).toBeFocused();
+            await page.keyboard.press("ArrowDown");
+            await expect(page.getByRole("option", { name: "invoice" })).toBeFocused();
+            await page.keyboard.press("Enter");
+            await expect(target).toBeFocused();
+            await dialog.getByRole("button", { name: "Save verification rule" }).press("Enter");
+        } else {
+            await dialog.getByRole("button", { name: "Remove rule · Amount check" }).press("Enter");
+        }
+        await expect(cell).toHaveCount(0);
+        if (action === "move at capacity") {
+            await expect(entry).toBeDisabled();
+            await expect(dialog.getByRole("region", { name: "Verification rules" })).toBeFocused();
+        } else {
+            await expect(entry).toBeFocused();
+            await expect(entry).toHaveValue(move ? "Unsaved draft" : "");
+        }
+        await page.keyboard.press("Escape");
+        await expect(source).toBeFocused();
+        await expect(source).toHaveText("0");
+        const destination = drawer.getByRole("button", { name: "Verification rules for invoice" });
+        await expect(destination).toHaveText(String(siblings + Number(move)));
+        if (move) {
+            await destination.press("Enter");
+            await expect(cell).toBeVisible();
+            const moved = dialog.getByRole("row").filter({ has: page.getByRole("cell", { name: rule.name }) });
+            await expect(moved.getByRole("cell", { name: rule.expected, exact: true })).toBeVisible();
+        }
+        expect(writes).toEqual([]);
+    });
+}
+
+test("denied database environment names disappear from the table and export", async ({ page }) => {
+    await consoleFixture(page);
+    const settings = {
+        engine: "MYSQL",
+        host: "db.example.test",
+        port: 3306,
+        database: "sample",
+        username: "reader",
+        environmentId: runId,
+        allowExploration: false,
+        objects: [{ name: "payment", key: "runId", fields: ["total"] }],
+        rules: [],
+    };
+    const connection = { ...sshConnection, name: "Ledger", kind: "DATABASE", settings };
+    const envPath = workspacePath + "/resources/" + runId;
+    let label = "Authorized environment";
+    await page.route(`**${connectionsPath}?*`, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const database = params.get("kind") === "DATABASE";
+        const data = pageData(database ? [connection] : []);
+        return route.fulfill({ json: { ...data, size: Number(params.get("size")) } });
+    });
+    await page.route(`**${envPath}`, (route) =>
+        route.fulfill(
+            label
+                ? { json: { id: runId, kind: "ENVIRONMENT", name: label } }
+                : { status: 403, json: { code: "FORBIDDEN", message: "Not authorized" } },
+        ),
+    );
+    await page.goto("/workspaces?tab=evidence-sources");
+    const title = "Database connections";
+    await page.getByRole("tab", { name: title, exact: true }).click();
+    const section = page.getByRole("region", { name: title, exact: true });
+    const name = section.getByRole("cell", { name: label, exact: true });
+    await expect(name).toBeVisible();
+    const refresh = async (value: string) => {
+        label = value;
+        const read = page.waitForResponse((response) => new URL(response.url()).pathname === envPath);
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        expect((await read).status()).toBe(value ? 200 : 403);
+    };
+    await refresh("");
+    await expect(name).toHaveCount(0);
+    const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        section.getByRole("button", { name: "Download", exact: true }).click(),
+    ]);
+    const values = (await tableDownload(page, download)).flat();
+    expect(values).not.toContain("Authorized environment");
+    expect(values).toContain(runId);
+    const suffix = section.getByText(runId.slice(-12), { exact: true });
+    await suffix.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(runId);
+    await refresh("Restored environment");
+    await expect(section.getByRole("cell", { name: label, exact: true })).toBeVisible();
+    await expect(suffix).toHaveCount(0);
 });

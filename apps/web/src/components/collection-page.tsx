@@ -65,6 +65,7 @@ export function useCollectionPage<Result extends Metadata>({
     // Exports re-read the same authorized query without replacing the displayed page or populating its cache.
     const view = {
         unpaged,
+        readFailed: query.isError,
         exportSource:
             options.enabled === false
                 ? undefined

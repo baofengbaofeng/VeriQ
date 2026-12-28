@@ -245,6 +245,11 @@ export function BackgroundTasks({
         };
     }, [menuTrigger, tasks.open, tasks.close]);
     if (!tasks.enabled) return null;
+    // A result update can disable or remove the action that currently owns focus.
+    function updateResults(action: () => void) {
+        input.current?.focus({ preventScroll: true });
+        action();
+    }
     return (
         <div
             ref={host}
@@ -342,7 +347,11 @@ export function BackgroundTasks({
                                     )}
                                     {task.errorCode && <p>{agentProblem(task.errorCode)}</p>}
                                     {editable && active(task) && (
-                                        <button type="button" disabled={tasks.busy} onClick={() => tasks.stop(task.id)}>
+                                        <button
+                                            type="button"
+                                            disabled={tasks.busy}
+                                            onClick={() => updateResults(() => tasks.stop(task.id))}
+                                        >
                                             {tx("Stop following")}
                                         </button>
                                     )}
@@ -355,14 +364,14 @@ export function BackgroundTasks({
                         {!tasks.loading && !tasks.error && !tasks.items?.length && (
                             <p className={emptyTaskClass}>{tx("No background tasks.")}</p>
                         )}
-                        <AgentError error={tasks.error} retry={tasks.retry} />
+                        <AgentError error={tasks.error} retry={() => updateResults(tasks.retry)} />
                         {(tasks.more || tasks.less) && (
                             <div className="vq-workspace-combobox-actions">
                                 {tasks.less && (
                                     <button
                                         type="button"
                                         disabled={tasks.loading || tasks.busy}
-                                        onClick={tasks.loadLess}
+                                        onClick={() => updateResults(tasks.loadLess)}
                                     >
                                         {tx("Load less")}
                                     </button>
@@ -372,7 +381,7 @@ export function BackgroundTasks({
                                         type="button"
                                         disabled={tasks.loading || tasks.busy || !!tasks.error}
                                         aria-busy={tasks.loadingMore || undefined}
-                                        onClick={tasks.loadMore}
+                                        onClick={() => updateResults(tasks.loadMore)}
                                     >
                                         <ButtonLabel pending={tasks.loadingMore}>{tx("Load more")}</ButtonLabel>
                                     </button>

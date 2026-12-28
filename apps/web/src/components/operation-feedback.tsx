@@ -135,8 +135,8 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
         if (waiting) current.pending?.onClose();
         setResults((queue) => queue.filter((entry) => entry.id !== current.id));
     };
-    // Only install the dismissal shortcut for dismissible results. The dialog layer owns Escape while locked.
-    useModalEscape(dialogContent, current && !locked ? dismiss : undefined);
+    // Consume Escape before Radix hands off its document listener. While locked, dismiss leaves both layers open.
+    useModalEscape(dialogContent, current ? dismiss : undefined);
     const previousResult = useRef<OperationResult>();
     useLayoutEffect(() => {
         const previous = previousResult.current;

@@ -2,7 +2,7 @@ import { LibraryPreview } from "../../components/attachments/PreviewButton";
 import { ErrorState } from "../../components/ErrorState";
 import { useQuery } from "@tanstack/react-query";
 import { UuidText } from "@veriq/ui";
-import { Table, TableBody, TableViewport } from "../../components/table-view";
+import { Table, TableBody, TableStateCell, TableViewport } from "../../components/table-view";
 import { tx } from "../../i18n/locale";
 import { request } from "../../transport/api";
 import { stepFilePrefix, type StepManifest } from "../../transport/step-files";
@@ -18,10 +18,8 @@ export function RunStepFiles({ workspace, run, canPreview }: { workspace: string
                 signal,
             ),
     });
-    if (files.isError)
-        return <ErrorState error={new Error(tx("File history unavailable"))} retry={() => void files.refetch()} />;
-    const rows = Object.entries(files.data?.files ?? {});
-    if (!rows.length) return null;
+    const rows = files.isSuccess ? Object.entries(files.data.files ?? {}) : [];
+    if (files.isSuccess && !rows.length) return null;
     const title = tx("Execution input files");
     return (
         <section>
@@ -36,7 +34,20 @@ export function RunStepFiles({ workspace, run, canPreview }: { workspace: string
                             <th>SHA-256</th>
                         </tr>
                     </thead>
-                    <TableBody columns={4}>
+                    <TableBody columns={4} loading={files.isPending}>
+                        {files.isError && (
+                            <tr>
+                                <TableStateCell colSpan={4}>
+                                    <ErrorState
+                                        error={new Error(tx("File history unavailable"))}
+                                        retry={() => {
+                                            document.activeElement?.closest<HTMLElement>('[role="tabpanel"]')?.focus();
+                                            void files.refetch();
+                                        }}
+                                    />
+                                </TableStateCell>
+                            </tr>
+                        )}
                         {rows.map(([path, file]) => (
                             <tr key={path}>
                                 <td>

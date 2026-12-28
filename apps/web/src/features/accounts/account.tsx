@@ -280,111 +280,117 @@ export function Account() {
                                 </Button>
                             }
                         >
-                            {sessionReadFailed && (
-                                <div className="vq-account-session-read-error">
-                                    <Notice error="Sessions could not be loaded." />
-                                    <Button
-                                        tone="secondary"
-                                        onClick={(event) => retryTable(event.currentTarget, () => a.run(loadSessions))}
-                                        disabled={a.busy}
+                            <TableViewport>
+                                <Table
+                                    appearance="standard"
+                                    className="vq-account-sessions-table"
+                                    aria-label={tx("Active sessions")}
+                                >
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">{tx("Session")}</th>
+                                            <th scope="col">{tx("Browser / System")}</th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Recent activity")}
+                                            </th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Signed in")}
+                                            </th>
+                                            <th scope="col" className="vq-table-compact">
+                                                {tx("Expires")}
+                                            </th>
+                                            <TableActionHeader scope="col" className="vq-account-session-action" />
+                                        </tr>
+                                    </thead>
+                                    <TableBody
+                                        columns={6}
+                                        loading={!sessions && !sessionReadFailed}
+                                        loadingLabel={tx("Loading sessions…")}
                                     >
-                                        {tx("Retry sessions")}
-                                    </Button>
-                                </div>
-                            )}
-                            {(sessions || !sessionReadFailed) && (
-                                <TableViewport>
-                                    <Table
-                                        appearance="standard"
-                                        className="vq-account-sessions-table"
-                                        aria-label={tx("Active sessions")}
-                                    >
-                                        <thead>
+                                        {sessionReadFailed && (
                                             <tr>
-                                                <th scope="col">{tx("Session")}</th>
-                                                <th scope="col">{tx("Browser / System")}</th>
-                                                <th scope="col" className="vq-table-compact">
-                                                    {tx("Recent activity")}
-                                                </th>
-                                                <th scope="col" className="vq-table-compact">
-                                                    {tx("Signed in")}
-                                                </th>
-                                                <th scope="col" className="vq-table-compact">
-                                                    {tx("Expires")}
-                                                </th>
-                                                <TableActionHeader scope="col" className="vq-account-session-action" />
+                                                <TableStateCell colSpan={6}>
+                                                    <div className="vq-query-error">
+                                                        <Notice error="Sessions could not be loaded." />
+                                                        <Button
+                                                            tone="secondary"
+                                                            onClick={(event) =>
+                                                                retryTable(event.currentTarget, () =>
+                                                                    a.run(loadSessions),
+                                                                )
+                                                            }
+                                                            disabled={a.busy}
+                                                        >
+                                                            {tx("Retry sessions")}
+                                                        </Button>
+                                                    </div>
+                                                </TableStateCell>
                                             </tr>
-                                        </thead>
-                                        <TableBody
-                                            columns={6}
-                                            loading={!sessions && !sessionReadFailed}
-                                            loadingLabel={tx("Loading sessions…")}
-                                        >
-                                            {sessionTable.filteredCount === 0 && (
-                                                <tr>
-                                                    <TableStateCell colSpan={6}>
-                                                        {tx(
-                                                            sessionTable.search
-                                                                ? "No matching sessions."
-                                                                : "No active sessions.",
-                                                        )}
-                                                    </TableStateCell>
-                                                </tr>
-                                            )}
-                                            {sessionTable.rows.map((session) => (
-                                                <tr key={session.id}>
-                                                    <td>{sessionLabel(session)}</td>
-                                                    <td>{sessionDevice(session)}</td>
-                                                    <td>{sessionTime(session.lastActiveAt)}</td>
-                                                    <td>{sessionTime(session.createdAt)}</td>
-                                                    <td>{sessionTime(session.expiresAt)}</td>
-                                                    <TableActionCell className="vq-account-session-action">
-                                                        {session.current ? (
-                                                            <CurrentSessionIndicator />
-                                                        ) : (
-                                                            <ConfirmDialog
-                                                                title="Revoke session"
-                                                                trigger="Revoke session"
-                                                                triggerClassName={sessionRevokeClass}
-                                                                triggerIcon={
-                                                                    <svg
-                                                                        aria-hidden="true"
-                                                                        width="16"
-                                                                        height="16"
-                                                                        viewBox="0 0 24 24"
-                                                                        fill="none"
-                                                                    >
-                                                                        <path
-                                                                            d="M9 21H5V3h4M9 12h12M17 8l4 4-4 4"
-                                                                            stroke="currentColor"
-                                                                            strokeWidth="1.5"
-                                                                            strokeLinecap="round"
-                                                                            strokeLinejoin="round"
-                                                                        />
-                                                                    </svg>
-                                                                }
-                                                                confirmClassName="vq-danger"
-                                                                confirmLabel={tx("Revoke session")}
-                                                                disabled={a.busy || sessionReadFailed}
-                                                                confirmAfterClose
-                                                                onConfirm={(trigger) => revokeSession(session, trigger)}
-                                                            >
-                                                                {[
-                                                                    sessionDevice(session),
-                                                                    `${tx("Signed in")} ${timeText(session.createdAt)}`,
-                                                                ]
-                                                                    .filter(Boolean)
-                                                                    .join(" · ")}{" "}
-                                                                {tx("Revoke session hint")}
-                                                            </ConfirmDialog>
-                                                        )}
-                                                    </TableActionCell>
-                                                </tr>
-                                            ))}
-                                        </TableBody>
-                                    </Table>
-                                </TableViewport>
-                            )}
+                                        )}
+                                        {sessionTable.filteredCount === 0 && (
+                                            <tr>
+                                                <TableStateCell colSpan={6}>
+                                                    {tx(
+                                                        sessionTable.search
+                                                            ? "No matching sessions."
+                                                            : "No active sessions.",
+                                                    )}
+                                                </TableStateCell>
+                                            </tr>
+                                        )}
+                                        {sessionTable.rows.map((session) => (
+                                            <tr key={session.id}>
+                                                <td>{sessionLabel(session)}</td>
+                                                <td>{sessionDevice(session)}</td>
+                                                <td>{sessionTime(session.lastActiveAt)}</td>
+                                                <td>{sessionTime(session.createdAt)}</td>
+                                                <td>{sessionTime(session.expiresAt)}</td>
+                                                <TableActionCell className="vq-account-session-action">
+                                                    {session.current ? (
+                                                        <CurrentSessionIndicator />
+                                                    ) : (
+                                                        <ConfirmDialog
+                                                            title="Revoke session"
+                                                            trigger="Revoke session"
+                                                            triggerClassName={sessionRevokeClass}
+                                                            triggerIcon={
+                                                                <svg
+                                                                    aria-hidden="true"
+                                                                    width="16"
+                                                                    height="16"
+                                                                    viewBox="0 0 24 24"
+                                                                    fill="none"
+                                                                >
+                                                                    <path
+                                                                        d="M9 21H5V3h4M9 12h12M17 8l4 4-4 4"
+                                                                        stroke="currentColor"
+                                                                        strokeWidth="1.5"
+                                                                        strokeLinecap="round"
+                                                                        strokeLinejoin="round"
+                                                                    />
+                                                                </svg>
+                                                            }
+                                                            confirmClassName="vq-danger"
+                                                            confirmLabel={tx("Revoke session")}
+                                                            disabled={a.busy || sessionReadFailed}
+                                                            confirmAfterClose
+                                                            onConfirm={(trigger) => revokeSession(session, trigger)}
+                                                        >
+                                                            {[
+                                                                sessionDevice(session),
+                                                                `${tx("Signed in")} ${timeText(session.createdAt)}`,
+                                                            ]
+                                                                .filter(Boolean)
+                                                                .join(" · ")}{" "}
+                                                            {tx("Revoke session hint")}
+                                                        </ConfirmDialog>
+                                                    )}
+                                                </TableActionCell>
+                                            </tr>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </TableViewport>
                         </DataTable>
                         <ActionDialog
                             open={revokeOpen}

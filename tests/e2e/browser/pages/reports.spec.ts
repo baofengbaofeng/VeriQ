@@ -284,7 +284,9 @@ test("database verification dialog refreshes evidence and keeps snapshot scrolli
         await expect(rule).toBeDisabled();
         await expect(execute).toBeDisabled();
         const target = dialog.getByRole("combobox", { name: "Verification target" });
-        await target.click();
+        const targetHint = "Each target lists the connection name, attempt ID and table name.";
+        await expect(target).toHaveAccessibleDescription(targetHint);
+        await target.press("Enter");
         const options = page.getByRole("option");
         const orderCells = ["Order evidence", attemptId.slice(-12), "orders"];
         const headers = page.getByRole("listbox").locator(".vq-option-header > span");
@@ -295,7 +297,9 @@ test("database verification dialog refreshes evidence and keeps snapshot scrolli
         await expect(cells(options.last())).toHaveText(["Warehouse inventory checks", retryId.slice(-12), "stock"]);
         const starts = (row: Locator) =>
             cells(row).evaluateAll((columns) => columns.map((cell) => cell.getBoundingClientRect().left));
-        await options.first().click();
+        await options.first().press("Enter");
+        await expect(target).toBeFocused();
+        await expect(target).toHaveAccessibleDescription(`${targetHint} Order evidence · orders · ${attemptId}`);
         await expect(target.locator(".vq-option-summary")).toHaveText(
             `Order evidence · orders · ${attemptId.slice(-12)}`,
         );
@@ -316,6 +320,7 @@ test("database verification dialog refreshes evidence and keeps snapshot scrolli
             );
         expect(checkInset).toBeCloseTo(6, 0);
         await page.keyboard.press("Escape");
+        await expect(target).toBeFocused();
         await expect(execute).toBeDisabled();
         await rule.click();
         await page.getByRole("option", { name: "paid", exact: true }).click();
@@ -384,6 +389,7 @@ test("database verification dialog refreshes evidence and keeps snapshot scrolli
 test("data evidence shows connection names and filters objects and results on the server", async ({ page }) => {
     await reportFixture(page, "en", true, "OWNER");
     const reads: URLSearchParams[] = [];
+    const initial = Promise.withResolvers<void>();
     const item = {
         connectionId: retryId,
         connectionName: "Order evidence",
@@ -397,30 +403,64 @@ test("data evidence shows connection names and filters objects and results on th
         rows: [],
         truncated: false,
     };
-    await page.route(`**${runPath}/database-evidence?*`, (route) => {
+    const observation = { ...item, snapshotId: retryId, rule: undefined, outcome: "OBSERVATION" };
+    await page.route(`**${runPath}/database-evidence?*`, async (route) => {
         const params = new URL(route.request().url()).searchParams;
         reads.push(params);
+        if (reads.length === 1) {
+            await initial.promise;
+            return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Evidence unavailable" } });
+        }
         return route.fulfill({
             json: {
                 page: 1,
                 size: 10,
-                total: params.has("outcomes") ? 0 : 1,
+                total: params.has("outcomes") ? 0 : 2,
                 totalPages: params.has("outcomes") ? 0 : 1,
                 plans: [],
                 objectOptions: ["orders", "invoices"],
-                items: params.has("outcomes") ? [] : [item],
+                items: params.has("outcomes") ? [] : [item, observation],
             },
         });
     });
     await page.goto(reportPath);
     await page.getByRole("tab", { name: "Data evidence", exact: true }).click();
     const section = page.locator(".report-database-evidence");
+    const table = section.getByRole("table", { name: "Database evidence" });
+    const filter = section.getByRole("button", { name: "Filter", exact: true });
+    const state = table.getByRole("cell");
+    try {
+        await expect.poll(() => reads.length).toBe(1);
+        await expect(table.getByRole("columnheader")).toHaveCount(8);
+        await expect(filter).toBeVisible();
+        await expect(state).toHaveAttribute("colspan", "8");
+        await expect(state).toHaveCSS("height", "48px");
+        await expect(state.getByRole("status").locator("svg")).toBeVisible();
+        await expect(state).not.toContainText("No data");
+    } finally {
+        initial.resolve();
+    }
+    await expect(state.getByRole("alert")).toBeVisible();
+    await expect(state).toHaveAttribute("colspan", "8");
+    await expect(table.getByRole("columnheader")).toHaveCount(8);
+    await expect(filter).toBeVisible();
+    await state.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(filter).toBeFocused();
+    await expect(table.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => reads.length).toBe(2);
+    expect(reads[1]?.toString()).toBe(reads[0]?.toString());
     await expect(section.getByRole("columnheader", { name: "Connection name" })).toBeVisible();
-    const name = section.getByRole("cell", { name: "Order evidence", exact: true });
+    const ruleColumn = await section
+        .getByRole("columnheader", { name: "Verification rule" })
+        .evaluate((cell: HTMLTableCellElement) => cell.cellIndex);
+    const rows = section.locator("tbody tr");
+    await expect(rows.first().getByRole("cell").nth(ruleColumn)).toHaveText("paid");
+    await expect(rows.nth(1).getByRole("cell").nth(ruleColumn)).toBeEmpty();
+    const name = rows.first().getByRole("cell", { name: "Order evidence", exact: true });
     await name.locator("[tabindex]").focus();
     await expect(page.getByRole("tooltip")).toHaveText(`${retryId} · v3`);
     const choose = async (label: string, ...values: string[]) => {
-        await section.getByRole("button", { name: "Filter", exact: true }).click();
+        await filter.click();
         await page.getByRole("menuitem", { name: label, exact: true }).press("ArrowRight");
         for (const value of values) await page.getByRole("menuitemcheckbox", { name: value, exact: true }).click();
         await page.keyboard.press("Escape");
@@ -438,6 +478,36 @@ test("data evidence shows connection names and filters objects and results on th
     await expect(name).toBeVisible();
     expect(reads.at(-1)?.has("objects")).toBe(false);
     expect(reads.at(-1)?.has("outcomes")).toBe(false);
+});
+
+test("attempt evidence keeps keyboard focus after retry returns no database rows", async ({ page }) => {
+    await reportFixture(page, "en", true, "OWNER");
+    const reads: (string | null)[] = [];
+    await page.route(`**${runPath}/database-evidence?*`, (route) => {
+        reads.push(new URL(route.request().url()).searchParams.get("attemptId"));
+        if (reads.length === 1)
+            return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Evidence unavailable" } });
+        return route.fulfill({ json: { plans: [], items: [], page: 1, size: 10, total: 0, totalPages: 0 } });
+    });
+    await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
+    const open = page.getByRole("button", { name: "Evidence", exact: true });
+    const drawer = page.getByRole("dialog", { name: "Evidence", exact: true });
+    const database = drawer.getByRole("region", { name: "Database evidence", exact: true });
+    await open.press("Enter");
+    await database.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(database.getByRole("cell")).toHaveText("No data");
+    await expect(database.getByRole("button", { name: "Filter", exact: true })).toBeFocused();
+    await expect(database.getByRole("alert")).toHaveCount(0);
+    await expect(database.getByRole("button", { name: "Verify database state" })).toHaveCount(0);
+    expect(reads).toEqual([attemptId, attemptId]);
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect(open).toBeFocused();
+    await page.getByRole("tab", { name: "Attempt 2 · Passed", exact: true }).click();
+    await open.press("Enter");
+    await expect.poll(() => reads.at(-1)).toBe(retryId);
+    await expect(drawer.getByRole("table", { name: "Evidence", exact: true })).toBeVisible();
+    await expect(database).toHaveCount(0);
 });
 
 for (const [language, theme] of [
@@ -576,7 +646,7 @@ test("attempt evidence filters by type and state before paging with a single too
     await reportFixture(page);
     const rows = Array.from({ length: 11 }, (_, index) => ({
         id: index === 1 ? retryId : "file-" + index,
-        filename: index === 0 ? "events.log" : index === 1 ? "   " : undefined,
+        filename: ["events.log", "   ", undefined, "aggregated-report-payments.log"][index],
         attemptId,
         kind: index > 8 ? "VIDEO" : "LOG",
         state: index === 10 ? "EXPIRED" : "AVAILABLE",
@@ -623,6 +693,26 @@ test("attempt evidence filters by type and state before paging with a single too
     await expect(names.nth(0)).toHaveText("events.log");
     await expect(names.nth(1)).toHaveText(retryId.slice(-12));
     await expect(names.nth(2)).toHaveText("file-2");
+    const number = table.locator("tbody tr").first().getByRole("cell").first();
+    await expect(number).toHaveText("1");
+    const offsets = await table.evaluate((element) => {
+        const viewport = element.parentElement;
+        if (!viewport) throw new Error("Missing file evidence viewport");
+        const left = () =>
+            Array.from(
+                element.querySelectorAll("tr:first-child > :is(:first-child, :nth-child(2), :last-child)"),
+                (cell) => cell.getBoundingClientRect().left,
+            );
+        const start = left();
+        viewport.scrollLeft = viewport.scrollWidth;
+        return { start, end: left(), distance: viewport.scrollLeft };
+    });
+    expect(offsets.distance).toBeGreaterThan(0);
+    expect(offsets.start).toHaveLength(6);
+    expect(offsets.end).toHaveLength(6);
+    for (const [index, end] of offsets.end.entries()) {
+        expect(Math.abs(end - offsets.start[index])).toBeLessThanOrEqual(1);
+    }
     await names.nth(1).locator("[tabindex]").focus();
     await expect(page.getByRole("tooltip")).toHaveText(retryId);
     const choose = async (label: string, choice: string) => {
@@ -634,6 +724,7 @@ test("attempt evidence filters by type and state before paging with a single too
     };
     await drawer.getByRole("button", { name: "Next", exact: true }).click();
     await expect(table.locator("tbody tr")).toHaveCount(1);
+    await expect(number).toHaveText("1");
     await choose("Type", "Video");
     await expect(table.locator("tbody tr")).toHaveCount(2);
     await choose("Status", "Expired");
@@ -855,11 +946,45 @@ test("eight diagnostic pages load while just one owns the live report stream", a
     }
 });
 
+async function expectPinnedEventColumns(table: Locator, observer: Locator) {
+    const headers = table.getByRole("columnheader");
+    const cells = observer.getByRole("cell");
+    const coordinates = async () =>
+        Promise.all(
+            [headers, cells].map((row) =>
+                row.evaluateAll((elements) =>
+                    [0, 1, 2, elements.length - 1].map((index) => elements[index].getBoundingClientRect().left),
+                ),
+            ),
+        );
+    const before = await coordinates();
+    const distance = await table.evaluate((element) => {
+        const viewport = element.parentElement;
+        if (!viewport) throw new Error("Missing event viewport");
+        const initial = viewport.scrollLeft;
+        viewport.scrollLeft = viewport.scrollWidth;
+        return viewport.scrollLeft - initial;
+    });
+    expect(distance).toBeGreaterThan(100);
+    const after = await coordinates();
+    for (const index of [0, 1, 3]) {
+        expect(after[0][index]).toBeCloseTo(before[0][index], 0);
+        expect(after[1][index]).toBeCloseTo(before[1][index], 0);
+        expect(after[0][index]).toBeCloseTo(after[1][index], 0);
+    }
+    for (const row of [0, 1]) expect(before[row][2] - after[row][2]).toBeCloseTo(distance, 0);
+}
+
 for (const language of ["zh", "en"] as const) {
     test(`attempt event types use left-aligned labels in ${language}`, async ({ page }) => {
         await reportFixture(page, language);
+        await page.addInitScript(
+            (theme) => localStorage.setItem("veriq.theme", theme),
+            language === "zh" ? "dark" : "light",
+        );
         const labels = [
             ["READY", "执行器就绪", "Worker ready"],
+            ["OBSERVER_RESULT", "请求关联", "Request correlation"],
             ["DATASET_REQUEST", "请求数据集", "Dataset requested"],
             ["CASE_RESULT", "用例结果", "Case result"],
             ["ARTIFACT", "证据生成", "Evidence created"],
@@ -874,15 +999,20 @@ for (const language of ["zh", "en"] as const) {
             sequence: index + 1,
             timestamp: "2026-12-07T02:00:00Z",
             attemptId,
-            payload: {},
-            valuesAvailable: false,
+            payload:
+                type === "OBSERVER_RESULT" ? { requests: [{ requestId: "event-request", path: "/checkout" }] } : {},
+            valuesAvailable: type === "OBSERVER_RESULT",
         }));
         await page.route(`**/attempts/${attemptId}/history?*`, (route) =>
             route.fulfill({ json: { items, hasMore: false, nextSequence: items.length } }),
         );
         await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
         const table = page.locator(".report-event-table");
-        const cells = table.locator("tbody tr td:nth-child(3)");
+        const headers = table.getByRole("columnheader");
+        await expect(headers.first()).toHaveText("#");
+        await expect(headers.last()).toHaveAccessibleName(language === "zh" ? "请求关联" : "Request correlation");
+        await expect(headers.last()).toBeEmpty();
+        const cells = table.locator("tbody tr td:nth-child(4)");
         await expect(cells).toHaveText(labels.map((label) => label[language === "zh" ? 1 : 2]));
         const offsets = await table.evaluate((element) => {
             const left = (cell: Element | null) => {
@@ -891,10 +1021,36 @@ for (const language of ["zh", "en"] as const) {
                 range.selectNodeContents(cell.firstChild);
                 return range.getBoundingClientRect().left;
             };
-            const header = left(element.querySelector("th:nth-child(3) button"));
-            return Array.from(element.querySelectorAll("tbody tr td:nth-child(3)"), (cell) => left(cell) - header);
+            const header = left(element.querySelector("th:nth-child(4) button"));
+            return Array.from(element.querySelectorAll("tbody tr td:nth-child(4)"), (cell) => left(cell) - header);
         });
         for (const offset of offsets) expect(Math.abs(offset)).toBeLessThan(1);
+        const sequence = headers.nth(1);
+        await expect(sequence).toHaveText(language === "zh" ? "序号" : "Seq.");
+        const numbers = items.map(({ sequence }) => String(sequence));
+        for (const order of ["ascending", "descending", "none"]) {
+            await sequence.getByRole("button").press("Enter");
+            await expect(sequence).toHaveAttribute("aria-sort", order);
+            await expect(table.locator("tbody .vq-table-row-number")).toHaveText(numbers);
+            await expect(table.locator("tbody .vq-table-sequence")).toHaveText(
+                order === "descending" ? [...numbers].reverse() : numbers,
+            );
+        }
+        const frame = page.locator(".vq-data-table:has(.report-event-table)");
+        await frame.evaluate((element) => (element.style.width = "425px"));
+        await expect(frame).toHaveCSS("width", "425px");
+        const observer = table.locator("tbody tr").nth(1);
+        await expectPinnedEventColumns(table, observer);
+        const request = observer.getByRole("button", {
+            name: language === "zh" ? "查看关联请求" : "View request correlation",
+        });
+        await expect(request).toBeInViewport({ ratio: 1 });
+        await request.click();
+        const dialog = page.getByRole("dialog", { name: language === "zh" ? "请求关联" : "Request correlation" });
+        await expect(dialog).toContainText("event-request");
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await expect(request).toBeFocused();
     });
 }
 
@@ -920,13 +1076,14 @@ test("attempt history retries a sequence gap from the last complete batch", asyn
     });
     await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
     const detail = page.getByRole("region", { name: "Diagnostic execution attempts" });
-    const sequence = detail.locator(".report-event-table tbody tr td:first-child");
+    const sequence = detail.locator(".report-event-table tbody tr td.vq-table-sequence");
     const retry = detail.getByRole("alert").getByRole("button", { name: "Retry" });
     await expect(retry).toBeVisible();
     await expect(sequence).toHaveText(["1"]);
     await retry.press("Enter");
     await expect(sequence).toHaveText(["1", "2", "3"]);
     await expect(retry).toHaveCount(0);
+    await expect(detail.getByRole("tabpanel")).toBeFocused();
     expect(reads).toEqual([0, 1, 2, 1]);
 });
 
@@ -934,30 +1091,52 @@ test("report files and diagnostic attempts can retry failed reads in place", asy
     await reportFixture(page, "en", true, "OWNER");
     await page.route(`**${runPath}/step-files`, (route) => route.fulfill({ json: { files: {} } }));
     await page.route(`**${runPath}/report/artifacts?*`, (route) => route.fulfill({ json: pageData() }));
-    for (const path of ["step-files", "report/artifacts?*", "report/cases?*caseExecutionId=*"]) {
-        await page.route(
-            `**${runPath}/${path}`,
-            (route) =>
-                route.fulfill({
-                    status: 503,
-                    json: { code: "UNAVAILABLE", message: "Read interrupted", requestId: "unavailable" },
-                }),
-            { times: 1 },
-        );
+    const cases = "report/cases?*caseExecutionId=*";
+    const display = `attempts/${attemptId}/display`;
+    const reloading = Promise.withResolvers<void>();
+    const unavailable = new Set(["step-files", "report/artifacts?*", cases, display]);
+    for (const path of unavailable) {
+        await page.route(`**${runPath}/${path}`, async (route) => {
+            if (!unavailable.has(path)) {
+                if (path === cases) await reloading.promise;
+                return route.fallback();
+            }
+            return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Read interrupted" } });
+        });
     }
     await page.goto(reportPath);
     await page.getByRole("tab", { name: "File evidence", exact: true }).click();
     const files = page.getByRole("tabpanel", { name: "File evidence" });
     const alerts = files.getByRole("alert");
     await expect(alerts).toHaveCount(2);
+    unavailable.delete("step-files");
     await alerts.first().getByRole("button", { name: "Retry" }).press("Enter");
     await expect(alerts).toHaveCount(1);
+    await expect(files).toBeFocused();
+    unavailable.delete("report/artifacts?*");
     await alerts.getByRole("button", { name: "Retry" }).click();
     await expect(alerts).toHaveCount(0);
     await expect(files.getByRole("table", { name: "Run evidence" })).toBeVisible();
     await page.goto(`${reportPath}&caseExecutionId=${caseExecutionId}`);
-    await page.getByRole("alert").getByRole("button", { name: "Retry" }).press("Enter");
+    await expect(page.getByRole("alert")).toContainText("Read interrupted");
+    await expect(page.getByRole("tab", { name: "Attempt 1 · Failed" })).toHaveCount(0);
+    const detail = page.getByRole("region", { name: "Diagnostic execution attempts" });
+    unavailable.delete(cases);
+    try {
+        await page.getByRole("alert").getByRole("button", { name: "Retry" }).press("Enter");
+        await expect(detail.getByRole("status")).toBeVisible();
+        await expect(detail).toBeFocused();
+    } finally {
+        reloading.resolve();
+    }
     await expect(page.getByRole("tab", { name: "Attempt 1 · Failed" })).toBeVisible();
+    await expect(detail).toBeFocused();
+    const panel = page.getByRole("tabpanel", { name: "Attempt 1 · Failed" });
+    await expect(panel.getByRole("alert")).toContainText("Read interrupted");
+    unavailable.delete(display);
+    await panel.getByRole("alert").getByRole("button", { name: "Retry" }).press("Enter");
+    await expect(panel.getByText(/Recovered case/)).toBeVisible();
+    await expect(panel).toBeFocused();
 });
 
 test("diagnostic attempt tabs load independently of the report summary and request only the active details", async ({
@@ -1096,6 +1275,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         const eventTable = detail.getByRole("table", { name: "Steps and assertions" });
         await expect(eventTable.locator("tbody tr")).toHaveCount(3);
         await expect(eventTable.getByRole("columnheader")).toHaveText([
+            "#",
             "Seq.",
             "Event time",
             "Event type",
@@ -1107,7 +1287,7 @@ test("diagnostic attempt tabs load independently of the report summary and reque
             "Expected",
             "Actual",
             "Error code",
-            "Request correlation",
+            "",
         ]);
         await expect(eventTable.getByRole("columnheader", { name: "Seq.", exact: true })).toHaveCSS(
             "text-align",
@@ -1115,28 +1295,29 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         );
         const start = eventTable.locator("tbody tr").first().getByRole("cell");
         await expect(start.first()).toHaveCSS("text-align", "center");
-        await expect(start.nth(5)).toBeEmpty();
-        await expect(start.nth(11)).toBeEmpty();
+        await expect(start.nth(1)).toHaveCSS("text-align", "center");
+        await expect(start.nth(6)).toBeEmpty();
+        await expect(start.last()).toBeEmpty();
         const assertion = eventTable.locator("tbody tr").nth(2).getByRole("cell");
         for (const [index, name] of [
-            [5, "Duration"],
-            [6, "Severity"],
+            [6, "Duration"],
+            [7, "Severity"],
         ] as const) {
             await expect(eventTable.getByRole("columnheader", { name })).toHaveCSS("text-align", "center");
             await expect(assertion.nth(index)).toHaveCSS("text-align", "center");
         }
-        await expect(assertion.nth(5)).toHaveText("45 ms");
-        const duration = assertion.nth(5).locator(".report-duration-pill");
+        await expect(assertion.nth(6)).toHaveText("45 ms");
+        const duration = assertion.nth(6).locator(".report-duration-pill");
         await expect(duration.locator("span")).toHaveText(["45", "ms"]);
         const earlierDuration = eventTable.locator("tbody tr").nth(1).locator(".report-duration-pill");
         await expect(earlierDuration).toHaveText("25 ms");
         expect(requirePresent(await duration.boundingBox()).width).toBe(
             requirePresent(await earlierDuration.boundingBox()).width,
         );
-        const severity = assertion.nth(6).locator(".vq-state");
+        const severity = assertion.nth(7).locator(".vq-state");
         await expect(severity).toHaveText("Block");
         await expect(severity).toHaveAttribute("data-tone", "danger");
-        const sourceCell = assertion.nth(7);
+        const sourceCell = assertion.nth(8);
         await expect(sourceCell).toHaveText(expectedSource);
         await expect(sourceCell).toHaveCSS("white-space", "nowrap");
         await expect(sourceCell).toHaveCSS("vertical-align", "middle");
@@ -1163,28 +1344,17 @@ test("diagnostic attempt tabs load independently of the report summary and reque
         await expect(eventViewport).toHaveCSS("border-right-width", "1px");
         const initialViewport = await eventViewport.boundingBox();
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
-        await expect(assertion.nth(8)).toHaveText("200");
-        await expect(assertion.nth(9)).toHaveText("502");
-        await expect(assertion.nth(10)).toHaveText("ASSERTION_FAILED");
+        await expect(assertion.nth(9)).toHaveText("200");
+        await expect(assertion.nth(10)).toHaveText("502");
+        await expect(assertion.nth(11)).toHaveText("ASSERTION_FAILED");
         const observer = eventTable.locator("tbody tr").nth(1);
         await expect(observer).toContainText("Main");
         await expect(observer).not.toContainText("/checkout");
         const requestHeading = eventTable.getByRole("columnheader", { name: "Request correlation", exact: true });
         const requestCell = observer.getByRole("cell").last();
-        await expect(requestHeading).toHaveCSS("position", "static");
-        await expect(requestCell).toHaveCSS("position", "static");
-        const initialRequestX = requirePresent(await requestCell.boundingBox()).x;
-        await eventTable.evaluate((table) => {
-            const viewport =
-                table.parentElement ??
-                (() => {
-                    throw new Error("Missing test fixture");
-                })();
-            viewport.scrollLeft = viewport.scrollWidth;
-        });
-        await expect
-            .poll(async () => requirePresent(await requestCell.boundingBox()).x)
-            .toBeLessThan(initialRequestX - 100);
+        await expect(requestHeading).toHaveCSS("position", "sticky");
+        await expect(requestCell).toHaveCSS("position", "sticky");
+        await expectPinnedEventColumns(eventTable, observer);
         expect(await eventViewport.boundingBox()).toEqual(initialViewport);
         const requestButton = observer.getByRole("button", { name: "View request correlation" });
         await expect(requestButton.locator("svg")).toHaveCount(1);
@@ -1748,7 +1918,7 @@ test("run evidence previews and downloads on the current page while attempt evid
     await expect(caseEvidence.locator("tbody tr")).toHaveCount(1);
     await expect(caseEvidence.getByRole("cell", { name: "file-12", exact: true })).toBeVisible();
     await expect(caseEvidence.getByRole("columnheader", { name: "Evidence ID" })).toHaveCount(0);
-    await caseEvidence.locator("tbody tr .vq-table-sequence span").hover();
+    await caseEvidence.locator("tbody tr").first().getByRole("cell").first().locator("span").hover();
     await expect(detail.getByRole("tooltip")).toHaveText("evidence-12");
     expect([...new Set(attemptEvidenceReads)]).toEqual([retryId]);
     expect(evidenceQueries.every((query) => !query.has("caseExecutionId"))).toBe(true);
@@ -2033,6 +2203,20 @@ test("all evidence filters by a searchable run case and multiple states and type
     const more = popup.getByRole("button", { name: "Load more", exact: true });
     const less = popup.getByRole("button", { name: "Load less", exact: true });
     await expect(popup.getByRole("option")).toHaveCount(101);
+    await page.mouse.move(0, 0);
+    await search.press("ArrowDown");
+    await search.press("ArrowDown");
+    const keyboardTip = page.getByRole("tooltip");
+    await expect(keyboardTip).toHaveText(`${caseExecutionId} · Checkout basket`);
+    await expect(search).toBeFocused();
+    await search.press("ArrowDown");
+    await expect(keyboardTip).toHaveText(`${secondCase} · Payment declined`);
+    await search.press("Escape");
+    await expect(keyboardTip).toHaveCount(0);
+    await expect(popup).toBeHidden();
+    await expect(search).toBeFocused();
+    await search.click();
+    await expect(popup.getByRole("option")).toHaveCount(101);
     const listbox = popup.getByRole("listbox");
     const heading = listbox.locator(".vq-option-header");
     await expect(heading.locator("span")).toHaveText(["Execution ID", "Case name", ""]);
@@ -2177,6 +2361,10 @@ test("a denied query clears the combined attempt rows", async ({ page }) => {
     await attempts.getByRole("searchbox", { name: "搜索用例执行或失败代码" }).fill("revoked");
     await expect(attempts.getByRole("alert")).toHaveText("无权查看");
     await expect(row).toHaveCount(0);
+    await attempts.getByRole("button", { name: "重新加载报告与历史" }).press("Enter");
+    await expect(attempts.getByRole("searchbox")).toBeFocused();
+    await expect(attempts.getByRole("alert")).toHaveText("无权查看");
+    await expect(row).toHaveCount(0);
     await attempts.getByRole("button", { name: "查看全部", exact: true }).click();
     await expect(row).toHaveCount(1);
 });
@@ -2267,6 +2455,11 @@ test("workspace log configuration controls visibility independently of retained 
     await expect(page.getByRole("searchbox", { name: "Search case executions or failure codes" })).toHaveValue("ERROR");
     await page.goto(reportPath + "#system-logs");
     await expect(systemLogsTab).toHaveAttribute("aria-selected", "true");
+    configured = false;
+    await page.getByRole("searchbox", { name: "Search system logs" }).fill("disabled");
+    await expect(systemLogsTab).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Report", exact: true })).toBeFocused();
+    await expect(page.getByText("Previously retained", { exact: true })).toHaveCount(0);
 });
 
 test("a rejected report does not request diagnostics", async ({ page }) => {
@@ -2649,6 +2842,9 @@ for (const [language, theme] of [
         await expect(summary).toHaveCSS("padding", "0px");
         const metrics = summary.locator(".report-summary-metric");
         await expect(metrics).toHaveCount(6);
+        const counts = summary.locator(".report-summary-counts strong");
+        await expect(counts).toHaveText(["31", "0", "1", "20"]);
+        for (const count of await counts.all()) await expect(count).toHaveCSS("font-size", "12px");
         const metricBackground = theme === "dark" ? "rgb(29, 41, 57)" : "rgb(255, 255, 255)";
         for (const metric of await metrics.all()) {
             await expect(metric).toHaveCSS("border-width", "1px");
@@ -3402,3 +3598,295 @@ test("report file drilldown recovers a document read, generates the first revisi
     await expect(actions).toBeVisible();
     expect(writes).toHaveLength(1);
 });
+
+for (const language of ["zh", "en"] as const) {
+    for (const scope of ["run", "attempt"] as const) {
+        test(`${scope} file evidence drops stale pagination after a failed refresh in ${language}`, async ({
+            page,
+        }) => {
+            const zh = language === "zh";
+            const attempt = scope === "attempt";
+            await reportFixture(page, language);
+            await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+            const requests: string[] = [];
+            let unavailable = false;
+            let total = 21;
+            await page.route(
+                attempt ? `**/attempts/${attemptId}/artifacts?*` : `**${runPath}/report/artifacts?*`,
+                (route) => {
+                    const url = new URL(route.request().url());
+                    requests.push(url.search);
+                    if (unavailable)
+                        return route.fulfill({
+                            status: 503,
+                            json: { code: "UNAVAILABLE", message: "Refresh unavailable" },
+                        });
+                    const page = Number(url.searchParams.get("page"));
+                    const size = Number(url.searchParams.get("size"));
+                    const offset = (page - 1) * size;
+                    const items = Array.from({ length: Math.min(size, total - offset) }, (_, index) => ({
+                        id: `evidence-${offset + index + 1}`,
+                        filename: `log-${offset + index + 1}.txt`,
+                        attemptId,
+                        caseExecutionId,
+                        attemptNo: 1,
+                        kind: "LOG",
+                        state: "AVAILABLE",
+                        sizeBytes: 128,
+                    }));
+                    return route.fulfill({ json: { items, page, size, total, totalPages: Math.ceil(total / size) } });
+                },
+            );
+            await page.goto(attempt ? `${reportPath}&caseExecutionId=${caseExecutionId}` : reportPath);
+            const evidence = zh ? "证据" : "Evidence";
+            const trigger = attempt
+                ? page.getByRole("button", { name: evidence, exact: true })
+                : page.getByRole("tab", { name: zh ? "文件证据" : "File evidence", exact: true });
+            await trigger.press("Enter");
+            const table = page.getByRole("table", {
+                name: attempt ? evidence : zh ? "运行证据" : "Run evidence",
+                exact: true,
+            });
+            const controls = page.locator(".vq-data-table").filter({ has: table });
+            const count = controls.locator(".vq-data-table-count");
+            const pages = controls.locator(".vq-page");
+            await expect(pages).toHaveText(["1", "2", "3"]);
+            await expect(page.locator("html")).toHaveAttribute("data-theme", zh ? "dark" : "light");
+            await pages.nth(1).press("Enter");
+            await expect(table.getByText("log-20.txt", { exact: true })).toBeVisible();
+            await expect(count).toContainText("21");
+            const query = requests.at(-1);
+            expect(query).toContain("page=2");
+            unavailable = true;
+            await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+            const alert = table.getByRole("alert");
+            await expect(alert).toContainText("Refresh unavailable");
+            await expect(table.getByRole("cell")).toHaveCount(1);
+            await expect(table.getByRole("cell")).toHaveAttribute("colspan", attempt ? "6" : "8");
+            expect(await table.locator("tbody tr").evaluate((row) => row.getBoundingClientRect().height)).toBeCloseTo(
+                48,
+                0,
+            );
+            await expect(count).toContainText(zh ? "共 0 条" : "of 0 entries");
+            if (attempt) await expect(count.locator("[aria-hidden]")).toHaveText("0 / 0");
+            await expect(pages).toHaveText(["1"]);
+            await expect(pages).toHaveAttribute("aria-current", "page");
+            await expect(controls.locator(".vq-pagination button:not(.vq-page):enabled")).toHaveCount(0);
+            expect(requests.at(-1)).toBe(query);
+            unavailable = false;
+            total = 12;
+            await alert.getByRole("button", { name: zh ? "重试" : "Retry" }).press("Enter");
+            await expect(table.getByText("log-12.txt", { exact: true })).toBeVisible();
+            await expect(table.getByText("log-20.txt", { exact: true })).toHaveCount(0);
+            await expect(count).toContainText(zh ? "共 12 条" : "of 12 entries");
+            if (attempt) await expect(count.locator("[aria-hidden]")).toHaveText("11–12 / 12");
+            await expect(pages).toHaveText(["1", "2"]);
+            await expect(pages.nth(1)).toHaveAttribute("aria-current", "page");
+            await expect(controls.getByRole("button", { name: zh ? "筛选" : "Filter", exact: true })).toBeFocused();
+            expect(requests.at(-1)).toBe(query);
+        });
+    }
+
+    test(`file evidence retries stay inside the run and attempt tables in ${language}`, async ({ page }) => {
+        const zh = language === "zh";
+        await reportFixture(page, language);
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), zh ? "dark" : "light");
+        for (const attempt of [false, true]) {
+            const requests: string[] = [];
+            await page.route(
+                attempt ? `**/attempts/${attemptId}/artifacts?*` : `**${runPath}/report/artifacts?*`,
+                (route) => {
+                    requests.push(route.request().url());
+                    if (requests.length === 1)
+                        return route.fulfill({
+                            status: 503,
+                            json: { code: "UNAVAILABLE", message: "Evidence unavailable" },
+                        });
+                    return route.fulfill({ json: pageData([]) });
+                },
+            );
+            await page.goto(attempt ? `${reportPath}&caseExecutionId=${caseExecutionId}` : reportPath);
+            const evidence = zh ? "证据" : "Evidence";
+            const trigger = attempt
+                ? page.getByRole("button", { name: evidence, exact: true })
+                : page.getByRole("tab", { name: zh ? "文件证据" : "File evidence", exact: true });
+            await trigger.press("Enter");
+            const table = page.getByRole("table", {
+                name: attempt ? evidence : zh ? "运行证据" : "Run evidence",
+                exact: true,
+            });
+            const controls = page.locator(".vq-data-table").filter({ has: table });
+            const alert = table.getByRole("alert");
+            await expect(alert).toContainText("UNAVAILABLE");
+            await expect(table.getByRole("cell")).toHaveAttribute("colspan", attempt ? "6" : "8");
+            const geometry = await alert.evaluate((element) => {
+                const viewport = element.closest(".table-scroll");
+                const row = element.closest("tr");
+                if (!viewport || !row) throw new Error("Missing file table viewport");
+                const start = element.querySelector("span")?.getBoundingClientRect();
+                const end = element.querySelector("button")?.getBoundingClientRect();
+                if (!start || !end) throw new Error("Missing error message or retry action");
+                return {
+                    height: row.getBoundingClientRect().height,
+                    start: start.left - viewport.getBoundingClientRect().left,
+                    end: viewport.getBoundingClientRect().right - end.right,
+                };
+            });
+            expect(geometry.height).toBeCloseTo(48, 0);
+            expect(Math.abs(geometry.start - geometry.end)).toBeLessThanOrEqual(2);
+            await alert.getByRole("button", { name: zh ? "重试" : "Retry" }).press("Enter");
+            await expect(table.getByRole("cell")).toHaveText(zh ? "暂无数据" : "No data");
+            await expect(controls.getByRole("button", { name: zh ? "筛选" : "Filter", exact: true })).toBeFocused();
+            await expect(alert).toHaveCount(0);
+            expect(requests).toEqual([requests[0], requests[0]]);
+            if (attempt) {
+                await page.keyboard.press("Escape");
+                await expect(trigger).toBeFocused();
+            }
+        }
+    });
+}
+
+test("run history drops stale page totals on failure and preserves an empty successful page", async ({ page }) => {
+    await consoleFixture(page);
+    const queries: string[] = [];
+    let unavailable = false;
+    let total = 12;
+    await page.route(`**/api/v1/workspaces/${workspace.id}/runs?*`, (route) => {
+        const url = new URL(route.request().url());
+        queries.push(url.search);
+        if (unavailable) return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Read failed" } });
+        const current = Number(url.searchParams.get("page"));
+        const size = Number(url.searchParams.get("size"));
+        const offset = (current - 1) * size;
+        const items = Array.from({ length: Math.max(0, Math.min(total - offset, size)) }, (_, i) => ({
+            ...header.run,
+            id: `44444444-4444-4444-8444-${String(offset + i + 1).padStart(12, "0")}`,
+            createdAt: "2026-12-01T03:45:00Z",
+        }));
+        return route.fulfill({ json: { items, page: current, size, total, totalPages: Math.ceil(total / size) } });
+    });
+    await page.goto(`/reports?workspaceId=${workspace.id}`);
+    const table = page.getByRole("table", { name: "Run history" });
+    const area = page.locator(".vq-data-table").filter({ has: table });
+    const count = area.locator(".vq-data-table-count");
+    const pages = area.locator(".vq-page");
+    await pages.nth(1).press("Enter");
+    await expect(count).toHaveText("Showing 11 to 12 of 12 entries");
+    const query = queries.at(-1);
+    expect(query).toContain("page=2");
+    unavailable = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    const retry = page.getByRole("button", { name: "Reload report and history", exact: true });
+    await expect(retry).toBeVisible();
+    await expect(table.getByRole("cell")).toHaveAttribute("colspan", "7");
+    await expect(table.getByRole("cell").getByRole("button")).toBeVisible();
+    await expect(table.getByRole("checkbox", { name: /^Select run / })).toHaveCount(0);
+    await expect(count).toHaveText("Showing 0 to 0 of 0 entries");
+    await expect(pages).toHaveText(["1"]);
+    await expect(pages).toHaveAttribute("aria-current", "page");
+    unavailable = false;
+    total = 9;
+    await retry.press("Enter");
+    await expect(retry).toHaveCount(0);
+    await expect(count).toHaveText("Showing 0 to 0 of 9 entries");
+    await expect(area.getByRole("searchbox")).toBeFocused();
+    expect(queries.at(-1)).toBe(query);
+    await pages.first().press("Enter");
+    await expect(count).toHaveText("Showing 1 to 9 of 9 entries");
+});
+
+for (const language of ["en", "zh"]) {
+    test(`read-only report retries retain context and chart labels fit in ${language}`, async ({ page }) => {
+        await reportFixture(page, language);
+        const zh = language === "zh",
+            theme = zh ? "dark" : "light";
+        await page.addInitScript((value) => localStorage.setItem("veriq.theme", value), theme);
+        const reads = new Map<string, string[]>();
+        const writes: string[] = [];
+        await page.route(`**${runPath}/**`, (route) => {
+            const request = route.request(),
+                url = new URL(request.url());
+            if (request.method() !== "GET") writes.push(url.pathname);
+            const path = url.pathname.slice(runPath.length + 1);
+            if (!["document", "step-files", "system-logs"].includes(path)) return route.fallback();
+            const urls = reads.get(path) ?? [];
+            urls.push(request.url());
+            reads.set(path, urls);
+            if (urls.length === 1)
+                return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Read interrupted" } });
+            if (path === "step-files")
+                return route.fulfill({
+                    json: {
+                        files: {
+                            [`step-files/${retryId}`]: {
+                                versionId: retryId,
+                                name: "input.txt",
+                                sha256: "7".repeat(64),
+                            },
+                        },
+                    },
+                });
+            return route.fallback();
+        });
+        await page.goto(reportPath);
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        const tabs = page.getByRole("tablist", { name: zh ? "诊断与日志" : "Diagnostics and logs" });
+        for (const [path, name] of [
+            ["document", zh ? "报告" : "Report"],
+            ["step-files", zh ? "文件证据" : "File evidence"],
+            ["system-logs", zh ? "系统日志" : "System logs"],
+        ] as const) {
+            await tabs.getByRole("tab", { name, exact: true }).press("Enter");
+            const panel = page.getByRole("tabpanel", { name, exact: true });
+            const retry = panel.getByRole("alert").getByRole("button", { name: zh ? "重试" : "Retry" });
+            await expect(retry).toBeVisible();
+            if (path !== "document") {
+                const table = panel.getByRole("table", {
+                    name: path === "system-logs" ? name : zh ? "执行输入文件" : "Execution input files",
+                    exact: true,
+                });
+                await expect
+                    .soft(table.locator("thead th"))
+                    .toHaveCount(path === "system-logs" ? 6 : 5, { timeout: 1000 });
+                await expect
+                    .soft(table.locator("tbody td"))
+                    .toHaveAttribute("colspan", path === "system-logs" ? "6" : "5", { timeout: 1000 });
+            }
+            await retry.press("Enter");
+            await expect(retry).toBeHidden();
+            if (path === "document") {
+                const radar = panel.locator(".vq-doc-radar > svg");
+                await expect(radar.locator("text")).toHaveCount(6);
+                expect
+                    .soft(
+                        await radar.evaluate((svg) => {
+                            const box = svg.getBoundingClientRect();
+                            return [...svg.querySelectorAll("text")].every((label) => {
+                                const rect = label.getBoundingClientRect();
+                                return (
+                                    rect.left >= box.left &&
+                                    rect.right <= box.right &&
+                                    rect.top >= box.top &&
+                                    rect.bottom <= box.bottom
+                                );
+                            });
+                        }),
+                    )
+                    .toBe(true);
+            } else if (path === "step-files") {
+                await expect(panel.getByText("input.txt", { exact: true })).toBeVisible();
+            } else {
+                await expect(panel.getByRole("table", { name, exact: true })).toBeVisible();
+                await expect(panel.getByRole("button", { name: zh ? "重新采集" : "Recollect" })).toHaveCount(0);
+            }
+            await expect
+                .soft(path === "system-logs" ? panel.getByRole("searchbox") : panel)
+                .toBeFocused({ timeout: 1500 });
+            const urls = reads.get(path);
+            expect(urls).toHaveLength(2);
+            expect(urls?.[1]).toBe(urls?.[0]);
+        }
+        expect(writes).toEqual([]);
+    });
+}

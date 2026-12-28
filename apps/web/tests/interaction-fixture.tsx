@@ -24,7 +24,7 @@ import { QueryClient, QueryClientProvider, QueryObserver, focusManager } from "@
 import { BrowserRouter } from "react-router-dom";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ConfirmDialog } from "@veriq/ui";
+import { ChoiceTooltip, ConfirmDialog } from "@veriq/ui";
 import { Button } from "../src/components/Button";
 import { Field } from "../src/components/Field";
 import { Input, Textarea } from "../src/components/Input";
@@ -320,6 +320,8 @@ function BundleFixture() {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
     const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
     const [adapter] = useState(() => new CloudBundleAdapter(workspaceId));
+    const [canEdit, setCanEdit] = useState(true);
+    const [canDownload, setCanDownload] = useState(true);
     return (
         <QueryClientProvider client={client}>
             <OperationFeedbackProvider>
@@ -327,9 +329,16 @@ function BundleFixture() {
                     workspaceId={workspaceId}
                     adapter={adapter}
                     signal={undefined}
-                    canDownload
-                    canEdit
+                    canDownload={canDownload}
+                    canEdit={canEdit}
                 />
+                {params.has("permissions") && (
+                    <>
+                        <Button onClick={() => setCanEdit(false)}>Revoke editing</Button>
+                        <Button onClick={() => setCanDownload(false)}>Revoke downloads</Button>
+                        <Button onClick={() => void client.invalidateQueries()}>Reload choices</Button>
+                    </>
+                )}
             </OperationFeedbackProvider>
         </QueryClientProvider>
     );
@@ -468,9 +477,11 @@ function FocusFixture({ editor, longOptions }: { editor: boolean; longOptions: b
                             Disabled option
                         </DropdownMenu.CheckboxItem>
                         {longOptions ? (
-                            <DropdownMenu.Item className="vq-dropdown-item">
-                                <span title={longOption}>{longOption}</span>
-                            </DropdownMenu.Item>
+                            <ChoiceTooltip content={longOption}>
+                                <DropdownMenu.Item className="vq-dropdown-item">
+                                    <span>{longOption}</span>
+                                </DropdownMenu.Item>
+                            </ChoiceTooltip>
                         ) : null}
                     </DropdownMenu.Content>
                 </DropdownMenu.Portal>
@@ -486,7 +497,11 @@ function FocusFixture({ editor, longOptions }: { editor: boolean; longOptions: b
                 <SelectItem value="disabled" disabled>
                     Disabled option
                 </SelectItem>
-                {longOptions ? <SelectItem value="long">{longOption}</SelectItem> : null}
+                {longOptions ? (
+                    <SelectItem value="long" tooltip={longOption}>
+                        {longOption}
+                    </SelectItem>
+                ) : null}
             </Select>
             <ChoiceFilter
                 label="Status"
@@ -819,6 +834,21 @@ if (params.has("review-versions"))
         </QueryClientProvider>
     );
 if (params.has("many-tables")) content = <ManyTablesFixture />;
+if (params.has("markdown-links"))
+    content = (
+        <Markdown>
+            {[
+                "[Plain](/help)",
+                '[Guide](https://example.invalid/docs "Read &lt;b&gt;carefully&lt;/b&gt;")',
+                '[Unsupported](ftp://example.invalid/file "Unavailable")',
+                "![Remote image](https://example.invalid/image.png)",
+                "",
+                "| Name |",
+                "| --- |",
+                '| [Table guide](/table "Table details") |',
+            ].join("\n")}
+        </Markdown>
+    );
 if (params.has("blur-choice")) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     let leave: (() => void) | undefined;
@@ -864,6 +894,9 @@ if (params.has("review-report"))
                     adapter={new CloudReportAdapter("bindings")}
                     initialRunId="sample"
                     initialAuditOpen
+                    operationAudit={
+                        params.has("audit") ? { identity: "synthetic-actor", workspaceId: "bindings" } : undefined
+                    }
                 />
             </OperationFeedbackProvider>
         </QueryClientProvider>
