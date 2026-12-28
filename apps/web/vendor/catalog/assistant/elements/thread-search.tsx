@@ -1,9 +1,9 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
-import { sampleText } from "../../locale/localize";
+import { NoSearchMatch, sampleText } from "../../locale/localize";
 
-import { useId, type ComponentProps } from "react";
+import { useId, useRef, type ComponentProps } from "react";
 import { PinIcon, SearchIcon } from "lucide-react";
 import { cn } from "cn";
 import { field, mono, paper } from "./surfaces";
@@ -53,9 +53,10 @@ export function ThreadSearch({
   ...props
 }: ThreadSearchProps) {
   const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
   const optionId = (id: string) => `${listId}-${id}`;
   const matches = threads.filter((thread) =>
-    `${sampleText(thread.title)} ${sampleText(thread.preview??"")}`
+    `${sampleText(thread.title)} ${sampleText(thread.preview ?? "")}`
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
@@ -79,8 +80,8 @@ export function ThreadSearch({
     const next = ordered[(from + delta + ordered.length) % ordered.length];
     if (!next) return false;
     onActiveChange(next.id);
-    document
-      .getElementById(optionId(next.id))
+    list.current
+      ?.querySelector('[id="' + optionId(next.id) + '"]')
       ?.scrollIntoView({ block: "nearest" });
     return true;
   };
@@ -164,7 +165,6 @@ export function ThreadSearch({
         "flex w-full max-w-sm flex-col gap-1.5 rounded-2xl p-3",
         className,
       )}
-
       {...props}
     >
       <div
@@ -194,6 +194,7 @@ export function ThreadSearch({
       </div>
 
       <div
+        ref={list}
         id={listId}
         role="listbox"
         aria-label="Threads"
@@ -236,9 +237,11 @@ export function ThreadSearch({
           role="status"
           className="text-muted-foreground px-2 py-4 text-center text-xs"
         >
-          {threads.length === 0
-            ? "No threads yet"
-            : `No thread matches “${query}”`}
+          {threads.length === 0 ? (
+            "No threads yet"
+          ) : (
+            <NoSearchMatch kind="thread" query={query} />
+          )}
         </span>
       )}
     </div>

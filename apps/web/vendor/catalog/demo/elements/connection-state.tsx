@@ -1,6 +1,8 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
+import { useState } from "react";
+
 import {
   ConnectionState,
   type ConnectionPhase,
@@ -16,7 +18,17 @@ const SEQUENCE: readonly ConnectionPhase[] = [
 
 export function ConnectionStateDemo() {
   const { phase } = useStoryPhases(PHASES);
-  const current = SEQUENCE[Math.min(phase, SEQUENCE.length - 1)]!;
+  const [retried, setRetried] = useState(false);
+  const current = retried
+    ? "resumed"
+    : SEQUENCE[Math.min(phase, SEQUENCE.length - 1)]!;
 
-  return <ConnectionState phase={current} attempt={2} resumedTokens={184} />;
+  return (
+    <ConnectionState
+      phase={current}
+      attempt={2}
+      resumedTokens={184}
+      onRetry={() => setRetried(true)}
+    />
+  );
 }

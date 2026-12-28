@@ -1,6 +1,7 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
+import { sampleText } from "../../locale/localize";
 import { useState } from "react";
 import {
   CommandPalette,
@@ -31,7 +32,12 @@ export function CommandPaletteDemo() {
       activeId={activeId}
       onQueryChange={setQuery}
       onActiveChange={setActiveId}
-      onRun={setActiveId}
+      onRun={(id) => {
+        const command = COMMANDS.find((item) => item.id === id);
+        if (!command) return;
+        setActiveId(id);
+        setQuery(sampleText(command.label));
+      }}
     />
   );
 }

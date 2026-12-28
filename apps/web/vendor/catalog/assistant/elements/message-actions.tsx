@@ -25,7 +25,8 @@ export interface MessageActionsProps extends Omit<
   onCopy: () => void;
   onReactionChange: (reaction: Reaction) => void;
   onRegenerate: () => void;
-  onMore: () => void;
+  moreOpen?: boolean;
+  onMore: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
 export function MessageActions({
@@ -35,6 +36,7 @@ export function MessageActions({
   onCopy,
   onReactionChange,
   onRegenerate,
+  moreOpen,
   onMore,
   className,
   ...props
@@ -115,6 +117,7 @@ export function MessageActions({
       <button
         type="button"
         aria-label="More response actions"
+        aria-expanded={moreOpen}
         onClick={onMore}
         className={buttonClassName}
       >

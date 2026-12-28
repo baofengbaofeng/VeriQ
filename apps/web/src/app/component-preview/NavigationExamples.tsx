@@ -71,7 +71,14 @@ export function TabsExample({
             {variant === "actions" ? (
                 <SettingsTabHeader
                     actions={
-                        <Button disabled={tab === "overview"} tone="secondary" onClick={() => setTab("overview")}>
+                        <Button
+                            disabled={tab === "overview"}
+                            tone="secondary"
+                            onClick={(event) => {
+                                event.currentTarget.ownerDocument.getElementById(`${id}-overview-tab`)?.focus();
+                                setTab("overview");
+                            }}
+                        >
                             {t("resetTab")}
                         </Button>
                     }

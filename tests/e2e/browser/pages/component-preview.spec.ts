@@ -1,4 +1,5 @@
 import { requirePresent } from "../../../../packages/contracts/src/required.ts";
+import { definitions } from "../../../../apps/web/src/app/component-preview/definitions";
 import { tableDownload } from "../support/table-download";
 import { expectTabContentGap } from "../support/console-controls";
 import { resizeDrawer } from "../support/resize-drawer";
@@ -137,6 +138,80 @@ test("text areas fit their configured rows across languages, themes and validati
     }
 });
 
+async function restrictPreviewReads(page: Page, baseURL: string) {
+    const origin = new URL(baseURL).origin;
+    const blocked: string[] = [];
+    await page.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin === origin && !url.pathname.startsWith("/api/")) return route.continue();
+        blocked.push(url.pathname);
+        return route.abort();
+    });
+    return blocked;
+}
+
+test("the expanded reasoning panel localizes all three steps after a keyboard toggle", async ({ page, baseURL }) => {
+    const blocked = await restrictPreviewReads(page, requirePresent(baseURL));
+    await page.goto("/component-preview#VQ-C121");
+    await expectMatrixReady(page, "VQ-C121");
+    for (const sample of [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))]) {
+        const panel = sample.locator('[data-number="VQ-C121"] [data-slot="reasoning-panel"]');
+        const toggle = panel.getByRole("button");
+        const zh = (await sample.locator("html").getAttribute("lang"))?.startsWith("zh");
+        if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.press("Enter");
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await toggle.press("Enter");
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+        const steps = panel.getByRole("listitem");
+        await expect(steps).toHaveCount(3);
+        await expect(steps.nth(1)).toContainText(zh ? "按会话 ID 保存草稿" : "Draft state already flows");
+        await expect(toggle).toBeFocused();
+    }
+    expect(blocked).toEqual([]);
+});
+
+test("terminal samples copy localized output without ANSI codes or prompt commands", async ({ page, baseURL }) => {
+    const blocked = await restrictPreviewReads(page, requirePresent(baseURL));
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: {
+                async writeText(value: string) {
+                    document.documentElement.dataset.terminalCopy = value;
+                },
+            },
+        });
+    });
+    for (const id of ["VQ-C150", "VQ-C151"]) {
+        await page.goto(`/component-preview#${id}`);
+        await expectMatrixReady(page, id);
+        for (const sample of [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))]) {
+            const html = sample.locator("html");
+            const zh = (await html.getAttribute("lang"))?.startsWith("zh");
+            const terminal = sample.locator(`[data-number="${id}"] [data-slot="terminal-block"]`);
+            const failed = id === "VQ-C151";
+            await expect(terminal).toHaveAttribute("data-state", failed ? "failed" : "done");
+            await expect(terminal).toContainText(failed ? "pnpm build" : "pnpm vitest run composer");
+            const rows = terminal.locator("div[id] > div");
+            await expect(rows).toHaveCount(failed ? 3 : 5);
+            const output = (await rows.allInnerTexts()).join("\n");
+            expect(output).not.toContain("pnpm");
+            expect(output).not.toContain("\u001b");
+            if (failed) {
+                expect(output).toContain(zh ? "错误，./runtime 缺少导出" : "Error: missing export from ./runtime");
+            } else {
+                expect(output).toContain(zh ? "发送后输入框清空草稿" : "composer clears draft after send");
+                expect(output).toContain(zh ? "按会话保留附件" : "composer keeps attachments per thread");
+            }
+            const copy = terminal.getByRole("button", { name: zh ? "复制输出" : "Copy output" });
+            await copy.press("Enter");
+            await expect(html).toHaveAttribute("data-terminal-copy", output);
+            await expect(copy).toBeFocused();
+        }
+    }
+    expect(blocked).toEqual([]);
+});
+
 test("the percentage slider has one labelled keyboard stop and honours the disabled state", async ({ page }) => {
     await page.goto("/component-preview#VQ-C080");
     const slider = page.getByRole("slider");
@@ -184,6 +259,55 @@ test("page loading has a themed preview with reduced motion support", async ({ p
     await page.getByRole("button", { name: "中文", exact: true }).click();
     await expect(card).toHaveAccessibleName("正在加载");
     await expect(card).toHaveText("");
+});
+
+test("all preview tiles show loading cards, alert borders and progress", async ({ page, baseURL }) => {
+    const origin = new URL(requirePresent(baseURL)).origin;
+    const blocked: string[] = [];
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("**/*", (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin === origin && !url.pathname.startsWith("/api/") && ["GET", "HEAD"].includes(request.method())) {
+            return route.continue();
+        }
+        blocked.push(url.pathname);
+        return route.abort();
+    });
+    for (const id of ["VQ-C020", "VQ-C085", "VQ-C086", "VQ-C087", "VQ-C088", "VQ-C089", "VQ-C090", "VQ-C091"]) {
+        await page.goto("/component-preview#" + id);
+        await expectMatrixReady(page, id);
+        const selector = `[data-number="${id}"]`;
+        const samples = [
+            page.locator(selector),
+            ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i).locator(selector)),
+        ];
+        for (const sample of samples) {
+            await expect(sample).toBeVisible();
+            if (id === "VQ-C020") {
+                const card = sample.locator(".vq-page-loading");
+                await expect(card).toHaveCSS("height", "240px");
+                await expect(card.locator("svg")).toHaveCSS("width", "36px");
+            } else if (id === "VQ-C090") {
+                const bar = sample.getByRole("progressbar");
+                const fill = bar.locator('[data-slot="progress-indicator"]');
+                await expect(fill).toHaveCSS("background-image", /linear-gradient/);
+                await expect(bar).toHaveAttribute("aria-valuenow", "45");
+                await sample.getByRole("button", { name: "45%" }).click();
+                await expect(bar).toHaveAttribute("aria-valuenow", "55");
+                await expect.poll(() => fill.evaluate((node) => node.style.width)).toBe("55%");
+            } else if (id === "VQ-C091") {
+                const bars = sample.locator('[data-slot="skeleton"]');
+                await expect(bars).toHaveCount(3);
+                for (const bar of await bars.all()) await expect(bar).toHaveCSS("animation-name", "none");
+            } else {
+                const alert = sample.getByRole("alert");
+                await expect(alert).toHaveCSS("border-style", "solid");
+                await expect(alert).toHaveCSS("border-width", "1px");
+            }
+        }
+    }
+    expect(blocked).toEqual([]);
 });
 
 test("busy buttons keep their footprint and accessible name in both themes and languages", async ({ page }) => {
@@ -251,7 +375,10 @@ test("operation spinner is centered and honors reduced motion", async ({ page })
 
 test("every preview example has its own direct numbered link", async ({ page }) => {
     test.setTimeout(600_000);
-    const numbers = Array.from({ length: 200 }, (_, index) => `VQ-C${String(index + 1).padStart(3, "0")}`);
+    const numbers = Object.keys(definitions).sort();
+    expect(numbers).toEqual(
+        expect.arrayContaining(Array.from({ length: 201 }, (_, index) => `VQ-C${String(index + 1).padStart(3, "0")}`)),
+    );
     for (const number of numbers) {
         await page.goto(`/component-preview#${number}`);
         const link = page.getByRole("link", { name: number, exact: true });
@@ -294,7 +421,7 @@ test("every preview example has its own direct numbered link", async ({ page }) 
     }
     await expect(page.locator(".vq-preview-component-id")).toHaveCount(1);
     await page.goBack();
-    await expect(page.getByRole("link", { name: "VQ-C199", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: requirePresent(numbers.at(-2)), exact: true })).toBeVisible();
     await page.goto("/component-preview#VQ-C018");
     await expect(page.getByRole("link", { name: "VQ-C018", exact: true })).toBeVisible();
     await expect(page.locator('.vq-preview-nav [aria-current="location"]')).toHaveText("Compare changes");
@@ -849,6 +976,42 @@ test("Agent composer uses icon controls in both themes and languages", async ({ 
     }
 });
 
+test("wide table states stay centered inside the visible scroll area at either edge", async ({ page }) => {
+    await page.goto("/component-preview#tables");
+    const panel = page.getByRole("tabpanel", { name: "Simple table", exact: true });
+    for (const name of ["Loading state", "Empty state"]) {
+        const table = panel.getByRole("table", { name, exact: true });
+        await expect(table.getByRole("status")).toBeVisible();
+        const offsets = await table.evaluate(async (node) => {
+            const viewport = node.parentElement;
+            if (!viewport) throw new Error("Missing table viewport");
+            viewport.style.inlineSize = "360px";
+            node.style.minInlineSize = "1240px";
+            // Measure after the viewport resize has reached its observer and the new layout has painted.
+            await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            return [0, 440, 880].map((x) => {
+                viewport.scrollLeft = x;
+                const area = viewport.getBoundingClientRect();
+                const cell = node.querySelector("tbody td");
+                if (!cell) throw new Error("Missing state cell");
+                const range = document.createRange();
+                range.selectNodeContents(cell.querySelector('[role="status"]') ?? cell);
+                const target = cell.querySelector("svg")?.getBoundingClientRect() ?? range.getBoundingClientRect();
+                return {
+                    offset: (target.left + target.right - area.left - area.right) / 2,
+                    height: cell.getBoundingClientRect().height,
+                    x: viewport.scrollLeft,
+                };
+            });
+        });
+        for (const { offset, height } of offsets) {
+            expect(Math.abs(offset)).toBeLessThanOrEqual(1);
+            expect(height).toBeCloseTo(48, 0);
+        }
+        expect(offsets[2].x).toBeGreaterThan(800);
+    }
+});
+
 test("filter and sort match download padding in both languages and themes", async ({ page }) => {
     await page.goto("/component-preview#VQ-C008");
     await expectMatrixReady(page, "VQ-C008");
@@ -869,6 +1032,29 @@ test("filter and sort match download padding in both languages and themes", asyn
                 await expect(button).toHaveCSS("padding-right", "12px");
                 await expect(button).toHaveCSS("height", "36px");
                 if (language === "zh") await expect(button).toHaveCSS("width", downloadWidth);
+            }
+            for (const width of [360, 425, 600]) {
+                const layout = await area.evaluate((el, width) => {
+                    el.style.inlineSize = width + "px";
+                    const box = (selector: string) => {
+                        const control = el.querySelector(selector);
+                        if (!control) throw new Error("Missing control " + selector);
+                        return control.getBoundingClientRect();
+                    };
+                    const size = box(".vq-data-table-size");
+                    const search = box(".vq-user-search");
+                    const filter = box(".vq-table-filter-button");
+                    return {
+                        alignment: Math.abs(size.top - search.top),
+                        gap: search.left - size.right,
+                        actions: filter.top - search.bottom,
+                        overflow: el.scrollWidth - el.clientWidth,
+                    };
+                }, width);
+                expect(layout.alignment).toBeLessThanOrEqual(1);
+                expect(layout.gap).toBeGreaterThanOrEqual(7);
+                expect(layout.actions).toBeGreaterThanOrEqual(7);
+                expect(layout.overflow).toBeLessThanOrEqual(1);
             }
         }
     }
@@ -1183,6 +1369,7 @@ test("switch tracks scale with their labels across component previews", async ({
         ["VQ-C162", 36 / 20],
     ] as const) {
         await page.goto(`/component-preview#${id}`);
+        await expectMatrixReady(page, id);
         const frames = page.locator(`iframe[data-preview="${id}"]`);
         await expect(frames).toHaveCount(3);
         for (const sample of [page, ...(await frames.all()).map((frame) => frame.contentFrame())]) {
@@ -1227,6 +1414,63 @@ test("switch tracks scale with their labels across component previews", async ({
         await control.press("Space");
         await expect(control).toBeChecked({ checked });
     }
+});
+
+test("inline citation cards fit every preview tile and leave state controls clickable", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/component-preview#VQ-C172");
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await expectMatrixReady(page, "VQ-C172");
+    const states = page.locator("#VQ-C172 .vq-preview-states");
+    const reset = states.getByRole("button", { name: "默认", exact: true });
+    for (const name of ["长片段", "已展开", "无元信息"]) {
+        const state = states.getByRole("button", { name, exact: true });
+        await state.press("Enter");
+        await expect(state).toHaveAttribute("aria-pressed", "true");
+        await expect
+            .poll(() =>
+                page.locator("#VQ-C172 .vq-preview-tile").evaluateAll((tiles) =>
+                    tiles.map((tile) => {
+                        const frame = tile.querySelector("iframe");
+                        const host = (frame ? frame.contentDocument : tile)?.querySelector(".vq-library-sample");
+                        const card = host?.shadowRoot?.querySelector(
+                            'p:not([data-slot="inline-citation"])',
+                        )?.parentElement;
+                        if (!card || !host) return false;
+                        const box = card.getBoundingClientRect();
+                        const bounds = frame
+                            ? { top: 0, left: 0, right: frame.clientWidth, bottom: frame.clientHeight }
+                            : host.getBoundingClientRect();
+                        return (
+                            box.height > 0 &&
+                            box.top >= bounds.top &&
+                            box.left >= bounds.left &&
+                            box.right <= bounds.right + 1 &&
+                            box.bottom <= bounds.bottom + 1
+                        );
+                    }),
+                ),
+            )
+            .toEqual([true, true, true, true]);
+        await reset.click();
+        await expect(reset).toBeFocused();
+        await expect(reset).toHaveAttribute("aria-pressed", "true");
+        await expect(page.locator('#VQ-C172 [data-slot="inline-citation"] button')).toHaveCount(2);
+    }
+    const marker = page.locator('#VQ-C172 [data-slot="inline-citation"] button').first();
+    const snippet = page.locator('#VQ-C172 .vq-library-sample p:not([data-slot="inline-citation"])').first();
+    const before = requirePresent(await marker.boundingBox());
+    await marker.hover();
+    await expect(snippet).toBeVisible();
+    expect(await marker.boundingBox()).toEqual(before);
+    await page.mouse.move(0, 0);
+    await expect(snippet).toBeHidden();
+    await states.getByRole("button").last().press("Tab");
+    await expect(marker).toBeFocused();
+    await expect(snippet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(snippet).toBeHidden();
+    await expect(marker).toBeFocused();
 });
 
 test("embedded examples keep their own dialog, option and choice state", async ({ page }) => {
@@ -1554,4 +1798,394 @@ test("the top breadcrumb follows the sidebar, variants, language and history", a
     await trail.getByRole("link", { name: "组件预览" }).click();
     await expect(page).toHaveURL(/\/component-preview$/);
     await expect(current).toHaveText("弹窗");
+});
+
+test("preview actions move keyboard focus when their trigger is removed or disabled", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C004");
+    const preview = page.locator(".vq-preview-demo:not([hidden])");
+    const remove = preview.getByRole("button", { name: "Remove example" });
+    await remove.press("Enter");
+    await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).press("Enter");
+    await expect(remove).toBeDisabled();
+    const restore = preview.getByRole("button", { name: "Restore example" });
+    await expect(restore).toBeFocused();
+    await page.goto("/component-preview#VQ-C009");
+    await expect(restore).toHaveCount(0);
+    await page.goBack();
+    await expect(restore).toBeVisible();
+    await restore.focus();
+    await page.keyboard.press("Space");
+    await expect(restore).toHaveCount(0);
+    await expect(remove).toBeFocused();
+
+    await page.goto("/component-preview#VQ-C050");
+    await preview.getByRole("tab", { name: "Details" }).press("Enter");
+    const reset = preview.getByRole("button", { name: "Reset to overview" });
+    await reset.press("Enter");
+    await expect(reset).toBeDisabled();
+    await expect(preview.getByRole("tab", { name: "Overview", selected: true })).toBeFocused();
+
+    await page.goto("/component-preview#VQ-C052");
+    await preview.getByRole("button", { name: "Retry" }).press("Space");
+    await expect(preview.getByRole("alert")).toHaveCount(0);
+    const result = preview.getByRole("status");
+    await expect(result).toHaveText("The example operation is complete.");
+    await expect(result).toBeFocused();
+});
+
+for (const [number, slot, label] of [
+    ["VQ-C147", "background-inbox", /Audit the adapters|核查适配器差异/],
+    ["VQ-C168", "memory-chips", /Prefers TypeScript|偏好 TypeScript/],
+    ["VQ-C185", "canvas-split", /Close the canvas|关闭画布/],
+] as const) {
+    test(`${number} removes only the selected item in the active example`, async ({ page }) => {
+        await page.goto(`/component-preview#${number}`);
+        await expectMatrixReady(page, number);
+        const sample = `[data-number="${number}"] [data-slot="${slot}"]`;
+        const button = page.locator(sample).getByRole("button", { name: label });
+        await button.press("Enter");
+        await expect(button).toHaveCount(0);
+        if (number === "VQ-C185") {
+            await expect(page.locator(sample).locator('[data-slot="canvas-split-document"]')).toHaveCount(0);
+            await expect(page.locator(sample).locator('[data-slot="canvas-split-thread"]')).toBeVisible();
+        } else {
+            await expect(page.locator(sample).getByRole("button").first()).toBeVisible();
+        }
+        for (let index = 0; index < 3; index++) {
+            const copy = page.frameLocator("iframe[data-preview]").nth(index).locator(sample);
+            await expect(copy.getByRole("button", { name: label })).toHaveCount(1);
+        }
+    });
+}
+
+test("the active map turn follows keyboard selection until the sample is reset", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C096");
+    await expectMatrixReady(page, "VQ-C096");
+    const turns = page.locator('[data-number="VQ-C096"] [data-slot="conversation-map"] button');
+    await turns.nth(3).press("Enter");
+    await expect(turns.nth(3)).toHaveAttribute("aria-current", "true");
+    await turns.first().press("Space");
+    await expect(turns.first()).toHaveAttribute("aria-current", "true");
+    await expect(turns.nth(3)).not.toHaveAttribute("aria-current", "true");
+});
+
+test("local preview actions preserve literal searches in all three Chinese empty results", async ({ page }) => {
+    test.setTimeout(90_000);
+    for (const number of ["VQ-C094", "VQ-C115", "VQ-C116"]) {
+        await page.goto(`/component-preview#${number}`);
+        await expectMatrixReady(page, number);
+        const zh = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+        const sample = zh.locator(`[data-number="${number}"]`);
+        await sample.getByRole("combobox").fill("thread");
+        await expect(sample.getByRole("combobox")).toHaveValue("thread");
+        await expect(sample).toContainText("“thread”");
+        await expect(page.locator(`[data-number="${number}"]`).getByRole("combobox")).toHaveValue("");
+    }
+});
+
+test("local preview action keeps long messages reachable and respects the reader's scroll position", async ({
+    page,
+}) => {
+    test.setTimeout(60_000);
+    await page.goto("/component-preview#VQ-C100");
+    await expectMatrixReady(page, "VQ-C100");
+    await page.locator("#VQ-C100 .vq-preview-states button").last().click();
+    const history = page.getByRole("region", { name: "Conversation history" });
+    await expect(history).toHaveCSS("overflow-y", "auto");
+    await expect.poll(() => history.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+    await history.press("Home");
+    await expect.poll(() => history.evaluate((el) => el.scrollTop)).toBe(0);
+    await history.press("End");
+    await expect.poll(() => history.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
+
+    const chinese = page
+        .frameLocator('iframe[data-language="zh"][data-mode="dark"]')
+        .getByRole("region", { name: "会话历史" });
+    await expect(chinese).toContainText("按 Home 或 End");
+    await expect.poll(() => chinese.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+    await chinese.press("Home");
+    await expect.poll(() => chinese.evaluate((el) => el.scrollTop)).toBe(0);
+    await chinese.press("End");
+    await expect.poll(() => chinese.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
+
+    await page.locator("#VQ-C100 .vq-preview-states button").first().click();
+    await expect.poll(() => history.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await history.press("Home");
+    await expect.poll(() => history.evaluate((el) => el.scrollTop)).toBe(0);
+    const jump = page.locator('[data-slot="scroll-anchor"]').getByRole("button", { name: /new message/ });
+    await expect(jump).toBeVisible();
+    await expect(history).toContainText("ScrollToBottom primitive", { timeout: 15_000 });
+    await expect(jump).toHaveText(/^(1 new message|[2-9] new messages)$/);
+    expect(await history.evaluate((el) => el.scrollTop)).toBe(0);
+    await jump.press("Enter");
+    await expect(jump).toHaveCount(0);
+    await expect.poll(() => history.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
+});
+
+test("local preview action finds only matching excerpts and resets the hit position on edit", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C095");
+    await expectMatrixReady(page, "VQ-C095");
+    for (const language of ["en", "zh"]) {
+        const en = language === "en";
+        const panel = en ? page : page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+        const search = panel.locator('[data-slot="conversation-search"]');
+        const field = search.getByRole("textbox");
+        const next = search.getByRole("button").last();
+        await next.press("Enter");
+        await expect(search).toContainText("2/3");
+        await field.fill("zz-no-match");
+        await expect(search.getByRole("status")).toHaveText(en ? "No matches" : "没有匹配项");
+        await expect(next).toBeDisabled();
+        await field.fill(en ? "regression" : "回归测试");
+        await expect(search).toContainText("1/1");
+        await expect(search.getByRole("status")).toHaveCount(0);
+        await field.fill(en ? "DRAFT" : "草稿");
+        await expect(search).toContainText("1/3");
+        await search.getByRole("button").first().press("Enter");
+        await expect(search).toContainText("3/3");
+    }
+});
+
+test("local preview action ends the simulated call in the selected panel", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C131");
+    await expectMatrixReady(page, "VQ-C131");
+    const en = page.locator('[data-number="VQ-C131"]');
+    const zh = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]').locator('[data-number="VQ-C131"]');
+    await en.getByRole("button", { name: "End the call" }).press("Enter");
+    await expect(en.getByRole("status")).toHaveText("Call ended");
+    await expect(en.getByRole("button")).toHaveCount(0);
+    await zh.getByRole("button", { name: "结束通话" }).click();
+    await expect(zh.getByRole("status")).toHaveText("通话已结束");
+});
+
+test("local preview action inserts a selected prompt and restores command search", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C115");
+    await expectMatrixReady(page, "VQ-C115");
+    const demo = page.locator(".vq-preview-demo:not([hidden])");
+    const input = demo.getByRole("combobox");
+    await input.fill("changeset");
+    await input.press("ArrowDown");
+    await expect(demo.getByRole("option")).toHaveAttribute("aria-selected", "true");
+    await input.press("Enter");
+    const draft = demo.getByRole("textbox");
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue(/changeset for \{package\}/);
+    await draft.press("Escape");
+    await expect(input).toHaveValue("changeset");
+    await page.goto("/component-preview#VQ-C116");
+    await expectMatrixReady(page, "VQ-C116");
+    await input.fill("thread");
+    await input.press("ArrowDown");
+    await input.press("Enter");
+    await expect(input).toHaveValue("Search threads");
+    await expect(demo.getByRole("option")).toHaveCount(1);
+    await input.press("Escape");
+    await expect(input).toHaveValue("");
+    await expect(demo.getByRole("option")).toHaveCount(5);
+});
+
+test("regeneration remembers the selected model only in the active preview tile", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C107");
+    await expectMatrixReady(page, "VQ-C107");
+    const menu = page.locator('[data-slot="regenerate-menu"]');
+    const toggle = menu.getByRole("button", { name: "Regenerate with a different model" });
+    const haiku = menu.getByRole("button", { name: /Haiku/ });
+    await haiku.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toBeFocused();
+    await toggle.press("Enter");
+    await expect(haiku).toContainText("current");
+    await expect(menu.getByRole("button", { name: /Sonnet/ })).not.toContainText("current");
+    const other = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+    await expect(other.getByRole("button", { name: /Sonnet/ })).toContainText("当前");
+    await haiku.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+test("avatar hints show the full name and stay absent for the empty fallback", async ({ page, baseURL }) => {
+    const blocked = await restrictPreviewReads(page, requirePresent(baseURL));
+    await page.clock.install();
+    await page.goto("/component-preview#VQ-C015");
+    await expectMatrixReady(page, "VQ-C015");
+    const samples = [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))];
+    const states = page.getByRole("group", { name: "Preview state" });
+    for (const sample of samples) {
+        const avatar = sample.locator('[data-number="VQ-C015"] .vq-avatar');
+        const zh = (await sample.locator("html").getAttribute("lang"))?.startsWith("zh");
+        await expect(avatar).toHaveText(zh ? "林" : "A");
+        await avatar.hover();
+        await expect(sample.getByRole("tooltip")).toHaveText(zh ? "林晓" : "Alex Li");
+    }
+    await states.getByRole("button", { name: "No data" }).click();
+    for (const sample of samples) {
+        const avatar = sample.locator('[data-number="VQ-C015"] .vq-avatar');
+        await expect(avatar).toHaveText("?");
+        await avatar.hover();
+        // Advance past the shared tooltip delay before checking that no empty bubble appeared.
+        await page.clock.runFor(500);
+        await expect(sample.locator(".vq-tooltip")).toHaveCount(0);
+        await expect(avatar).not.toHaveAttribute("aria-describedby");
+    }
+    await states.getByRole("button", { name: "Default" }).click();
+    await page.locator('[data-number="VQ-C015"] .vq-avatar').hover();
+    await expect(page.getByRole("tooltip")).toHaveText("Alex Li");
+    expect(blocked).toEqual([]);
+});
+
+test("message actions copy the visible reply and retry after clipboard denial", async ({ page, baseURL }) => {
+    const blocked = await restrictPreviewReads(page, requirePresent(baseURL));
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: {
+                async writeText(value: string) {
+                    const data = document.documentElement.dataset;
+                    if (!data.replyDenied) {
+                        data.replyDenied = "true";
+                        throw new DOMException("Denied", "NotAllowedError");
+                    }
+                    data.replyCopy = value;
+                },
+            },
+        });
+    });
+    await page.goto("/component-preview#VQ-C101");
+    await expectMatrixReady(page, "VQ-C101");
+    for (const sample of [page, ...[0, 1, 2].map((i) => page.frameLocator("iframe[data-preview]").nth(i))]) {
+        const html = sample.locator("html");
+        const zh = (await html.getAttribute("lang"))?.startsWith("zh");
+        const reply = zh ? "三个工作区的报告都已生成。" : "Reports are ready for all three workspaces.";
+        const button = sample.getByRole("button", { name: zh ? "复制回复" : "Copy response", exact: true });
+        await expect(html).not.toHaveAttribute("data-reply-denied");
+        await button.press("Enter");
+        const error = sample.getByRole("alert");
+        await expect(error).toHaveText(zh ? "无法复制，请重试" : "Could not copy. Try again");
+        await expect(button).toBeFocused();
+        await expect(sample.getByText(reply, { exact: true })).toBeVisible();
+        await button.click();
+        await expect(html).toHaveAttribute("data-reply-copy", reply);
+        await expect(error).toHaveCount(0);
+        await expect(sample.getByRole("button", { name: zh ? "已复制回复" : "Copied response" })).toBeVisible();
+    }
+    expect(blocked).toEqual([]);
+});
+
+for (const language of ["en", "zh"]) {
+    test(`local composer attachments preserve drafts and stay inside one sample (${language})`, async ({
+        page,
+        baseURL,
+    }) => {
+        test.setTimeout(90_000);
+        const blocked = await restrictPreviewReads(page, requirePresent(baseURL));
+        let fileChoosers = 0;
+        page.on("filechooser", () => fileChoosers++);
+        const zh = language === "zh";
+        const other = page.frameLocator('iframe[data-language="zh"][data-mode="dark"]');
+        for (const number of ["VQ-C109", "VQ-C110", "VQ-C111", "VQ-C113"]) {
+            await page.goto(`/component-preview#${number}`);
+            await expectMatrixReady(page, number);
+            const selector = `[data-number="${number}"]`;
+            const sample = (zh ? other : page).locator(selector);
+            const input = sample.getByRole("textbox");
+            const add = sample.getByRole("button", { name: zh ? "添加附件" : /^Add (an )?attachment$/ });
+            const remove = sample.getByRole("button", { name: zh ? "移除 sample.txt" : "Remove sample.txt" });
+            const file = sample.getByText("sample.txt", { exact: true });
+            const draft = zh ? "保留草稿" : "Keep this draft";
+            if (number === "VQ-C113") {
+                for (const name of zh
+                    ? ["总结", "解释代码", "编写测试", "排查错误"]
+                    : ["Summarize", "Explain code", "Write tests", "Find a bug"]) {
+                    await sample.getByRole("button", { name, exact: true }).click();
+                    await expect(input).toHaveValue(name);
+                }
+            }
+            await input.fill(draft);
+            await add.press("Enter");
+            await expect(file, number).toBeVisible();
+            await expect(remove).toBeFocused();
+            await expect(add).toBeDisabled();
+            await expect(input).toHaveValue(draft);
+            await expect((zh ? page : other).locator(selector).getByText("sample.txt")).toHaveCount(0);
+            await remove.press("Space");
+            await expect(file).toHaveCount(0);
+            await expect(add).toBeFocused();
+            await expect(input).toHaveValue(draft);
+            await add.click();
+            await expect(file).toBeVisible();
+            await remove.click();
+            await expect(input).toHaveValue(draft);
+            await add.click();
+            await expect(file).toBeVisible();
+            await input.fill("");
+            await expect(sample.getByRole("button", { name: /^(Send( message)?|发送(消息)?)$/ })).toBeDisabled();
+            await input.press("Enter");
+            await expect(file).toBeVisible();
+            await input.fill(draft);
+            if (number === "VQ-C109" || number === "VQ-C111") {
+                await input.fill(number === "VQ-C109" ? "@" : "/");
+                await input.press("Enter");
+                await expect(input).toHaveValue(number === "VQ-C109" ? /^@.+ $/ : /^\/.+ $/);
+                await expect(file).toBeVisible();
+                await input.fill(draft);
+            }
+            if (zh) await input.press("Enter");
+            else await sample.getByRole("button", { name: /^Send( message)?$/ }).click();
+            await expect(file).toHaveCount(0);
+            await expect(input).toHaveValue("");
+            await expect(add).toBeEnabled();
+        }
+        expect(fileChoosers).toBe(0);
+        expect(blocked).toEqual([]);
+    });
+}
+
+test("canvas and terminal retry copying and ignore a delayed denial", async ({ page, baseURL }) => {
+    const blocked = await restrictPreviewReads(page, requirePresent(baseURL));
+    await page.addInitScript(() => {
+        const attempts = new Map<string, number>();
+        Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: {
+                async writeText(value: string) {
+                    const count = (attempts.get(location.hash) ?? 0) + 1;
+                    attempts.set(location.hash, count);
+                    if (count === 2) {
+                        await new Promise<void>((resolve) => {
+                            window.addEventListener("finish-old-copy", () => resolve(), { once: true });
+                        });
+                    } else if (count > 2) {
+                        document.documentElement.dataset.copiedValue = value;
+                        return;
+                    }
+                    throw new DOMException("Denied", "NotAllowedError");
+                },
+            },
+        });
+    });
+    for (const canvas of [true, false]) {
+        const id = canvas ? "VQ-C185" : "VQ-C150";
+        await page.goto(`/component-preview#${id}`);
+        await expectMatrixReady(page, id);
+        const tile = page.locator(`[data-number="${id}"]`);
+        const lines = tile.locator(
+            canvas ? '[data-slot="canvas-split-line"]' : '[data-slot="terminal-block"] div[id] > div',
+        );
+        await expect(lines).toHaveCount(canvas ? 4 : 5);
+        const value = (await lines.allInnerTexts()).join(canvas ? "\n\n" : "\n");
+        const copy = tile.getByRole("button", { name: canvas ? "Copy migration-0.14.md" : "Copy output" });
+        const failure = tile.getByRole("alert");
+        await copy.click();
+        await expect(failure).toHaveText("Could not copy. Try again");
+        await copy.press("Enter");
+        await expect(failure).toHaveCount(0);
+        await copy.press("Enter");
+        await expect(page.locator("html")).toHaveAttribute("data-copied-value", value);
+        await page.evaluate(async () => {
+            window.dispatchEvent(new Event("finish-old-copy"));
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        await expect(failure).toHaveCount(0);
+    }
+    expect(blocked).toEqual([]);
 });

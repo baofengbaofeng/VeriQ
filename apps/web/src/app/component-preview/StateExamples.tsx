@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { TableSearch, TablePagination } from "../../components/table-view";
 import { Field, FileInput, Input } from "../../components";
 import { ErrorState } from "../../components/ErrorState";
@@ -10,8 +10,14 @@ import { useSampleState } from "./preview-state";
 export function FailureExample() {
     const t = usePreviewCopy();
     const [done, setDone] = useState(false);
+    const result = useRef<HTMLParagraphElement>(null);
+    useEffect(() => {
+        if (done) result.current?.focus();
+    }, [done]);
     return done ? (
-        <Notice message={t("completed")} />
+        <p ref={result} role="status" tabIndex={-1}>
+            {t("completed")}
+        </p>
     ) : (
         <ErrorState error={new Error(t("queryError"))} retry={() => setDone(true)} />
     );

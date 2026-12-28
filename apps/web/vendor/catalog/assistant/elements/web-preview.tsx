@@ -70,7 +70,9 @@ export function WebPreview({
           type="button"
           aria-label="Open the preview in a new tab"
           onClick={onOpenExternal}
-          className={cn(ghostButton, "size-7 shrink-0")}
+          disabled={!onOpenExternal}
+          className={cn(
+            "disabled:pointer-events-none disabled:opacity-30",ghostButton, "size-7 shrink-0")}
         >
           <ExternalLinkIcon className="size-3.5" />
         </button>

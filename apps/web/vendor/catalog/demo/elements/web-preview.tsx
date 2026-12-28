@@ -7,10 +7,14 @@ import { useStoryPhases } from "../hooks/use-demo";
 const PHASES = [1500, 0] as const;
 
 export function WebPreviewDemo() {
-  const { phase } = useStoryPhases(PHASES);
+  const { phase, replay } = useStoryPhases(PHASES);
 
   return (
-    <WebPreview origin="scf.auiusercontent.com" loading={phase === 0}>
+    <WebPreview
+      origin="scf.auiusercontent.com"
+      loading={phase === 0}
+      onReload={replay}
+    >
       <div className="flex flex-col gap-3 p-5">
         <span className="text-[15px] font-medium tracking-tight">
           Quarterly summary

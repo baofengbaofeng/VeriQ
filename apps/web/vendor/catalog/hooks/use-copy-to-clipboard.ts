@@ -9,46 +9,38 @@ export type UseCopyToClipboardOptions = {
 export const useCopyToClipboard = ({
   copiedDuration = 3000,
 }: UseCopyToClipboardOptions = {}) => {
-  const [isCopied, setIsCopied] = useState<boolean>(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
-  const scopeGenerationRef = useRef(0);
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const generation = useRef(0);
 
   useEffect(
     () => () => {
-      scopeGenerationRef.current += 1;
-      if (copiedTimerRef.current === undefined) return;
-
-      clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = undefined;
-      setIsCopied(false);
+      generation.current += 1;
+      clearTimeout(timer.current);
     },
     [],
   );
 
-  const copyToClipboard = (value: string) => {
-    if (!value || typeof navigator === "undefined" || !navigator.clipboard) {
+  const copyToClipboard = async (value: string) => {
+    if (!value) return;
+    // Only the latest attempt in this example may update the button or its status.
+    const attempt = ++generation.current;
+    clearTimeout(timer.current);
+    setState("idle");
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      if (attempt === generation.current) setState("failed");
       return;
     }
-
-    const scopeGeneration = scopeGenerationRef.current;
-    navigator.clipboard.writeText(value).then(
-      () => {
-        if (scopeGeneration !== scopeGenerationRef.current) return;
-
-        if (copiedTimerRef.current !== undefined) {
-          clearTimeout(copiedTimerRef.current);
-        }
-        setIsCopied(true);
-        copiedTimerRef.current = setTimeout(() => {
-          copiedTimerRef.current = undefined;
-          setIsCopied(false);
-        }, copiedDuration);
-      },
-      () => {},
-    );
+    if (attempt !== generation.current) return;
+    setState("copied");
+    timer.current = setTimeout(() => setState("idle"), copiedDuration);
   };
 
-  return { isCopied, copyToClipboard };
+  return {
+    isCopied: state === "copied",
+    copyFailed: state === "failed",
+    copyToClipboard,
+  };
 };

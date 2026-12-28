@@ -15,6 +15,7 @@ import {
   ComposerToolbar,
   type ComposerModel,
 } from "../../assistant/elements/composer";
+import { useLocalAttachment } from "./local-attachment";
 
 const MODELS: ComposerModel[] = [
   { name: "Fable 5", meta: "1M ctx" },
@@ -26,21 +27,29 @@ export function ComposerModelsDemo() {
   const [value, setValue] = useState("");
   const [model, setModel] = useState("Fable 5");
   const [open, setOpen] = useState(true);
+  const attachment = useLocalAttachment(() => setOpen(false));
+
+  function send() {
+    if (!value) return;
+    attachment.clear();
+    setValue("");
+  }
 
   return (
     <div className="flex w-full max-w-lg flex-col">
       <div aria-hidden className="h-40" />
       <Composer>
         <ComposerBar>
+          {attachment.chip}
           <ComposerInput
             value={value}
             placeholder="Ask anything"
             onChange={(event) => setValue(event.target.value)}
-            onSubmit={() => setValue("")}
+            onSubmit={send}
           />
           <ComposerToolbar>
             <ComposerActions>
-              <ComposerAttachButton onClick={() => undefined} />
+              <ComposerAttachButton onClick={attachment.add} />
               <div className="relative">
                 <ComposerMenu open={open}>
                   {MODELS.map((entry) => (
@@ -66,7 +75,8 @@ export function ComposerModelsDemo() {
               <ComposerSend
                 streaming={false}
                 idle={value.length === 0}
-                onClick={() => setValue("")}
+                disabled={value.length === 0}
+                onClick={send}
               />
             </ComposerActions>
           </ComposerToolbar>

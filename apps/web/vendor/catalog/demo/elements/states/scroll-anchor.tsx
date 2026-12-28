@@ -28,6 +28,15 @@ const LONG: ScrollAnchorMessage[] = [
     role: "user",
     text: "What about a code block that keeps growing horizontally?",
   },
+  {
+    role: "assistant",
+    text: "Keep the line in its own horizontal scroll area. Moving left or right inside the code block should leave the rest of the conversation in place. You can still use Home and End in the conversation to reach its first and last messages.",
+  },
+  { role: "user", text: "How do I get back down quickly?" },
+  {
+    role: "assistant",
+    text: "A jump pill appears once content lands out of view. One click resumes the pinned follow.",
+  },
 ];
 
 export const states = defineStates([

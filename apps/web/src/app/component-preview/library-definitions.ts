@@ -536,14 +536,14 @@ export const libraryNotes = {
     "VQ-C095": {
         zh: [
             "在当前会话中定位包含关键词的消息。",
-            "输入关键词，比较匹配项与无匹配提示。",
+            "输入关键词，用前后按钮在命中项之间循环。没有结果时显示提示。",
             "assistant-ui · 输入区与匹配列表分开排列。",
             "查询靠左，命中位置和跳转操作在右。",
             "可切换查看空查询、无匹配、最后一项、无步进、多条命中。",
         ],
         en: [
             "Find inside a long thread, with every hit marked down the scrollbar.",
-            "Enter a query to compare hits and the no-match message.",
+            "Search for text and use the arrows to cycle through matches. An empty result shows a message.",
             "assistant-ui · Separate query and result areas.",
             "Primary text starts left. Secondary content aligns toward the right.",
             "Compare Empty query, No matches, Last match, No stepper, Many hits.",
@@ -617,14 +617,14 @@ export const libraryNotes = {
     "VQ-C100": {
         zh: [
             "在阅读历史内容后快速回到最新消息。",
-            "使用导航控件定位内容，留意当前位置。",
+            "按 Home 阅读最早的消息。新消息到达后，按 End 或点击新消息按钮回到底部。",
             "assistant-ui · 相邻入口按阅读顺序排列。",
             "返回按钮内容居中，列表文字靠左。",
             "可切换查看短对话、多条长消息。",
         ],
         en: [
             "Streaming never steals your scroll position; a pill offers the way back down.",
-            "Navigate between items and track the current position.",
+            "Press Home to read earlier messages. Press End or select the new message button to return to the bottom.",
             "assistant-ui · Targets follow reading order.",
             "Center the control content within its area.",
             "Compare Short thread, Long messages.",
@@ -633,14 +633,14 @@ export const libraryNotes = {
     "VQ-C101": {
         zh: [
             "把复制、评价等操作放在对应回复旁。",
-            "在默认示例试用操作，其他状态用于对照。",
+            "复制当前回复，切换评价或重新生成。复制被拒后可在原按钮重试。",
             "assistant-ui · 操作与正文分组，按钮内文字和图标居中。",
             "图标按行居中，提示在按钮旁。",
             "可切换查看已复制、有帮助、无帮助、重新生成。",
         ],
         en: [
             "Copy, rate, and regenerate. Each action confirms itself with a small state change.",
-            "Try the controls in Default. Other states are comparison samples.",
+            "Copy the reply, rate it or regenerate it. If copying fails, retry from the same button.",
             "assistant-ui · Actions grouped apart from content with centered labels and icons.",
             "Center the control content within its area.",
             "Compare Copied, Helpful, Unhelpful, Regenerating.",
@@ -729,14 +729,14 @@ export const libraryNotes = {
     "VQ-C107": {
         zh: [
             "基于原有问题再次请求回答。",
-            "选择示例中的选项，观察当前选择和反馈。",
+            "选择模型后重新打开菜单查看当前项，按 Esc 收起。示例不会发送请求。",
             "assistant-ui · 使用图标、边框或底色区分当前项。",
             "菜单项左对齐，图标与文字同排。",
             "可切换查看已关闭、只读、多个长标签。",
         ],
         en: [
             "Fork the same turn to a different model instead of rolling the same dice.",
-            "Pick an option and inspect its feedback.",
+            "Select a model and reopen the menu to check the current choice. Press Esc to close. No request is sent.",
             "assistant-ui · Icons, borders or fill identify the current item.",
             "Text starts left and wraps within its content area.",
             "Compare Closed, Read only, Long labels.",
@@ -761,14 +761,14 @@ export const libraryNotes = {
     "VQ-C109": {
         zh: [
             "把人员或资源名称插入当前草稿。",
-            "在默认示例编辑草稿，内容仅在本地使用。",
+            "选取提及对象，编辑草稿，添加或移除示例附件 sample.txt。",
             "assistant-ui · 可编辑区与辅助操作分开排列。",
             "候选项左对齐，选择后插入草稿。",
             "可切换查看已筛选、无匹配、长名称。",
         ],
         en: [
             "Inspect composer mentions in Agent mode.",
-            "Edit the local draft in Default. Changes stay in the sample.",
+            "Select a mention, edit the draft and add or remove the sample attachment, sample.txt.",
             "assistant-ui · Editing area with separate secondary controls.",
             "Text starts left and wraps within its content area.",
             "Compare Filtered, No matches, Long names.",
@@ -777,46 +777,47 @@ export const libraryNotes = {
     "VQ-C110": {
         zh: [
             "在编辑草稿时指定处理消息的模型。",
-            "选择示例中的选项，观察当前选择和反馈。",
+            "选择模型，添加或移除示例附件 sample.txt，核对当前选择。",
             "assistant-ui · 使用图标、边框或底色区分当前项。",
             "输入文字靠左，模型按钮位于底部。",
-            "默认展示模型快捷选择。选择示例中的选项，观察当前选择和反馈。",
+            "默认展示模型选项。附件仅在当前示例可用。",
         ],
         en: [
             "Inspect composer models in Agent mode.",
-            "Pick an option and inspect its feedback.",
+            "Select a model and add or remove sample.txt. Check that the selected model stays visible.",
             "assistant-ui · Icons, borders or fill identify the current item.",
             "Text starts left and wraps within its content area.",
-            "Live composer models sample.",
+            "Model options appear by default. The attachment stays in this sample.",
         ],
     },
     "VQ-C111": {
         zh: [
             "通过斜线调出命令，减少重复输入。",
-            "在默认示例编辑草稿，内容仅在本地使用。",
+            "选择斜线命令，编辑草稿并尝试添加、移除示例文件 sample.txt。",
             "assistant-ui · 可编辑区与辅助操作分开排列。",
             "命令与提示在菜单内左对齐。",
-            "默认展示斜线命令。在默认示例编辑草稿，内容仅在本地使用。",
+            "默认显示命令列表。草稿与附件只在当前示例中保留。",
         ],
         en: [
             "Inspect composer slash in Agent mode.",
-            "Edit the local draft in Default. Changes stay in the sample.",
+            "Choose a slash command, edit the draft and try attaching and removing sample.txt.",
             "assistant-ui · Editing area with separate secondary controls.",
             "Text starts left and wraps within its content area.",
-            "Live composer slash sample.",
+            "Commands appear by default. The draft and attachment stay in this sample.",
         ],
     },
     "VQ-C112": {
         zh: [
             "预览语音转成文字后可编辑的草稿。",
-            "观察默认演示的变化，切换状态查看固定画面。",
+            "点语音按钮模拟录音，再点一次把示例转写追加到草稿。演示无需麦克风。",
             "assistant-ui · 用变化的内容或图标表示进展。",
             "录制指示与时长同行，转写文本靠左。",
             "可切换查看录音中、转写中、已转写。",
         ],
         en: [
             "Inspect composer voice in Agent mode.",
-            "Watch the live example or inspect an available fixed state.",
+            "Start and stop a simulated recording to append the sample transcript. " +
+                "This example does not use the microphone.",
             "assistant-ui · Changing content or symbols show progress.",
             "Text starts left and wraps within its content area.",
             "Compare Recording, Transcribing, Transcribed.",
@@ -825,14 +826,14 @@ export const libraryNotes = {
     "VQ-C113": {
         zh: [
             "在窄面板里组合消息输入和常用操作。",
-            "在默认示例编辑草稿，内容仅在本地使用。",
+            "选用快捷操作编辑草稿，添加或移除示例文件 sample.txt。",
             "assistant-ui · 可编辑区与辅助操作分开排列。",
             "草稿靠左，底部操作与图标居中。",
             "可切换查看键盘展开、就绪、运行中、禁用、长输入。",
         ],
         en: [
             "The bottom sheet: keyboard-aware, quick actions above, thumb-sized targets.",
-            "Edit the local draft in Default. Changes stay in the sample.",
+            "Use a quick action to fill the draft, then add or remove the sample file, sample.txt.",
             "assistant-ui · Editing area with separate secondary controls.",
             "Center the control content within its area.",
             "Compare Keyboard open, Ready, Running, Disabled, Long input.",
@@ -857,14 +858,15 @@ export const libraryNotes = {
     "VQ-C115": {
         zh: [
             "按用途查找可复用的提示词模板。",
-            "选择示例中的选项，观察当前选择和反馈。",
+            "用方向键选择，按回车或双击将模板放入草稿。按 Esc 返回提示词库。",
             "assistant-ui · 使用图标、边框或底色区分当前项。",
             "名称在上，说明靠左换行。",
             "可切换查看已筛选、无匹配、未选中、长提示词。",
         ],
         en: [
             "Prompts you saved, searchable, with their variables shown before you insert one.",
-            "Pick an option and inspect its feedback.",
+            "Use the arrow keys to select a prompt. Press Enter or double-click to edit it in a draft. " +
+                "Press Esc to return.",
             "assistant-ui · Icons, borders or fill identify the current item.",
             "Stack details below the heading, aligned to the start.",
             "Compare Filtered, No matches, No selection, Long prompt.",
@@ -873,14 +875,14 @@ export const libraryNotes = {
     "VQ-C116": {
         zh: [
             "通过搜索和键盘选择常用命令。",
-            "输入关键词，比较匹配项与无匹配提示。",
+            "用方向键选择命令，按回车回填名称。按 Esc 清空搜索，不执行系统命令。",
             "assistant-ui · 输入区与匹配列表分开排列。",
             "命令靠左，快捷键靠右。",
             "可切换查看已筛选、无匹配、长列表。",
         ],
         en: [
             "Everything the app can do, one keystroke away and grouped by where it acts.",
-            "Enter a query to compare hits and the no-match message.",
+            "Use the arrow keys and Enter to put the command name in the field. Esc clears it. No system command runs.",
             "assistant-ui · Separate query and result areas.",
             "Primary text starts left. Secondary content aligns toward the right.",
             "Compare Filtered, No matches, Long list.",
@@ -905,33 +907,33 @@ export const libraryNotes = {
     "VQ-C118": {
         zh: [
             "在会话中提示对方正在输入。",
-            "观察默认演示的变化，切换状态查看固定画面。",
-            "assistant-ui · 用变化的内容或图标表示进展。",
-            "圆点同排，名称与图形垂直居中。",
-            "默认展示输入指示。观察默认演示的变化，切换状态查看固定画面。",
+            "观察气泡中的三个圆点依次跳动。",
+            "assistant-ui · 圆角气泡使用主题底色。",
+            "三个圆点在气泡内横向等距排列。",
+            "开启减少动态效果后，圆点静止。读屏可获取输入状态。",
         ],
         en: [
-            "The classic three dots, tuned to read as presence rather than noise.",
-            "Watch the live example or inspect an available fixed state.",
-            "assistant-ui · Changing content or symbols show progress.",
-            "Center the control content within its area.",
-            "Live typing indicator sample.",
+            "Show that the assistant is typing.",
+            "Watch three dots bounce in sequence inside the bubble.",
+            "assistant-ui · Rounded bubble with a themed background.",
+            "The dots form an evenly spaced row inside the bubble.",
+            "Reduced motion keeps the dots still. The typing status has an accessible name.",
         ],
     },
     "VQ-C119": {
         zh: [
             "在空间有限的消息行用圆点动画表示输入中。",
-            "观察默认演示的变化，切换状态查看固定画面。",
-            "assistant-ui · 用变化的内容或图标表示进展。",
-            "无文字，圆点等间距居中。",
-            "默认展示纯圆点指示。观察默认演示的变化，切换状态查看固定画面。",
+            "观察三个圆点依次跳动。",
+            "assistant-ui · 仅显示圆点，无气泡或可见文字。",
+            "圆点从行首开始横向等距排列。",
+            "开启减少动态效果后，圆点静止。读屏可获取输入状态。",
         ],
         en: [
-            "The classic three dots, tuned to read as presence rather than noise.",
-            "Watch the live example or inspect an available fixed state.",
-            "assistant-ui · Changing content or symbols show progress.",
-            "Center the control content within its area.",
-            "Live typing indicator bare sample.",
+            "Show typing activity in a compact message row.",
+            "Watch three dots bounce in sequence.",
+            "assistant-ui · Dots without a bubble or visible text.",
+            "The dots are evenly spaced at the start of the row.",
+            "Reduced motion keeps the dots still. The typing status has an accessible name.",
         ],
     },
     "VQ-C120": {
@@ -985,14 +987,14 @@ export const libraryNotes = {
     "VQ-C123": {
         zh: [
             "区分已连接、连接中和连接中断等情况。",
-            "观察默认演示的变化，切换状态查看固定画面。",
+            "断开时点击重试，或等待示例恢复，核对已接续的内容数量。",
             "assistant-ui · 用变化的内容或图标表示进展。",
             "连接标识靠左，重试项紧随文字。",
             "可切换查看已断开、重新连接、已恢复连接。",
         ],
         en: [
             "The socket drops, the run keeps going on the server, and the stream is picked back up.",
-            "Watch the live example or inspect an available fixed state.",
+            "Select Retry after a disconnect or wait for the example to resume. Check the resumed token count.",
             "assistant-ui · Changing content or symbols show progress.",
             "Text starts left and wraps within its content area.",
             "Compare Dropped, Reconnecting, Resumed.",
@@ -1114,14 +1116,14 @@ export const libraryNotes = {
     "VQ-C131": {
         zh: [
             "演示语音会话中的收听、发言与结束状态。",
-            "观察默认演示的变化，切换状态查看固定画面。",
+            "在模拟通话中切换静音，点击结束后检查通话状态。演示无需麦克风。",
             "assistant-ui · 用变化的内容或图标表示进展。",
             "声波居中，转录文字独立换行。",
             "可切换查看连接中、聆听、思考、说话、静音、无控件、长转录。",
         ],
         en: [
             "The props-driven native call screen: orb, caption, transcript, mute, and end call.",
-            "Watch the live example or inspect an available fixed state.",
+            "Toggle mute during the simulated call and end it to check the final status. No microphone is needed.",
             "assistant-ui · Changing content or symbols show progress.",
             "Center the control content within its area.",
             "Compare Connecting, Listening, Thinking, Speaking, Muted, No controls, Long transcript.",

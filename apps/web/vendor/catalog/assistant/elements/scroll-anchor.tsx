@@ -3,7 +3,7 @@
 
 import {
   type ComponentProps,
-  useCallback,
+  useLayoutEffect,
   useEffect,
   useRef,
   useState,
@@ -35,57 +35,31 @@ export function ScrollAnchor({
   onSettled?: () => void;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
-  const [count, setCount] = useState(INITIAL_COUNT);
+  const [count, setCount] = useState(paused ? messages.length : INITIAL_COUNT);
   const [pinned, setPinned] = useState(true);
   const [seenCount, setSeenCount] = useState(INITIAL_COUNT);
 
   useEffect(() => {
-    if (paused) return;
-    const id = setInterval(() => {
-      setCount((current) => {
-        if (current >= messages.length) return current;
-        return current + 1;
-      });
-    }, APPEND_MS);
-    return () => clearInterval(id);
-  }, [messages.length, paused]);
+    if (paused || count >= messages.length) return;
+    const id = setTimeout(() => setCount(count + 1), APPEND_MS);
+    return () => clearTimeout(id);
+  }, [count, messages.length, paused]);
 
   useEffect(() => {
     if (count >= messages.length && pinned) onSettled?.();
   }, [count, pinned, messages.length, onSettled]);
 
-  useEffect(() => {
-    if (count === INITIAL_COUNT + 1) {
-      // The unpin lands one commit after the count that triggers it, so the
-      // pinned scroll still runs for that message.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPinned(false);
-      setSeenCount(count);
-      const viewport = viewportRef.current;
-      if (viewport) viewport.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  }, [count]);
-
-  useEffect(() => {
-    if (!pinned) return;
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    if (viewport) viewport.scrollTo({ top: viewport.scrollHeight });
+    if (viewport && pinned) viewport.scrollTop = viewport.scrollHeight;
   }, [count, pinned]);
 
-  const jump = useCallback(() => {
+  function jump() {
     const viewport = viewportRef.current;
-    if (viewport) {
-      viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
-    }
+    if (viewport) viewport.scrollTop = viewport.scrollHeight;
     setPinned(true);
     setSeenCount(count);
-  }, [count]);
-
-  useEffect(() => {
-    if (paused || pinned || count - seenCount < 2) return;
-    const id = setTimeout(jump, 2400);
-    return () => clearTimeout(id);
-  }, [paused, pinned, count, seenCount, jump]);
+  }
 
   const newCount = pinned ? 0 : count - seenCount;
 
@@ -97,12 +71,32 @@ export function ScrollAnchor({
         "relative h-64 w-full max-w-sm overflow-hidden rounded-2xl",
         className,
       )}
-
       {...props}
     >
       <div
         ref={viewportRef}
-        className="flex h-full flex-col gap-2.5 overflow-y-hidden scroll-smooth p-4"
+        role="region"
+        aria-label="Conversation history"
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+            return;
+          if (event.key !== "Home" && event.key !== "End") return;
+          event.preventDefault();
+          const viewport = event.currentTarget;
+          viewport.scrollTop = event.key === "End" ? viewport.scrollHeight : 0;
+        }}
+        onScroll={(event) => {
+          const viewport = event.currentTarget;
+          const atEnd =
+            viewport.scrollHeight -
+              viewport.scrollTop -
+              viewport.clientHeight <=
+            1;
+          if (atEnd || pinned) setSeenCount(count);
+          setPinned(atEnd);
+        }}
+        className="flex h-full flex-col gap-2.5 overflow-y-auto p-4"
       >
         {messages.slice(0, count).map((message, i) => (
           <div

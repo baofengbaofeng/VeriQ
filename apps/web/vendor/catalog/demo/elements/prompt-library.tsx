@@ -1,6 +1,7 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
+import { LocalDraft } from "./local-draft";
 import { useState } from "react";
 import {
   PromptLibrary,
@@ -31,6 +32,9 @@ const PROMPTS: readonly SavedPrompt[] = [
 export function PromptLibraryDemo() {
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState("1");
+  const [draft, setDraft] = useState<string>();
+  if (draft !== undefined)
+    return <LocalDraft text={draft} close={() => setDraft(undefined)} />;
 
   return (
     <PromptLibrary
@@ -39,7 +43,9 @@ export function PromptLibraryDemo() {
       selectedId={selectedId}
       onQueryChange={setQuery}
       onSelect={setSelectedId}
-      onInsert={setSelectedId}
+      onInsert={(id) =>
+        setDraft(PROMPTS.find((prompt) => prompt.id === id)?.body)
+      }
     />
   );
 }

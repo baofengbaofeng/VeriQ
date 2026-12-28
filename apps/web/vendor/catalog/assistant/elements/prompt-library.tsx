@@ -1,7 +1,7 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
-import { sampleText } from "../../locale/localize";
+import { NoSearchMatch, sampleText } from "../../locale/localize";
 
 import { useId, type ComponentProps } from "react";
 import { BookmarkIcon } from "lucide-react";
@@ -80,7 +80,6 @@ export function PromptLibrary({
         "flex w-full max-w-sm flex-col gap-2 rounded-2xl p-3",
         className,
       )}
-
       {...props}
     >
       <div
@@ -170,7 +169,7 @@ export function PromptLibrary({
       </div>
       {matches.length === 0 && (
         <span className="text-muted-foreground block px-2 py-3 text-center text-xs break-words">
-          Nothing matches “{query}”
+          <NoSearchMatch kind="prompt" query={query} />
         </span>
       )}
 

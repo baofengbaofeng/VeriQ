@@ -1,7 +1,7 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
-import type { ComponentProps } from "react";
+import { type ComponentProps, useRef } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { cn } from "cn";
 import { floating, ghostButton, mono } from "./surfaces";
@@ -30,16 +30,31 @@ export function RegenerateMenu({
   onOpenChange?: (open: boolean) => void;
   onPick?: (id: string) => void;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <div
       data-slot="regenerate-menu"
       className={cn("flex w-full max-w-sm flex-col gap-2", className)}
-
       {...props}
+      onKeyDown={(event) => {
+        props.onKeyDown?.(event);
+        if (
+          event.defaultPrevented ||
+          event.key !== "Escape" ||
+          !open ||
+          !onOpenChange
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        onOpenChange(false);
+        trigger.current?.focus();
+      }}
     >
       {onOpenChange && (
         <button
           type="button"
+          ref={trigger}
           aria-expanded={open}
           aria-label="Regenerate with a different model"
           onClick={() => onOpenChange(!open)}
@@ -79,7 +94,11 @@ export function RegenerateMenu({
               <button
                 key={option.id}
                 type="button"
-                onClick={() => onPick(option.id)}
+                aria-pressed={option.id === currentId}
+                onClick={() => {
+                  onPick(option.id);
+                  trigger.current?.focus();
+                }}
                 className={className}
               >
                 {content}

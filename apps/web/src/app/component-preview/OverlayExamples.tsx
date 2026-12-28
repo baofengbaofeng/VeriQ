@@ -65,15 +65,21 @@ export function FeedbackExample({ active, result }: { active: boolean; result?: 
 
 export function ConfirmationExample({ active }: { active: boolean }) {
     const t = usePreviewCopy();
-    const [removed, setRemoved] = useState(false);
+    const [removed, setRemoved] = useState<boolean>();
+    const controls = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        // Only move focus after an action. Returning to the sample recreates its buttons.
+        if (removed !== undefined) controls.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+    }, [removed]);
     if (!active) return null;
     return (
-        <div className="vq-preview-controls">
+        <div ref={controls} className="vq-preview-controls">
             <ConfirmDialog
                 title={t("remove")}
                 trigger={t("remove")}
                 confirmClassName="vq-danger"
-                disabled={removed}
+                disabled={removed === true}
+                confirmAfterClose
                 onConfirm={() => setRemoved(true)}
             >
                 {t("removeHint")}

@@ -23,10 +23,19 @@ const TRANSCRIPT = "Add a regression test for draft restore";
 export function ComposerVoiceDemo() {
   const { phase, running, takeOver } = useStoryPhases(PHASES);
   const [value, setValue] = useState("");
-  const elapsedTenths = useElapsed(running && phase === 1);
-  const recording = running && phase === 1;
+  const [manual, setManual] = useState(false);
+  const recording = manual || (running && phase === 1);
+  const elapsedTenths = useElapsed(recording);
   const transcribing = running && phase === 2;
   const active = recording || transcribing;
+  const toggleRecording = () => {
+    takeOver();
+    setManual(!active);
+    if (active)
+      setValue((draft) =>
+        [draft, sampleText(TRANSCRIPT)].filter(Boolean).join(" "),
+      );
+  };
 
   const [syncedPhase, setSyncedPhase] = useState(phase);
 
@@ -56,10 +65,10 @@ export function ComposerVoiceDemo() {
         )}
         <ComposerToolbar>
           <ComposerActions>
-            <ComposerAttachButton onClick={() => undefined} />
+            <ComposerAttachButton />
           </ComposerActions>
           <ComposerActions>
-            <ComposerVoiceButton active={active} onClick={takeOver} />
+            <ComposerVoiceButton active={active} onClick={toggleRecording} />
             <ComposerSend
               streaming={false}
               idle={value.length === 0}

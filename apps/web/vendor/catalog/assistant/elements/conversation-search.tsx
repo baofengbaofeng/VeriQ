@@ -42,7 +42,6 @@ export function ConversationSearch({
     <div
       data-slot="conversation-search"
       className={cn("flex w-full max-w-sm gap-2", className)}
-
       {...props}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -70,6 +69,7 @@ export function ConversationSearch({
               <button
                 type="button"
                 aria-label="Previous match"
+                disabled={hits.length < 2}
                 onClick={() => onStep(-1)}
                 className={cn(ghostButton, "size-6 shrink-0")}
               >
@@ -78,6 +78,7 @@ export function ConversationSearch({
               <button
                 type="button"
                 aria-label="Next match"
+                disabled={hits.length < 2}
                 onClick={() => onStep(1)}
                 className={cn(ghostButton, "size-6 shrink-0")}
               >
@@ -87,6 +88,11 @@ export function ConversationSearch({
           )}
         </div>
 
+        {query.trim() && !active && (
+          <span role="status" className="text-muted-foreground text-xs">
+            No matches
+          </span>
+        )}
         {active && (
           <div
             className={cn(

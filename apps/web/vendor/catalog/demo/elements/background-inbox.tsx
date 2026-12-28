@@ -1,6 +1,8 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
+import { useState } from "react";
+
 import {
   BackgroundInbox,
   type BackgroundRun,
@@ -35,6 +37,7 @@ const PHASES = [2200, 0] as const;
 export function BackgroundInboxDemo() {
   const { phase } = useStoryPhases(PHASES);
 
+  const [collected, setCollected] = useState<string[]>([]);
   const runs =
     phase === 0
       ? RUNS
@@ -49,5 +52,10 @@ export function BackgroundInboxDemo() {
             : run,
         );
 
-  return <BackgroundInbox runs={runs} onCollect={() => undefined} />;
+  return (
+    <BackgroundInbox
+      runs={runs.filter((run) => !collected.includes(run.id))}
+      onCollect={(id) => setCollected((ids) => [...ids, id])}
+    />
+  );
 }

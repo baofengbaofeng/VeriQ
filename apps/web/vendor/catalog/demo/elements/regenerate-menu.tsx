@@ -15,14 +15,18 @@ const OPTIONS: readonly RegenerateOption[] = [
 
 export function RegenerateMenuDemo() {
   const [open, setOpen] = useState(true);
+  const [model, setModel] = useState("sonnet");
 
   return (
     <RegenerateMenu
       options={OPTIONS}
       open={open}
-      currentId="sonnet"
+      currentId={model}
       onOpenChange={setOpen}
-      onPick={() => setOpen(false)}
+      onPick={(id) => {
+        setModel(id);
+        setOpen(false);
+      }}
     />
   );
 }

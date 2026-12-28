@@ -80,6 +80,7 @@ export function CanvasSplitHeader({
   title,
   version,
   saved,
+  copied,
   onCopy,
   onClose,
   className,
@@ -88,7 +89,8 @@ export function CanvasSplitHeader({
   title: string;
   version: number;
   saved: boolean;
-  onCopy?: () => void;
+  copied?: boolean;
+  onCopy?: (() => void) | undefined;
   onClose?: () => void;
 }) {
   return (
@@ -127,7 +129,7 @@ export function CanvasSplitHeader({
       </span>
       <button
         type="button"
-        aria-label={`Copy ${title}`}
+        aria-label={copied ? "Copied" : `Copy ${title}`}
         onClick={onCopy}
         disabled={!onCopy}
         className={cn(
@@ -135,7 +137,7 @@ export function CanvasSplitHeader({
           "size-7 shrink-0 disabled:pointer-events-none disabled:opacity-30",
         )}
       >
-        <CopyIcon className="size-3.5" />
+        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
       </button>
       <button
         type="button"

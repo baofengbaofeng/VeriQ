@@ -1,5 +1,10 @@
 // Simplified Chinese copy for the bundled React demonstrations. Keys match the upstream English samples.
 export const examples: Readonly<Record<string, string>> = {
+    "Conversation history": "会话历史",
+    "Response discarded": "已丢弃回复",
+    "The composer reads the draft from the per-thread slot, so switching threads mid-edit no longer clears what you typed.":
+        "输入框按会话读取草稿，编辑时切换会话不会再清空已输入的内容。",
+    "Save drafts manually or ask before switching threads.": "手动保存草稿，或在切换会话前询问。",
     "New Thread": "新建会话",
     "Why does the staging deploy pick up the production environment variables after a rollback from the release branch":
         "从发布分支回滚后，为什么预发布部署会读取生产环境变量？",
@@ -13,7 +18,6 @@ export const examples: Readonly<Record<string, string>> = {
     "Direct enqueue overtakes buffered": "直接入队的消息先于缓冲消息执行",
     "Open thread:": "当前会话：",
     "billing webhook": "账单回调",
-    "No thread matches “billing webhook”": "未找到与“账单回调”匹配的会话",
     "No threads yet": "暂无会话",
     "Draft restore across threads after a reload on remote thread lists": "重新加载远程会话列表后跨会话恢复草稿",
     "Keying the slot by the remote id once it resolves fixes the cause, and a regression test covers it":
@@ -95,6 +99,8 @@ export const examples: Readonly<Record<string, string>> = {
     "The viewport pins to the bottom only while you are already there, so mid-stream layout shifts never steal your position.":
         "只有原本就在底部时，视图才会保持贴底，流式输出引起的布局变化不会打断阅读。",
     "And when I scroll up to reread something?": "如果我向上滚动回看消息呢？",
+    "Reports are ready for all three workspaces.": "三个工作区的报告都已生成。",
+    "Could not copy. Try again": "无法复制，请重试",
     "Copy response": "复制回复",
     "Mark response helpful": "标记回复有帮助",
     "Mark response unhelpful": "标记回复无帮助",
@@ -143,6 +149,7 @@ export const examples: Readonly<Record<string, string>> = {
     "Ask anything": "输入你的问题",
     "Ask @": "询问 @",
     "Add attachment": "添加附件",
+    "Remove sample.txt": "移除 sample.txt",
     Release_Coordinator_Agent_Staging: "罗宾（预发布环境发布协调助手）",
     Rosalind_Featherstonehaugh: "罗莎琳德·费瑟斯通豪",
     "Hand this to @R": "交给 @罗",
@@ -172,7 +179,6 @@ export const examples: Readonly<Record<string, string>> = {
     write: "编写",
     "Write a patch changeset for {package} in lowercase, one line.": "为 {package} 编写一行小写的补丁变更记录。",
     "deploy checklist": "部署检查清单",
-    "Nothing matches “": "未找到匹配项：“",
     "Draft a customer incident report for the enterprise support channel": "为企业支持渠道起草客户故障报告",
     "Write an incident report for {customer} covering the outage on {date}. Start with impact in one sentence, then the timeline from {start_time} to {end_time}, the root cause in plain words, and what {team} is changing so it does not happen again. Keep it under 300 words and avoid internal service names.":
         "为 {customer} 编写 {date} 的服务中断报告。先用一句话概括影响，再列出从 {start_time} 到 {end_time} 的时间线，用通俗语言说明根因和 {team} 的预防措施。请控制在 300 字以内，避免使用内部服务名称。",
@@ -181,7 +187,6 @@ export const examples: Readonly<Record<string, string>> = {
     Commands: "命令",
     thread: "会话",
     "deploy to staging": "部署到预发布环境",
-    "No command matches “": "没有匹配的命令：“",
     "Archive thread": "归档会话",
     "Export conversation as Markdown with attachments": "将会话及附件导出为 Markdown",
     "Retry last message": "重试上一条消息",
@@ -278,6 +283,7 @@ export const examples: Readonly<Record<string, string>> = {
     Off: "关闭",
     "Interrupt the assistant": "打断助手",
     "Turn the microphone off": "关闭麦克风",
+    "Call ended": "通话已结束",
     "End the call": "结束通话",
     "Listening for you": "正在聆听",
     you: "你",
@@ -509,6 +515,8 @@ export const examples: Readonly<Record<string, string>> = {
     "3,019 in 12 months": "12 个月内共 3,019 次",
     "RUN v4.0.5 /apps/docs": "运行 v4.0.5 /apps/docs",
     "✓ composer restores draft on switch (12ms)": "✓ 切换会话后输入框恢复草稿（12 毫秒）",
+    "✓ composer clears draft after send (9ms)": "✓ 发送后输入框清空草稿（9 毫秒）",
+    "✓ composer keeps attachments per thread (11ms)": "✓ 输入框按会话保留附件（11 毫秒）",
     exit: "退出码",
     "Copy output": "复制输出",
     "× composer clears draft after send (14ms)": "× 发送后输入框清空草稿（14 毫秒）",
@@ -928,6 +936,8 @@ export const examples: Readonly<Record<string, string>> = {
         "能说明视图如何决定是否跟随新内容吗？如果图片加载较晚会怎样？",
     "The viewport tracks whether you were at the bottom before each layout change. If you were, it scrolls to the new bottom after the change commits. A late image counts as a layout change, so it is handled the same way as new tokens. If you had scrolled up, nothing moves and the jump pill takes over once new content lands below the fold.":
         "视图会在每次布局变化前确认你是否位于底部。如果是，变化完成后会滚到新的底部。图片延迟加载也属于布局变化，处理方式与新增文字一致。如果你已向上滚动，阅读位置会保持不变。新内容出现在视野外时，会显示跳转按钮。",
+    "Keep the line in its own horizontal scroll area. Moving left or right inside the code block should leave the rest of the conversation in place. You can still use Home and End in the conversation to reach its first and last messages.":
+        "让代码块在自己的区域内横向滚动。左右移动代码时，对话里的其他内容应留在原处。把焦点移回对话区域后，仍可按 Home 或 End 跳到第一条或最后一条消息。",
     "What about a code block that keeps growing horizontally?": "代码块持续向右扩展时会怎样？",
     "Keep drafts in a thread keyed runtime map, then hydrate the composer whenever a new thread becomes active. Delete the matching entry only after a successful send.":
         "按会话标识在运行时保存草稿，切换会话时恢复对应内容。仅在发送成功后删除该会话的草稿。",
@@ -951,6 +961,8 @@ export const examples: Readonly<Record<string, string>> = {
     "core: InMemoryThreadList carries one thread's composer into the next":
         "核心问题：InMemoryThreadList 把一个会话的输入内容带到了下一个会话",
     "Locating the seam": "定位衔接点",
+    "Draft state already flows through the runtime; persisting it per thread id avoids a parallel store.":
+        "运行时已管理草稿状态，按会话 ID 保存草稿即可，无需另建存储。",
     "Settling on an approach": "确定方案",
     "Keep a map keyed by thread id, hydrate on switch, and clear the entry once a message is sent.":
         "按会话标识保存草稿，切换时恢复，消息发送后清除对应内容。",

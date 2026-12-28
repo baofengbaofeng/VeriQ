@@ -284,6 +284,14 @@ fieldset.vq-preview-controls {
     padding: 20px 16px;
     gap: 10px;
 }
+/* An auto-sized preview frame cannot use its own viewport to size the loading card. */
+.vq-preview-demo[data-number="VQ-C020"] > .vq-page-loading[role="status"] {
+    min-block-size: 240px;
+}
+/* Keep the citation under the pointer while its source expands below the text. */
+.vq-preview-demo[data-number="VQ-C172"] {
+    align-content: start;
+}
 .vq-preview-demo :is(h3, p) {
     margin: 0;
 }

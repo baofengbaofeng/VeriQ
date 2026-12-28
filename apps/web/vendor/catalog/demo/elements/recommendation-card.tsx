@@ -9,6 +9,7 @@ import {
 
 export function RecommendationCardDemo() {
   const [state, setState] = useState<RecommendationState>("idle");
+  const [alternatives, setAlternatives] = useState(false);
 
   useEffect(() => {
     if (state !== "accepted") return;
@@ -22,7 +23,11 @@ export function RecommendationCardDemo() {
       question="Enable draft autosave?"
       confidenceLabel="high confidence"
       acceptedLabel="Enabled for every thread"
-      onAccept={() => setState("accepted")}
+      onAlternatives={() => setAlternatives((visible) => !visible)}
+      onAccept={() => {
+        setAlternatives(false);
+        setState("accepted");
+      }}
     >
       Threads lose their draft on switch. Wiring{" "}
       <span className="bg-foreground/[0.06] text-foreground/70 rounded-md px-1.5 py-0.5 font-mono text-[11px]">
@@ -33,6 +38,11 @@ export function RecommendationCardDemo() {
         3 lines
       </span>{" "}
       and no migration.
+      {alternatives && (
+        <span className="block" role="status">
+          Save drafts manually or ask before switching threads.
+        </span>
+      )}
     </RecommendationCard>
   );
 }

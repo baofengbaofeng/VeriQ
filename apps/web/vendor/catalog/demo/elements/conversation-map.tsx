@@ -1,6 +1,8 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
+import { useState } from "react";
+
 import {
   ConversationMap,
   type ConversationMapEntry,
@@ -54,15 +56,22 @@ const WINDOWS: readonly (readonly string[])[] = [
 ];
 
 export function ConversationMapDemo() {
-  const { phase } = useStoryPhases(PHASES);
-  const activeId = ACTIVE[phase] ?? ACTIVE[ACTIVE.length - 1]!;
-  const visibleIds = WINDOWS[phase] ?? WINDOWS[WINDOWS.length - 1]!;
+  const { phase, takeOver } = useStoryPhases(PHASES);
+  const [selected, setSelected] = useState<string>();
+  const activeId = selected ?? ACTIVE[phase] ?? ACTIVE[ACTIVE.length - 1]!;
+  const visibleIds = selected
+    ? [selected]
+    : (WINDOWS[phase] ?? WINDOWS[WINDOWS.length - 1]!);
 
   return (
     <div className="mx-auto flex h-full w-full max-w-sm gap-4">
       <ConversationMap
         entries={ENTRIES}
         activeId={activeId}
+        onSelect={(id) => {
+          takeOver();
+          setSelected(id);
+        }}
         visibleIds={visibleIds}
       />
 

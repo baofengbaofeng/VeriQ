@@ -66,7 +66,22 @@ export function Citation({
         {index + 1}
       </PreviewCard.Trigger>
       <PreviewCard.Portal container={portalContainer}>
-        <PreviewCard.Positioner side="top" sideOffset={8}>
+        <PreviewCard.Positioner
+          side={portalContainer ? "bottom" : "top"}
+          sideOffset={8}
+          // The gallery sizes each isolated document from its content. Keep
+          // the preview in flow below the citation so the whole card fits.
+          style={
+            portalContainer
+              ? {
+                  position: "static",
+                  transform: "none",
+                  width: "fit-content",
+                  margin: "8px auto 0",
+                }
+              : undefined
+          }
+        >
           <PreviewCard.Popup
             className={cn(
               floating,

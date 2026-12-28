@@ -1,6 +1,10 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
+import { useState } from "react";
+import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
+import { sampleText } from "../../locale/localize";
+
 import {
   CanvasSplit,
   CanvasSplitBody,
@@ -41,26 +45,50 @@ const LINES: readonly { text: string; heading?: boolean }[] = [
 const PHASES = [900, 900, 900, 900, 0] as const;
 
 export function CanvasSplitDemo() {
-  const { phase } = useStoryPhases(PHASES);
+  const { phase, takeOver } = useStoryPhases(PHASES);
+  const [closed, setClosed] = useState(false);
+  const { copyToClipboard, isCopied, copyFailed } = useCopyToClipboard();
   const visible = Math.min(phase, LINES.length);
+
+  const thread = (
+    <CanvasSplitThread className={closed ? "flex-1" : undefined}>
+      {MESSAGES.map((message) => (
+        <CanvasSplitMessage key={message.id} speaker={message.speaker}>
+          {message.text}
+        </CanvasSplitMessage>
+      ))}
+    </CanvasSplitThread>
+  );
+
+  if (closed) return <CanvasSplit>{thread}</CanvasSplit>;
 
   return (
     <CanvasSplit>
-      <CanvasSplitThread>
-        {MESSAGES.map((message) => (
-          <CanvasSplitMessage key={message.id} speaker={message.speaker}>
-            {message.text}
-          </CanvasSplitMessage>
-        ))}
-      </CanvasSplitThread>
+      {thread}
       <CanvasSplitDocument>
         <CanvasSplitHeader
           title="migration-0.14.md"
           version={3}
           saved={visible >= LINES.length}
-          onCopy={() => undefined}
-          onClose={() => undefined}
+          copied={isCopied}
+          onCopy={
+            visible
+              ? () => {
+                  const content = LINES.slice(0, visible).map((line) =>
+                    sampleText(line.text),
+                  );
+                  copyToClipboard(content.join("\n\n"));
+                }
+              : undefined
+          }
+          onClose={() => {
+            takeOver();
+            setClosed(true);
+          }}
         />
+        {copyFailed && (
+          <p role="alert" className="px-4">Could not copy. Try again</p>
+        )}
         <CanvasSplitBody writing={visible < LINES.length}>
           {LINES.slice(0, visible).map((line) => (
             <CanvasSplitLine

@@ -1,7 +1,7 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
-import type { ComponentProps } from "react";
+import type { ComponentProps, MouseEventHandler, ReactNode } from "react";
 import { ArrowUpIcon, MicIcon, PlusIcon, SquareIcon } from "lucide-react";
 import { cn } from "cn";
 import { field, ghostButton, inkButton, mono } from "./surfaces";
@@ -11,6 +11,7 @@ export function MobileComposer({
   keyboardOpen,
   running,
   actions,
+  attachments,
   onAction,
   onAttach,
   onValueChange,
@@ -37,8 +38,9 @@ export function MobileComposer({
   keyboardOpen: boolean;
   running: boolean;
   actions: readonly string[];
+  attachments?: ReactNode;
   onAction?: (action: string) => void;
-  onAttach?: () => void;
+  onAttach?: MouseEventHandler<HTMLButtonElement>;
   onValueChange?: (value: string) => void;
   onSend?: () => void;
   onStop?: () => void;
@@ -75,6 +77,7 @@ export function MobileComposer({
         </div>
       )}
 
+      {attachments}
       <div className="flex items-end gap-2">
         <button
           type="button"

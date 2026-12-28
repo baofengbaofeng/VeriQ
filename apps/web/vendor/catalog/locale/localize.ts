@@ -50,7 +50,6 @@ function chinese(key: string): string {
         .replace(/^Forget "(.+)"$/, (_, name) => "忘记“" + chinese(name) + "”")
         .replace(/^remembered (\d+)$/, "已记住 $1 项")
         .replace(/^Try again with (.+)$/, (_, name) => "使用 " + chinese(name) + " 重试")
-        .replace(/^No thread matches “(.+)”$/, (_, q) => "未找到与“" + chinese(q) + "”匹配的会话")
         .replace(/^Question (\d+) of (\d+)$/, "第 $1 题，共 $2 题")
         .replace(/^(\d+) of (\d+) steps$/, "已完成 $1 / $2 步")
         .replace(/^(\d+) (?:files|files changed)$/, "$1 个文件")
@@ -71,6 +70,7 @@ function chinese(key: string): string {
         )
         .replace(/^(\d+) in flight$/, "$1 项进行中")
         .replace(/^(\d+) ready$/, "$1 项已就绪")
+        .replace(/^(\d+) new messages?$/, "$1 条新消息")
         .replace(/^(\d+) messages left$/, "剩余 $1 条消息")
         .replace(/^(\d+) tokens left$/, "剩余 $1 个词元")
         .replace(/^resets in (.+)$/, (_, time) => duration(time) + "后重置")
@@ -96,6 +96,14 @@ export function sampleText(value: string): string {
     if (!key) return value;
     const localized = chinese(key);
     return localized === key ? value : value.replace(key, () => localized);
+}
+
+// Returning the complete string keeps the JSX translator from treating a search term as a sample label.
+export function NoSearchMatch({ kind, query }: { kind: "thread" | "command" | "prompt"; query: string }) {
+    const zh = chineseSample();
+    if (kind === "thread") return zh ? `未找到与“${query}”匹配的会话` : `No thread matches “${query}”`;
+    if (kind === "command") return zh ? `没有匹配的命令：“${query}”` : `No command matches “${query}”`;
+    return zh ? `未找到匹配项：“${query}”` : `Nothing matches “${query}”`;
 }
 
 function text(value: unknown): unknown {

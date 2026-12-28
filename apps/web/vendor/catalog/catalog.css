@@ -145,5 +145,12 @@
 }
 .library button[role="switch"]:has(> .switch-track-small)::after { inset-inline:-4px; }
 .library > * {max-width:100%;}
+.library [data-slot="alert"] {border-style:solid;}
+.library:not(.dark) [data-slot="alert-description"] {color:var(--dim);}
+.library [data-slot="progress-indicator"] {
+ background-image:linear-gradient(to right,var(--color-brand-300),var(--color-brand-600));
+}
 .library .shimmer {animation:pulse 1.5s ease-in-out infinite;}
-@media (prefers-reduced-motion: reduce){.library .shimmer{animation:none;}}
+@media (prefers-reduced-motion: reduce){
+ .library .shimmer, .library [data-slot="skeleton"] {animation:none;}
+}

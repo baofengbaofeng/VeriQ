@@ -30,7 +30,8 @@ const PHASES = [1200, 2600, 1600, 3200, 0] as const;
 const VISIBLE = [0, 0, 1, 1, 2] as const;
 
 export function VoiceConversationDemo() {
-  const { phase, running } = useStoryPhases(PHASES);
+  const { phase, running, takeOver } = useStoryPhases(PHASES);
+  const [ended, setEnded] = useState(false);
   const mode = MODES[Math.min(phase, MODES.length - 1)]!;
   const [amplitude, setAmplitude] = useState(0.2);
   const [muted, setMuted] = useState(false);
@@ -53,6 +54,8 @@ export function VoiceConversationDemo() {
     return () => clearInterval(id);
   }, [oscillating]);
 
+  if (ended) return <p role="status">Call ended</p>;
+
   return (
     <VoiceConversation
       mode={mode}
@@ -60,7 +63,10 @@ export function VoiceConversationDemo() {
       transcript={TRANSCRIPT.slice(0, VISIBLE[Math.min(phase, 4)])}
       muted={muted}
       onToggleMute={() => setMuted((current) => !current)}
-      onEnd={() => setMuted(false)}
+      onEnd={() => {
+        takeOver();
+        setEnded(true);
+      }}
     />
   );
 }

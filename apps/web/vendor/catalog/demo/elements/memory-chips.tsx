@@ -1,6 +1,8 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
+import { useState } from "react";
+
 import {
   MemoryChips,
   type MemoryChip,
@@ -19,7 +21,15 @@ const PHASES = [1400, 900, 0] as const;
 export function MemoryChipsDemo() {
   const { phase } = useStoryPhases(PHASES);
 
+  const [forgotten, setForgotten] = useState<string[]>([]);
+  const chips = CHIPS.slice(0, 2 + phase).filter(
+    (chip) => !forgotten.includes(chip.id),
+  );
+
   return (
-    <MemoryChips chips={CHIPS.slice(0, 2 + phase)} onForget={() => undefined} />
+    <MemoryChips
+      chips={chips}
+      onForget={(id) => setForgotten((ids) => [...ids, id])}
+    />
   );
 }

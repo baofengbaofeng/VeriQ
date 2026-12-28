@@ -33,21 +33,45 @@ const HITS: readonly SearchHit[] = [
   },
 ];
 
+// Locate text inside the three fixed excerpts in the current sample language.
+function findMatches(query: string) {
+  const needle = query.trim().toLowerCase();
+  const matches: SearchHit[] = [];
+  if (!needle) return matches;
+  for (const hit of HITS) {
+    const text = [hit.before, hit.match, hit.after].map(sampleText).join("");
+    const index = text.toLowerCase().indexOf(needle);
+    if (index < 0) continue;
+    matches.push({
+      ...hit,
+      before: text.slice(0, index),
+      match: text.slice(index, index + needle.length),
+      after: text.slice(index + needle.length),
+    });
+  }
+  return matches;
+}
+
 export function ConversationSearchDemo() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [query, setQuery] = useState(() => sampleText("draft"));
+  const matches = findMatches(query);
 
   return (
     <ConversationSearch
       query={query}
-      hits={query === "" ? [] : HITS}
+      hits={matches}
       activeIndex={activeIndex}
-      onQueryChange={setQuery}
-      onStep={(delta) =>
+      onQueryChange={(next) => {
+        setActiveIndex(0);
+        setQuery(next);
+      }}
+      onStep={(delta) => {
+        if (matches.length < 2) return;
         setActiveIndex(
-          (current) => (current + delta + HITS.length) % HITS.length,
-        )
-      }
+          (current) => (current + delta + matches.length) % matches.length,
+        );
+      }}
     />
   );
 }

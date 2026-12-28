@@ -94,7 +94,9 @@ export function QuotaBanner({
         <button
           type="button"
           onClick={onUpgrade}
+          disabled={!onUpgrade}
           className={cn(
+            "disabled:pointer-events-none disabled:opacity-30",
             inkButton,
             "ms-auto flex h-7 items-center rounded-full px-3 text-xs font-medium",
           )}

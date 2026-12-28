@@ -18,6 +18,7 @@ import {
   useMentionMatches,
   type ComposerPerson,
 } from "../../assistant/elements/composer";
+import { useLocalAttachment } from "./local-attachment";
 
 const PEOPLE: ComposerPerson[] = [
   { name: "Mara", role: "human" },
@@ -28,7 +29,14 @@ const PEOPLE: ComposerPerson[] = [
 
 export function ComposerMentionsDemo() {
   const [value, setValue] = useState(() => sampleText("Ask @"));
+  const attachment = useLocalAttachment();
   const matches = useMentionMatches(value, PEOPLE.map(person=>({...person,name:chineseSample() && person.name==="Max" ? "马克斯" : sampleText(person.name)})));
+
+  function send() {
+    if (!value) return;
+    attachment.clear();
+    setValue("");
+  }
 
   return (
     <div className="flex w-full max-w-lg flex-col">
@@ -45,24 +53,27 @@ export function ComposerMentionsDemo() {
           ))}
         </ComposerMenu>
         <ComposerBar>
+          {attachment.chip}
           <ComposerInput
             value={value}
             placeholder="Ask anything"
             onChange={(event) => setValue(event.target.value)}
             onSubmit={() => {
               const person = matches[0];
-              setValue(person ? applyMention(value, person.name) : "");
+              if (person) setValue(applyMention(value, person.name));
+              else send();
             }}
           />
           <ComposerToolbar>
             <ComposerActions>
-              <ComposerAttachButton onClick={() => undefined} />
+              <ComposerAttachButton onClick={attachment.add} />
             </ComposerActions>
             <ComposerActions>
               <ComposerSend
                 streaming={false}
                 idle={value.length === 0}
-                onClick={() => setValue("")}
+                disabled={value.length === 0}
+                onClick={send}
               />
             </ComposerActions>
           </ComposerToolbar>

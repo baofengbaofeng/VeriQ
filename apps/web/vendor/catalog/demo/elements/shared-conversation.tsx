@@ -1,6 +1,9 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
+import { useState } from "react";
+import { LocalDraft } from "./local-draft";
+
 import {
   SharedConversation,
   type SharedTurn,
@@ -20,12 +23,16 @@ const TURNS: readonly SharedTurn[] = [
 ];
 
 export function SharedConversationDemo() {
+  const [editing, setEditing] = useState(false);
+  if (editing) return <LocalDraft close={() => setEditing(false)} />;
+
   return (
     <SharedConversation
       title="Draft restore across threads"
       sharedBy="harry"
       sharedAt="2 days ago"
       turns={TURNS}
+      onContinue={() => setEditing(true)}
     />
   );
 }

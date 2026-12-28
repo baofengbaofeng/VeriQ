@@ -4,6 +4,7 @@
 import { useId, useState, type ComponentProps } from "react";
 import { CheckIcon, CopyIcon, Loader2Icon, XIcon } from "lucide-react";
 import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
+import { sampleText } from "../../locale/localize";
 import { cn } from "cn";
 import { ghostButton, mono, paper } from "./surfaces";
 import { formatDuration } from "../utils/duration";
@@ -193,7 +194,7 @@ const ansiColor = (color: AnsiColor, ink: boolean) => {
 
 const plainText = (line: string) =>
   parseAnsi(line)
-    .map((segment) => segment.text)
+    .map((segment) => sampleText(segment.text))
     .join("");
 
 export function TerminalBlock({
@@ -259,7 +260,7 @@ export function TerminalBlock({
       ? take(revealedLines, collapsedLines)
       : revealedLines;
   const outputId = useId();
-  const { isCopied, copyToClipboard } = useCopyToClipboard();
+  const { isCopied, copyFailed, copyToClipboard } = useCopyToClipboard();
 
   return (
     <div
@@ -368,6 +369,7 @@ export function TerminalBlock({
             : "text-muted-foreground",
         )}
       >
+        {copyFailed && <p role="alert">Could not copy. Try again</p>}
         <div id={outputId} className="flex flex-col gap-1 empty:hidden">
           {displayedLines.map(({ line, stderr: isStderr }, index) => {
             const isLast = index === revealedLines.length - 1;

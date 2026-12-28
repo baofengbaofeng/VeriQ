@@ -21,6 +21,7 @@ import {
   useSlashMatches,
   type ComposerCommand,
 } from "../../assistant/elements/composer";
+import { useLocalAttachment } from "./local-attachment";
 
 const COMMANDS: ComposerCommand[] = [
   { name: "review", description: "Review the current diff", icon: SearchIcon },
@@ -31,7 +32,14 @@ const COMMANDS: ComposerCommand[] = [
 
 export function ComposerSlashDemo() {
   const [value, setValue] = useState("/");
+  const attachment = useLocalAttachment();
   const matches = useSlashMatches(value, COMMANDS);
+
+  function send() {
+    if (!value) return;
+    attachment.clear();
+    setValue("");
+  }
 
   return (
     <div className="flex w-full max-w-lg flex-col">
@@ -48,24 +56,27 @@ export function ComposerSlashDemo() {
           ))}
         </ComposerMenu>
         <ComposerBar>
+          {attachment.chip}
           <ComposerInput
             value={value}
             placeholder="Ask anything"
             onChange={(event) => setValue(event.target.value)}
             onSubmit={() => {
               const command = matches[0];
-              setValue(command ? `/${command.name} ` : "");
+              if (command) setValue(`/${command.name} `);
+              else send();
             }}
           />
           <ComposerToolbar>
             <ComposerActions>
-              <ComposerAttachButton onClick={() => undefined} />
+              <ComposerAttachButton onClick={attachment.add} />
             </ComposerActions>
             <ComposerActions>
               <ComposerSend
                 streaming={false}
                 idle={value.length === 0}
-                onClick={() => setValue("")}
+                disabled={value.length === 0}
+                onClick={send}
               />
             </ComposerActions>
           </ComposerToolbar>

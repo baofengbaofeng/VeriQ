@@ -1,9 +1,9 @@
 /** @jsxImportSource ../../locale */
 "use client";
 
-import { sampleText } from "../../locale/localize";
+import { NoSearchMatch, sampleText } from "../../locale/localize";
 
-import { useEffect, useId, type ComponentProps } from "react";
+import { useEffect, useId, useRef, type ComponentProps } from "react";
 import { SearchIcon } from "lucide-react";
 import { cn } from "cn";
 import { field, floating, mono } from "./surfaces";
@@ -44,6 +44,7 @@ export function CommandPalette({
   onRun?: (id: string) => void;
 }) {
   const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
   const matches = commands.filter((command) =>
     sampleText(command.label).toLowerCase().includes(query.toLowerCase()),
   );
@@ -65,15 +66,19 @@ export function CommandPalette({
   // aria-activedescendant moves the highlight without moving focus, and only
   // focus scrolls; the list is short enough to walk the active row out of view.
   useEffect(() => {
-    document
-      .getElementById(optionId(listId, activeId))
+    list.current
+      ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest" });
-  }, [activeId, listId]);
+  }, [activeId, query]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
       return;
-    if (event.key === "ArrowDown") {
+    if (event.key === "Escape" && query && onQueryChange) {
+      event.preventDefault();
+      event.stopPropagation();
+      onQueryChange("");
+    } else if (event.key === "ArrowDown") {
       event.preventDefault();
       move(1);
     } else if (event.key === "ArrowUp") {
@@ -94,7 +99,6 @@ export function CommandPalette({
         "flex w-full max-w-sm flex-col overflow-hidden rounded-[20px]",
         className,
       )}
-
       {...props}
     >
       <div className="flex items-center gap-2.5 px-3.5 py-3">
@@ -128,6 +132,7 @@ export function CommandPalette({
       </div>
 
       <div
+        ref={list}
         id={listId}
         role="listbox"
         aria-label="Commands"
@@ -211,7 +216,7 @@ export function CommandPalette({
       {matches.length === 0 && (
         <div className="border-foreground/[0.07] border-t p-1.5">
           <span className="text-muted-foreground block px-2 py-4 text-center text-xs break-words">
-            No command matches “{query}”
+            <NoSearchMatch kind="command" query={query} />
           </span>
         </div>
       )}
