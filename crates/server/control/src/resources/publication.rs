@@ -286,6 +286,49 @@ pub(crate) async fn publish(r: &Request<'_>, a: &Access, wid: &str, rid: &str) -
     Ok(result)
 }
 
+struct HistoryQuery {
+    page: i64,
+    size: i64,
+    term: String,
+    number: Option<i64>,
+}
+
+pub(crate) fn version_number(digits: &str) -> Option<i64> {
+    digits
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 0 && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn history_query(raw: &str, detail: bool) -> Result<HistoryQuery> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Params {
+        page: Option<i64>,
+        size: Option<i64>,
+        #[serde(default)]
+        q: String,
+    }
+
+    checked(!detail || raw.is_empty(), INVALID)?;
+    let params: Params = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
+    let (page, size) = (params.page.unwrap_or(1), params.size.unwrap_or(25));
+    checked(
+        (1..=10_000_000).contains(&page)
+            && (1..=100).contains(&size)
+            && params.q.chars().count() <= 254,
+        INVALID,
+    )?;
+    let term = params.q.trim().to_ascii_lowercase();
+    let number = version_number(term.strip_prefix('v').unwrap_or(&term));
+    Ok(HistoryQuery {
+        page,
+        size,
+        term,
+        number,
+    })
+}
+
 pub(super) async fn history(
     db: &mut Db,
     r: &Request<'_>,
@@ -294,7 +337,8 @@ pub(super) async fn history(
     rid: &str,
     vid: Option<&str>,
 ) -> Result<Response> {
-    let (page, size) = r.page()?;
+    let search = history_query(r.query, vid.is_some())?;
+    let (page, size) = (search.page, search.size);
     let pk: i64 = query_scalar(
         "SELECT id FROM veriq_authoring_resources WHERE workspace_id=? AND public_id=? AND deleted=0",
     )
@@ -302,30 +346,49 @@ pub(super) async fn history(
     .bind(rid)
     .fetch_one(&mut *db)
     .await?;
-    let total: i64 = query_scalar(
-        "SELECT COUNT(*) FROM veriq_resource_versions WHERE workspace_id=? AND \
-            resource_id=? AND deleted=0",
+    // Count and page the same snapshot. Keep draft documents out of the filtered key set.
+    let rows = query(
+        "WITH visible AS (
+            SELECT v.workspace_id,v.public_id,v.version_no,v.created_at,v.validation_id
+            FROM veriq_resource_versions v
+            WHERE v.workspace_id=? AND v.resource_id=? AND v.deleted=0
+              AND (? IS NULL OR v.public_id=?)
+              AND (v.version_no=? OR LOCATE(?,LOWER(v.public_id))>0)
+        ), page_rows AS (
+            SELECT * FROM visible ORDER BY version_no DESC,public_id DESC LIMIT ? OFFSET ?
+        )
+        SELECT counts.total,p.* FROM (SELECT COUNT(*) total FROM visible) counts
+        LEFT JOIN (
+            SELECT v.public_id,v.version_no,v.created_at,d.document_hash,d.content
+            FROM page_rows v
+            JOIN veriq_draft_validations q ON v.workspace_id=q.workspace_id AND v.validation_id=q.id
+            JOIN veriq_authoring_drafts d ON d.workspace_id=q.workspace_id AND d.id=q.draft_id
+        ) p ON TRUE
+        ORDER BY p.version_no DESC,p.public_id DESC",
     )
     .bind(a.w)
     .bind(pk)
-    .fetch_one(&mut *db)
+    .bind(vid)
+    .bind(vid)
+    .bind(search.number)
+    .bind(search.term)
+    .bind(size)
+    .bind((page - 1) * size)
+    .fetch_all(db)
     .await?;
-    let rows=query("SELECT v.public_id,v.version_no,v.created_at,d.document_hash,d.content FROM \
-            veriq_resource_versions v
-        JOIN veriq_draft_validations q ON v.workspace_id=q.workspace_id AND v.validation_id=q.id
-        JOIN veriq_authoring_drafts d ON d.workspace_id=q.workspace_id AND d.id=q.draft_id
-        WHERE v.workspace_id=? AND v.resource_id=? AND (? IS NULL OR v.public_id=?) AND v.deleted=0 ORDER BY \
-            v.version_no DESC LIMIT ? OFFSET ?")
-        .bind(a.w).bind(pk).bind(vid).bind(vid).bind(size).bind((page-1)*size).fetch_all(db).await?;
+    let total = rows.first().ok_or(BUSY)?.try_get("total")?;
     let mut items = vec![];
     for row in rows {
+        let Some(id) = row.try_get::<Option<String>, _>("public_id")? else {
+            continue;
+        };
         items.push(json!({
-            "id": row.try_get::<String,_>("public_id")?,
+            "id": id,
             "versionNo": row.try_get::<i64,_>("version_no")?,
             "workspaceId": wid,
             "resourceId": rid,
             "schemaVersion": "1.0",
-        "content": row.try_get::<Value,_>("content")?,
+            "content": row.try_get::<Value,_>("content")?,
             "sha256": hex::encode(row.try_get::<Vec<u8>,_>("document_hash")?),
             "publishedAt": timestamp(row.try_get("created_at")?)
         }));
@@ -333,7 +396,75 @@ pub(super) async fn history(
     if vid.is_some() {
         return Ok(response(items.pop().ok_or(MISSING)?));
     }
-    Ok(response(
-        json!({"page":page,"size":size,"total":total,"totalPages":(total+size-1)/size,"items":items}),
-    ))
+    Ok(response(collection::envelope(items, page, size, total)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_defaults_bounds_and_unicode_length() {
+        let defaults = history_query("", false).unwrap();
+        assert_eq!((defaults.page, defaults.size), (1, 25));
+        assert!(defaults.term.is_empty() && defaults.number.is_none());
+        let max = history_query(
+            &format!("page=10000000&size=100&q={}", "版".repeat(254)),
+            false,
+        )
+        .unwrap();
+        assert_eq!((max.page, max.size), (10_000_000, 100));
+        assert!(history_query(&format!("q={}", "版".repeat(255)), false).is_err());
+        assert!(history_query(&format!("q=+{}", "x".repeat(254)), false).is_err());
+    }
+
+    #[test]
+    fn history_recognizes_version_numbers_and_literal_id_terms() {
+        for raw in ["q=23", "q=v23", "q=+V23+"] {
+            assert_eq!(history_query(raw, false).unwrap().number, Some(23));
+        }
+        for (raw, term) in [
+            ("q=12AB-cd", "12ab-cd"),
+            (
+                "q=9D37E8B0-695F-4A88-9BB9-342CFEF87027",
+                "9d37e8b0-695f-4a88-9bb9-342cfef87027",
+            ),
+            ("q=%25_", "%_"),
+            ("q=%2B23", "+23"),
+            ("q=+%20", ""),
+            ("q=v0", "v0"),
+            ("q=9223372036854775808", "9223372036854775808"),
+        ] {
+            let search = history_query(raw, false).unwrap();
+            assert_eq!(search.term, term);
+            assert_eq!(search.number, None);
+        }
+    }
+
+    #[test]
+    fn history_rejects_unknown_duplicate_invalid_and_detail_parameters() {
+        for raw in [
+            "page=0",
+            "page=10000001",
+            "page=1.5",
+            "size=0",
+            "size=101",
+            "size=",
+            "page=1&page=2",
+            "size=1&size=1",
+            "q=&q=a",
+            "q=v1&%71=v2",
+            "sort=id",
+            "limit=10",
+        ] {
+            assert!(
+                matches!(history_query(raw, false), Err(Fault(422, "INVALID_INPUT"))),
+                "{raw}"
+            );
+        }
+        assert!(history_query("", true).is_ok());
+        for raw in ["q=", "q=v1", "page=1", "size=25"] {
+            assert!(history_query(raw, true).is_err(), "{raw}");
+        }
+    }
 }

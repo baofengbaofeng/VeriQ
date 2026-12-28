@@ -2,6 +2,15 @@ import { requirePresent } from "@veriq/contracts/required";
 import type { RequestOperation, DownloadOperation, StreamOperation } from "../../shared/operations.generated";
 import catalog from "../../shared/operations.generated.json";
 
+const decimalPageLists = [
+    "listResources",
+    "listVersions",
+    "listDependents",
+    "listRequirementDocuments",
+    "listRequirementCaseLinks",
+    "listResourceVersionOptions",
+] as const;
+
 /**
  * Relative paths of the shared Cloud adapter are converted inside the renderer into established operation names and
  * structured parameters, and IPC messages carry no paths or headers; this matching only provides compatibility for old
@@ -32,6 +41,7 @@ export function operation<C extends keyof Channels = "cloud">(
         const params = Object.fromEntries(
             names.map((name, index) => [name, decodeURIComponent(requirePresent(match[index + 1]))]),
         );
+        const list = decimalPageLists.find((operation) => operation === name);
         const query = Object.fromEntries(
             [...new Set(url.searchParams.keys())].map((key) => {
                 const values = url.searchParams.getAll(key);
@@ -41,6 +51,15 @@ export function operation<C extends keyof Channels = "cloud">(
                 if (schema?.type === "array" && values.length === 1) return [key, value.split(",")];
                 if (values.length !== 1 || (schema?.type === "boolean" && value !== "true" && value !== "false"))
                     throw new Error("IPC_PAYLOAD_INVALID");
+                if (list && (key === "page" || key === "size")) {
+                    // Match the server's decoded positive i64 syntax before Number can normalize
+                    // whitespace, fractions, exponents or hexadecimal input into a valid page.
+                    const { minimum, maximum } = catalog[list].queries[key];
+                    const number = Number(value);
+                    if (!/^\+?[0-9]+$/.test(value) || number < minimum || number > maximum)
+                        throw new Error("IPC_PAYLOAD_INVALID");
+                    return [key, number];
+                }
                 return [
                     key,
                     schema?.type === "integer" ? Number(value) : schema?.type === "boolean" ? value === "true" : value,

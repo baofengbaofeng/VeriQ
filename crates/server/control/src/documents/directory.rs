@@ -50,9 +50,9 @@ impl Page {
     }
 }
 fn bounds(page: Option<i64>, size: Option<i64>, q: &str) -> Result<(i64, i64)> {
-    let (page, size) = (page.unwrap_or(1), size.unwrap_or(10));
+    let (page, size) = (page.unwrap_or(1), size.unwrap_or(25));
     checked(
-        (1..=1_000_000).contains(&page) && (1..=100).contains(&size) && q.len() <= 512,
+        (1..=1_000_000).contains(&page) && (1..=100).contains(&size) && q.chars().count() <= 254,
         INVALID,
     )?;
     Ok((page, size))
@@ -210,6 +210,17 @@ struct VersionFilter {
     resource_id: Option<Uuid>,
     exclude_archived: Option<bool>,
 }
+
+// Only the single-resource comparison picker presents vN as the primary label.
+// Workspace-wide pickers must still find resources named e.g. "v2".
+impl VersionFilter {
+    fn revision(&self) -> Option<i64> {
+        self.resource_id?;
+        let digits = self.q.trim().strip_prefix(['v', 'V'])?;
+        resources::publication::version_number(digits)
+    }
+}
+
 pub(crate) async fn options(
     db: &mut Db,
     r: &Request<'_>,
@@ -233,6 +244,7 @@ pub(crate) async fn options(
         INVALID,
     )?;
     let column = if detail { "public_id" } else { "resource_id" };
+    let revision = f.revision();
     let rows=query(&format!("WITH available AS (
         SELECT public_id,public_id AS resource_id,title,revision,digest,resource_key,created_at,'CASE' AS kind \
             FROM veriq_publications p
@@ -246,7 +258,7 @@ pub(crate) async fn options(
         JOIN veriq_authoring_drafts d ON d.workspace_id=v.workspace_id AND d.id=q.draft_id
         WHERE v.workspace_id=? AND v.deleted=0 AND r.deleted=0 AND (?=0 OR r.archived=0)),
         matches AS (SELECT * FROM available WHERE (? IS NULL OR {column}=?) AND (? IS NULL OR kind=?)
-        AND LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',title,resource_key,public_id)))>0),
+        AND IF(? IS NULL,LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',title,resource_key,public_id)))>0,revision=?)),
         selected AS (SELECT * FROM matches ORDER BY created_at DESC,public_id DESC LIMIT ? OFFSET ?)
         SELECT counts.n,x.* FROM (SELECT COUNT(*) AS n FROM matches) counts LEFT JOIN selected x ON TRUE ORDER \
             BY x.created_at DESC,x.public_id DESC"))
@@ -263,9 +275,9 @@ pub(crate) async fn options(
             .kind)
         .bind(&f
             .kind)
-        .bind(f
-            .q
-            .trim())
+        .bind(revision)
+        .bind(f.q.trim())
+        .bind(revision)
         .bind(size)
         .bind((n-1)*size)
         .fetch_all(&mut *db).await?;
@@ -301,4 +313,47 @@ pub(crate) async fn options(
         return Ok(response(option));
     }
     Ok(page(items, total, n, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_labels_are_exact_and_only_apply_within_one_resource() {
+        for (q, expected) in [
+            (" V12 ", Some(12)),
+            ("v2", Some(2)),
+            ("2", None),
+            ("v+2", None),
+            ("v0", None),
+        ] {
+            let mut options = VersionFilter {
+                q: q.into(),
+                ..Default::default()
+            };
+            assert_eq!(options.revision(), None);
+            options.resource_id = Some(Uuid::nil());
+            assert_eq!(options.revision(), expected);
+        }
+    }
+
+    #[test]
+    fn directory_paging_defaults_and_explicit_limits() {
+        assert_eq!(bounds(None, None, "").unwrap(), (1, 25));
+        assert_eq!(bounds(Some(2), None, "test").unwrap(), (2, 25));
+        assert_eq!(bounds(None, Some(10), "").unwrap(), (1, 10));
+        assert_eq!(bounds(Some(3), Some(100), "").unwrap(), (3, 100));
+        for unit in ["x", "页", "😀"] {
+            assert!(bounds(None, None, &unit.repeat(254)).is_ok());
+            assert!(bounds(None, None, &unit.repeat(255)).is_err());
+        }
+        for (page, size) in [(0, 10), (1_000_001, 10), (1, 0), (1, 101)] {
+            assert!(bounds(Some(page), Some(size), "").is_err());
+        }
+        for query in ["size=", "size=10&size=25", "page=1&page=2"] {
+            assert!(serde_urlencoded::from_str::<Page>(query).is_err());
+            assert!(serde_urlencoded::from_str::<VersionFilter>(query).is_err());
+        }
+    }
 }

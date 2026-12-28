@@ -436,9 +436,39 @@ const draftSchemaPath = "packages/contracts/schemas/platform-v1.schema.json";
 const resourcePath = "/api/v1/workspaces/{wid}/resources";
 {
     const platform = JSON.parse(readFileSync(join(root, "packages/contracts/openapi/platform.yaml"), "utf8"));
+    for (const route of [
+        "resources",
+        "resources/{resourceId}/dependents",
+        "resources/{resourceId}/versions",
+        "requirement-documents",
+        "requirement-documents/{documentId}/case-links",
+        "resource-version-options",
+    ]) {
+        const control = "/api/v1/workspaces/{wid}/" + route.replace(/\{(?:resource|document)Id\}/, "{id}");
+        const consumer = "/api/v1/workspaces/{workspaceId}/" + route;
+        for (const params of [spec.paths[control].get.parameters, platform.paths[consumer].get.parameters]) {
+            const search = params.filter((entry) => entry.in === "query" && entry.name === "q");
+            assert.equal(search.length, 1, route);
+            assert.notEqual(search[0].required, true, route);
+            assert.deepEqual(search[0].schema, { type: "string", maxLength: 254 }, route);
+            for (const [name, value] of Object.entries({ page: 1, size: 25 })) {
+                const query = params.filter((entry) => entry.in === "query" && entry.name === name);
+                const context = `${route} ${name}`;
+                assert.equal(query.length, 1, context);
+                assert.notEqual(query[0].required, true, context);
+                assert.equal(query[0].schema.type, "integer", context);
+                assert.equal(query[0].schema.default, value, context);
+                assert.equal(query[0].schema.minimum, 1, context);
+                const lastPage = route === "resources/{resourceId}/versions" ? 10_000_000 : 1_000_000;
+                assert.equal(query[0].schema.maximum, name === "size" ? 100 : lastPage, context);
+            }
+        }
+    }
     const references = spec.paths[resourcePath + "/{id}/dependents"].get.parameters;
     const input = platform.paths["/api/v1/workspaces/{workspaceId}/resources/{resourceId}/dependents"].get.parameters;
     const parameter = (entries, name) => entries.find((item) => item.in === "query" && item.name === name);
+    const history = resourcePath + "/{id}/versions";
+    assert.equal(parameter(spec.paths[history + "/{versionId}"].get.parameters, "q"), undefined);
     for (const name of ["sort", "kinds"]) {
         assert.deepEqual(parameter(references, name), parameter(input, name));
     }

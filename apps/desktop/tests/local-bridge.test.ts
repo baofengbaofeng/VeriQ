@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { operation } from "../src/renderer/ipc/operation";
 import type { LocalOperation } from "../src/shared/bridge";
 import { bridge, nativeCalls } from "./renderer-host";
 
@@ -40,6 +41,53 @@ test("local operations use only registered host commands and preserve their busi
         /HOST_OPERATION_UNAVAILABLE/,
     );
     assert.equal(calls.length, 0);
+});
+
+test("resource and requirement pages preserve decimal bounds and reject invalid scalars before IPC", async (t) => {
+    const calls = nativeCalls(t);
+    const workspaceId = crypto.randomUUID();
+    const resourceId = crypto.randomUUID();
+    const documentId = crypto.randomUUID();
+    for (const [name, route, ids, maximum] of [
+        ["listResources", "resources", {}, 1_000_000],
+        ["listVersions", `resources/${resourceId}/versions`, { resourceId }, 10_000_000],
+        ["listDependents", `resources/${resourceId}/dependents`, { resourceId }, 1_000_000],
+        ["listRequirementDocuments", "requirement-documents", {}, 1_000_000],
+        ["listRequirementCaseLinks", `requirement-documents/${documentId}/case-links`, { documentId }, 1_000_000],
+        ["listResourceVersionOptions", "resource-version-options", {}, 1_000_000],
+    ] as const) {
+        const path = `/workspaces/${workspaceId}/${route}`;
+        const read = (query: string) => bridge.cloud(operation(`${path}?${query}`, "GET"));
+        const q = "版本 + & QA";
+        const params = { workspaceId, ...ids };
+        await bridge.cloud(operation(path, "GET"));
+        assert.deepEqual(calls.pop(), { name: "cloud_request", args: { command: { operation: name, params } } });
+        for (const [query, page, size] of [
+            ["page=001&size=%2B0100", 1, 100],
+            [`page=%2B${maximum}&size=1`, maximum, 1],
+        ] as const) {
+            await read(`${query}&q=${encodeURIComponent(q)}`);
+            const command = { operation: name, params, query: { page, size, q } };
+            assert.deepEqual(calls.pop(), { name: "cloud_request", args: { command } });
+        }
+        for (const query of [
+            "page=1&page=2",
+            "page=1&%70age=2",
+            "size=10&size=10",
+            "q=a&q=b",
+            `page=${maximum + 1}`,
+            "size=101",
+        ]) {
+            assert.throws(() => read(query), { message: "IPC_PAYLOAD_INVALID" }, `${name} ${query}`);
+        }
+        for (const key of ["page", "size"]) {
+            for (const raw of ["", "0", "-1", "1.0", "1e2", "0x10", "+1", "%201", "1%20", "1%0A", "true", "１"]) {
+                const query = `${key}=${raw}`;
+                assert.throws(() => read(query), { message: "IPC_PAYLOAD_INVALID" }, `${name} ${query}`);
+            }
+        }
+    }
+    assert.deepEqual(calls, []);
 });
 
 test("recording and catalog pickers keep server paging, filters and exact version IDs", async (t) => {

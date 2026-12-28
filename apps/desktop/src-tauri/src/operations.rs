@@ -264,6 +264,9 @@ fn rules() -> Option<Rules> {
         }
         properties[op] = json!({"type":"object","additionalProperties":false,"properties":props});
     }
+    // Preferences use their dedicated IPC command. Share the published patch schema
+    // without adding the local operation to the cloud request allowlist.
+    properties["updateAccountPreferences"] = json!({"$ref":"#/$defs/api_PreferencePatch"});
     schema["properties"] = serde_json::from_str(
         &properties
             .to_string()
@@ -280,6 +283,17 @@ fn rules() -> Option<Rules> {
     Some(Rules { catalog, validator })
 }
 static RULES: LazyLock<Option<Rules>> = LazyLock::new(rules);
+
+pub(super) fn validate_preference_patch(patch: &Value) -> Result<()> {
+    let rules = RULES.as_ref().ok_or("HOST_SCHEMA_UNAVAILABLE")?;
+    if !rules
+        .validator
+        .is_valid(&json!({"updateAccountPreferences":patch}))
+    {
+        return Err(INVALID);
+    }
+    Ok(())
+}
 
 /// The renderer supplies a named operation and its typed inputs. HTTP methods, route
 /// templates and allowed headers come from host policy. Credentials stay in the host.
@@ -496,7 +510,10 @@ impl Operation {
                 if name == "size" && !raw.parse::<u32>().is_ok_and(|n| (1..=100).contains(&n)) {
                     return Err(INVALID);
                 }
+                // Version history has a larger bound enforced by the generated schema below.
+                // Keep the existing host ceiling for every other operation.
                 if name == "page"
+                    && self.operation != "listVersions"
                     && !raw
                         .parse::<u32>()
                         .is_ok_and(|n| (1..=1_000_000).contains(&n))
@@ -656,6 +673,67 @@ mod tests {
         ids.push(key());
         for invalid in [String::new(), "not-an-id".into(), ids.join(",")] {
             assert!(batch(&t.selected, invalid).is_err());
+        }
+    }
+    #[test]
+    fn resource_and_requirement_pages_enforce_their_contract_before_dispatch() {
+        let t = target();
+        let resource = key();
+        let document = key();
+        for (operation, id, maximum) in [
+            ("listResources", None, 1_000_000),
+            ("listVersions", Some(("resourceId", &resource)), 10_000_000),
+            ("listDependents", Some(("resourceId", &resource)), 1_000_000),
+            ("listRequirementDocuments", None, 1_000_000),
+            (
+                "listRequirementCaseLinks",
+                Some(("documentId", &document)),
+                1_000_000,
+            ),
+            ("listResourceVersionOptions", None, 1_000_000),
+        ] {
+            let rule = &RULES.as_ref().unwrap().catalog[operation];
+            assert_eq!(rule.queries["page"]["maximum"], maximum, "{operation}");
+            let mut params = json!({"workspaceId": t.selected});
+            if let Some((name, value)) = id {
+                params[name] = json!(value);
+            }
+            let command =
+                |query: Value| json!({"operation":operation,"params":params,"query":query});
+            let defaults = build(&t, command(json!({})), false).unwrap();
+            assert!(defaults.url().query().is_none());
+            for page in [1, maximum] {
+                let query = json!({"page":page,"size":100,"q":"版本 + & QA"});
+                let request = build(&t, command(query), false)
+                    .unwrap_or_else(|e| panic!("{operation} page {page}: {e}"));
+                assert_eq!(request.method(), Method::GET);
+                let pairs: BTreeMap<_, _> = request.url().query_pairs().collect();
+                assert_eq!(pairs["page"], page.to_string());
+                assert_eq!(pairs["size"], "100");
+                assert_eq!(pairs["q"], "版本 + & QA");
+                assert_eq!(pairs.len(), 3);
+            }
+            for query in [
+                json!({"page":maximum + 1}),
+                json!({"page":0}),
+                json!({"page":-1}),
+                json!({"page":1.5}),
+                json!({"page":"1"}),
+                json!({"page":true}),
+                json!({"page":null}),
+                json!({"page":[1,2]}),
+                json!({"size":[10,25]}),
+                json!({"size":"10"}),
+                json!({"size":0}),
+                json!({"size":1.5}),
+                json!({"size":101}),
+            ] {
+                assert_eq!(
+                    build(&t, command(query.clone()), false).unwrap_err(),
+                    "INVALID_QUERY",
+                    "{operation} {query}"
+                );
+            }
         }
     }
     #[test]
@@ -1025,6 +1103,33 @@ mod tests {
         assert!(build(&t, invalid, false).is_err());
         command["data"]["publicationId"] = json!(key());
         assert!(build(&t, command, false).is_err());
+    }
+    #[test]
+    fn local_preferences_follow_the_patch_schema_without_opening_a_cloud_route() {
+        for patch in [
+            json!({"language":"zh","theme":"dark","timeZone":"Asia/Shanghai"}),
+            json!({"timeZone":"A".repeat(100)}),
+            json!({"tableSort":{"table":"cases","sort":"createdAt:asc,status:desc"}}),
+            json!({"tableSort":{"table":"cases","sort":""}}),
+        ] {
+            assert_eq!(validate_preference_patch(&patch), Ok(()), "{patch:?}");
+            let cmd = json!({"operation":"updateAccountPreferences","data":patch});
+            assert!(build(&target(), cmd, false).is_err());
+        }
+        for patch in [
+            json!({}),
+            json!({"language":"de"}),
+            json!({"theme":"light","timeZone":null}),
+            json!({"theme":"invalid"}),
+            json!({"timeZone":""}),
+            json!({"timeZone":"Asia Shanghai"}),
+            json!({"timeZone":"A".repeat(101)}),
+            json!({"tableSort":{"table":"unknown","sort":""}}),
+            json!({"tableSort":{"table":"cases","sort":"createdAt:sideways"}}),
+            json!({"theme":"light","external":true}),
+        ] {
+            assert_eq!(validate_preference_patch(&patch), Err(INVALID), "{patch:?}");
+        }
     }
     #[test]
     fn account_changes_are_bound_to_the_current_session() {

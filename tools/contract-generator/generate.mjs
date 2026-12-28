@@ -1372,6 +1372,11 @@ function attachmentInput(object, fields) {
         ],
     };
 }
+const directoryQuery = {
+    page: { type: "integer", minimum: 1, maximum: 1000000, default: 1 },
+    size: { type: "integer", minimum: 1, maximum: 100, default: 25 },
+    q: { type: "string", maxLength: 254 },
+};
 {
     const docs = ws + "requirement-documents",
         detail = docs + "/{id}",
@@ -1424,18 +1429,13 @@ function attachmentInput(object, fields) {
     );
     path("post", links, "session", object({ caseVersionId: uuid, location }));
     path("delete", links + "/{linkId}");
-    const directory = {
-        page: { ...positive, maximum: 1000000 },
-        size: { ...positive, maximum: 100 },
-        q: { type: "string", maxLength: 512 },
-    };
     const get = (route, fields = {}) => {
         path("get", route);
         for (const [name, schema] of Object.entries(fields))
             paths[route].get.parameters.push({ name, in: "query", required: false, schema });
     };
     get(docs, {
-        ...directory,
+        ...directoryQuery,
         parseStatuses: { type: "string", pattern: "^(PARSED|FAILED|PENDING)(,(PARSED|FAILED|PENDING)){0,2}$" },
         submitterIds: { type: "string", maxLength: 3699 },
         sort: {
@@ -1446,11 +1446,11 @@ function attachmentInput(object, fields) {
     get(detail);
     get(detail + "/original", { attachmentId: uuid });
     get(links, {
-        ...directory,
+        ...directoryQuery,
         sort: { type: "string", pattern: "^(createdAt|version):(asc|desc)(,(createdAt|version):(asc|desc))?$" },
     });
     get(versions, {
-        ...directory,
+        ...directoryQuery,
         resourceId: uuid,
         kind: { const: "CASE" },
         excludeArchived: { type: "boolean" },
@@ -1492,9 +1492,7 @@ function attachmentInput(object, fields) {
         kind,
         status,
         key,
-        page: { ...revision, maximum: 1000000 },
-        size: { ...revision, maximum: 100 },
-        q: { type: "string", maxLength: 512 },
+        ...directoryQuery,
         excludeStatus: status,
         excludeKind: { type: "string" },
         sort: {
@@ -1589,7 +1587,13 @@ function attachmentInput(object, fields) {
     path("post", publish, "session", object({ revision, validationReceiptId: uuid }), "201");
     path("get", job);
     path("get", receipt);
-    paths[history].get.parameters.push(...paths[route].get.parameters.filter((p) => ["page", "size"].includes(p.name)));
+    // Version history accepts a larger page number and a literal version or UUID search.
+    for (const [name, schema] of Object.entries({
+        ...directoryQuery,
+        page: { ...directoryQuery.page, maximum: 10_000_000 },
+    })) {
+        paths[history].get.parameters.push({ name, in: "query", required: false, schema });
+    }
     // Reference queries span resource kinds. Keep the directory's draft-specific
     // filters and sort whitelist separate from the published dependents contract.
     const references = platform.paths["/api/v1/workspaces/{workspaceId}/resources/{resourceId}/dependents"].get;

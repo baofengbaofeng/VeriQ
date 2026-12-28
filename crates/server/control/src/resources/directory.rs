@@ -49,11 +49,11 @@ fn selection_filter(input: Option<&str>, allowed: &[&str]) -> Result<Option<Stri
 impl Directory {
     fn terms(&self, dependents: bool) -> Result<(i64, i64, String)> {
         let n = self.page.unwrap_or(1);
-        let size = self.size.unwrap_or(10);
+        let size = self.size.unwrap_or(25);
         checked(
             (1..=1_000_000).contains(&n)
                 && (1..=100).contains(&size)
-                && self.q.len() <= 512
+                && self.q.chars().count() <= 254
                 && self.key.as_deref().is_none_or(valid_key)
                 && self.kind.as_deref().is_none_or(|k| KINDS.contains(&k))
                 && (self.kinds.is_none()
@@ -346,6 +346,35 @@ async fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_paging_defaults_and_explicit_limits() {
+        for dependents in [false, true] {
+            let paging = |query: &str| {
+                let input: Directory = serde_urlencoded::from_str(query).map_err(|_| INVALID)?;
+                input.terms(dependents).map(|(page, size, _)| (page, size))
+            };
+            assert_eq!(paging("").unwrap(), (1, 25));
+            assert_eq!(paging("page=2").unwrap(), (2, 25));
+            assert_eq!(paging("size=10").unwrap(), (1, 10));
+            assert_eq!(paging("page=3&size=100").unwrap(), (3, 100));
+            for unit in ["x", "页", "😀"] {
+                assert!(paging(&format!("q={}", unit.repeat(254))).is_ok());
+                assert!(paging(&format!("q={}", unit.repeat(255))).is_err());
+            }
+            for query in [
+                "page=0",
+                "page=1000001",
+                "page=1&page=2",
+                "size=0",
+                "size=101",
+                "size=",
+                "size=10&size=25",
+            ] {
+                assert!(paging(query).is_err(), "{query}");
+            }
+        }
+    }
 
     #[test]
     fn only_references_accept_kind_order_and_multiple_kinds() {

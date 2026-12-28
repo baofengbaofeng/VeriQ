@@ -214,7 +214,7 @@
             "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 9007199254740991,
+                "maximum": 1000000,
                 "default": 1
             },
             "size": {
@@ -450,7 +450,7 @@
             "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 9007199254740991,
+                "maximum": 10000000,
                 "default": 1
             },
             "size": {
@@ -492,7 +492,7 @@
             "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 9007199254740991,
+                "maximum": 1000000,
                 "default": 1
             },
             "size": {
@@ -987,7 +987,7 @@
             "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 9007199254740991,
+                "maximum": 1000000,
                 "default": 1
             },
             "size": {
@@ -1068,7 +1068,7 @@
             "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 9007199254740991,
+                "maximum": 1000000,
                 "default": 1
             },
             "size": {
@@ -3192,7 +3192,7 @@
             "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 9007199254740991,
+                "maximum": 1000000,
                 "default": 1
             },
             "size": {

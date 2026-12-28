@@ -366,7 +366,7 @@ pub(super) async fn handle(
         ("GET", [rid, "dependents"]) => directory::dependents(db, r, a, wid, rid).await,
         ("GET", [rid, "draft"]) if r.query.is_empty() => draft(db, a, rid).await,
         ("GET", [rid, "versions"]) => publication::history(db, r, a, wid, rid, None).await,
-        ("GET", [rid, "versions", vid]) if r.query.is_empty() => {
+        ("GET", [rid, "versions", vid]) => {
             publication::history(db, r, a, wid, rid, Some(vid)).await
         }
         ("GET", [rid, "validation-preview"]) if r.query.is_empty() => {
