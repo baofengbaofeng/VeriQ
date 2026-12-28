@@ -1091,10 +1091,10 @@ function RecordingEditor({
             () =>
                 draft.steps.map(({ step, note, disabled }, index) => ({
                     id: step.id,
-                    label: [index + 1, step.action, note].filter(Boolean).join(" · "),
+                    label: [index + 1, tx(`Case action ${step.action}`), note].filter(Boolean).join(" · "),
                     disabled: !!disabled,
                 })),
-            [draft.steps],
+            [draft.steps, language],
         ),
         draft.kind === "WRITE",
     );
@@ -1271,33 +1271,36 @@ function RecordingEditor({
                         },
                         "recording-environment",
                     )}
-                    <label>
-                        <span className="field-required" aria-hidden="true">
-                            *
-                        </span>
-                        {language === "zh" ? "业务角色" : "Business role"}
-                        <select
-                            required
-                            data-testid="recording-role"
-                            value={draft.roleKey}
-                            onChange={(event) => change((item) => ({ ...item, roleKey: event.target.value }))}
-                        >
-                            <option value="">{language === "zh" ? "选择角色" : "Choose role"}</option>
-                            {draft.roleKey && !roleChoices.view.rows.some((row) => row.id === draft.roleKey) && (
-                                <option value={draft.roleKey}>{draft.roleKey}</option>
-                            )}
-                            {roleChoices.view.rows.map(({ id: roleKey }) => (
-                                <option key={roleKey} value={roleKey}>
-                                    {roleKey}
-                                </option>
-                            ))}
-                        </select>
-                        <small>
+                    <div>
+                        <label>
+                            <span className="field-required" aria-hidden="true">
+                                *
+                            </span>
+                            {language === "zh" ? "业务角色" : "Business role"}
+                            <select
+                                required
+                                data-testid="recording-role"
+                                aria-describedby={controlId + "-role-help"}
+                                value={draft.roleKey}
+                                onChange={(event) => change((item) => ({ ...item, roleKey: event.target.value }))}
+                            >
+                                <option value="">{language === "zh" ? "选择角色" : "Choose role"}</option>
+                                {draft.roleKey && !roleChoices.view.rows.some((row) => row.id === draft.roleKey) && (
+                                    <option value={draft.roleKey}>{draft.roleKey}</option>
+                                )}
+                                {roleChoices.view.rows.map(({ id: roleKey }) => (
+                                    <option key={roleKey} value={roleKey}>
+                                        {roleKey}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <small id={controlId + "-role-help"}>
                             {language === "zh"
                                 ? "试跑使用该角色已配置的凭据引用。"
                                 : "Trials use the credential reference configured for this role."}
                         </small>
-                    </label>
+                    </div>
                     {roles.length > 0 && (
                         <ChoiceControls state={roleChoices} label={language === "zh" ? "业务角色" : "Business roles"} />
                     )}
@@ -1817,9 +1820,10 @@ function RecordingEditor({
                             columnHeaders={[language === "zh" ? "名称" : "Name", language === "zh" ? "状态" : "Status"]}
                             rowColumns={(row) => [row.name, desktopEnumLabel(row.status, language)]}
                             rowTooltip={(row) => row.id + " · " + row.name}
-                            fallbackLabel={runtimeSelection.data?.name ?? draft.runtimeId?.slice(-12) ?? ""}
+                            fallbackLabel={runtimeSelection.data?.name ?? draft.runtimeId ?? ""}
                             {...(runtimeSelection.data
                                 ? {
+                                      fallbackTooltip: runtimeSelection.data.id + " · " + runtimeSelection.data.name,
                                       fallbackColumns: [
                                           runtimeSelection.data.name,
                                           desktopEnumLabel(runtimeSelection.data.status, language),

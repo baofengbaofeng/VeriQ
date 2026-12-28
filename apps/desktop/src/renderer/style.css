@@ -19,11 +19,6 @@ body {
 .desktop-content select {
     max-width: 100%;
 }
-.recording-workspace input:not(.vq-choice),
-.recording-workspace select,
-.recording-workspace textarea {
-    padding-inline: 12px;
-}
 .desktop-settings-content details > * {
     margin-block: 6px;
 }
@@ -318,6 +313,10 @@ body {
     > :is(.field-required, .vq-field-required) {
     margin: 0;
     color: var(--vq-field-error-color);
+}
+/* Top-level settings labels use block layout, so their marker needs the same gap as grid labels. */
+.desktop-settings-content > label > .field-required {
+    margin-inline-end: 6px;
 }
 :is(.desktop-settings-content, .desktop-retention, .recording-workspace, .desktop-device-binding)
     label:has(> :is(.field-required, .vq-field-required))
@@ -699,11 +698,14 @@ body {
 .recording-context-actions {
     margin-top: 8px;
 }
-.recording-capture-scroll th,
-.recording-capture-scroll td {
-    white-space: nowrap;
-    text-align: start;
-    padding: 4px 6px;
+.recording-capture-retry {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    gap: 8px;
 }
 @media (forced-colors: active) {
     .recording-tabs button[aria-current="page"] {

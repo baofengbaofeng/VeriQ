@@ -145,14 +145,16 @@ export function LocalHistory({
                     <Table aria-label={label}>
                         <thead>
                             <tr>
-                                <th scope="col">{zh ? "执行" : "Run"}</th>
+                                <th scope="col" className={showUploadError ? "vq-table-compact" : undefined}>
+                                    {zh ? "执行" : "Run"}
+                                </th>
                                 <th scope="col" className="vq-table-compact">
                                     {tx("Created")}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-compact vq-table-center">
                                     {zh ? "运行状态" : "Run state"}
                                 </th>
-                                <th scope="col" className="vq-table-compact">
+                                <th scope="col" className="vq-table-compact vq-table-center">
                                     {zh ? "回传状态" : "Upload state"}
                                 </th>
                                 {showUploadError && <th scope="col">{zh ? "回传错误" : "Upload error"}</th>}
@@ -229,7 +231,16 @@ export function LocalHistory({
                                                 <span role="alert">
                                                     {desktopErrorMessage(historyPage.error, language)}
                                                 </span>
-                                                <Button tone="secondary" onClick={() => void historyPage.refetch()}>
+                                                <Button
+                                                    tone="secondary"
+                                                    onClick={(event) => {
+                                                        event.currentTarget
+                                                            .closest(".vq-data-table")
+                                                            ?.querySelector<HTMLInputElement>('input[type="search"]')
+                                                            ?.focus();
+                                                        void historyPage.refetch();
+                                                    }}
+                                                >
                                                     {tx("Retry")}
                                                 </Button>
                                             </span>

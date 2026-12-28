@@ -76,7 +76,7 @@ export function VersionPicker({
                 rowId={(row) => row.id}
                 rowLabel={(row) => `${row.resourceName} · v${row.versionNo}`}
                 rowTooltip={(row) => `${row.id} · ${row.resourceName}`}
-                fallbackLabel={value.slice(-12)}
+                fallbackLabel={value}
                 emptyLabel={language === "zh" ? "没有匹配的已发布版本" : "No matching published versions"}
                 emptyOption={{ label: placeholder, when: "unfiltered" }}
                 loadingLabel={language === "zh" ? "正在加载…" : "Loading…"}

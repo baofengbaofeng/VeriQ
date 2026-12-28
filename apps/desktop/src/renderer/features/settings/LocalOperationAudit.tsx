@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
     Button,
     DataTable,
+    StatusTag,
     Table,
     TableBody,
     TableStateCell,
@@ -18,6 +19,18 @@ import { readLocal } from "../../ipc/local-query";
 
 type Entry = PlatformComponents["schemas"]["DesktopAuditEvent"] & { delivery: "pending" | "delivered" };
 const labels = { success: "Succeeded", failure: "Failed", denied: "Denied", aborted: "Aborted" } as const;
+const tones = { success: "success", failure: "danger", denied: "warning", aborted: "neutral" } as const;
+
+function operationText(action: Entry["action"]) {
+    const key = "Audit action " + action;
+    const name = tx(key);
+    return (
+        <>
+            {name !== key && name !== action && `${name} · `}
+            <code data-vq-identifier>{action}</code>
+        </>
+    );
+}
 
 /**
  * The local audit list is isolated by the current platform and signed-in account, and the query is mounted only after
@@ -58,7 +71,7 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
     return (
         <DataTable
             label={label}
-            searchLabel={tx("Search audit operations")}
+            searchLabel={language === "zh" ? "搜索操作代码" : "Search operation codes"}
             view={{ ...page.view, rows, filteredCount: data?.total ?? 0 }}
             busy={page.isFetching}
             actions={
@@ -67,48 +80,57 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
                 </Button>
             }
         >
-            {page.error && <p role="alert">{desktopErrorMessage(page.error, language)}</p>}
-            {(data || page.isPending || (page.isFetching && !page.error)) && (
-                <TableViewport>
-                    <Table aria-label={label}>
-                        <thead>
-                            <tr>
-                                <th scope="col" className="vq-table-compact">
-                                    {tx("Audit time")}
-                                </th>
-                                <th scope="col">{tx("Operation")}</th>
-                                <th scope="col" className="vq-table-compact">
-                                    {tx("Outcome")}
-                                </th>
-                                <th scope="col" className="vq-table-compact">
-                                    {tx("Delivery")}
-                                </th>
+            <TableViewport>
+                <Table aria-label={label}>
+                    <thead>
+                        <tr>
+                            <th scope="col" className="vq-table-compact">
+                                {tx("Audit time")}
+                            </th>
+                            <th scope="col">{tx("Audit operation")}</th>
+                            <th scope="col" className="vq-table-compact vq-table-center">
+                                {tx("Outcome")}
+                            </th>
+                            <th scope="col" className="vq-table-compact vq-table-center">
+                                {tx("Delivery")}
+                            </th>
+                        </tr>
+                    </thead>
+                    <TableBody
+                        columns={4}
+                        loading={page.isFetching && !rows.length}
+                        loadingLabel={tx("Loading VeriQ…")}
+                    >
+                        {rows.map((entry) => (
+                            <tr key={entry.id}>
+                                <td>
+                                    <time dateTime={entry.occurredAt}>{timestamp(entry.occurredAt)}</time>
+                                </td>
+                                <td>{operationText(entry.action)}</td>
+                                <td>
+                                    <StatusTag tone={tones[entry.outcome]}>{tx(labels[entry.outcome])}</StatusTag>
+                                </td>
+                                <td>
+                                    <StatusTag tone={entry.delivery === "delivered" ? "success" : "warning"}>
+                                        {tx(entry.delivery === "delivered" ? "Delivered" : "Pending delivery")}
+                                    </StatusTag>
+                                </td>
                             </tr>
-                        </thead>
-                        <TableBody
-                            columns={4}
-                            loading={page.isFetching && !rows.length}
-                            loadingLabel={tx("Loading VeriQ…")}
-                        >
-                            {rows.map((entry) => (
-                                <tr key={entry.id}>
-                                    <td>
-                                        <time dateTime={entry.occurredAt}>{timestamp(entry.occurredAt)}</time>
-                                    </td>
-                                    <td>{entry.action}</td>
-                                    <td>{tx(labels[entry.outcome])}</td>
-                                    <td>{tx(entry.delivery === "delivered" ? "Delivered" : "Pending delivery")}</td>
-                                </tr>
-                            ))}
-                            {rows.length === 0 && (
-                                <tr>
-                                    <TableStateCell colSpan={4}>{tx("No matching audit entries.")}</TableStateCell>
-                                </tr>
-                            )}
-                        </TableBody>
-                    </Table>
-                </TableViewport>
-            )}
+                        ))}
+                        {rows.length === 0 && (
+                            <tr>
+                                <TableStateCell colSpan={4}>
+                                    {page.error ? (
+                                        <span role="alert">{desktopErrorMessage(page.error, language)}</span>
+                                    ) : (
+                                        tx("No data")
+                                    )}
+                                </TableStateCell>
+                            </tr>
+                        )}
+                    </TableBody>
+                </Table>
+            </TableViewport>
         </DataTable>
     );
 }

@@ -1,5 +1,5 @@
 import { Concurrency } from "../agent/Concurrency";
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import {
     DesktopSettingsSections,
     DesktopOriginField,
@@ -32,6 +32,7 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
     const label = (zh: string, en: string) => (language === "zh" ? zh : en);
     const [origin, setOrigin] = useState(state.origin);
     const [proxy, setProxy] = useState(state.proxy ?? "");
+    const proxyHint = useId();
     const [issuer, setIssuer] = useState("");
     const [fingerprint, setFingerprint] = useState("");
     const [invalid, setInvalid] = useState<"issuer" | "fingerprint">();
@@ -135,18 +136,19 @@ export function DesktopSettings({ state, busy, action, close, clear, workspace }
                             {label("HTTP(S) 代理（可选）", "HTTP(S) proxy (optional)")}
                             <input
                                 type="url"
+                                aria-describedby={proxyHint}
                                 value={proxy}
                                 placeholder="http://proxy.example:8080"
                                 onChange={(event) => setProxy(event.target.value)}
                             />
                         </label>
-                        <p>
+                        <small id={proxyHint}>
                             {label(
                                 "留空使用系统代理。HTTPS 使用系统信任库验证证书。",
                                 "Leave blank to use the system proxy. HTTPS verifies certificates using the " +
                                     "system trust store.",
                             )}
-                        </p>
+                        </small>
                     </>
                 )}
                 {state.user && changed && (

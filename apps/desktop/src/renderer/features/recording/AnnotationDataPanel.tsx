@@ -7,6 +7,7 @@ import {
     TableBody,
     TableStateCell,
     TableViewport,
+    tx,
     useCollectionPage,
     useAppLocale,
     type ResourceAdapter,
@@ -54,41 +55,44 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
         gcTime: 0,
         queryFn: ({ pageParam }) => window.veriq.recordingPreview(event.sessionId, event.id, pageParam),
     });
-    const view = { ...page.view, rows: page.data?.items ?? [] };
+    const label = language === "zh" ? "采集预览" : "Capture preview";
+    const data = page.error ? undefined : page.data;
+    const view = { ...page.view, rows: data?.items ?? [], filteredCount: data?.total ?? 0 };
+    const failure = page.error && (
+        <span className="recording-capture-retry">
+            <span role="alert">
+                {language === "zh" ? "无法加载采集预览" : "Could not load the capture preview"} (
+                {desktopErrorCode(page.error)})
+            </span>
+            <Button
+                tone="secondary"
+                type="button"
+                disabled={page.isFetching}
+                onClick={(event) => {
+                    event.currentTarget
+                        .closest("details")
+                        ?.querySelector<HTMLInputElement>('input[type="search"]')
+                        ?.focus();
+                    void page.refetch();
+                }}
+            >
+                {language === "zh" ? "重试预览" : "Retry preview"}
+            </Button>
+        </span>
+    );
     return (
         <details data-testid="recording-options-preview" open>
             <summary>
                 {language === "zh" ? "数据预览" : "Preview"} · {event.preview?.count ?? 0}
             </summary>
-            {page.error && (
-                <div className="header-actions">
-                    <p role="alert">
-                        {language === "zh" ? "无法加载采集预览" : "Could not load the capture preview"} (
-                        {desktopErrorCode(page.error)})
-                    </p>
-                    <Button
-                        tone="secondary"
-                        type="button"
-                        disabled={page.isFetching}
-                        onClick={(event) => {
-                            event.currentTarget
-                                .closest("details")
-                                ?.querySelector<HTMLInputElement>('input[type="search"]')
-                                ?.focus();
-                            void page.refetch();
-                        }}
-                    >
-                        {language === "zh" ? "重试预览" : "Retry preview"}
-                    </Button>
-                </div>
-            )}
             <DataTable
-                label={language === "zh" ? "采集预览" : "Capture preview"}
+                label={label}
                 searchLabel={language === "zh" ? "搜索数据" : "Search rows"}
                 view={view}
+                busy={page.isFetching}
             >
-                <TableViewport className="recording-capture-scroll">
-                    <Table>
+                <TableViewport>
+                    <Table aria-label={label}>
                         <thead>
                             <tr>
                                 {headers.map(({ key, name }) => (
@@ -110,7 +114,7 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
                             {!view.rows.length && (
                                 <tr>
                                     <TableStateCell colSpan={Math.max(1, headers.length)}>
-                                        {language === "zh" ? "无可见数据" : "No visible rows"}
+                                        {failure ?? tx("No data")}
                                     </TableStateCell>
                                 </tr>
                             )}
@@ -239,6 +243,7 @@ export function AnnotationDataPanel({
                             value={versionId}
                             label={language === "zh" ? "已发布的数据集" : "Published dataset"}
                             testid="recording-bind-version"
+                            required
                             onChange={(id) => {
                                 setExpiredReader(undefined);
                                 setSelectionError("");

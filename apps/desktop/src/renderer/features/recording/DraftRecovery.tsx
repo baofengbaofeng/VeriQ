@@ -43,15 +43,12 @@ export function RecordingDraftPicker({
                 }
                 rowId={(row) => row.id}
                 columnHeaders={["ID", language === "zh" ? "用例名称" : "Case title"]}
-                rowColumns={(row) => [row.id.slice(-12), row.label || (language === "zh" ? "未命名" : "Untitled")]}
+                rowColumns={(row) => [row.id, row.label || (language === "zh" ? "未命名" : "Untitled")]}
                 rowTooltip={(row) => [row.id, row.label].filter(Boolean).join(" · ")}
-                fallbackLabel={draft ? draft.title || draft.id.slice(-12) : ""}
+                fallbackLabel={draft ? draft.title || draft.id : ""}
                 {...(draft
                     ? {
-                          fallbackColumns: [
-                              draft.id.slice(-12),
-                              draft.title || (language === "zh" ? "未命名" : "Untitled"),
-                          ],
+                          fallbackColumns: [draft.id, draft.title || (language === "zh" ? "未命名" : "Untitled")],
                       }
                     : {})}
                 emptyLabel={language === "zh" ? "没有匹配的本机草稿" : "No matching local drafts"}

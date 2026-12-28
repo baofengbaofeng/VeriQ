@@ -41,6 +41,18 @@ async function expectThemeBorder(panel: Locator) {
     await expect(panel).toHaveCSS("border-top-color", expected);
 }
 
+async function checkBothThemes(control: Locator, panel: Locator, name: string) {
+    for (const theme of ["light", "dark"]) {
+        await control
+            .page()
+            .locator("html")
+            .evaluate((node, value) => node.setAttribute("data-theme", value), theme);
+        await expect(control).toBeInViewport({ ratio: 1 });
+        if (process.env.VERIQ_DESKTOP_REVIEW)
+            await panel.screenshot({ path: test.info().outputPath(`${name}-${theme}.png`) });
+    }
+}
+
 for (const language of ["en", "zh"]) {
     test(`settings retains input and the same Dialog through failure (${language})`, async ({ page }) => {
         await page.goto(`/tests/renderer-feedback.html?lang=${language}`);
@@ -49,6 +61,9 @@ for (const language of ["en", "zh"]) {
             .click();
         const origin = page.getByRole("textbox", { name: language === "en" ? "Server origin" : "服务端地址" });
         await expect(origin).toBeVisible();
+        const proxy = page.getByRole("textbox", { name: language === "en" ? /HTTP\(S\) proxy/ : /HTTP\(S\) 代理/ });
+        await expect(proxy).toHaveAccessibleDescription(language === "en" ? /system proxy/ : /使用系统代理/);
+        await checkBothThemes(proxy, page.getByRole("dialog"), "connection");
         await expect(page.getByRole("dialog")).toHaveCSS("padding", "24px");
         await expect(page.getByRole("dialog")).toHaveCSS("aspect-ratio", "auto");
         const tabs = await page.locator(".desktop-settings-sections").boundingBox();
@@ -149,8 +164,12 @@ test("desktop workspace settings yield focus to evidence drawers and recover the
     await database.click();
     const engine = page.getByRole("combobox", { name: "Database engine" });
     await engine.click();
-    await expect(page.getByRole("option", { name: "Oracle" })).toBeVisible();
+    const oracle = page.getByRole("option", { name: "Oracle" });
+    await expect(oracle).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(oracle).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Add database connection" })).toBeVisible();
+    await expect(engine).toHaveAttribute("aria-expanded", "false");
     await expect(engine).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(database).toBeFocused();
@@ -352,6 +371,20 @@ test("device enrollment is a short focused form, and failure preserves its name"
 });
 
 test("host headings respect the font limit and connection/trust inputs expose required semantics", async ({ page }) => {
+    const expectRequired = async (input: Locator) => {
+        await expect(input).toHaveAttribute("required", "");
+        const mark = input.locator("..").locator(".field-required");
+        await expect(mark).toHaveAttribute("aria-hidden", "true");
+        const gap = await mark.evaluate((star) => {
+            const text = star.nextSibling;
+            if (!text) throw new Error("Required marker has no field label");
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            return range.getBoundingClientRect().left - star.getBoundingClientRect().right;
+        });
+        expect.soft(gap).toBeGreaterThanOrEqual(4);
+        expect.soft(gap).toBeLessThanOrEqual(6);
+    };
     await page.goto("/tests/renderer-feedback.html");
     await page.getByRole("button", { name: "Desktop tools" }).click();
     for (const selector of [".desktop-header h1", ".desktop-sidebar .vq-nav-item span >> nth=0", ".metric"]) {
@@ -361,12 +394,11 @@ test("host headings respect the font limit and connection/trust inputs expose re
         expect(size).toBeLessThanOrEqual(16);
     }
     await page.getByRole("button", { name: "Desktop settings", exact: true }).click();
-    await expect(page.getByRole("textbox", { name: "Server origin" })).toHaveAttribute("required", "");
+    await expectRequired(page.getByRole("textbox", { name: "Server origin" }));
     await page.getByRole("button", { name: "Issuer trust" }).click();
     for (const label of ["Public issuer JSON", "Verified fingerprint"]) {
         const input = page.getByRole("textbox", { name: label, exact: true });
-        await expect(input).toHaveAttribute("required", "");
-        await expect(input.locator("..").locator(".field-required")).toHaveAttribute("aria-hidden", "true");
+        await expectRequired(input);
     }
 });
 
@@ -528,6 +560,9 @@ for (const lang of ["en", "zh"]) {
 
 test("recording column errors keep the selection and hide host details", async ({ page }) => {
     await page.goto("/tests/renderer-feedback.html?columns");
+    const dataset = page.getByTestId("recording-bind-version");
+    await expect(dataset.getByRole("combobox")).toHaveAttribute("aria-required", "true");
+    await expect(dataset.locator("label [aria-hidden=true]")).toHaveText("*");
     const column = page.getByTestId("recording-bind-column");
     await column.selectOption("city");
     await page.evaluate(() => {
@@ -574,6 +609,155 @@ test("expired recording columns require a new reader and manual confirmation", a
     await expect.poll(() => page.evaluate(() => window.rendererControl.calls)).toBe(1);
 });
 
+for (const language of ["en", "zh"]) {
+    const zh = language === "zh";
+    test(`capture preview keeps a named table through retry and scrolls inside the toolbox (${language})`, async ({
+        page,
+    }) => {
+        await page.goto(`/tests/renderer-feedback.html?capture&lang=${language}`);
+        const preview = page.getByTestId("recording-options-preview");
+        const table = preview.getByRole("table");
+        const search = preview.getByRole("searchbox", { name: zh ? "搜索数据" : "Search rows" });
+        const name = page.getByTestId("recording-options-name");
+        await name.fill("Demo");
+        await expect(preview.getByRole("alert")).toContainText("AGENT_BUSY");
+        await expect(table).toHaveAccessibleName(zh ? "采集预览" : "Capture preview");
+        await expect(table.getByRole("columnheader")).toHaveCount(13);
+        await expect(table.locator("tbody")).not.toContainText(zh ? "暂无数据" : "No data");
+        await expect(search).toHaveCSS("padding-inline-start", "0px");
+        await expect(search).toHaveCSS("padding-inline-end", "0px");
+        const retry = preview.getByRole("button", { name: zh ? "重试预览" : "Retry preview" });
+        await checkBothThemes(retry, preview, "retry");
+        const toolbar = preview.locator(".vq-data-table-toolbar");
+        const top = (item: Locator) => item.evaluate((node) => node.getBoundingClientRect().top);
+        const sizeTop = await top(toolbar.getByRole("combobox"));
+        const searchTop = await top(toolbar.locator(".vq-user-search"));
+        const resetTop = await top(toolbar.getByRole("button", { name: zh ? "查看全部" : "All", exact: true }));
+        const sortTop = await top(toolbar.getByRole("button", { name: zh ? "排序" : "Sort", exact: true }));
+        expect(Math.abs(sizeTop - searchTop)).toBeLessThanOrEqual(1);
+        expect(Math.abs(resetTop - sortTop)).toBeLessThanOrEqual(1);
+        expect(resetTop).toBeGreaterThan(searchTop);
+        await page.evaluate(() => {
+            (window as unknown as { recording: { failed: boolean } }).recording.failed = false;
+        });
+        await retry.press("Enter");
+        await expect(search).toBeFocused();
+        await expect(name).toHaveValue("Demo");
+        await expect(table.getByRole("cell", { name: "Oslo" })).toBeVisible();
+        const scroll = preview.locator(".table-scroll");
+        const first = table.locator("tbody td").nth(1);
+        const position = () => first.evaluate((cell) => cell.getBoundingClientRect().left);
+        const left = await position();
+        await scroll.evaluate((node) => (node.scrollLeft = node.scrollWidth));
+        await expect.poll(() => scroll.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+        expect(await position()).toBeCloseTo(left, 0);
+        await expect(table.getByRole("cell", { name: "12" })).toBeInViewport();
+        expect(await preview.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        await search.fill("missing");
+        await expect(table.locator("tbody td")).toHaveAttribute("colspan", "13");
+        await expect(table.locator("tbody tr")).toHaveCSS("height", "48px");
+        await expect(table.getByText(zh ? "暂无数据" : "No data", { exact: true })).toBeInViewport({ ratio: 1 });
+        await search.fill("");
+        await expect(first).toHaveText("Oslo");
+        expect(await page.evaluate(() => window.rendererControl.calls)).toBe(0);
+    });
+
+    test(`local audit localizes operations and aligns both status columns through recovery (${language})`, async ({
+        page,
+    }) => {
+        await page.goto(`/tests/renderer-feedback.html?tools&slots&history-host&uuid&audit&lang=${language}`);
+        await page.getByRole("button", { name: zh ? "本机工具" : "Desktop tools", exact: true }).click();
+        await page
+            .locator(".desktop-sidebar")
+            .getByRole("button", { name: zh ? "报告与历史" : "Reports & history" })
+            .click();
+        const section = page.locator(".desktop-report-audit");
+        const title = zh ? "本机操作审计" : "Local operation audit";
+        const summary = section.locator("summary").filter({ hasText: title });
+        const table = section.getByRole("table", { name: title });
+        const refresh = section.getByRole("button", { name: zh ? "刷新" : "Refresh" });
+        const search = section.getByRole("searchbox");
+        await expect(table).toHaveCount(0);
+        await summary.press("Enter");
+        await expect(table.locator("tbody tr")).toHaveCount(4);
+        await expect(table.getByRole("columnheader").nth(2)).toHaveText(zh ? "操作" : "Operation");
+        const name = zh ? "写入本机助手数据" : "Write local Agent data";
+        const label = zh ? "搜索操作代码" : "Search operation codes";
+        await expect(search).toHaveAccessibleName(label);
+        await expect(search).toHaveAttribute("placeholder", label);
+        const code = table.locator("tbody td:nth-child(3) code").first();
+        await expect(code).toHaveText("localAgentWrite");
+        await expect(code).toHaveCSS("font-family", /monospace/);
+        for (const theme of ["light", "dark"]) {
+            await page.locator("html").evaluate((node, value) => node.setAttribute("data-theme", value), theme);
+            for (const [width, height] of [
+                [1000, 650],
+                [1280, 800],
+                [1440, 900],
+                [1920, 1080],
+            ] as const) {
+                await page.setViewportSize({ width, height });
+                if (process.env.VERIQ_DESKTOP_REVIEW)
+                    await section.screenshot({ path: test.info().outputPath(`audit-${theme}-${width}.png`) });
+                const cells = table.locator("tbody tr").first().getByRole("cell");
+                await expect(cells.nth(0)).toHaveCSS("width", "50px");
+                await expect(cells.nth(1).locator("time")).toHaveAttribute("datetime", "2026-11-24T13:00:00Z");
+                await expect(cells.nth(2)).toHaveText(`${name} · localAgentWrite`);
+                await expect(cells.nth(2).locator("[tabindex]")).toHaveCount(0);
+                for (const index of [4, 5]) {
+                    const centers = await table.locator(`tr > :nth-child(${index})`).evaluateAll((nodes) =>
+                        nodes.map((node) => {
+                            const rect = (node.querySelector(".vq-state") ?? node).getBoundingClientRect();
+                            return rect.left + rect.width / 2;
+                        }),
+                    );
+                    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+                }
+            }
+        }
+        const outcomes = table.locator("tbody td:nth-child(4) .vq-state");
+        await expect(outcomes).toHaveText(
+            zh ? ["成功", "失败", "已拒绝", "已中止"] : ["Succeeded", "Failed", "Denied", "Aborted"],
+        );
+        expect(await outcomes.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-tone")))).toEqual([
+            "success",
+            "danger",
+            "warning",
+            "neutral",
+        ]);
+        const deliveries = table.locator("tbody td:nth-child(5) .vq-state");
+        await expect(deliveries.first()).toHaveText(zh ? "待补传" : "Pending delivery");
+        await expect(deliveries.nth(1)).toHaveText(zh ? "已送达" : "Delivered");
+        await search.fill(await code.innerText());
+        const read = () =>
+            page.evaluate(() => window.historyControl.reads.findLast((r) => r.operation === "operationAuditPage"));
+        await expect.poll(read).toMatchObject({ query: { q: "localAgentWrite", page: 1, size: 10 } });
+        await expect(table.locator("tbody td:nth-child(3) code")).toHaveText(["localAgentWrite", "localAgentWrite"]);
+        await search.fill("missing");
+        await expect(table.locator("tbody td")).toHaveAttribute("colspan", "5");
+        await expect(table.locator("tbody tr")).toHaveCSS("height", "48px");
+        await page.evaluate(() => {
+            window.historyControl.fail = true;
+        });
+        await refresh.press("Enter");
+        await expect(table.getByRole("alert")).toContainText("AGENT_BUSY");
+        await expect(table.getByRole("columnheader")).toHaveCount(5);
+        for (const index of [3, 4])
+            await expect(table.getByRole("columnheader").nth(index)).toHaveCSS("text-align", "center");
+        await expect(search).toHaveValue("missing");
+        await page.evaluate(() => {
+            window.historyControl.fail = false;
+        });
+        await refresh.press("Enter");
+        await expect(section.getByRole("alert")).toHaveCount(0);
+        await search.fill("");
+        await expect(outcomes).toHaveCount(4);
+        await summary.press("Space");
+        await expect(table).toHaveCount(0);
+        await expect(summary).toBeFocused();
+    });
+}
+
 test("history only shows cancellation for eligible running rows and legacy running rows", async ({ page }) => {
     await page.goto("/tests/renderer-feedback.html?history");
     await page.getByRole("heading", { name: "Local runs and uploads" }).waitFor();
@@ -610,9 +794,9 @@ for (const language of ["en", "zh"]) {
     test(`local history gives each run one focus stop and confirms its full ID (${language})`, async ({ page }) => {
         const zh = language === "zh";
         await page.goto(`/tests/renderer-feedback.html?history&uuid&errors&lang=${language}`);
-        if (zh) await page.locator("html").evaluate((node) => node.setAttribute("data-theme", "dark"));
         const id = "f4f3f960-670e-46fa-883b-279792796c91";
         const run = page.getByRole("button", { name: id.slice(-12), exact: true });
+        await checkBothThemes(run, page.getByRole("table"), "local-runs");
         const cancel = page
             .getByRole("row")
             .filter({ has: run })
@@ -659,6 +843,16 @@ for (const language of ["en", "zh"]) {
         expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
         await expect(page.getByRole("columnheader", { name: zh ? "回传错误" : "Upload error" })).toBeVisible();
         await expect(page.locator("tbody tr").last().getByRole("cell").nth(5)).toContainText("AGENT_BUSY");
+        await page.setViewportSize({ width: 1920, height: 1080 });
+        const excess = await run.evaluate((button) => {
+            const cell = button.closest("td");
+            if (!(button instanceof HTMLButtonElement) || !cell) throw new Error("Missing table run action");
+            const style = getComputedStyle(cell);
+            const action = getComputedStyle(button);
+            const width = button.offsetWidth + parseFloat(action.marginLeft) + parseFloat(action.marginRight);
+            return cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - width;
+        });
+        expect(excess).toBeLessThanOrEqual(1);
         await expect(page.locator("tbody").getByRole("button", { name: zh ? "取消执行" : "Cancel run" })).toHaveCount(
             2,
         );
@@ -669,16 +863,20 @@ test("local history retries failed reads and resets native queries after paging 
     await page.goto("/tests/renderer-feedback.html?history&fail&paged");
     const failure = page.getByRole("alert");
     await expect(failure).toContainText("AGENT_BUSY");
+    const headers = page.getByRole("columnheader");
+    await expect(headers.nth(3)).toHaveCSS("text-align", "center");
+    await expect(headers.nth(4)).toHaveCSS("text-align", "center");
     await page.evaluate(() => {
         window.historyControl.fail = false;
     });
     await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
     await expect(failure).toHaveCount(0);
+    const search = page.getByRole("searchbox", { name: "Search history" });
+    await expect(search).toBeFocused();
     const query = () => page.evaluate(() => window.historyControl.reads.at(-1)?.query);
     await expect.poll(query).toMatchObject({ page: 1, size: 10 });
     await page.getByRole("navigation").getByText("2", { exact: true }).click();
     await expect.poll(query).toMatchObject({ page: 2, size: 10 });
-    const search = page.getByRole("searchbox", { name: "Search history" });
     await search.fill("missing");
     await expect.poll(query).toMatchObject({ page: 1, size: 10, q: "missing" });
     await expect(page.locator("tbody")).toContainText("No matching runs");
@@ -1059,6 +1257,92 @@ test("desktop tools live in the sidebar and Agent mode in the account submenu", 
 
 for (const lang of ["zh", "en"] as const) {
     const zh = lang === "zh";
+    for (const state of ["available", "missing"]) {
+        test(`recording pickers expose full IDs for keyboard selection and ${state} saved rows · ${lang}`, async ({
+            page,
+        }) => {
+            const id = "11111111-1111-4111-8111-111111111111";
+            const runtimeId = "33333333-3333-4333-8333-333333333333";
+            await page.goto(`/tests/renderer-feedback.html?recording&resume&versions&saved-ids=${state}&lang=${lang}`);
+            const drafts = page.getByTestId("recording-draft-select").getByRole("combobox");
+            const tooltip = page.getByRole("tooltip");
+            await drafts.fill("Checkout");
+            const candidate = page.getByRole("option", { name: /Checkout/ });
+            await expect(candidate.locator("[data-vq-identifier]")).toHaveText(id.slice(-12));
+            await expect(candidate.locator("[data-vq-identifier]")).toHaveCSS("font-family", /monospace/);
+            await expect(candidate).not.toContainText(id);
+            await drafts.press("ArrowDown");
+            await expect(tooltip).toHaveText(id + " · Checkout");
+            await drafts.press("Enter");
+            const title = page.getByTestId("recording-title");
+            await expect(title).toHaveValue("Checkout");
+            await title.focus();
+            await checkBothThemes(drafts, page.getByTestId("recording-draft-select"), "saved-draft");
+            await drafts.focus();
+            await expect(tooltip).toHaveText(id + " · Checkout");
+            await title.focus();
+            await drafts.hover();
+            await expect(tooltip).toHaveText(id + " · Checkout");
+            await page.mouse.move(0, 0);
+            const fixture = page.getByRole("combobox", { name: zh ? "夹具版本" : "Fixture version", exact: true });
+            await expect(fixture).toHaveValue(state === "missing" ? id.slice(-12) : /Demo final/);
+            if (state === "missing") await expect(fixture).toHaveCSS("font-family", /monospace/);
+            await fixture.focus();
+            await expect(tooltip).toContainText(id);
+            if (state === "available") {
+                await fixture.click();
+                await fixture.fill("Demo");
+                await expect(page.getByRole("option", { name: /^Demo 1 ·/ })).toBeVisible();
+                await fixture.press("ArrowDown");
+                await expect(tooltip).toContainText("22222222-2222-4222-8222-000000000001");
+                await fixture.press("Escape");
+            }
+            await page.getByTestId("recording-tab-run").click();
+            const runtime = page.getByTestId("recording-runtime").getByRole("combobox");
+            await expect(runtime).toHaveValue(state === "missing" ? runtimeId.slice(-12) : /Test runtime/);
+            if (state === "missing") await expect(runtime).toHaveCSS("font-family", /monospace/);
+            await runtime.focus();
+            await expect(tooltip).toContainText(runtimeId);
+            if (state === "available") {
+                await runtime.click();
+                await expect(page.getByRole("option", { name: /Test runtime/ })).toBeVisible();
+                await runtime.press("ArrowUp");
+                await expect(tooltip).toHaveText(runtimeId + " · Test runtime");
+                await runtime.press("Enter");
+                await expect(runtime).toHaveValue(/Test runtime/);
+            }
+        });
+    }
+
+    test(`recording checkpoints keep the selected localized action across case kinds · ${lang}`, async ({ page }) => {
+        await page.goto("/tests/renderer-feedback.html?recording&resume&lang=" + lang);
+        const drafts = page.getByTestId("recording-draft-select").getByRole("combobox");
+        await drafts.click();
+        await drafts.fill("Checkout");
+        await page.getByRole("option", { name: /Checkout/ }).click();
+        await expect(page.getByTestId("recording-title")).toHaveValue("Checkout");
+        const role = page.getByTestId("recording-role");
+        await expect(role).toHaveAccessibleName(zh ? "业务角色" : "Business role");
+        await expect(role).toHaveAccessibleDescription(
+            zh ? "试跑使用该角色已配置的凭据引用。" : "Trials use the credential reference configured for this role.",
+        );
+        const kind = page.locator("select").filter({ has: page.locator('option[value="WRITE"]') });
+        await kind.selectOption("WRITE");
+        const checkpoint = page.getByRole("combobox", { name: zh ? /持久化检查点/ : /Persistence checkpoint/ });
+        await checkpoint.press("Enter");
+        const fill = zh ? "1 · 填写" : "1 · Fill";
+        const value = page.getByRole("option", { name: fill, exact: true });
+        await expect(value).toBeEnabled();
+        await value.press("Enter");
+        await expect(checkpoint).toContainText(fill);
+        await checkBothThemes(checkpoint, page.locator(".recording-tool-content:visible"), "checkpoint");
+        await expect(checkpoint).toBeFocused();
+        await kind.selectOption("READ");
+        await expect(checkpoint).toHaveCount(0);
+        await kind.selectOption("WRITE");
+        await expect(checkpoint).toContainText(fill);
+    });
+
     test(`design panels stay localized and usable after changing case type · ${lang}`, async ({ page }) => {
         await page.setViewportSize(zh ? { width: 1280, height: 800 } : { width: 1440, height: 900 });
         await page.goto("/tests/renderer-feedback.html?recording&lang=" + lang);
@@ -1138,6 +1422,8 @@ for (const lang of ["zh", "en"] as const) {
 test("recording keeps an off-page version and reveals only the associated binding", async ({ page }) => {
     await page.goto("/tests/renderer-feedback.html?recording&versions");
     const picker = page.getByRole("combobox", { name: "Fixture version", exact: true });
+    await expect(picker).toHaveCSS("padding-inline-start", "0px");
+    await expect(picker).toHaveCSS("padding-inline-end", "0px");
     const binding = page.getByRole("textbox", { name: /Fixture input bindings/ });
     await expect(binding).toHaveCount(0);
     await picker.click();
@@ -1606,7 +1892,26 @@ test("live slots retain identity through details, dismissed cancellation and res
     await modal.getByRole("button", { name: "Resume intake" }).click();
     await modal.getByRole("button", { name: "Concurrency & resources" }).click();
     const limit = modal.getByRole("spinbutton", { name: "Local limit" });
+    await expect(limit).toHaveAccessibleName("Local limit");
     await expect(limit).toHaveAccessibleDescription(/1 to 8/);
+    const fields = modal.getByRole("spinbutton");
+    await expect(fields).toHaveCount(4);
+    for (const field of await fields.all()) {
+        const hint = await field.evaluate((input) => {
+            const note = document.getElementById(input.getAttribute("aria-describedby") ?? "");
+            if (!note) throw new Error("Missing resource limit hint");
+            const frame = input.getBoundingClientRect();
+            const text = note.getBoundingClientRect();
+            return {
+                gap: text.top - frame.bottom,
+                indent: text.left - frame.left,
+                weight: getComputedStyle(note).fontWeight,
+            };
+        });
+        expect(Math.abs(hint.gap - 4)).toBeLessThanOrEqual(1);
+        expect(Math.abs(hint.indent)).toBeLessThanOrEqual(1);
+        expect(hint.weight).toBe("400");
+    }
     await expect(modal.locator(".agent-options")).toHaveCSS("border-inline-start-width", "0px");
     await limit.fill("3");
     await modal.getByRole("checkbox", { name: "Dynamic concurrency" }).check();
@@ -2577,5 +2882,211 @@ for (const language of ["en", "zh"]) {
         await expect(recover).toBeFocused();
         await expect(page.getByTestId("diagnostics")).toContainText("examinedRuns");
         expect(await page.evaluate(() => window.rendererControl.calls)).toBe(1);
+    });
+}
+
+test("the desktop console rejects a different employee before displaying workspace data", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?tools&account-mismatch");
+    const error = page.getByRole("alert").filter({ hasText: "Unable to verify the current employee" });
+    await expect(error).toBeVisible();
+    await expect(page.locator(".vq-sidebar")).toHaveCount(0);
+    await error.getByRole("button", { name: "Desktop settings" }).press("Enter");
+    await expect(page.getByRole("textbox", { name: "Server origin" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => window.dispatchEvent(new Event("restore-account")));
+    await error.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await expect(error).toHaveCount(0);
+    await expect(page.locator(".vq-sidebar .vq-user-trigger")).toBeVisible();
+    await page.locator(".vq-sidebar .vq-user-trigger").click();
+    await page.getByRole("menuitem", { name: "Sign out" }).press("Enter");
+    await expect(page.getByRole("button", { name: "Sign in with browser" })).toBeVisible();
+    await expect(page.locator(".vq-sidebar")).toHaveCount(0);
+});
+
+test("desktop Agent workspace pages preserve the selected folder and clear on sign out", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?tools&conversation&workspace-pages");
+    const rail = page.locator(".vq-desktop-rail");
+    const folder = rail.getByRole("button", { name: "Demo", exact: true });
+    const next = rail.getByRole("button", { name: "Next", exact: true });
+    const previous = rail.getByRole("button", { name: "Previous", exact: true });
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+    await expect(previous).toBeDisabled();
+    await expect(rail.locator(".vq-desktop-folder")).toHaveCount(100);
+    await next.press("Enter");
+    await expect(next).toBeDisabled();
+    await expect(rail.locator(".vq-desktop-folder")).toHaveCount(2);
+    await expect(rail.getByRole("button", { name: "Library", exact: true })).toBeVisible();
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+    await previous.press("Enter");
+    await expect(rail.locator(".vq-desktop-folder")).toHaveCount(100);
+    await expect(previous).toBeDisabled();
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+    await rail.locator(".vq-user-trigger").click();
+    await page.getByRole("menuitem", { name: "Sign out" }).press("Enter");
+    await expect(page.getByRole("button", { name: "Sign in with browser" })).toBeVisible();
+    await expect(rail).toHaveCount(0);
+});
+
+for (const [query, hint] of [
+    ["account-mismatch", "Unable to verify the current employee"],
+    ["conversation&bind-retry", "Unable to load Workspace data"],
+] as const) {
+    test(`desktop tools stay reachable while authorization is blocked by ${query}`, async ({ page }) => {
+        await page.goto(`/tests/renderer-feedback.html?tools&${query}`);
+        if (query.includes("bind-retry")) {
+            await page.getByRole("button", { name: "Library", exact: true }).click();
+        }
+        await expect(page.getByRole("alert").filter({ hasText: hint })).toBeVisible();
+        await page.getByRole("button", { name: "Desktop tools", exact: true }).press("Enter");
+        await expect(page.getByRole("button", { name: "Back to workspace" })).toBeVisible();
+        await expect(page.locator(".vq-desktop-retry")).toHaveCount(0);
+    });
+}
+
+for (const language of ["en", "zh"] as const) {
+    test(`desktop shell restores account focus and switches contextual guides with Agent mode · ${language}`, async ({
+        page,
+    }) => {
+        const zh = language === "zh";
+        const theme = zh ? "dark" : "light";
+        const toolsName = zh ? "本机工具" : "Desktop tools";
+        const settingsName = zh ? "客户端设置" : "Desktop settings";
+        const activate = (item: Locator) => (zh ? item.click() : item.press("Enter"));
+        await page.goto(`/tests/renderer-feedback.html?tools&lang=${language}`);
+        const sidebar = page.locator(".vq-sidebar");
+        const tools = sidebar.getByRole("button", { name: toolsName, exact: true });
+        const account = sidebar.locator(".vq-user-trigger");
+        await expect(tools).toHaveText(toolsName);
+        await expect(tools.locator("svg")).toBeVisible();
+        await activate(page.locator(".vq-hamburger"));
+        await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+        await expect(tools).toHaveText("");
+        await expect(tools.locator("svg")).toBeVisible();
+        if (zh) {
+            await tools.hover();
+            await expect(page.getByRole("tooltip")).toHaveText(toolsName);
+            await page.mouse.move(0, 0);
+        }
+        const nav = sidebar.getByRole("navigation");
+        const lastLink = nav.getByRole("link").last();
+        async function previousHint(target: Locator) {
+            await nav.evaluate((element) => {
+                element.scrollTop = 0;
+            });
+            await page.keyboard.press("Shift+Tab");
+            await expect(target).toBeFocused();
+            await expect(target).toBeInViewport({ ratio: 1 });
+            const label = await target.getAttribute("aria-label");
+            if (!label) throw new Error("Missing collapsed navigation label");
+            await expect(target).toHaveAccessibleDescription(label);
+            await expect(page.getByRole("tooltip")).toHaveText(label);
+        }
+        await account.focus();
+        await previousHint(tools);
+        await previousHint(lastLink);
+        await page.keyboard.press("Tab");
+        await expect(tools).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(account).toBeFocused();
+        await previousHint(tools);
+        await activate(tools);
+        await activate(page.getByRole("button", { name: zh ? "返回工作区" : "Back to workspace" }));
+        await expect(account).toBeVisible();
+        if (zh) {
+            await account.click();
+            await page.getByRole("menuitem", { name: "主题" }).hover();
+            await page.getByRole("menuitemradio", { name: "深色主题", exact: true }).click();
+            await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        }
+
+        async function settings() {
+            await activate(account);
+            const item = page.getByRole("menuitem", { name: settingsName, exact: true });
+            await expect(item.locator("svg")).toBeVisible();
+            await activate(item);
+            const dialog = page.getByRole("dialog", { name: settingsName, exact: true });
+            await expect(dialog.getByRole("textbox", { name: zh ? "服务端地址" : "Server origin" })).toHaveValue(
+                "https://veriq.example",
+            );
+            await page.keyboard.press("Escape");
+            await expect(dialog).toBeHidden();
+            await expect(account).toBeFocused();
+        }
+
+        // Chromium checks the renderer's native guide URLs. The packaged guide suite checks the article bytes.
+        async function guide(id: "web-account" | "test-agent", title: string) {
+            const help = sidebar.getByRole("button", { name: zh ? "帮助" : "Help", exact: true });
+            await activate(help);
+            const dialog = page.getByRole("dialog");
+            const frame = dialog.locator("iframe.desktop-guide-frame");
+            const base = "veriq://guide/desktop/";
+            const query = `lang=${language}&theme=${theme}`;
+            const article = `${base}${id}.html?${query}`;
+            await expect(dialog).toHaveAccessibleName(title);
+            await expect(dialog).toHaveCSS("width", "425px");
+            await expect(frame).toHaveAttribute("src", article);
+            await expect(frame).toHaveAttribute("title", title);
+            await activate(dialog.getByRole("button", { name: zh ? "查看全部指南" : "View all guides" }));
+            await expect(frame).toHaveAttribute("src", `${base}index.html?page=${id}&${query}`);
+            await activate(dialog.getByRole("button", { name: title, exact: true }));
+            await expect(frame).toHaveAttribute("src", article);
+            await page.keyboard.press("Escape");
+            await expect(dialog).toBeHidden();
+            await expect(help).toBeFocused();
+        }
+
+        for (const enable of [true, false]) {
+            await settings();
+            if (enable) await guide("web-account", zh ? "个人资料与会话" : "Profile and sessions");
+            else await guide("test-agent", "Agent");
+            await activate(account);
+            const mode = page.getByRole("menuitem", { name: zh ? /Agent 模式/ : /Agent mode/ });
+            if (zh) await mode.hover();
+            else await mode.press("ArrowRight");
+            const on = zh ? "启用" : "Enable";
+            const off = zh ? "关闭" : "Turn off";
+            const choice = (name: string) => page.getByRole("menuitemradio", { name, exact: true });
+            await expect(choice(enable ? off : on)).toHaveAttribute("aria-checked", "true");
+            await activate(choice(enable ? on : off));
+            await expect(page.locator(".vq-desktop-agent")).toHaveCount(enable ? 1 : 0);
+            await expect(account).toBeVisible();
+            await expect(tools).toBeVisible();
+        }
+        await expect(page.locator(".vq-hamburger")).toBeVisible();
+    });
+}
+
+for (const mode of ["console", "tools", "agent", "expanded page"]) {
+    test(`desktop preference retry stays in the active pane in ${mode}`, async ({ page }) => {
+        const conversation = mode === "agent" || mode === "expanded page";
+        await page.goto(
+            "/tests/renderer-feedback.html?tools&preference-outage" + (conversation ? "&conversation" : ""),
+        );
+        const retry = page.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
+        const account = page.locator(".vq-user-trigger");
+        if (mode === "tools") {
+            await page.getByRole("button", { name: "Desktop tools", exact: true }).click();
+            await page.getByRole("button", { name: "Dark mode" }).press("Enter");
+        } else {
+            await account.press("Enter");
+            await page.getByRole("menuitem", { name: "Theme", exact: true }).press("ArrowRight");
+            await page.getByRole("menuitemradio", { name: "Dark theme" }).press("Enter");
+        }
+        await expect(retry).toBeInViewport();
+        const chat = page.locator(".vq-desktop-chat");
+        if (conversation) await expect(chat).toContainText("Could not sync preferences");
+        if (mode === "expanded page") {
+            await page.getByRole("link", { name: "Review profile" }).click();
+            await page.getByRole("button", { name: "Expand page" }).click();
+            await expect(chat).toBeHidden();
+        }
+        const pane = mode === "agent" ? chat : page.getByRole("main");
+        await expect(pane).toContainText("Could not sync preferences");
+        await expect(retry).toHaveCount(1);
+        await expect(retry).toHaveCSS("height", "36px");
+        await retry.press("Enter");
+        await expect(retry).toHaveCount(0);
+        await expect(pane).toBeFocused();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     });
 }

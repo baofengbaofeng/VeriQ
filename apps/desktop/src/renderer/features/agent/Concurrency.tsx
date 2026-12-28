@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Checkbox, DialogActions, UuidText } from "@veriq/ui";
 import { Button, StatusTag, FormDialog, useAppLocale, useTableTimestamp } from "@veriq/web/desktop";
 import type { AgentRequest, Limits, Scope, Slot, Snapshot } from "../../../shared/concurrency";
@@ -111,6 +111,7 @@ function Resources({ initial, agent }: { initial: Limits; agent: Agent }) {
     const [draft, edit] = useState(initial);
     const [saved, setSaved] = useState(false);
     const limitInput = useRef<HTMLInputElement>(null);
+    const hints = useId();
     const fields = [
         ["limit", label("本机上限", "Local limit"), 1, 8],
         ["memoryMiB", label("预留内存 (MiB)", "Reserved memory (MiB)"), 128, 1048576],
@@ -137,26 +138,28 @@ function Resources({ initial, agent }: { initial: Limits; agent: Agent }) {
                 onChange={() => setSaved(false)}
             >
                 {fields.map(([key, name, min, max]) => (
-                    <label key={key}>
-                        <span className="field-required" aria-hidden="true">
-                            *
-                        </span>
-                        {name}
-                        <input
-                            ref={key === "limit" ? limitInput : undefined}
-                            aria-describedby={`limit-${key}`}
-                            type="number"
-                            min={min}
-                            max={max}
-                            required
-                            step={1}
-                            value={Number.isNaN(draft[key]) ? "" : draft[key]}
-                            onChange={(event) => edit({ ...draft, [key]: event.currentTarget.valueAsNumber })}
-                        />
-                        <small id={`limit-${key}`}>
+                    <div key={key}>
+                        <label>
+                            <span className="field-required" aria-hidden="true">
+                                *
+                            </span>
+                            {name}
+                            <input
+                                ref={key === "limit" ? limitInput : undefined}
+                                aria-describedby={`${hints}-${key}`}
+                                type="number"
+                                min={min}
+                                max={max}
+                                required
+                                step={1}
+                                value={Number.isNaN(draft[key]) ? "" : draft[key]}
+                                onChange={(event) => edit({ ...draft, [key]: event.currentTarget.valueAsNumber })}
+                            />
+                        </label>
+                        <small id={`${hints}-${key}`}>
                             {label(`填写 ${min} 到 ${max} 之间的整数。`, `Enter a whole number from ${min} to ${max}.`)}
                         </small>
-                    </label>
+                    </div>
                 ))}
                 <label>
                     <Checkbox

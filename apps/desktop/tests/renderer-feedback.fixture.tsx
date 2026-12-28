@@ -45,13 +45,14 @@ Object.assign(window, {
 });
 const options = new URLSearchParams(location.search);
 const empty = { items: [], page: 1, size: 10, total: 0, totalPages: 0 };
+const captureHeaders = ["City", "Region", ...Array.from({ length: 9 }, (_, i) => "Area" + i), "Count"];
 const recording = {
     actions: [] as string[],
     expired: "",
     writes: [] as RecordingDraft[],
     selections: 0,
     sources: 0,
-    failed: false,
+    failed: options.has("capture"),
 };
 const version = {
     id: workspaceId,
@@ -179,10 +180,31 @@ if (options.has("tools")) {
         localStorage.setItem(`veriq.mode.${origin}/${user.id}`, "agent");
     } else if (!localStorage.getItem(`veriq.mode.${origin}/${user.id}`))
         localStorage.setItem(`veriq.mode.${origin}/${user.id}`, "web");
+    let differentEmployee = options.has("account-mismatch");
+    if (differentEmployee) {
+        window.addEventListener(
+            "restore-account",
+            () => {
+                differentEmployee = false;
+            },
+            { once: true },
+        );
+    }
+    let signedOut = false;
+    let rejectPreference = options.has("preference-outage");
     installHostTransport({
         json: async (path, method, body) => {
-            if (path === "/account") return user;
-            if (path === "/account/preferences") return { sorts: {} };
+            if (path === "/account") {
+                if (!differentEmployee) return user;
+                return { ...user, id: "33333333-3333-4333-8333-333333333333" };
+            }
+            if (path === "/account/preferences") {
+                if (method === "PATCH" && rejectPreference) {
+                    rejectPreference = false;
+                    throw new Error("UNAVAILABLE");
+                }
+                return { sorts: {} };
+            }
             if (options.has("conversation") && path.startsWith("/workspaces/" + workspaceId + "/agent/")) {
                 conversationCalls.push(`${method} ${path}`);
                 if (path.endsWith("/settings")) return { providerStatus: "READY", supportsImages: true };
@@ -313,6 +335,24 @@ if (options.has("tools")) {
                     return deferred();
                 }
             }
+            if (options.has("workspace-pages") && path.startsWith("/workspaces?")) {
+                const query = new URL(path, origin).searchParams;
+                const page = Number(query.get("page"));
+                const size = Number(query.get("size"));
+                if (![1, 2].includes(page) || size !== 100) throw new Error("Unexpected workspace page");
+                const items =
+                    page === 2
+                        ? [source]
+                        : [
+                              workspace,
+                              ...Array.from({ length: 99 }, (_, i) => ({
+                                  ...workspace,
+                                  id: `aaaaaaaa-bbbb-4ccc-8ddd-${String(i + 1).padStart(12, "0")}`,
+                                  name: `Demo ${i + 2}`,
+                              })),
+                          ];
+                return { items, page, size, total: 101, totalPages: 2 };
+            }
             if (path.startsWith("/workspaces?"))
                 return options.has("bind-retry") ? { ...data, total: 2, items: [workspace, source] } : data;
             if (path === "/workspaces/" + workspaceId) return workspace;
@@ -369,6 +409,11 @@ if (options.has("tools")) {
         },
     });
     let reportReads = 0;
+    Object.assign(window.veriq, {
+        logout: async () => {
+            signedOut = true;
+        },
+    });
     let rejectSelection = options.has("bind-retry");
     const agent = options.has("slots")
         ? {
@@ -391,7 +436,7 @@ if (options.has("tools")) {
         state: async () => ({
             origin,
             workspace,
-            user: { user },
+            user: signedOut ? undefined : { user },
             tray: true,
             sourceWorkbench: false,
             version: "test",
@@ -455,14 +500,21 @@ if (options.has("tools")) {
         local: async () => empty,
     });
 }
-if (options.has("recording") || options.has("columns") || options.has("tools")) {
+if (options.has("recording") || options.has("columns") || options.has("tools") || options.has("capture")) {
     const restored = options.has("resume");
     const tableRows = new Map<string, unknown[]>();
-    const runtime = { id: workspaceId, name: "Test runtime", status: "ONLINE" };
+    const savedIds = options.get("saved-ids");
+    const runtime = {
+        id: savedIds ? "33333333-3333-4333-8333-333333333333" : workspaceId,
+        name: "Test runtime",
+        status: "ONLINE",
+    };
     if (!options.has("tools"))
         installHostTransport({
             json: async (path) => {
                 const url = new URL(path, "https://veriq.example");
+                if (savedIds === "missing" && url.pathname.endsWith("/resource-version-options/" + workspaceId))
+                    throw new Error("NOT_FOUND");
                 if (options.has("versions") && url.pathname.endsWith("/resource-version-options")) {
                     const page = Number(url.searchParams.get("page"));
                     const term = url.searchParams.get("q");
@@ -494,10 +546,20 @@ if (options.has("recording") || options.has("columns") || options.has("tools")) 
         cloud: async ({ operation }: { operation: string }) => {
             if (restored && operation === "listRuntimes")
                 return { ...empty, total: 1, totalPages: 1, items: [runtime] };
-            if (restored && operation === "getRuntime") return runtime;
+            if (restored && operation === "getRuntime") {
+                if (savedIds === "missing") throw new Error("NOT_FOUND");
+                return runtime;
+            }
             return empty;
         },
         recordingEvents: () => () => {},
+        recordingPreview: async (session: string, capture: string, query: { q?: string }) => {
+            if (session !== "s" || capture !== "a") throw new Error("INVALID_REQUEST");
+            if (query.q) return empty;
+            if (recording.failed) throw new Error("AGENT_BUSY");
+            const items = [{ key: "row", cells: ["Oslo", "North".repeat(32), ...Array(9).fill(""), "12"] }];
+            return { ...empty, total: 1, totalPages: 1, items };
+        },
         recordingDraft: async ({
             action,
             draft,
@@ -519,6 +581,7 @@ if (options.has("recording") || options.has("columns") || options.has("tools")) 
                     ...newRecordingDraft(),
                     id,
                     title: "Checkout",
+                    ...(savedIds && { fixtureVersionId: workspaceId, runtimeId: runtime.id }),
                     steps: [{ step: { id: "city", action: "fill", target: "city", value: "Paris" } }],
                 } satisfies RecordingDraft;
             }
@@ -600,6 +663,20 @@ if (options.has("history") || options.has("history-host")) {
                 historyControl.selected = command.runId ?? "";
                 throw new Error("AGENT_BUSY");
             }
+            if (command.operation === "operationAuditPage" && options.has("audit")) {
+                historyControl.reads.push(command);
+                if (historyControl.fail) throw new Error("AGENT_BUSY");
+                const needle = command.query.q?.toLowerCase() ?? "";
+                const audits = ["success", "failure", "denied", "aborted"].map((outcome, index) => ({
+                    id: items[index]?.id,
+                    occurredAt: "2026-11-24T13:00:00Z",
+                    action: index % 2 ? "localAgentRead" : "localAgentWrite",
+                    outcome,
+                    delivery: index % 2 ? "delivered" : "pending",
+                }));
+                const matches = audits.filter(({ action }) => action.toLowerCase().includes(needle));
+                return { ...empty, total: matches.length, totalPages: matches.length ? 1 : 0, items: matches };
+            }
             if (command.operation !== "historyPage") return empty;
             historyControl.reads.push(command);
             if (historyControl.fail) throw new Error("AGENT_BUSY");
@@ -654,6 +731,30 @@ function Fixture() {
                 {mounted &&
                     (options.has("recording") ? (
                         <Recording />
+                    ) : options.has("capture") ? (
+                        <section className="recording-workspace">
+                            <div className="recording-tool-content">
+                                <AnnotationDataPanel
+                                    workspaceId={workspaceId}
+                                    event={{
+                                        type: "annotation-action",
+                                        targetId: "table",
+                                        sessionId: "s",
+                                        navigation: 1,
+                                        id: "a",
+                                        action: "extractData",
+                                        candidates: [],
+                                        preview: { count: 1, columns: captureHeaders },
+                                    }}
+                                    adapter={new CloudResourceAdapter(workspaceId)}
+                                    matrixId=""
+                                    busy={false}
+                                    saveOptions={() => control.calls++}
+                                    cancel={() => {}}
+                                    bindColumn={() => {}}
+                                />
+                            </div>
+                        </section>
                     ) : options.has("columns") ? (
                         <AnnotationDataPanel
                             workspaceId={workspaceId}

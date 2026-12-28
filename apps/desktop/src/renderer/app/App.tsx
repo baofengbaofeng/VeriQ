@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Tooltip } from "@veriq/ui";
 import {
     AccountPreferences,
+    PreferenceNotice,
     useApplicationTitle,
     useSavePreference,
     NavigationIcon,
@@ -648,6 +649,7 @@ export function App() {
                     </div>
                 </header>
                 <main tabIndex={-1} aria-busy={busy}>
+                    <PreferenceNotice />
                     {error && (
                         <div role="alert" className="error">
                             <strong>{t.error}</strong>
