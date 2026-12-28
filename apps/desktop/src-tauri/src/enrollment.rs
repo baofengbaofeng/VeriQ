@@ -532,11 +532,13 @@ pub async fn unbind(window: WebviewWindow, session: Session<'_>) -> Result<()> {
     Ok(())
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use std::os::unix::fs::PermissionsExt;
 
+    #[cfg(target_os = "linux")]
     fn fixture() -> (tempfile::TempDir, Host, Binding) {
         let root = tempfile::tempdir().unwrap();
         fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
@@ -556,12 +558,13 @@ mod tests {
 
     #[test]
     fn challenge_is_bound_to_the_session_workspace_and_deadline() {
-        let (_root, mut host, record) = fixture();
+        let mut host = Host::new(false).unwrap();
+        host.selected = Uuid::new_v4().to_string();
         let mut challenge = Challenge {
             id: Uuid::new_v4(),
             code: "ABCDE12345".into(),
             name: "computer".into(),
-            user: record.scope.user,
+            user: Uuid::new_v4().to_string(),
             workspace: host.selected.clone(),
             epoch: host.streams.epoch,
             at: Instant::now(),
@@ -586,9 +589,11 @@ mod tests {
         host.streams.clear();
         assert!(!matches_challenge(&challenge, &a, &host));
         challenge.epoch = host.streams.epoch;
+        assert!(matches_challenge(&challenge, &a, &host));
         challenge.at -= Duration::from_secs(301);
         assert!(!matches_challenge(&challenge, &a, &host));
     }
+    #[cfg(target_os = "linux")]
     #[test]
     fn binding_survives_restart_and_cannot_be_redirected_or_replaced() {
         let (root, mut host, record) = fixture();
