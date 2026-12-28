@@ -187,3 +187,99 @@ test("concurrent editor registrations share the four server writers and drop can
     assert.equal(started, 6);
     assert.equal(tables.size, 0);
 });
+
+for (const mode of ["resident", "transient"] as const) {
+    for (const interrupt of ["replace", "close", "cancel"] as const) {
+        test(`${mode} ignores a late host reply after ${interrupt}`, async () => {
+            const { host, tables } = physicalHost();
+            const entered = Promise.withResolvers<AbortSignal>();
+            const held = Promise.withResolvers<void>();
+            const query = host.query;
+            host.query = async <Row>(...args: Parameters<TemporaryTableTransport["query"]>) => {
+                // A reply already dispatched by the host can still arrive after a local cancellation.
+                const response = await query<Row>(...args);
+                entered.resolve(args[5]);
+                await held.promise;
+                return response;
+            };
+            const actor = boundedTables(host);
+            const signal = new AbortController().signal;
+            const caller = new AbortController();
+            const reserved = [];
+            if (mode === "transient") {
+                for (let i = 0; i < 8; i++) reserved.push(await actor.create("FORM_ROWS", [], signal));
+            }
+            const table = await actor.create("FORM_ROWS", [{ id: "row", value: "first" }], signal);
+            const pending = actor.query(table.id, 1, 1, 10, "", caller.signal);
+            const dispatched = await entered.promise;
+            const next = [{ id: "row", value: "second" }];
+            try {
+                if (interrupt === "replace") await actor.replace(table.id, 1, next, signal);
+                if (interrupt === "close") await actor.close(table.id);
+                if (interrupt === "cancel") caller.abort();
+                held.resolve();
+                const rejected = interrupt === "replace" ? /STALE_TABLE_QUERY/ : /TABLE_QUERY_NOT_FOUND/;
+                await assert.rejects(pending, interrupt === "cancel" ? { name: "AbortError" } : rejected);
+                assert.equal(dispatched.aborted, true);
+                if (interrupt === "replace") {
+                    const current = await actor.query(table.id, 2, 1, 10, "", signal);
+                    assert.deepEqual(current.items, next);
+                    assert.equal(current.revision, 2);
+                }
+            } finally {
+                held.resolve();
+                if (interrupt !== "close") await actor.close(table.id);
+                for (const item of reserved) await actor.close(item.id);
+            }
+            assert.equal(tables.size, 0);
+        });
+    }
+}
+
+test("a transient reply cannot outlive its revision while the physical table closes", async () => {
+    const { host, tables } = physicalHost();
+    const closing = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const close = host.close;
+    host.close = async (id) => {
+        closing.resolve();
+        await finish.promise;
+        await close(id);
+    };
+    const actor = boundedTables(host);
+    const signal = new AbortController().signal;
+    const issued = [];
+    for (let i = 0; i < 9; i++) issued.push(await actor.create("FORM_ROWS", [], signal));
+    const id = requirePresent(issued.at(-1)).id;
+    const pending = actor.query(id, 1, 1, 10, "", signal);
+    await closing.promise;
+    await actor.replace(id, 1, [], signal);
+    finish.resolve();
+    try {
+        await assert.rejects(pending, /STALE_TABLE_QUERY/);
+    } finally {
+        for (const item of issued) await actor.close(item.id);
+    }
+    assert.equal(tables.size, 0);
+});
+
+test("a different physical revision is never relabeled as the requested revision", async () => {
+    const { host, tables } = physicalHost();
+    const original = host.query;
+    host.query = async <Row>(...args: Parameters<TemporaryTableTransport["query"]>) => ({
+        ...(await original<Row>(...args)),
+        revision: 3,
+    });
+    const actor = boundedTables(host);
+    const signal = new AbortController().signal;
+    const issued = [];
+    for (let i = 0; i < 9; i++) issued.push(await actor.create("FORM_ROWS", [], signal));
+    try {
+        for (const item of [requirePresent(issued[0]), requirePresent(issued[8])]) {
+            await assert.rejects(actor.query(item.id, 1, 1, 10, "", signal), /STALE_TABLE_QUERY/);
+        }
+    } finally {
+        for (const item of issued) await actor.close(item.id);
+    }
+    assert.equal(tables.size, 0);
+});

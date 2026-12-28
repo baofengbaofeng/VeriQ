@@ -190,25 +190,35 @@ export function boundedTables(
             if (!table) return host.query<Row>(...args);
             if (table.retiring) await table.retiring;
             if (table.revision !== revision || !tables.has(id)) throw Error("STALE_TABLE_QUERY");
+            // A host may already have dispatched its reply when the edit or close interrupts the read.
+            const gate = AbortSignal.any([signal, table.epoch.signal]);
+            const fetchPage = async (physical: string, expected: number) => {
+                gate.throwIfAborted();
+                const result = await host.query<Row>(physical, expected, page, size, q, gate, selector);
+                if (result.revision !== expected) throw Error("STALE_TABLE_QUERY");
+                return result;
+            };
             if (table.physical) {
                 table.active++;
                 try {
-                    return await host.query<Row>(table.physical, revision, page, size, q, signal, selector);
+                    const result = await fetchPage(table.physical, revision);
+                    gate.throwIfAborted();
+                    return result;
                 } finally {
                     table.active--;
                 }
             }
-            const gate = AbortSignal.any([signal, table.epoch.signal]);
-            return read(gate, async () => {
+            const result = await read(gate, async () => {
                 const lease = await issue(table.kind, table.rows, gate, table.draft);
                 try {
-                    gate.throwIfAborted();
-                    const result = await host.query<Row>(lease.id, lease.revision, page, size, q, signal, selector);
-                    return { ...result, revision };
+                    return await fetchPage(lease.id, lease.revision);
                 } finally {
                     await host.close(lease.id);
                 }
             });
+            // The logical revision can change while the transient physical handle is being released.
+            gate.throwIfAborted();
+            return { ...result, revision };
         },
         async close(id) {
             const table = tables.get(id);

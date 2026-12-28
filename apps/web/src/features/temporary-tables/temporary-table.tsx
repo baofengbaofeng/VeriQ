@@ -485,11 +485,14 @@ export function TemporaryTableStatus({
     retryTone = "secondary",
     retryLabel = tx("Retry"),
     retryFocusId,
+    keepInputFocus = false,
 }: {
     state: { error?: Error; busy: boolean; retry(): void };
     retryTone?: "secondary" | "ghost";
     retryLabel?: string;
     retryFocusId?: string;
+    /** Avoid dismissing the surrounding combobox when pressing Retry. */
+    keepInputFocus?: boolean;
 }) {
     return state.error ? (
         <div role="alert">
@@ -497,6 +500,7 @@ export function TemporaryTableStatus({
             <Button
                 tone={retryTone}
                 disabled={state.busy}
+                onMouseDown={keepInputFocus ? (event) => event.preventDefault() : undefined}
                 onClick={(event) => {
                     const target = retryFocusId && event.currentTarget.ownerDocument.getElementById(retryFocusId);
                     if (!target) return retryTable(event.currentTarget, state.retry);
