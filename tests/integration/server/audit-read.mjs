@@ -73,6 +73,9 @@ if (process.env.VERIQ_TEST_RETENTION_DEFAULTS) {
     const url = new URL(process.env.VERIQ_DATABASE_URL);
     assert.equal(url.hostname, "127.0.0.1");
     assert.match(url.pathname, /^\/veriq_(retention_[0-9]+|ci|review_[0-9]+)_test$/);
+    // CI separates application writes from retention fault injection. Only the schema owner can
+    // insert synthetic audit events there. Standalone disposable runs supply a single client file.
+    const writer = process.env.VERIQ_CI_MYSQL_DEFAULTS ?? process.env.VERIQ_TEST_RETENTION_DEFAULTS;
     assert.match(workspaceId, /^[a-f0-9-]{36}$/);
     const stages = { SENDING: "pending", RETRY: "pending", DEAD: "failure", UNKNOWN: "unknown", SENT: "success" };
     const values = Object.keys(stages).map(
@@ -81,7 +84,7 @@ if (process.env.VERIQ_TEST_RETENTION_DEFAULTS) {
     execFileSync(
         "mysql",
         [
-            "--defaults-extra-file=" + process.env.VERIQ_TEST_RETENTION_DEFAULTS,
+            "--defaults-extra-file=" + writer,
             "--protocol=TCP",
             "--host=127.0.0.1",
             "--port=" + url.port,

@@ -172,11 +172,14 @@ if (process.env.VERIQ_TEST_RETENTION_DEFAULTS) {
     const db = new URL(process.env.VERIQ_DATABASE_URL);
     assert.equal(db.hostname, "127.0.0.1");
     assert.match(db.pathname, /^\/veriq_(retention_[0-9]+|ci|review_[0-9]+)_test$/);
+    // The CI retention account cannot import employees. Use the disposable schema owner for both
+    // the synthetic import and its cleanup, without adding INSERT to the fault-injection account.
+    const writer = process.env.VERIQ_CI_MYSQL_DEFAULTS ?? process.env.VERIQ_TEST_RETENTION_DEFAULTS;
     const sql = (input) =>
         execFileSync(
             "mysql",
             [
-                "--defaults-extra-file=" + process.env.VERIQ_TEST_RETENTION_DEFAULTS,
+                "--defaults-extra-file=" + writer,
                 "--protocol=TCP",
                 "--host=127.0.0.1",
                 "--port=" + (db.port || 3306),
