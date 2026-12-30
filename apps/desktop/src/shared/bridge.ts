@@ -205,6 +205,18 @@ export interface DesktopBridge {
      */
     recordingClose(sessionId: string): Promise<void>;
     /**
+     * Return only a host-issued pending export ID in the active employee and workspace scope.
+     */
+    recordingPending(owner: string): Promise<{ id: string | null }>;
+    /**
+     * Confirm a staged export after a restart without recreating a browser or accepting a caller path.
+     */
+    recordingResume(owner: string, id: string): Promise<void>;
+    /**
+     * Release the frozen browser without deleting a saved draft or any durable export intent.
+     */
+    recordingLeave(id: string): Promise<void>;
+    /**
      * Observes events tagged with the originating session ID. Call the returned cleanup
      * function when leaving the editor to stop delivery to that observer.
      */

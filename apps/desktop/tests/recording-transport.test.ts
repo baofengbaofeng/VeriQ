@@ -83,3 +83,27 @@ test("finish waits for the in-flight poll and drains once before export", async 
         assert.equal(commands.filter((op) => op === "close").length, 1);
     }
 });
+
+test("failed export can retry after a new permission check and two close requests share one attempt", async () => {
+    let closes = 0;
+    const session = recordingSession(
+        "host-id",
+        async ({ op, id }) => {
+            assert.equal(id, "host-id");
+            if (op !== "close") return { events: [] };
+            closes++;
+            if (closes === 1) throw new Error("disk");
+            if (closes === 2) throw new Error("denied");
+            return {};
+        },
+        () => {},
+    );
+    await session.prepare();
+    const first = session.close();
+    assert.equal(first, session.close());
+    await assert.rejects(first, /disk/);
+    await assert.rejects(session.close(), /denied/);
+    await Promise.all([session.close(), session.close()]);
+    await session.close();
+    assert.equal(closes, 3);
+});

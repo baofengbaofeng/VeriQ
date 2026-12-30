@@ -42,6 +42,13 @@ export const recordingBridge: Partial<DesktopBridge> = {
         if (active?.id !== id) throw new Error("VIEW_CLOSED");
         await active.close();
     },
+    recordingPending: (owner) => send({ op: "pending", owner }),
+    recordingResume: (owner, id) => send({ op: "resume", owner, id }),
+    recordingLeave: async (id) => {
+        if (active?.id !== id) throw new Error("VIEW_CLOSED");
+        await send({ op: "leave", id });
+        if (active?.id === id) active = undefined;
+    },
     recordingEvents: (listener) => {
         observers.add(listener);
         return () => observers.delete(listener);

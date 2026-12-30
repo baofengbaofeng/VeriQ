@@ -18,6 +18,7 @@ use uuid::Uuid;
 const DENIED: &str = "RECORDING_DENIED";
 const FAILED: &str = "RECORDING_FAILED";
 mod choices;
+mod export;
 mod store;
 
 /// Commands accepted from the recording window. Opening supplies the resource and published
@@ -60,8 +61,24 @@ pub enum Request {
         id: String,
         path: String,
     },
+    /// Freeze the host-owned recording before retiring its producer. Replaying this command can
+    /// confirm a prior publication after a lost reply without launching a browser or rewriting bytes.
     Close {
-        id: String,
+        id: Uuid,
+    },
+    /// The owner is a stale-view guard. Only the host may derive the current authorization scope.
+    Pending {
+        owner: String,
+    },
+    /// Recover from durable state using an opaque identifier. The caller supplies neither the
+    /// expected digest nor a destination, even if the original recording process has exited.
+    Resume {
+        owner: String,
+        id: Uuid,
+    },
+    /// Release an active producer without deleting the editor draft or any staged script.
+    Leave {
+        id: Uuid,
     },
 }
 
@@ -389,7 +406,59 @@ async fn dispatch(host: &mut Host, request: Request) -> Result<Value> {
         ),
         Request::Prepare { id } => (id, json!({"op":"prepare"})),
         Request::Poll { id } => (id, json!({"op":"poll"})),
-        Request::Close { id } => (id, json!({"op":"close"})),
+        Request::Pending { owner } if owner == owner_key(&host.origin, &actor, &host.selected) => {
+            return Ok(json!({"id": export::pending(&host.profile,&owner).await?}));
+        }
+        Request::Resume { owner, id }
+            if owner == owner_key(&host.origin, &actor, &host.selected) =>
+        {
+            export::publish(&host.profile, &owner, id).await?;
+            return Ok(json!({}));
+        }
+        Request::Leave { id } => {
+            if let Some(recorder) = &host.recorder {
+                if recorder.id != id.to_string()
+                    || recorder.actor != actor
+                    || recorder.workspace != host.selected
+                {
+                    return Err(DENIED);
+                }
+                host.recorder = None;
+            }
+            return Ok(json!({}));
+        }
+        Request::Close { id } => {
+            let owner = owner_key(&host.origin, &actor, &host.selected);
+            if let Some(recorder) = host.recorder.as_ref() {
+                if recorder.id != id.to_string()
+                    || recorder.actor != actor
+                    || recorder.workspace != host.selected
+                {
+                    return Err(DENIED);
+                }
+                // Freeze before staging. A full disk must leave the producer available for another attempt.
+                let data = recorder.call(json!({"op":"snapshot"})).await?;
+                if authorize(host).await?.editor()? != actor {
+                    return Err(DENIED);
+                }
+                export::stage(
+                    &host.profile,
+                    &owner,
+                    id,
+                    data["source"].as_str().ok_or(FAILED)?,
+                )
+                .await?;
+                if let Some(recorder) = host.recorder.take() {
+                    let _ = recorder.call(json!({"op":"close"})).await;
+                }
+            }
+            // A second close can arrive after the host has already closed the browser or the IPC reply was lost.
+            if authorize(host).await?.editor()? != actor {
+                return Err(DENIED);
+            }
+            export::publish(&host.profile, &owner, id).await?;
+            return Ok(json!({}));
+        }
         _ => return Err(DENIED),
     };
     let recorder = host.recorder.as_ref().ok_or(DENIED)?;
@@ -404,20 +473,6 @@ async fn dispatch(host: &mut Host, request: Request) -> Result<Value> {
     // correction, unlike a malformed or missing reply that leaves the stream out of sync.
     if data["denied"] == true {
         return Err(DENIED);
-    }
-    if message["op"] == "close" {
-        host.recorder = None;
-        // Closing may outlive a grant. Check again before committing captured source and
-        // use the host-issued session ID as the file name to prevent caller-selected writes.
-        if authorize(host).await?.editor()? != actor {
-            return Err(DENIED);
-        }
-        let dir = drafts(&host.profile)?;
-        let mut file = private_file(&dir.join(format!("{id}.mjs"))).map_err(|_| FAILED)?;
-        file.write_all(data["source"].as_str().ok_or(FAILED)?.as_bytes())
-            .map_err(|_| FAILED)?;
-        file.sync_all().map_err(|_| FAILED)?;
-        return Ok(json!({}));
     }
     Ok(data)
 }

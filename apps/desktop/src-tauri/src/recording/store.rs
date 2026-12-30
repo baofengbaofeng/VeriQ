@@ -11,7 +11,7 @@ const SCHEMA: &str =
 const IO: &str = "DRAFT_STORAGE_UNAVAILABLE";
 const INVALID: &str = "INVALID_RECORDING_DRAFT";
 
-fn check_file(path: &Path) -> Result<()> {
+pub(super) fn check_file(path: &Path) -> Result<()> {
     // Inspect the directory entry itself. Following a symbolic link would validate the
     // target while leaving an attacker-controlled redirection in the database directory.
     let meta = path.symlink_metadata().map_err(|_| DENIED)?;
@@ -355,6 +355,65 @@ async fn directory(db: &mut SqliteConnection, owner: &str, query: Query) -> Resu
     )
 }
 
+/// Only writable connections may upgrade the private store. Existing readers can still inspect v2 drafts.
+async fn schema(db: &mut SqliteConnection, writable: bool) -> Result<()> {
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut *db)
+        .await
+        .map_err(|_| IO)?;
+    if version < 2 && !writable {
+        return Err(IO);
+    }
+    match version {
+        0 => {
+            // A missing version marker alone cannot distinguish a new file from an
+            // unrelated SQLite database. Bootstrap only a genuinely empty schema.
+            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema")
+                .fetch_one(&mut *db)
+                .await
+                .map_err(|_| IO)?;
+            if count != 0 {
+                return Err(IO);
+            }
+            sqlx::Executor::execute(&mut *db, SCHEMA)
+                .await
+                .map_err(|_| IO)?;
+        }
+        1..=3 => {}
+        _ => return Err(IO),
+    }
+    if version < 2 {
+        sqlx::Executor::execute(
+            &mut *db,
+            include_str!(
+                "../../../../../database/sqlite/recording/migrations/0002_table_prefix/up.sql"
+            ),
+        )
+        .await
+        .map_err(|_| IO)?;
+    }
+    if version < 3 && writable {
+        sqlx::Executor::execute(
+            &mut *db,
+            include_str!(
+                "../../../../../database/sqlite/recording/migrations/0003_export_receipts/up.sql"
+            ),
+        )
+        .await
+        .map_err(|_| IO)?;
+    }
+    Ok(())
+}
+
+/// Acquire a private handle only after the caller has checked the live editor grant.
+pub(super) async fn exports(root: &Path) -> Result<PoolConnection<Sqlite>> {
+    let mut conn = Store::new(true).open(root).await?;
+    let mut tx = conn.begin_with("BEGIN IMMEDIATE").await.map_err(|_| IO)?;
+    schema(&mut tx, true).await?;
+    tx.commit().await.map_err(|_| IO)?;
+    Ok(conn)
+}
+
 /// Executes one host-authorized draft command and returns its result after commit. The
 /// owner partitions local data by origin, employee and workspace. The actor records who
 /// made a change. Neither value is taken from the serialized command.
@@ -395,41 +454,7 @@ pub(super) async fn execute(
     };
     let mut tx = conn.begin_with(begin).await.map_err(|_| IO)?;
     let db = &mut *tx;
-    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-        .fetch_one(&mut *db)
-        .await
-        .map_err(|_| IO)?;
-    if version < 2 && !store.writable {
-        return Err(IO);
-    }
-    match version {
-        0 => {
-            // A missing version marker alone cannot distinguish a new file from an
-            // unrelated SQLite database. Bootstrap only a genuinely empty schema.
-            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema")
-                .fetch_one(&mut *db)
-                .await
-                .map_err(|_| IO)?;
-            if count != 0 {
-                return Err(IO);
-            }
-            sqlx::Executor::execute(&mut *db, SCHEMA)
-                .await
-                .map_err(|_| IO)?;
-        }
-        1 | 2 => {}
-        _ => return Err(IO),
-    }
-    if version < 2 {
-        sqlx::Executor::execute(
-            &mut *db,
-            include_str!(
-                "../../../../../database/sqlite/recording/migrations/0002_table_prefix/up.sql"
-            ),
-        )
-        .await
-        .map_err(|_| IO)?;
-    }
+    schema(db, store.writable).await?;
     let response = match action {
         Action::Get { id } if id_valid(&id) => {
             let (body, revision): (String, i64) = sqlx::query_as(

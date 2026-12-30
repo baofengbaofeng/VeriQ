@@ -47,7 +47,15 @@ export function recordingSession(
         },
         close() {
             clearTimeout(timer);
-            closing ??= send({ op: "close", id }).then(() => undefined);
+            // Share a successful close forever, but let a failed caller retry. The host checks the current
+            // editor grant and stored digest again even if the first attempt already published the file.
+            closing ??= send({ op: "close", id }).then(
+                () => undefined,
+                (error) => {
+                    closing = undefined;
+                    throw error;
+                },
+            );
             return closing;
         },
     };

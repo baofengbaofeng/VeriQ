@@ -17,7 +17,10 @@ try {
         else if (msg.op === "capture") reply = browser.get(msg.capture, msg.query);
         else if (msg.op === "prepare") browser.prepare();
         else if (msg.op === "poll") reply = { events: browser.poll() };
-        else if (msg.op === "close") {
+        else if (msg.op === "snapshot") {
+            browser.prepare();
+            reply = { source: browser.source() };
+        } else if (msg.op === "close") {
             reply = { source: browser.source() };
             await browser.close();
             browser = undefined;

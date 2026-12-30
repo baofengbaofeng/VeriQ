@@ -314,7 +314,9 @@ body {
     margin: 0;
     color: var(--vq-field-error-color);
 }
-/* Top-level settings labels use block layout, so their marker needs the same gap as grid labels. */
+/*
+ * Top-level settings labels use block layout, so their marker needs the same gap as grid labels.
+ */
 .desktop-settings-content > label > .field-required {
     margin-inline-end: 6px;
 }

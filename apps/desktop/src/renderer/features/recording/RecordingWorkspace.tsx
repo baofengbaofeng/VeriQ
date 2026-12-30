@@ -237,6 +237,13 @@ function RecordingEditor({
     });
     const [session, setSession] = useState("");
     const sessionRef = useRef("");
+    const [exportFailed, setExportFailed] = useState(false);
+    const pendingExport = useQuery({
+        queryKey: ["workspace", workspaceId, "pending-recording-export", owner],
+        enabled: !session,
+        retry: false,
+        queryFn: () => bridge.recordingPending(owner),
+    });
     const lifetime = useRef<AbortController>();
     const nativeView = useRef<HTMLElement>(null);
     const languageRef = useRef(language);
@@ -651,20 +658,26 @@ function RecordingEditor({
             refreshDrafts();
         } else if (failure) throw new Error(failure);
         if (!id) return;
+        try {
+            await bridge.recordingClose(id);
+        } catch {
+            if (!signal.aborted) setExportFailed(true);
+            throw new Error("RECORDING_EXPORT_FAILED");
+        }
+        signal.throwIfAborted();
+        releaseBrowser();
+        setExportNotice(language === "zh" ? "录制脚本已导出" : "Recording script exported");
+    }
+
+    function releaseBrowser() {
         sessionRef.current = "";
         setSession("");
+        setExportFailed(false);
         setMode("paused");
         setPath("");
         setBrowserNotice("");
         clearSelection();
         setRevealStepId("");
-        try {
-            await bridge.recordingClose(id);
-            setExportNotice(language === "zh" ? "录制脚本已导出" : "Recording script exported");
-        } catch {
-            throw new Error("RECORDING_EXPORT_FAILED");
-        }
-        signal.throwIfAborted();
     }
 
     useImperativeHandle(exit, () => ({
@@ -1091,7 +1104,9 @@ function RecordingEditor({
             () =>
                 draft.steps.map(({ step, note, disabled }, index) => ({
                     id: step.id,
-                    label: [index + 1, tx(`Case action ${step.action}`), note].filter(Boolean).join(" · "),
+                    label: [index + 1, tx(`Case action ${step.action}`, { lng: language }), note]
+                        .filter(Boolean)
+                        .join(" · "),
                     disabled: !!disabled,
                 })),
             [draft.steps, language],
@@ -2127,6 +2142,21 @@ function RecordingEditor({
                                 </Button>
                             </div>
                         )}
+                        {!session && pendingExport.data?.id && (
+                            <Button
+                                type="button"
+                                tone="secondary"
+                                disabled={busy}
+                                onClick={() => void action(async (signal) => {
+                                    await bridge.recordingResume(owner, requirePresent(pendingExport.data?.id));
+                                    signal.throwIfAborted();
+                                    setExportNotice(language === "zh" ? "录制脚本已导出" : "Recording script exported");
+                                    await pendingExport.refetch();
+                                })}
+                            >
+                                {language === "zh" ? "恢复待导出的脚本" : "Recover pending export"}
+                            </Button>
+                        )}
                         {exportNotice && <p role="status">{exportNotice}</p>}
                         {(status || error) && (
                             <div className="recording-feedback">
@@ -2161,7 +2191,7 @@ function RecordingEditor({
                                     <Button
                                         tone="secondary"
                                         type="button"
-                                        disabled={busy || !target}
+                                        disabled={busy || exportFailed || !target}
                                         onClick={() =>
                                             void action(async () => {
                                                 await bridge.recordingNavigate(session, target);
@@ -2177,8 +2207,26 @@ function RecordingEditor({
                                         disabled={busy}
                                         onClick={() => void action(() => closeBrowser())}
                                     >
-                                        {language === "zh" ? "关闭浏览器" : "Close browser"}
+                                        {exportFailed
+                                            ? language === "zh" ? "重试导出" : "Retry export"
+                                            : language === "zh" ? "关闭浏览器" : "Close browser"}
                                     </Button>
+                                    {exportFailed && (
+                                        <Button
+                                            type="button"
+                                            tone="secondary"
+                                            disabled={busy}
+                                            onClick={() => void action(async (signal) => {
+                                                const failure = await latestWrite.current;
+                                                if (failure) throw new Error(failure);
+                                                await bridge.recordingLeave(session);
+                                                signal.throwIfAborted();
+                                                releaseBrowser();
+                                            })}
+                                        >
+                                            {language === "zh" ? "保留草稿并退出" : "Keep draft and exit"}
+                                        </Button>
+                                    )}
                                 </>
                             ) : (
                                 <Button
