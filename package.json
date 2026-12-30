@@ -9,7 +9,7 @@
         "pnpm": "11"
     },
     "scripts": {
-        "test:e2e:inventory": "node tests/e2e/support/check-inventory.mjs",
+        "test:e2e:inventory": "pnpm --filter @veriq/web build:desktop:types && node tests/e2e/support/check-inventory.mjs",
         "build": "./build.sh",
         "test": "cargo test --locked --workspace && pnpm --filter @veriq/contracts --filter @veriq/compiler --filter @veriq/runner-sdk --filter @veriq/runner-worker test && pnpm --filter @veriq/web test:unit && pnpm --filter @veriq/desktop test:unit && node --test scripts/check_ts_boundaries.test.mjs fixtures/demo-app/*.test.mjs tests/contracts/control/*.test.mjs tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs",
         "test:tools": "node --test --test-concurrency=2 tests/acceptance/*.test.mjs",
