@@ -43,8 +43,9 @@ pub(super) fn date_range(
     ))
 }
 
+/// The shared HTTP and SDK default is independent of the number of rows requested by a specific view.
 pub(super) fn pagination(page: Option<i64>, size: Option<i64>, q: &str) -> Result<(i64, i64)> {
-    let (p, n) = (page.unwrap_or(1), size.unwrap_or(20));
+    let (p, n) = (page.unwrap_or(1), size.unwrap_or(25));
     checked(
         (1..=1000000).contains(&p) && (1..=100).contains(&n) && q.len() <= 512,
         INVALID,

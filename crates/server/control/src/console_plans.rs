@@ -39,15 +39,8 @@ fn policy(v: &str) -> bool {
     matches!(v, "SKIP" | "REJECT" | "QUEUE")
 }
 fn fields(f: &Filter, matrix: bool) -> Result<(i64, i64, String)> {
-    let page = f.page.unwrap_or(1);
-    let size = f.size.unwrap_or(20);
-    checked(
-        (1..=1000000).contains(&page)
-            && (1..=100).contains(&size)
-            && f.q.len() <= 512
-            && f.overlap_policy.as_deref().is_none_or(policy),
-        INVALID,
-    )?;
+    let (page, size) = collection::pagination(f.page, f.size, &f.q)?;
+    checked(f.overlap_policy.as_deref().is_none_or(policy), INVALID)?;
     let mut sort = vec![];
     let mut seen = BTreeSet::new();
     if !f.sort.is_empty() {

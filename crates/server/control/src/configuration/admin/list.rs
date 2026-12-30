@@ -33,7 +33,7 @@ impl Filter {
 pub(super) async fn read(db: &mut Db, uid: i64, raw: &str, rights: Vec<String>) -> Result<Value> {
     let f: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     f.validate_consumers()?;
-    let (p, n) = pagination(f.page, Some(f.size.unwrap_or(25)), &f.q)?;
+    let (p, n) = pagination(f.page, f.size, &f.q)?;
     checked(
         (f.group.is_empty() || GROUPS.contains(&f.group.as_str()))
             && matches!(f.risk.as_str(), "" | "restricted"),

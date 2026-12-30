@@ -64,7 +64,7 @@ for (const [i, row] of versions.entries()) {
 }
 const manifest = readFileSync(join(root, "crates/server/control/src/migrations.rs"), "utf8");
 assert.ok(
-    manifest.includes("effe69ceac9f61d676a4881db1e00ead6b74b223d1261c8545956917b0501d87") &&
+    manifest.includes("38490e4ac3fe9245a4e272502ad11fbc2c6002c21883346281fba16935561c80") &&
         manifest.includes("d5dc1bd65084bc3a49d7b931dc6dc5b8a6817341819dcc38d82ad9094340a783"),
     "Review the schema fingerprint when upgrading",
 );

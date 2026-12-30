@@ -17,8 +17,7 @@ pub(super) async fn read(RawQuery(raw): RawQuery) -> Result<Json<Value>, StatusC
     let invalid = StatusCode::BAD_REQUEST;
     let f: Filters =
         serde_urlencoded::from_str(raw.as_deref().unwrap_or("")).map_err(|_| invalid)?;
-    let (page, size) = super::collection::pagination(f.page, Some(f.size.unwrap_or(25)), &f.q)
-        .map_err(|_| invalid)?;
+    let (page, size) = super::collection::pagination(f.page, f.size, &f.q).map_err(|_| invalid)?;
     if !matches!(f.status.as_str(), "" | "READY" | "PAUSED")
         || !matches!(f.sort.as_str(), "" | "status:asc" | "status:desc")
     {

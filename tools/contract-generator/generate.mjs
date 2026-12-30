@@ -2160,7 +2160,7 @@ for (const op of [
 {
     const paging = {
         page: { type: "integer", minimum: 1, maximum: 1000000, default: 1 },
-        size: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+        size: { type: "integer", minimum: 1, maximum: 100, default: 25 },
     };
     const table = (keys) => ({
         ...paging,
@@ -3324,6 +3324,16 @@ const schemas = {
         },
     },
 };
+// Apply defaults only to paired query parameters. Size also occurs as a byte count and as a
+// response field. Preserve each operation's existing page upper bound and explicit constraints.
+for (const route of Object.values(paths)) {
+    const query = route.get?.parameters?.filter((p) => p.in === "query") ?? [];
+    const page = query.find((p) => p.name === "page");
+    const size = query.find((p) => p.name === "size");
+    if (!page || !size) continue;
+    if (page.schema.default === undefined) page.schema = { ...page.schema, default: 1 };
+    if (size.schema.default === undefined) size.schema = { ...size.schema, default: 25 };
+}
 writeFileSync(
     "contracts/openapi/v1/openapi.yaml",
     JSON.stringify(
