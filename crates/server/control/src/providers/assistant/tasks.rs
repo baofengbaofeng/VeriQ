@@ -201,23 +201,24 @@ struct Work {
 impl Work {
     /// Recheck the originating member, account and conversation after every asynchronous handoff.
     /// Requesting model analysis requires edit access even when following the run alone is allowed.
-    async fn eligible(&self, db: &mut Db, edit: bool) -> Result<()> {
-        let a = auth::access(db, self.u, &self.wid).await?;
-        checked(a.w == self.w && (!edit || a.edit), FORBIDDEN)?;
-        checked(
-            query(
-                "SELECT c.id FROM veriq_conversations c JOIN veriq_accounts a ON a.id=c.created_by \
+    async fn eligible(&self, db: &mut Db, edit: bool) -> Result<bool> {
+        let Some(a) = auth::membership(db, self.u, &self.wid).await? else {
+            return Ok(false);
+        };
+        if a.w != self.w || (edit && !a.edit) {
+            return Ok(false);
+        }
+        Ok(query(
+            "SELECT c.id FROM veriq_conversations c JOIN veriq_accounts a ON a.id=c.created_by \
             AND a.deleted=0 LEFT JOIN veriq_account_security s ON s.account_id=a.id WHERE c.id=? \
             AND c.created_by=? AND c.archived=0 AND c.deleted=0 AND COALESCE(s.disabled,0)=0 \
             FOR SHARE",
-            )
-            .bind(self.c)
-            .bind(self.u)
-            .fetch_optional(db)
-            .await?
-            .is_some(),
-            FORBIDDEN,
         )
+        .bind(self.c)
+        .bind(self.u)
+        .fetch_optional(db)
+        .await?
+        .is_some())
     }
 
     /// Reserve the turn and its budget under the task lock, returning a future for outbound work.
@@ -236,7 +237,7 @@ impl Work {
             wid,
             run,
         } = self;
-        self.eligible(db, true).await?;
+        checked(self.eligible(db, true).await?, FORBIDDEN)?;
         let row = query(
             "SELECT s.revision config_revision,p.id,p.public_id,p.settings,p.revision,p.sealed_key \
                 FROM veriq_assistant_settings s JOIN veriq_workspace_providers p ON \
@@ -350,8 +351,10 @@ impl Work {
             .fetch_optional(&mut *tx)
             .await?
             .is_some();
+            // The provider already saw this request. An unreadable grant now suppresses publication
+            // while preserving usage settlement. Requeueing here could spend the same budget twice.
             let allowed = active
-                && work.eligible(&mut tx, true).await.is_ok()
+                && work.eligible(&mut tx, true).await.unwrap_or(false)
                 && query(
                     "SELECT p.id FROM veriq_workspace_providers p \
                 JOIN veriq_assistant_settings s ON s.workspace_id=p.workspace_id WHERE p.id=? \
@@ -530,6 +533,33 @@ impl Claim {
     }
 }
 
+/// Back off using the database clock across worker restarts. Do not let one blocked account starve later tasks.
+/// A final failure reports an unavailable dependency and never masquerades as a permission revocation.
+async fn defer_eligibility(pool: &MySqlPool, row: &MySqlRow) -> Result<()> {
+    let failures: u8 = row.try_get("eligibility_failures")?;
+    let delay = 1_i32 << failures.min(5);
+    let exhausted = failures >= 5;
+    let changed = query(
+        "UPDATE veriq_assistant_tasks SET eligibility_failures=eligibility_failures+1,
+            next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)),
+            state=IF(?,'FAILED',state),error_code=IF(?,'UNAVAILABLE',NULL)
+         WHERE id=? AND state=? AND next_at=? AND eligibility_failures=? AND deleted=0",
+    )
+    .bind(delay)
+    .bind(exhausted)
+    .bind(exhausted)
+    .bind(row.try_get::<i64, _>("id")?)
+    .bind(row.try_get::<&str, _>("state")?)
+    .bind(row.try_get::<PlainDateTime, _>("next_at")?)
+    .bind(failures)
+    .execute(pool)
+    .await?;
+    if changed.rows_affected() == 1 {
+        tracing::warn!(target:"veriq", event="agent.eligibility_unavailable", failures=failures+1, exhausted);
+    }
+    Ok(())
+}
+
 /// Claim a single due task before any object reads. Expired model calls must never be replayed.
 pub(crate) async fn poll(app: &App) -> Result<()> {
     let pool = &app.pool;
@@ -580,7 +610,19 @@ pub(crate) async fn poll(app: &App) -> Result<()> {
             run: ids.get("rid"),
         };
         let analyze = row.get::<bool, _>("analysis_requested");
-        if work.eligible(&mut tx, analyze).await.is_err() {
+        // Only this pre-dispatch read is retryable. Roll back even on lock timeouts, then conditionally
+        // defer the exact row we saw. Another worker may already have stopped, claimed or settled it.
+        let eligible = match work.eligible(&mut tx, analyze).await {
+            Ok(decision) => decision,
+            Err(e) => {
+                tx.rollback().await?;
+                if matches!(e, Fault(503, _)) {
+                    defer_eligibility(pool, &row).await?;
+                }
+                return Err(e);
+            }
+        };
+        if !eligible {
             state = "FAILED";
             code = Some("FORBIDDEN");
         } else {
@@ -602,14 +644,18 @@ pub(crate) async fn poll(app: &App) -> Result<()> {
         state = "FAILED";
         code = Some("NOT_FOUND");
     }
-    query("UPDATE veriq_assistant_tasks SET state=?,outcome=?,error_code=?,next_at=TIMESTAMPADD(SECOND,?,\
-        UTC_TIMESTAMP(6)) WHERE id=?")
-        .bind(state)
-            .bind(outcome)
-            .bind(code)
-            .bind(if pending.is_some(){CLAIM_SECONDS}else{3})
-            .bind(pk)
-        .execute(&mut *tx).await?;
+    query(
+        "UPDATE veriq_assistant_tasks SET state=?,outcome=?,error_code=?,\
+        eligibility_failures=0,next_at=TIMESTAMPADD(SECOND,?,\
+        UTC_TIMESTAMP(6)) WHERE id=?",
+    )
+    .bind(state)
+    .bind(outcome)
+    .bind(code)
+    .bind(if pending.is_some() { CLAIM_SECONDS } else { 3 })
+    .bind(pk)
+    .execute(&mut *tx)
+    .await?;
     let Some((work, permit, guard)) = pending else {
         tx.commit().await?;
         return Ok(());

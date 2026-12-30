@@ -257,19 +257,25 @@ pub(super) struct Access {
     pub edit: bool,
 }
 pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
-    let m=query("SELECT w.id,m.role,m.permissions,m.archived,IF(m.archived=1 AND IFNULL((SELECT \
+    membership(db, uid, wid).await?.ok_or(FORBIDDEN)
+}
+
+/// A missing membership is an authorization decision. A failed read leaves the decision unknown and retryable.
+pub(super) async fn membership(db: &mut Db, uid: i64, wid: &str) -> Result<Option<Access>> {
+    let Some(m)=query("SELECT w.id,m.role,m.permissions,m.archived,IF(m.archived=1 AND IFNULL((SELECT \
             JSON_CONTAINS(JSON_EXTRACT(p.roles,CONCAT('$.',m.role)),JSON_QUOTE('manage_environment')) FROM \
             veriq_workspace_role_policies p WHERE p.workspace_id=m.workspace_id AND p.deleted=0),m.role IN \
             ('OWNER','ADMIN')),1,0) AS archived_environment FROM veriq_workspaces w JOIN \
             veriq_effective_memberships m ON w.id=m.workspace_id WHERE w.public_id=? AND m.account_id=? AND \
-            m.deleted=0 AND w.deleted=0 FOR SHARE").bind(wid).bind(uid).fetch_optional(db).await?.ok_or(FORBIDDEN)?;
+            m.deleted=0 AND w.deleted=0 FOR SHARE")
+        .bind(wid).bind(uid).fetch_optional(db).await? else { return Ok(None) };
     let rights: Value = m.try_get("permissions")?;
     let has = |name: &str| {
         rights
             .as_array()
             .is_some_and(|values| values.iter().any(|v| v == name))
     };
-    Ok(Access {
+    Ok(Some(Access {
         uid,
         w: m.get("id"),
         owner: m.get::<&str, _>("role") == "OWNER" && has("manage_role_policy"),
@@ -286,7 +292,7 @@ pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
         database_view: has("view_database_evidence"),
         database_query: has("query_database_evidence"),
         download: has("download"),
-    })
+    }))
 }
 pub(super) async fn report_scope(db: &mut Db, r: &Request<'_>, attempt: &str) -> Result<()> {
     if let Some(wid) = r.scope() {

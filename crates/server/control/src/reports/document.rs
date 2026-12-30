@@ -297,7 +297,9 @@ pub(crate) async fn poll(pool: &MySqlPool) -> Result<()> {
             && profile["autoAnalyze"]==true && user>0
             && query("SELECT id FROM veriq_run_archives WHERE workspace_id=? AND run_id=? FOR SHARE")
                 .bind(w).bind(run).fetch_optional(&mut *tx).await?.is_none()
-            && auth::access(&mut tx,user,row.get("wid")).await.is_ok_and(|a|a.edit)
+            // A failed membership read must abort this transaction. Otherwise the report can be marked
+            // complete while the requested analysis silently disappears from the durable queue.
+            && auth::membership(&mut tx,user,row.get("wid")).await?.is_some_and(|a|a.edit)
             && query("SELECT s.id FROM veriq_assistant_settings s JOIN veriq_workspace_providers p ON \
                     s.workspace_id=p.workspace_id AND p.public_id=COALESCE(s.agent_provider,s.default_provider) \
                     WHERE s.workspace_id=? AND p.enabled=1 AND p.deleted=0 AND s.deleted=0")

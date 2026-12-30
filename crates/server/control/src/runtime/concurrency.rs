@@ -631,3 +631,104 @@ async fn expired_lease_cannot_append_after_lock_wait() -> anyhow::Result<()> {
     assert_eq!((seq, count), (0, 0));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated database with no other pollers"]
+async fn blocked_grant_read_defers_task_but_archival_revokes_it() -> anyhow::Result<()> {
+    let f = crate::run_query::fixture::Fixture::open().await?;
+    let mut app = fixture_app(f.pool.clone());
+    // Use a short per-session wait in the task pool, keeping the lock holder on a separate connection.
+    app.pool = MySqlPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|db, _| {
+            Box::pin(async move {
+                query("SET innodb_lock_wait_timeout=1").execute(db).await?;
+                Ok(())
+            })
+        })
+        .connect(&std::env::var("VERIQ_TEST_DATABASE_URL")?)
+        .await?;
+    let mut tx = f.pool.begin().await?;
+    let (run, _, _) = f.failed(&mut tx).await?;
+    let cid = query(
+        "INSERT INTO veriq_conversations(workspace_id,public_id,title,created_by,updated_by)
+        VALUES(?,UUID(),'test',?,?)",
+    )
+    .bind(f.w)
+    .bind(f.uid)
+    .bind(f.uid)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
+    let tid = query(
+        "INSERT INTO veriq_assistant_tasks(workspace_id,public_id,conversation_id,request_key,
+        run_id,analysis_requested,mode,state,next_at,created_by,updated_by)
+        VALUES(?,UUID(),?,UUID(),?,0,'MANUAL','QUEUED','2000-01-01',?,?)",
+    )
+    .bind(f.w)
+    .bind(cid)
+    .bind(run)
+    .bind(f.uid)
+    .bind(f.uid)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
+    tx.commit().await?;
+    let mut a = f.pool.begin().await?;
+    query("SELECT id FROM veriq_conversations WHERE id=? FOR UPDATE")
+        .bind(cid)
+        .fetch_one(&mut *a)
+        .await?;
+    let status = providers::assistant::tasks::poll(&app).await;
+    a.rollback().await?;
+    let read = || {
+        sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT state,error_code FROM veriq_assistant_tasks WHERE id=?",
+        )
+        .bind(tid)
+        .fetch_one(&f.pool)
+    };
+    assert!(matches!(status, Err(Fault(503, _))));
+    assert_eq!(read().await?, ("QUEUED".into(), None));
+    let count: u8 =
+        query_scalar("SELECT eligibility_failures FROM veriq_assistant_tasks WHERE id=?")
+            .bind(tid)
+            .fetch_one(&f.pool)
+            .await?;
+    assert_eq!(count, 1);
+    // Advance just this task to its next eligible poll, independently of the wall clock.
+    query("UPDATE veriq_assistant_tasks SET next_at='2000-01-01' WHERE id=?")
+        .bind(tid)
+        .execute(&f.pool)
+        .await?;
+    providers::assistant::tasks::poll(&app).await.unwrap();
+    assert_eq!(read().await?, ("COMPLETED".into(), None));
+    query("UPDATE veriq_conversations SET archived=1 WHERE id=?")
+        .bind(cid)
+        .execute(&f.pool)
+        .await?;
+    query("UPDATE veriq_assistant_tasks SET state='QUEUED',next_at='2000-01-01' WHERE id=?")
+        .bind(tid)
+        .execute(&f.pool)
+        .await?;
+    providers::assistant::tasks::poll(&app).await.unwrap();
+    assert_eq!(read().await?, ("FAILED".into(), Some("FORBIDDEN".into())));
+    // At the retry limit even an archived conversation cannot be classified without a successful read.
+    query(
+        "UPDATE veriq_assistant_tasks SET eligibility_failures=5,state='QUEUED',error_code=NULL,
+        next_at='2000-01-01' WHERE id=?",
+    )
+    .bind(tid)
+    .execute(&f.pool)
+    .await?;
+    let mut hold = f.pool.begin().await?;
+    query("SELECT id FROM veriq_conversations WHERE id=? FOR UPDATE")
+        .bind(cid)
+        .fetch_one(&mut *hold)
+        .await?;
+    let status = providers::assistant::tasks::poll(&app).await;
+    hold.rollback().await?;
+    assert!(matches!(status, Err(Fault(503, _))));
+    assert_eq!(read().await?, ("FAILED".into(), Some("UNAVAILABLE".into())));
+    Ok(())
+}
