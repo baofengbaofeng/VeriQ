@@ -520,3 +520,114 @@ async fn claims_pass_two_busy_pages_then_wrap_without_replaying_progress() -> Re
     cleanup.commit().await?;
     Ok(())
 }
+
+fn fixture_app(pool: MySqlPool) -> App {
+    App {
+        signing: None,
+        pools: None,
+        shutdown: shutdown::Shutdown::default(),
+        inbox_signals: Default::default(),
+        exporter: None,
+        settings: Default::default(),
+        pool,
+        store: storage::Store::Local(PathBuf::new()),
+        origin: String::new(),
+        hashers: Arc::new(tokio::sync::Semaphore::new(1)),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated disposable migrated database"]
+async fn expired_lease_cannot_append_after_lock_wait() -> anyhow::Result<()> {
+    let f = crate::run_query::fixture::Fixture::open().await?;
+    let app = fixture_app(f.pool.clone());
+    let mut a = f.pool.begin().await?;
+    let (_, job, aid) = f.failed(&mut a).await?;
+    query("UPDATE veriq_jobs SET state='CLAIMED' WHERE id=?")
+        .bind(job)
+        .execute(&mut *a)
+        .await?;
+    let token = secret();
+    query(
+        "UPDATE veriq_attempts SET phase='RUNNING',capacity='HELD',outcome=NULL,closed_at=NULL,
+        lease_hash=?,expires_at=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE WHERE public_id=?",
+    )
+    .bind(digest(&token))
+    .bind(&aid)
+    .execute(&mut *a)
+    .await?;
+    a.commit().await?;
+    let mut b = f.pool.begin().await?;
+    query("SET innodb_lock_wait_timeout=3")
+        .execute(&mut *b)
+        .await?;
+    let headers = HeaderMap::new();
+    let device = Device {
+        w: f.w,
+        pk: f.device,
+        epoch: 1,
+        engine: "test".into(),
+        did: id(),
+        quota: 1,
+    };
+    let body = serde_json::to_vec(
+        &json!({"sessionEpoch":"1","fencingToken":"1","leaseToken":token,
+        "sequence":1,"event":{"seq":1,"type":"READY"}}),
+    )?;
+    let r = Request {
+        app: &app,
+        headers: &headers,
+        body: &body,
+        employee: None,
+        method: "POST",
+        query: "",
+        rid: "lease-boundary",
+    };
+    let mut a = f.pool.begin().await?;
+    query("UPDATE veriq_attempts SET expires_at=UTC_TIMESTAMP(6)+INTERVAL 600000 MICROSECOND WHERE public_id=?")
+        .bind(&aid).execute(&mut *a).await?;
+    let deadline =
+        query_scalar::<_, PlainDateTime>("SELECT expires_at FROM veriq_attempts WHERE public_id=?")
+            .bind(&aid)
+            .fetch_one(&mut *a)
+            .await?;
+    let release = async {
+        while query_scalar::<_, PlainDateTime>("SELECT UTC_TIMESTAMP(6)")
+            .fetch_one(&mut *a)
+            .await?
+            < deadline
+        {
+            tokio::task::yield_now().await;
+        }
+        a.commit().await
+    };
+    let (unlocked, result) = tokio::join!(release, lifecycle(&mut b, &r, &device, &aid, "events"));
+    unlocked?;
+    let elapsed: i64 = query_scalar(
+        "SELECT TIMESTAMPDIFF(MICROSECOND,expires_at,UTC_TIMESTAMP(6))
+        FROM veriq_attempts WHERE public_id=?",
+    )
+    .bind(&aid)
+    .fetch_one(&mut *b)
+    .await?;
+    assert!(elapsed >= 0);
+    if result.is_ok() {
+        b.commit().await?;
+    } else {
+        b.rollback().await?;
+    }
+    let seq: i64 = query_scalar("SELECT sequence_no FROM veriq_attempts WHERE public_id=?")
+        .bind(&aid)
+        .fetch_one(&f.pool)
+        .await?;
+    let count: i64 = query_scalar(
+        "SELECT COUNT(*) FROM veriq_execution_events e JOIN veriq_attempts a
+            ON a.id=e.attempt_id WHERE a.public_id=?",
+    )
+    .bind(&aid)
+    .fetch_one(&f.pool)
+    .await?;
+    assert!(matches!(result, Err(Fault(409, _))));
+    assert_eq!((seq, count), (0, 0));
+    Ok(())
+}

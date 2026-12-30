@@ -756,6 +756,8 @@ impl Proof {
         )
     }
 }
+/// Bind the caller to its original device epoch and job fence under row locks. A closed attempt may
+/// still be reconciled after a replacement, but that exception never authorizes another execution.
 pub(super) async fn attempt(
     db: &mut Db,
     d: &Device,
@@ -763,6 +765,17 @@ pub(super) async fn attempt(
     fence: &str,
     token: Option<&str>,
 ) -> Result<MySqlRow> {
+    // MySQL fixes UTC_TIMESTAMP at statement start. Wait for both locks
+    // before sampling the clock used by lease checks.
+    query(
+        "SELECT a.id FROM veriq_jobs j JOIN veriq_attempts a ON a.job_id=j.id
+           WHERE a.runtime_id=? AND a.public_id=? AND a.workspace_id=? FOR UPDATE",
+    )
+    .bind(d.pk)
+    .bind(aid)
+    .bind(d.w)
+    .fetch_one(&mut *db)
+    .await?;
     let row=query("SELECT a.*,j.fence AS current_fence,UTC_TIMESTAMP(6) AS server_time FROM veriq_jobs j JOIN \
             veriq_attempts a ON a.job_id=j.id WHERE a.runtime_id=? AND a.public_id=? AND a.workspace_id=? FOR \
             UPDATE").bind(d.pk).bind(aid).bind(d.w).fetch_one(db).await?;
@@ -781,6 +794,8 @@ pub(super) async fn attempt(
     }
     Ok(row)
 }
+/// Check admission against the post-lock database timestamp. Operations that create a new receipt
+/// or advance the event cursor must also test expiry at the final mutation, after dependent reads.
 pub(super) fn active(a: &MySqlRow) -> bool {
     a.get::<PlainDateTime, _>("expires_at") > a.get::<PlainDateTime, _>("server_time")
         && a.get::<String, _>("capacity") == "HELD"
@@ -811,6 +826,8 @@ fn valid_outcome(outcome: &str) -> bool {
         "PASSED" | "FAILED" | "ERROR" | "CANCELLED" | "INCOMPLETE"
     )
 }
+/// Process one operation on the caller's transaction. On conflict the caller must roll back all
+/// intermediate evidence writes. A controlled stop can release capacity even after execution expires.
 async fn lifecycle(
     db: &mut Db,
     r: &Request<'_>,
@@ -982,11 +999,15 @@ async fn lifecycle(
                     .bind(event)
                     .bind(hash)
                     .execute(&mut *db).await?;
-                query("UPDATE veriq_attempts SET sequence_no=? WHERE id=?")
-                    .bind(seq)
-                    .bind(pk)
-                    .execute(&mut *db)
-                    .await?;
+                let changed = query(
+                    "UPDATE veriq_attempts SET sequence_no=?
+                    WHERE id=? AND expires_at>UTC_TIMESTAMP(6)",
+                )
+                .bind(seq)
+                .bind(pk)
+                .execute(&mut *db)
+                .await?;
+                checked(changed.rows_affected() == 1, CONFLICT)?;
             }
         }
         "reconcile" if body.is_empty() => {}
@@ -1193,8 +1214,9 @@ async fn lifecycle(
                     .bind(manifest)
                     .bind(hash)
                     .execute(&mut *db).await?;
-                query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),\
-                        outcome=?,evidence=? WHERE id=?")
+                let updated = query("UPDATE veriq_attempts SET phase='CLOSED',
+                        closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),
+                        outcome=?,evidence=? WHERE id=? AND phase='SETTLING' AND expires_at>UTC_TIMESTAMP(6)")
                     .bind(outcome)
                     .bind(if verified {
                         "ACKNOWLEDGED"
@@ -1204,6 +1226,7 @@ async fn lifecycle(
                     .bind(pk)
                     .execute(&mut *db)
                     .await?;
+                checked(updated.rows_affected() == 1, CONFLICT)?;
                 let retry = verified
                     && safe_retry
                     && !cancelled
