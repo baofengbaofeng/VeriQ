@@ -536,10 +536,12 @@ pub async fn invalidate(db: &mut Db, uid: i64, actor: i64, clear_reset: bool) ->
     query("INSERT INTO veriq_account_security(account_id,revoked_at,created_by,updated_by)
     VALUES(?,UTC_TIMESTAMP(6),?,?) ON DUPLICATE KEY UPDATE revoked_at=UTC_TIMESTAMP(6),updated_by=?")
     .bind(uid).bind(actor).bind(actor).bind(actor).execute(&mut *db).await?;
+    // Clearing both the grant and pending request prevents a previously authorized handoff from
+    // creating fresh credentials after rotation. Preserve the generation counter for late receipts.
     if clear_reset {
         query(
             "UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,\
-                mail_requested_at=NULL WHERE account_id=?",
+                mail_requested_at=NULL,mail_state='IDLE',mail_deadline=NULL WHERE account_id=?",
         )
         .bind(uid)
         .execute(&mut *db)

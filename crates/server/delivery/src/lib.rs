@@ -419,13 +419,23 @@ pub struct IdentityRelay {
     #[serde(default)]
     transport: smtp::Transport,
 }
+/// A missing final SMTP reply cannot establish whether the relay accepted the message.
+pub enum Handoff {
+    Sent,
+    Unknown,
+}
+
 impl IdentityRelay {
+    /// Resolve the operator relay from the current settings snapshot. A missing profile leaves
+    /// requests unclaimed. A broken profile must surface as a configuration fault to the worker.
     pub fn configured() -> Result<Option<Self>> {
         let Some(raw) = veriq_settings::profile("SMTP") else {
             return Ok(None);
         };
         Self::from_settings(&raw)
     }
+    /// Validate the envelope sender and transport before any link is issued. Never include the
+    /// serialized profile in diagnostics because it may carry authentication material.
     pub fn from_settings(raw: &str) -> Result<Option<Self>> {
         let relay: Self =
             serde_json::from_str(raw).map_err(|_| anyhow!("Invalid identity relay"))?;
@@ -438,7 +448,8 @@ impl IdentityRelay {
         );
         Ok(Some(relay))
     }
-    pub async fn send(&self, to: &str, link: &str) -> Result<()> {
+    /// Return ambiguous acceptance separately so callers never automatically resend a credential.
+    pub async fn send(&self, to: &str, link: &str) -> Result<Handoff> {
         ensure!(veriq_settings::current().await, "Mail policy changed");
         self.deliver_link(
             to,
@@ -449,6 +460,8 @@ impl IdentityRelay {
         )
         .await
     }
+    /// Invitation callers may report successful delivery only after relay acknowledgement.
+    /// The invitation workflow owns further action when the receiver cannot confirm acceptance.
     pub async fn invite(&self, to: &str, link: &str) -> Result<()> {
         ensure!(veriq_settings::current().await, "Mail policy changed");
         self.deliver_link(
@@ -459,6 +472,10 @@ impl IdentityRelay {
             "workspace.invitation",
         )
         .await
+        .and_then(|outcome| match outcome {
+            Handoff::Sent => Ok(()),
+            Handoff::Unknown => Err(anyhow!("Identity delivery was not acknowledged")),
+        })
     }
     async fn deliver_link(
         &self,
@@ -467,7 +484,7 @@ impl IdentityRelay {
         subject: &'static str,
         instruction: &str,
         uri: &str,
-    ) -> Result<()> {
+    ) -> Result<Handoff> {
         ensure!(
             smtp::mailbox(to) && link.len() <= 900 && !link.chars().any(char::is_control),
             "Invalid identity mail"
@@ -503,10 +520,13 @@ impl IdentityRelay {
                 errno=outcome.name(),
                 errmsg="Identity delivery was not acknowledged"
             );
+            if outcome == Outcome::Unknown {
+                return Ok(Handoff::Unknown);
+            }
             return Err(anyhow!("Identity delivery was not acknowledged"));
         }
         tracing::info!(target:"veriq",tag="_com_smtp_success",event="identity.sent",uri,proc_time);
-        Ok(())
+        Ok(Handoff::Sent)
     }
 }
 

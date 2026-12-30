@@ -407,7 +407,8 @@ async fn issue(db: &mut Db, uid: i64, target: i64, origin: &str) -> Result<Respo
     .bind(target).bind(uid).bind(uid).execute(&mut *db).await?;
     let issued = query(
         "UPDATE veriq_account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
-    reset_issuer=?,updated_by=? WHERE account_id=? AND disabled=0",
+    reset_issuer=?,mail_requested_at=NULL,mail_state='IDLE',mail_deadline=NULL,updated_by=?
+    WHERE account_id=? AND disabled=0",
     )
     .bind(digest(&token))
     .bind(uid)
@@ -552,6 +553,8 @@ pub(super) async fn confirm(r: &Request<'_>) -> Result<Response> {
     Ok(response(json!({})))
 }
 
+/// Keep the public response uniform across unknown, disabled, throttled and enrolled accounts.
+/// A bounded background task may schedule a handoff, never send a credential from the HTTP handler.
 pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -568,13 +571,7 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
         let pool = r.app.pool.clone();
         r.app.spawn_receipt(async move {
             let _permit = permit;
-            let result=query("INSERT INTO veriq_account_security(account_id,mail_requested_at,created_by,updated_by)
-                SELECT a.id,UTC_TIMESTAMP(6),a.id,a.id FROM veriq_accounts a WHERE a.email=? AND a.deleted=0 \
-                    AND a.password_hash<>'SERVICE_DISABLED'
-                ON DUPLICATE KEY UPDATE mail_requested_at=IF(disabled=0 AND (mail_requested_at IS NULL OR \
-                    mail_requested_at<UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE)
-                    AND (reset_hash IS NULL OR reset_expiry<=UTC_TIMESTAMP(6)),UTC_TIMESTAMP(6),mail_requested_at)")
-                .bind(email).execute(&pool).await;
+            let result = queue_reset(&pool, &email).await;
             if result.is_err() {
                 tracing::error!(target:"veriq",event="recovery.queue_failed");
             }
@@ -583,26 +580,102 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
     Ok(response(json!({})))
 }
 
+/// Serialize explicit reissue with redemption, admin issuance and delivery completion. A request can
+/// replace an uncertain self-service grant after cooldown, never an administrator or confirmed link.
+async fn queue_reset(pool: &MySqlPool, email: &str) -> anyhow::Result<bool> {
+    let mut tx = pool.begin().await?;
+    let Some(uid) = query_scalar::<_,i64>(
+        "SELECT id FROM veriq_accounts WHERE email=? AND deleted=0 AND password_hash<>'SERVICE_DISABLED' FOR UPDATE"
+    ).bind(email).fetch_optional(&mut *tx).await? else { return Ok(false) };
+    query(
+        "INSERT INTO veriq_account_security(account_id,created_by,updated_by) VALUES(?,?,?)
+           ON DUPLICATE KEY UPDATE id=veriq_account_security.id",
+    )
+    .bind(uid)
+    .bind(uid)
+    .bind(uid)
+    .execute(&mut *tx)
+    .await?;
+    let result = query(
+        "UPDATE veriq_account_security SET mail_requested_at=UTC_TIMESTAMP(6),mail_state='IDLE',
+            mail_deadline=NULL,reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL
+         WHERE account_id=? AND disabled=0 AND deleted=0
+           AND (mail_requested_at IS NULL OR mail_requested_at<UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE)
+           AND (reset_hash IS NULL OR reset_expiry<=UTC_TIMESTAMP(6) OR
+             (reset_issuer IS NULL AND (mail_state='UNKNOWN' OR
+                 (mail_state='SENDING' AND mail_deadline<=UTC_TIMESTAMP(6)))))",
+    )
+    .bind(uid)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Receipt and generation must both match. A lost connection or a late acknowledgement cannot
+/// revoke a newer password link, revive a consumed link or make another worker send it again.
+async fn finish_reset(
+    pool: &MySqlPool,
+    target: i64,
+    generation: u64,
+    hash: &[u8],
+    handoff: anyhow::Result<veriq_delivery::Handoff>,
+) -> anyhow::Result<bool> {
+    use veriq_delivery::Handoff;
+    let state = match handoff {
+        Ok(Handoff::Sent) => "SENT",
+        Ok(Handoff::Unknown) => "UNKNOWN",
+        Err(_) => "IDLE",
+    };
+    let result=query("UPDATE veriq_account_security SET mail_state=?,mail_deadline=NULL,
+        reset_hash=IF(?,NULL,reset_hash),reset_expiry=IF(?,NULL,reset_expiry),mail_processed_at=UTC_TIMESTAMP(6)
+        WHERE account_id=? AND mail_generation=? AND mail_state='SENDING' AND reset_issuer IS NULL
+        AND reset_hash=? AND disabled=0 AND mail_deadline>UTC_TIMESTAMP(6)")
+        .bind(state).bind(state=="IDLE").bind(state=="IDLE")
+        .bind(target).bind(generation).bind(hash).execute(pool).await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Issue one grant and let the SMTP transaction outlive the SQL transaction. Expired claims have
+/// unknown outcomes and may be superseded only through a new, throttled request from the user.
 pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
+    query("UPDATE veriq_account_security SET mail_state='UNKNOWN',mail_deadline=NULL
+           WHERE mail_state='SENDING' AND mail_deadline<=UTC_TIMESTAMP(6) ORDER BY mail_deadline LIMIT 32")
+        .execute(&app.pool).await?;
     let Some(relay) = veriq_delivery::IdentityRelay::configured()? else {
         return Ok(false);
     };
     let mut tx = app.pool.begin().await?;
-    let Some(row)=query("SELECT s.account_id,a.email FROM veriq_account_security s JOIN veriq_accounts a ON \
+    let Some(row) = query(
+        "SELECT s.account_id,s.mail_generation,a.email
+        FROM veriq_account_security s JOIN veriq_accounts a ON \
             a.id=s.account_id
-        WHERE a.deleted=0 AND s.disabled=0 AND s.mail_requested_at>UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE
+        WHERE a.deleted=0 AND s.disabled=0 AND s.deleted=0 AND s.mail_state='IDLE'
+        AND s.mail_requested_at>UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE
         AND (s.mail_processed_at IS NULL OR s.mail_requested_at>s.mail_processed_at)
         AND (s.reset_hash IS NULL OR s.reset_expiry<=UTC_TIMESTAMP(6))
-        ORDER BY s.mail_requested_at,s.id LIMIT 1 FOR UPDATE SKIP LOCKED")
-        .fetch_optional(&mut *tx).await? else{tx.commit().await?;return Ok(false)};
+        ORDER BY s.mail_requested_at,s.id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        tx.commit().await?;
+        return Ok(false);
+    };
     let target: i64 = row.get("account_id");
+    let generation = row
+        .try_get::<u64, _>("mail_generation")?
+        .checked_add(1)
+        .ok_or_else(|| anyhow::anyhow!("Recovery generation exhausted"))?;
     let token = secret();
     let hash = digest(&token);
     query(
         "UPDATE veriq_account_security SET reset_hash=?,reset_expiry=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE,
-        reset_issuer=NULL,mail_processed_at=UTC_TIMESTAMP(6),updated_by=? WHERE account_id=?",
+        reset_issuer=NULL,mail_state='SENDING',mail_generation=?,mail_deadline=UTC_TIMESTAMP(6)+INTERVAL 45 SECOND,
+        updated_by=? WHERE account_id=?",
     )
     .bind(&hash)
+    .bind(generation)
     .bind(target)
     .bind(target)
     .execute(&mut *tx)
@@ -614,10 +687,8 @@ pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
     // SMTP never holds a database transaction. An uncertain handoff cannot
     // invalidate a newer link, or be retried with the same credential.
     let url = format!("{}/reset/confirm#token={token}", app.origin);
-    if relay.send(row.get("email"), &url).await.is_err() {
-        query("UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL WHERE account_id=? AND reset_hash=?")
-            .bind(target).bind(hash).execute(&app.pool).await?;
-    }
+    let handoff = relay.send(row.get("email"), &url).await;
+    finish_reset(&app.pool, target, generation, &hash, handoff).await?;
     Ok(true)
 }
 
@@ -682,5 +753,123 @@ mod tests {
         rows.reverse();
         rows[1]["membershipRevision"] = json!(2);
         assert_ne!(page_digest(&rows).unwrap(), original);
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    /// A socket without a greeting guarantees that the recovery credential never reached the relay.
+    /// Cancel at this boundary and recover against the same SQL rows through a second pool.
+    #[tokio::test]
+    #[ignore = "requires an isolated migrated database without other workers"]
+    async fn crashed_handoff_requires_explicit_reissue_and_rejects_stale_receipts()
+    -> anyhow::Result<()> {
+        let f = crate::run_query::fixture::Fixture::open().await?;
+        let email: String = query_scalar("SELECT email FROM veriq_accounts WHERE id=?")
+            .bind(f.uid)
+            .fetch_one(&f.pool)
+            .await?;
+        let mut app = App::connect().await?;
+        app.pool = f.pool.clone();
+        let peer = MySqlPool::connect(&std::env::var("VERIQ_TEST_DATABASE_URL")?).await?;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let mut snap = veriq_settings::Snapshot {
+            generation: query_scalar("SELECT generation FROM veriq_config_clock WHERE singleton=1")
+                .fetch_one(&f.pool)
+                .await?,
+            ..Default::default()
+        };
+        snap.values.insert("SMTP".into(),json!({
+            "host":"127.0.0.1","port":listener.local_addr()?.port(),"from":"support@example.test"
+        }).to_string().into());
+        let ctx = veriq_settings::Context {
+            pool: f.pool.clone(),
+            snapshot: Arc::new(snap),
+        };
+        assert!(queue_reset(&f.pool, &email).await?);
+        let handoff = ctx.run(deliver_reset(&app));
+        let socket = tokio::select! {
+            result=handoff => panic!("unexpected early handoff: {result:?}"),
+            socket=tokio::time::timeout(Duration::from_secs(6),listener.accept())=>socket??.0,
+        };
+        drop(socket);
+        let (generation,hash,state):(u64,Vec<u8>,String)=sqlx::query_as(
+            "SELECT mail_generation,reset_hash,mail_state FROM veriq_account_security WHERE account_id=?"
+        ).bind(f.uid).fetch_one(&peer).await?;
+        assert_eq!(state, "SENDING");
+        assert!(!queue_reset(&peer, &email).await?);
+        query("UPDATE veriq_account_security SET mail_deadline=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE account_id=?")
+            .bind(f.uid).execute(&peer).await?;
+        assert!(!ctx.run(deliver_reset(&app)).await?);
+        assert!(!queue_reset(&peer, &email).await?);
+        query(
+            "UPDATE veriq_account_security SET mail_requested_at=UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE
+               WHERE account_id=?",
+        )
+        .bind(f.uid)
+        .execute(&peer)
+        .await?;
+        let (a, b) = tokio::try_join!(queue_reset(&peer, &email), queue_reset(&f.pool, &email))?;
+        assert_ne!(a, b);
+        assert!(
+            !finish_reset(
+                &peer,
+                f.uid,
+                generation,
+                &hash,
+                Ok(veriq_delivery::Handoff::Sent)
+            )
+            .await?
+        );
+        let usable:i64=query_scalar("SELECT COUNT(*) FROM veriq_account_security
+            WHERE account_id=? AND reset_hash IS NULL AND mail_state='IDLE' AND mail_deadline IS NULL")
+            .bind(f.uid).fetch_one(&peer).await?;
+        assert_eq!(usable, 1);
+        // Complete a new claim and confirm that late rejection cannot clear this newer grant.
+        let next = ctx.run(deliver_reset(&app));
+        let socket = tokio::select! {
+            result=next => panic!("unexpected early handoff: {result:?}"),
+            socket=tokio::time::timeout(Duration::from_secs(6),listener.accept())=>socket??.0,
+        };
+        drop(socket);
+        let (new_generation, new_hash): (u64, Vec<u8>) = sqlx::query_as(
+            "SELECT mail_generation,reset_hash FROM veriq_account_security WHERE account_id=?",
+        )
+        .bind(f.uid)
+        .fetch_one(&peer)
+        .await?;
+        assert_eq!(new_generation, generation + 1);
+        assert_ne!(hash, new_hash);
+        assert!(
+            !finish_reset(
+                &peer,
+                f.uid,
+                generation,
+                &hash,
+                Err(anyhow::anyhow!("late"))
+            )
+            .await?
+        );
+        assert!(
+            finish_reset(
+                &peer,
+                f.uid,
+                new_generation,
+                &new_hash,
+                Ok(veriq_delivery::Handoff::Sent)
+            )
+            .await?
+        );
+        query(
+            "UPDATE veriq_account_security SET mail_requested_at=UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE
+               WHERE account_id=?",
+        )
+        .bind(f.uid)
+        .execute(&peer)
+        .await?;
+        assert!(!queue_reset(&peer, &email).await?);
+        Ok(())
     }
 }
