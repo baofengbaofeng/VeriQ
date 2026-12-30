@@ -308,12 +308,23 @@ test(
     },
 );
 
-async function interruptBeforeReady(t, { managed, ...env } = {}) {
+async function interruptBeforeReady(t, { managed, commandsOnly, ...env } = {}) {
     const attempt = randomUUID();
     const dir = join(root, attempt);
     if (!managed) {
         env.VERIQ_WORKER = join(root, attempt + ".mjs");
-        writeFileSync(env.VERIQ_WORKER, "process.exit(1);");
+        // Windows uses two named pipes. A Worker can die after opening only the command pipe.
+        // Record the prepared identity as observed by the child before it exits without READY.
+        const partial = `
+            import { createConnection } from "node:net";
+            import { readFileSync, writeFileSync } from "node:fs";
+            const prepared = JSON.parse(readFileSync("prepared.json", "utf8"));
+            createConnection(process.env.VERIQ_CHANNEL + "-commands", () => {
+                writeFileSync("connected.json", JSON.stringify([process.pid, prepared.worker_pid]));
+                process.exit(1);
+            });
+        `;
+        writeFileSync(env.VERIQ_WORKER, commandsOnly ? partial : "process.exit(1);");
     }
     const child = spawn(binary, [], {
         env: { ...process.env, ...env },
@@ -338,6 +349,9 @@ async function interruptBeforeReady(t, { managed, ...env } = {}) {
     assert.deepEqual(await done, [0, null]);
     const response = JSON.parse(Buffer.concat(output).toString());
     const prepared = read(join(dir, "prepared.json"));
+    if (commandsOnly) {
+        assert.deepEqual(read(join(dir, "connected.json")), [prepared.worker_pid, prepared.worker_pid]);
+    }
     assert.equal(response.type, "STOPPED");
     assert.equal(response.started, false);
     assert.equal(response.reason, managed ? "AGENT_DISCONNECTED" : "WORKER_OR_PROTOCOL_FAILURE");
@@ -359,6 +373,10 @@ async function interruptBeforeReady(t, { managed, ...env } = {}) {
 }
 
 test("F08 the worker exits before READY with no activation and a bound stop proof", interruptBeforeReady);
+
+test("F08 a Windows worker exits between pipe connections", { skip: process.platform !== "win32" }, (t) =>
+    interruptBeforeReady(t, { commandsOnly: true }),
+);
 
 test("F08 disconnect between READY and START preserves the prepared identity", async (t) => {
     const task = await prepare(t, "export default async function() {}");

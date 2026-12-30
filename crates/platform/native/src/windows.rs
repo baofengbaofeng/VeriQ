@@ -28,6 +28,27 @@ pub struct Channel {
     writer: File,
 }
 
+/// No frames may be read or written until both pipe clients match the suspended child.
+/// Keep the handles private while the supervisor records the prepared process identity.
+pub struct PendingChannel {
+    worker: u32,
+    channel: Channel,
+}
+
+impl PendingChannel {
+    /// Resume exactly once, after the supervisor owns the Job and has persisted prepared.json.
+    /// Losing either pipe now returns to the same verified drain path as a lost READY frame.
+    pub fn resume_and_connect(self, child: &mut Child) -> io::Result<Channel> {
+        if child.id() != self.worker {
+            return Err(io::Error::other("wrong worker for pending channel"));
+        }
+        resume(self.worker)?;
+        connect(&self.channel.writer, child, false)?;
+        connect(&self.channel.reader, child, true)?;
+        Ok(self.channel)
+    }
+}
+
 fn check(ok: i32) -> io::Result<()> {
     if ok == 0 {
         Err(io::Error::last_os_error())
@@ -167,7 +188,7 @@ fn pipe(name: &str) -> io::Result<File> {
     }
 }
 
-fn connect(pipe: &File, worker: u32, reader: bool) -> io::Result<()> {
+fn connect(pipe: &File, worker: &mut Child, reader: bool) -> io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     let raw = pipe.as_raw_handle();
     // SAFETY: PIPE_NOWAIT handle and synchronous API. Reject a different
@@ -181,11 +202,18 @@ fn connect(pipe: &File, worker: u32, reader: bool) -> io::Result<()> {
             if error != ERROR_PIPE_LISTENING || Instant::now() >= deadline {
                 return Err(io::Error::from_raw_os_error(error as i32));
             }
+            // The server end remains in LISTENING even if the intended client has already exited.
+            if worker.try_wait()?.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "worker exited before connecting",
+                ));
+            }
             thread::sleep(Duration::from_millis(10));
         }
         let mut pid = 0;
         check(GetNamedPipeClientProcessId(raw, &mut pid))?;
-        if pid != worker {
+        if pid != worker.id() {
             return Err(io::Error::other("wrong pipe client"));
         }
         if reader {
@@ -224,7 +252,9 @@ fn resume(pid: u32) -> io::Result<()> {
     }
 }
 
-pub fn spawn(mut command: Command) -> io::Result<(Child, Channel, Guard)> {
+/// Return the assigned child while it is still suspended. Closing the Job also terminates a child
+/// whose identity could not be recorded, without ever allowing its entry point to run.
+pub fn spawn(mut command: Command) -> io::Result<(Child, PendingChannel, Guard)> {
     let name = format!(r"\\.\pipe\veriq-{}", uuid::Uuid::new_v4());
     let channel = Channel {
         reader: pipe(&format!("{name}-events"))?,
@@ -254,10 +284,11 @@ pub fn spawn(mut command: Command) -> io::Result<(Child, Channel, Guard)> {
             let _ = child.wait();
             return Err(err);
         }
-        resume(child.id())?;
-        connect(&channel.writer, child.id(), false)?;
-        connect(&channel.reader, child.id(), true)?;
-        Ok((child, channel, Guard(job)))
+        let pending = PendingChannel {
+            worker: child.id(),
+            channel,
+        };
+        Ok((child, pending, Guard(job)))
     }
 }
 

@@ -3,6 +3,10 @@
 //! recycled PID. Worker events report business progress. Only the supervisor can attest to local drain.
 use crate::protocol::{self, Command, Event, Frame, Outcome};
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(not(windows))]
+use platform::Channel as LaunchChannel;
+#[cfg(windows)]
+use platform::PendingChannel as LaunchChannel;
 use platform::boot_ms;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -62,7 +66,7 @@ fn capture(input: impl Read + Send + 'static, mut output: File) {
 
 /// Launch a local Worker with an attempt-specific home and temporary directory. Prefer the installed
 /// engine bundle as a unit so the Node executable, Worker and browser cache stay compatible.
-fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Guard)> {
+fn spawn(dir: &Path) -> Result<(process::Child, LaunchChannel, platform::Guard)> {
     let bundle = platform::installation::engines();
     let worker = bundle
         .as_ref()
@@ -222,12 +226,14 @@ pub fn run() -> Result<()> {
     let supervisor_start = platform::start_ticks(process::id())?;
     let boot_id = platform::boot_id()?;
     #[cfg(target_os = "linux")]
-    let (mut worker, mut channel, guard) = match &mut sandbox {
+    let (mut worker, channel, guard) = match &mut sandbox {
         Some(provider) => provider.start(&dir)?,
         None => spawn(&dir)?,
     };
     #[cfg(not(target_os = "linux"))]
-    let (mut worker, mut channel, guard) = spawn(&dir)?;
+    let (mut worker, channel, guard) = spawn(&dir)?;
+    #[cfg(not(windows))]
+    let mut channel = channel;
     #[cfg(target_os = "linux")]
     let guest = sandbox.as_ref().map(|s| s.record(false));
     #[cfg(not(target_os = "linux"))]
@@ -258,6 +264,10 @@ pub fn run() -> Result<()> {
             guest,
         );
         persist(&dir, "prepared.json", &state.identity)?;
+        // A Windows Worker may exit without opening either pipe. Bind its identity before resuming
+        // it so even that failure can issue a stop proof after the Job has been verified empty.
+        #[cfg(windows)]
+        let mut channel = channel.resume_and_connect(&mut worker)?;
         state.execute(&mut channel, commands, data, managed, fence)
     })();
     // Signal EOF to the stdin writer even while a cloned event reader is
@@ -266,6 +276,8 @@ pub fn run() -> Result<()> {
     if sandbox.is_some() {
         let _ = channel.shutdown(std::net::Shutdown::Both);
     }
+    // Windows consumes the pending channel inside the closure and drops both handles on return.
+    #[cfg(not(windows))]
     drop(channel);
     // Attempt containment cleanup independently of the protocol result. A Worker can report success and
     // leave descendants running, or die before sending its first event.
