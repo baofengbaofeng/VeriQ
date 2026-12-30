@@ -128,19 +128,14 @@ async fn owned(db: &mut Db, a: &Access, sid: &str, write: bool) -> Result<MySqlR
     .fetch_one(db)
     .await?)
 }
+/// Session search and ordering are private to the authenticated member. The total must represent
+/// the same filtered snapshot even if a second API archives the entire result set during this read.
 async fn directory(db: &mut Db, a: &Access, wid: &str, raw: &str) -> Result<Value> {
     let f: Page = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     checked(f.run_id.is_none(), INVALID)?;
     let (page, n) = pagination(f.page, f.size, &f.q)?;
     let clause = " FROM veriq_conversations WHERE workspace_id=? AND created_by=? AND archived=? AND deleted=0 \
             AND LOCATE(LOWER(?),LOWER(title))>0";
-    let total: i64 = query_scalar(&format!("SELECT COUNT(*){clause}"))
-        .bind(a.w)
-        .bind(a.uid)
-        .bind(f.archived.unwrap_or(false))
-        .bind(&f.q)
-        .fetch_one(&mut *db)
-        .await?;
     // Match the private thread's visible turns. Renames and background follow-ups
     // do not move a session ahead of the employee's most recent conversation.
     let order = if f.archived.unwrap_or(false) {
@@ -151,23 +146,31 @@ async fn directory(db: &mut Db, a: &Access, wid: &str, raw: &str) -> Result<Valu
           AND t.created_by=veriq_conversations.created_by AND t.deleted=0 AND t.routing->'$.taskId' IS NULL
           ORDER BY t.id DESC LIMIT 1) DESC,created_at DESC,id DESC"
     };
+    // One statement gives count and page the same read view under READ COMMITTED. Rank only keys,
+    // then load display fields for the requested range. The outer join retains totals on an empty page.
     let rows = query(&format!(
-        "SELECT public_id,title,archived,created_at{clause} ORDER BY {order} LIMIT ? OFFSET ?"
+        "WITH ranked AS (SELECT id,ROW_NUMBER() OVER (ORDER BY {order}) AS pos{clause})
+         SELECT totals.n,c.public_id,c.title,c.archived,c.created_at
+         FROM (SELECT COUNT(*) AS n FROM ranked) totals
+         LEFT JOIN ranked p ON p.pos>? AND p.pos<=?
+         LEFT JOIN veriq_conversations c ON c.id=p.id ORDER BY p.pos"
     ))
     .bind(a.w)
     .bind(a.uid)
     .bind(f.archived.unwrap_or(false))
     .bind(f.q)
-    .bind(n)
     .bind((page - 1) * n)
+    .bind(page * n)
     .fetch_all(db)
     .await?;
-    Ok(envelope(
-        rows.iter().map(|v| session(v, wid)).collect(),
-        page,
-        n,
-        total,
-    ))
+    let total: i64 = rows.first().ok_or(BUSY)?.try_get("n")?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        if row.try_get::<Option<&str>, _>("public_id")?.is_some() {
+            items.push(session(row, wid));
+        }
+    }
+    Ok(envelope(items, page, n, total))
 }
 async fn change(
     db: &mut Db,
@@ -312,4 +315,72 @@ pub(crate) async fn handle(
         Json(dto),
     )
         .into_response())
+}
+
+/// Each concurrent archive switches the entire filtered set in one commit. A mixed response
+/// is impossible under one read view, including pages beyond the end and an empty first page.
+#[tokio::test]
+#[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+async fn directory_has_one_read_view_and_consistent_page_limits() -> anyhow::Result<()> {
+    let f = crate::run_query::fixture::Fixture::open().await?;
+    let mut tx = f.pool.begin().await?;
+    let wid: String = query_scalar("SELECT public_id FROM veriq_workspaces WHERE id=?")
+        .bind(f.w)
+        .fetch_one(&mut *tx)
+        .await?;
+    for i in 0..27 {
+        let title = if i == 26 { "outside" } else { "group" };
+        query(
+            "INSERT INTO veriq_conversations(workspace_id,public_id,title,created_by,updated_by)
+            VALUES(?,UUID(),?,?,?)",
+        )
+        .bind(f.w)
+        .bind(title)
+        .bind(f.uid)
+        .bind(f.uid)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    let mut tx = f.pool.begin().await?;
+    let a = auth::access(&mut tx, f.uid, &wid).await.unwrap();
+    for (query, size, count) in [
+        ("q=group", 25, 25),
+        ("size=10&page=3&q=group", 10, 6),
+        ("size=100&q=group", 100, 26),
+        ("page=100&q=group", 25, 0),
+    ] {
+        let page = directory(&mut tx, &a, &wid, query).await.unwrap();
+        assert_eq!(page["total"], 26);
+        assert_eq!(page["size"], size);
+        assert_eq!(page["items"].as_array().unwrap().len(), count);
+    }
+    for invalid in ["size=0", "size=101", "page=0", "page=-1"] {
+        assert!(directory(&mut tx, &a, &wid, invalid).await.is_err());
+    }
+    let writer = async {
+        for i in 0..80 {
+            query("UPDATE veriq_conversations SET archived=? WHERE workspace_id=? AND created_by=? AND title='group'")
+                .bind(i%2==0).bind(f.w).bind(f.uid).execute(&f.pool).await?;
+        }
+        Ok::<_, sqlx::Error>(())
+    };
+    let reader = async {
+        for _ in 0..100 {
+            let page = directory(&mut tx, &a, &wid, "q=group&size=10")
+                .await
+                .unwrap();
+            let pair = (
+                page["total"].as_i64().unwrap(),
+                page["items"].as_array().unwrap().len(),
+            );
+            assert!(
+                matches!(pair, (26, 10) | (0, 0)),
+                "mixed read view: {pair:?}"
+            );
+        }
+    };
+    let (updated, ()) = tokio::join!(writer, reader);
+    updated?;
+    Ok(())
 }

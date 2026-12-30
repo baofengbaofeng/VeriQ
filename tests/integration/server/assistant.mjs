@@ -36,6 +36,12 @@ export async function privateAssistant({
     assert.equal((await request(a, "settings", selection, 200, "PUT")).resolvedProviderId, providerId);
     assert.equal((await request(b, "settings")).providerStatus, "READY");
     const chat = await request(a, "sessions", { title: "Cart model" }, 201);
+    // Bypass UI defaults and check the actual HTTP boundary on both replicas.
+    assert.equal((await request(a, "sessions")).size, 25);
+    assert.equal((await request(b, "sessions?size=10")).size, 10);
+    assert.equal((await request(b, "sessions?size=100")).size, 100);
+    await request(a, "sessions?size=0", undefined, 422);
+    await request(b, "sessions?size=101", undefined, 422);
     const path = "sessions/" + chat.id;
     assert.equal((await request(b, path, { title: "Checkout review" }, 200, "PATCH")).title, "Checkout review");
     assert.equal((await request(a, "sessions?archived=false&q=checkout")).items[0].id, chat.id);
