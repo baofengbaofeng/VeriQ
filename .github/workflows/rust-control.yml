@@ -42,9 +42,9 @@ jobs:
           test -s "$sources"
           printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "-";\n' "$sources" |
             sudo tee /etc/apt/apt.conf.d/99veriq-sources >/dev/null
+      - name: Share the Chromium installation with all subsequent Linux tests
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/veriq-browsers" >> "$GITHUB_ENV"
       - run: pnpm --filter @veriq/runner-worker exec playwright install --with-deps chromium
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
       - run: |
           rustup show
           cargo fmt --all -- --check
@@ -56,11 +56,11 @@ jobs:
           pnpm check:boundaries
           pnpm test:e2e:inventory
           node --test tests/contracts/logging/*.test.mjs tests/contracts/runtime/*.test.mjs
-          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/veriq-browsers" pnpm --filter @veriq/desktop test:recorder
+          pnpm --filter @veriq/desktop test:recorder
           pnpm --filter @veriq/desktop test:unit
           pnpm --filter @veriq/web test:unit
           pnpm --filter @veriq/compiler test:coverage
-          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/veriq-browsers" pnpm --filter @veriq/runner-sdk test:coverage
+          pnpm --filter @veriq/runner-sdk test:coverage
           node --test distribution/check-coverage.test.mjs
           node distribution/check-coverage.mjs
           pnpm --filter @veriq/contracts check
@@ -89,7 +89,6 @@ jobs:
         run: NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @veriq/web build
       - name: Exercise loopback fixtures on the disposable runner
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
           VERIQ_TRUSTED_TESTS: "1"
         run: |
           export VERIQ_WEB="$PWD/apps/web/dist" VERIQ_TEST_WORKSPACE_UI=1 VERIQ_TEST_LARGE_ATTACHMENTS=1
@@ -104,7 +103,6 @@ jobs:
           VERIQ_AGENT="$PWD/target/debug/veriq-agent" node --test tests/stability/*.test.mjs
       - name: Exercise the isolated database and offline browser fixtures
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/veriq-browsers
           VERIQ_SUPERVISOR: ${{ github.workspace }}/target/debug/veriq-supervisor
           VERIQ_TRUSTED_TESTS: "1"
         run: |
