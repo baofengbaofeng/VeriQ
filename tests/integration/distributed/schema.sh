@@ -50,6 +50,11 @@ if VERIQ_ORIGIN=invalid "$admin" doctor; then
 fi
 # Reconstruct old interrupted upgrades in this throwaway database only.
 legacy_names() {
+    # Reverse only the new columns in this disposable fixture before checking the frozen 0049 inventory.
+    db -e "ALTER TABLE veriq_assistant_tasks DROP COLUMN eligibility_failures;
+           ALTER TABLE veriq_account_security DROP CHECK recovery_mail_lease, DROP CHECK recovery_mail_state,
+             DROP INDEX recovery_expired, DROP COLUMN mail_generation,
+             DROP COLUMN mail_state, DROP COLUMN mail_deadline"
     # 0052 and 0053 created prefixed tables outside the atomic 0050 rename.
     # Restore the 0038 upload check before reconstructing the pre-prefix schema.
     db -e "DROP TABLE veriq_file_versions,veriq_step_file_chunks;
@@ -117,7 +122,7 @@ export VERIQ_SMTP_PASSWORD_TEST
 "$admin" migrate
 unset VERIQ_SMTP_PASSWORD_TEST
 # Replaying an interrupted DDL receipt cannot re-read or reapply a deployment setting.
-db -e 'DELETE FROM veriq_schema_versions WHERE version=58'
+db -e 'DELETE FROM veriq_schema_versions WHERE version>=58'
 VERIQ_SMTP=invalid "$admin" migrate
 unset VERIQ_SMTP
 assert_query 0 "SELECT COUNT(*) FROM veriq_config_groups WHERE group_key='EMPLOYEE_OAUTH'"

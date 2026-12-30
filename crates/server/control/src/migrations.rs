@@ -217,10 +217,13 @@ const REPLAY_KEYS: &[(&str, &str)] = &[
 ];
 
 async fn verify_replay_keys(db: &mut Db) -> anyhow::Result<()> {
+    // MySQL 8.4 can expose metadata names as binary even in a UTF-8 session. Convert each name before SQLx decoding.
     // Read whole keys, including expression and prefix positions. Filtering
     // individual columns here would make an incompatible longer key look valid.
     let rows = sqlx::query_as::<_, (String, String, Option<String>)>(
-        "SELECT table_name,index_name,IF(sub_part IS NULL,column_name,NULL)
+        "SELECT CONVERT(table_name USING utf8mb4) COLLATE utf8mb4_0900_as_cs,
+                CONVERT(index_name USING utf8mb4) COLLATE utf8mb4_0900_as_cs,
+                CONVERT(IF(sub_part IS NULL,column_name,NULL) USING utf8mb4) COLLATE utf8mb4_0900_as_cs
          FROM information_schema.statistics
          WHERE table_schema=DATABASE() AND non_unique=0
          ORDER BY table_name,index_name,seq_in_index",
@@ -265,7 +268,7 @@ const V50: Layout = Layout {
     columns: "d5dc1bd65084bc3a49d7b931dc6dc5b8a6817341819dcc38d82ad9094340a783",
 };
 const CURRENT: &Layout = &Layout {
-    columns: "effe69ceac9f61d676a4881db1e00ead6b74b223d1261c8545956917b0501d87",
+    columns: "38490e4ac3fe9245a4e272502ad11fbc2c6002c21883346281fba16935561c80",
     ..V50
 };
 
@@ -367,6 +370,18 @@ const DATABASE_SETTINGS: Change = Change {
     after: "764d489b1401504aff3d1767a7ec036ac1ba20a27731e3f9757b2af91117170d",
 };
 
+const ELIGIBILITY: Change = Change {
+    table: "veriq_assistant_tasks",
+    before: "b63c6168118cf748745fb25a8f1c5ec496fdc55d9715e75c86f6ffa568f61ce4",
+    after: "65240b94e215f6f60654d6a9ecf5eedf88b0531ae8466719093b88592641cad9",
+};
+
+const MAIL: Change = Change {
+    table: "veriq_account_security",
+    before: "f0478b1deaf8b1f67c3c7703cbf06762e1dd226f0aa9f45a20c5e0966e5c4573",
+    after: "6b6da3e5edee2812b9a59a2453f53787f0f2751b36077a37ce1f1049f77367b2",
+};
+
 async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
     let changes: &[Change] = match version {
         35 => &[JOBS, ATTEMPTS],
@@ -374,6 +389,8 @@ async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
         48 => &[CLOSED],
         49 => &[SKILL_REVIEW],
         58 => &[DATABASE_SETTINGS],
+        59 => &[ELIGIBILITY],
+        60 => &[MAIL],
         _ => {
             sqlx::raw_sql(sql).execute(db).await?;
             return Ok(());
@@ -412,6 +429,16 @@ async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Real server metadata exercises the SQLx decoder as well as the ordered replay-key comparisons.
+    #[tokio::test]
+    #[ignore = "requires a migrated disposable VERIQ_TEST_DATABASE_URL"]
+    async fn restored_schema_has_decodable_replay_keys() -> anyhow::Result<()> {
+        let url = std::env::var("VERIQ_TEST_DATABASE_URL")?;
+        ensure!(url.ends_with("_test"));
+        let pool = MySqlPool::connect(&url).await?;
+        verify(&pool).await
+    }
 
     type IndexColumn = (String, String, Option<String>);
 
