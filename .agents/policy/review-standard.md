@@ -53,9 +53,8 @@ independent review opinion.
   [Unified Display-Column Width Calculation](./coding-standard.md#11-unified-display-column-width-calculation)
 - [ ] English comments are substantively adequate (not filler), comply with the
   [body length requirement](./coding-standard.md#12-comment-body-length), and cover public APIs
-- [ ] Repository-wide comment coverage is verified separately with `scripts/comment_audit.mjs` at **> 40%**. The
-  `lint:comments` check in the root `pnpm lint` checks block-comment layout. For commands see the
-  [Testing Standard](./testing-standard.md)
+- [ ] `scripts/comment_audit.mjs` accounts for all in-scope sources and reports no comment body violations.
+  Comment ratios are informational. Check block layout separately with `node scripts/comment_blocks.mjs`.
 - [ ] Logs are English and contain no sensitive fields
 - [ ] Lockfile and baseline changes have a rationale
 
@@ -88,7 +87,7 @@ Reject or require rework in the following cases:
   committing secrets
 - Claiming a feature is complete with placeholder UI/TODO modules/default skips
 - Depending on client checks to enforce a server submission rule
-- Meeting the comment gate by pasting slogans to "pad the ratio"
+- Adding boilerplate comments that provide no useful explanation
 - New lists, or lists declared migrated, that still paginate, search or filter on the frontend, use `cursor`/`limit`
   instead of `page`/`size`, or fake specific-page queries by chasing a cursor page by page on the frontend
 

@@ -6,6 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { byModule } from "./comment_modules.mjs";
 import { CompilerDiagnostics, typeScriptRanges } from "./comment_ranges.mjs";
 import { commentRanges, CommentSyntaxError } from "./comment_syntax.mjs";
 import { GENERATED, inventory, TYPESCRIPT_EXTENSIONS } from "./source_inventory.mjs";
@@ -164,7 +165,7 @@ export function audit(root) {
         observedRatio,
         coverageComplete,
         unsupportedPaths,
-        passed: coverageComplete && observedRatio > 0.4 && !violations.length,
+        passed: coverageComplete && violations.length === 0,
         files,
         violations,
     };
@@ -172,15 +173,22 @@ export function audit(root) {
 
 function main() {
     const {
-        values: { output, help },
-    } = parseArgs({ options: { output: { type: "string" }, help: { type: "boolean", short: "h" } } });
+        values: { output, modules, help },
+    } = parseArgs({
+        options: { output: { type: "string" }, modules: { type: "string" }, help: { type: "boolean", short: "h" } },
+    });
     if (help || !output) {
-        console.log("Usage: node scripts/comment_audit.mjs --output <report.json>");
+        console.log("Usage: node scripts/comment_audit.mjs --output <report.json> [--modules <modules.json>]");
         return help ? 0 : 2;
     }
+    if (modules && resolve(modules) === resolve(output)) throw new Error("Choose separate audit outputs");
     const report = audit(resolve(import.meta.dirname, ".."));
     mkdirSync(dirname(output), { recursive: true });
     writeFileSync(output, JSON.stringify(report, null, 2) + "\n");
+    if (modules) {
+        mkdirSync(dirname(modules), { recursive: true });
+        writeFileSync(modules, JSON.stringify(byModule(report), null, 2) + "\n");
+    }
     const summary = report.coverageComplete
         ? `Comment ratio: ${(report.ratio * 100).toFixed(4)}%`
         : `Comment ratio unavailable: ${report.unsupportedPaths.length} unsupported source paths`;

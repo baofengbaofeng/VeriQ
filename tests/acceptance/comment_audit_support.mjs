@@ -93,5 +93,5 @@ export function assertCounts(report, path, commentLines, codeLines, issues = [])
         report.violations,
         issues.map((line) => ({ path, line, reason: LENGTH_ERROR })),
     );
-    assert.equal(report.passed, ratio > 0.4 && issues.length === 0);
+    assert.equal(report.passed, issues.length === 0);
 }

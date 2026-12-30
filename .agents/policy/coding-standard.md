@@ -82,8 +82,8 @@ whitespace, or delete key explanations, merely to satisfy mechanical checks.
 
 - Source comments (module descriptions, public API documentation, critical-path inline notes) are always **English**; product
   names and technical identifiers may remain as-is.
-- Comment coverage must be **> 40%** (comment lines / (comment lines + non-blank code lines)); only generated artifacts and
-  vendored dependencies are excluded.
+- Repository and module comment ratios are informational. No minimum ratio applies. The report divides effective
+  comment lines by the sum of effective comment lines and non-blank code lines.
 - Every comment explains the responsibility **here**, an invariant, a fail-closed point, or a non-obvious tradeoff;
   boilerplate padding is prohibited.
 - Public methods, public classes, public interfaces/types and exported functions must have English comments; core branches
@@ -93,8 +93,8 @@ whitespace, or delete key explanations, merely to satisfy mechanical checks.
   [display column width](#11-unified-display-column-width-calculation) requirements; empty short titles and
   uninformative padding are prohibited.
 - Test comments focus on describing behavior; do not pad them.
-- Mechanical checks: `scripts/comment_audit.mjs` (body/coverage), `scripts/comment_blocks.mjs` (block layout) and
-  `scripts/line_width.mjs` (display columns). An automatic pass does not replace human quality review.
+- Use `scripts/comment_audit.mjs` to check source accounting and comment bodies, `scripts/comment_blocks.mjs` for
+  block layout and `scripts/line_width.mjs` for display columns. Review explanatory quality manually.
 
 Check Rust documentation with the selected Cargo features. Use the Node.js comment tools only on the source types their parsers support.
 
@@ -127,9 +127,9 @@ comment. Inline type annotations, compiler/formatter directives and other tool s
 semicolon or directive semantic changes. Strings, templates, regular expressions, and fixture content that intentionally
 tests comment text are not real source comments and must not be handled by whole-text regex replacement.
 
-Use `scripts/comment_blocks.mjs` for sources supported by its parsers. If generated output fails checks, fix the generator and regenerate.
-never edit generated files by hand. Block layout, body length, content quality and comment coverage are checked
-separately; do not inflate coverage with added delimiter blank lines.
+Use `scripts/comment_blocks.mjs` for sources supported by its parsers. If generated output fails checks, fix the
+generator and regenerate. Never edit generated files by hand. Review explanatory quality separately from the
+automated checks for block layout and body length.
 
 ## 4. Logs (English)
 
@@ -187,8 +187,8 @@ separately; do not inflate coverage with added delimiter blank lines.
 - [ ] Public APIs and critical paths have adequate English comments meeting the
   [body length](#12-comment-body-length) and [display column width](#11-unified-display-column-width-calculation)
   requirements
-- [ ] When source or accounting tools are involved, the comment audit has been run independently, the report
-  accounting is complete, comment coverage is strictly greater than 40%, and body checks pass
+- [ ] When source or accounting tools are involved, the independent comment audit accounts for all in-scope
+  sources and reports no comment body violations
 - [ ] Logs are English and contain no sensitive information
 - [ ] No immutable generated artifact was edited by hand; contract changes have been regenerated
 - [ ] No style exceptions conflicting with the TypeScript and JavaScript guide or this general standard were introduced

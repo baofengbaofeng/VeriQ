@@ -1,0 +1,40 @@
+name: Independent source comment audit
+on:
+    push:
+        branches: [dev]
+    pull_request:
+        branches: [dev]
+    workflow_dispatch:
+permissions:
+    contents: read
+
+jobs:
+    audit:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+              with:
+                  node-version-file: .node-version
+            - uses: pnpm/action-setup@v4
+              with:
+                  version: 11.25.0
+            - run: pnpm install --frozen-lockfile
+            - name: Prepare pinned shell parser
+              run: |
+                  url=$(node scripts/prepare_comment_tools.mjs --print-source | jq -er '.url')
+                  curl -fsSL --retry 3 --proto '=https' "$url" -o "$RUNNER_TEMP/parser.tar.gz"
+                  node scripts/prepare_comment_tools.mjs --archive "$RUNNER_TEMP/parser.tar.gz"
+            - name: Require complete source analysis and valid comment bodies
+              run: |
+                  node scripts/comment_audit.mjs --output "$RUNNER_TEMP/audit.json" --modules "$RUNNER_TEMP/modules.json"
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: source-comments
+                  if-no-files-found: error
+                  path: |
+                      ${{ runner.temp }}/audit.json
+                      ${{ runner.temp }}/modules.json

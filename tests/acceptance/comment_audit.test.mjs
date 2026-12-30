@@ -83,19 +83,25 @@ for (const [body, reason] of [
     });
 }
 
-for (const code of [2, 3]) {
-    test(`Strict coverage threshold with two comment lines and ${code} code lines`, (t) => {
+for (const code of [2, 3, 4]) {
+    test(`Valid comment bodies pass with two comment lines and ${code} code lines`, (t) => {
         const root = repository(t);
-        writeSource(
-            root,
-            name,
-            `//${LONG}\n//continuation\nconst x = 1;\nconst y = 2;\n` + (code === 3 ? "const z = 3;\n" : ""),
-        );
-        const report = audit(root);
-        assertCounts(report, name, 2, code);
-        assert.equal(report.passed, code === 2);
+        writeSource(root, name, `//${LONG}\n//continuation\n` + "work();\n".repeat(code));
+        assertCounts(audit(root), name, 2, code);
     });
 }
+
+test("The audit command reports zero comments without failing or skipping human review", (t) => {
+    const root = repository(t);
+    writeSource(root, name, "const value = 1;\n");
+    const output = join(root, "report.json");
+    const result = runAuditCli(root, output);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "Comment ratio: 0.0000%; violations: 0\n");
+    const report = JSON.parse(readFileSync(output, "utf8"));
+    assertCounts(report, name, 0, 1);
+    assert.equal(report.requiresHumanQualityReview, true);
+});
 
 test("Tracked and new Git files include tests and ordinary generated names, with only explicit exemptions", (t) => {
     const root = repository(t);

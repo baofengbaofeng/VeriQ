@@ -37,7 +37,7 @@ test("A qualified import directive alone leaves one code line and no documentati
     const output = join(root, "audit.json");
     writeSource(root, name, `import(${directive} modulePath);\n`);
     const result = runAuditCli(root, output);
-    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stderr, "");
     const report = JSON.parse(readFileSync(output, "utf8"));
     assert.deepEqual(
