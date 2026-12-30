@@ -32,7 +32,7 @@ impl Shutdown {
         checked(admitted, BUSY)?;
         Ok(Admission(self.clone()))
     }
-    fn stop(&self) {
+    pub(super) fn stop(&self) {
         self.0.send_modify(|state| state.stopping = true);
     }
     pub(super) async fn wait(&self) {
@@ -61,9 +61,13 @@ async fn signal() -> std::io::Result<()> {
 }
 
 impl App {
+    /// Check between batches to avoid claiming another lease after a stop signal. This is a
+    /// snapshot only. Tasks that can outlive their caller must reserve admission separately.
     pub fn stopping(&self) -> bool {
         self.shutdown.0.borrow().stopping
     }
+    /// Wake an idle consumer on shutdown. A signal sent before subscription is still observable,
+    /// so a worker that just finished a batch can exit without sleeping through the drain deadline.
     pub async fn stopped(&self) {
         self.shutdown.wait().await
     }

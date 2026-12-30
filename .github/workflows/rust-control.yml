@@ -74,6 +74,16 @@ jobs:
           echo "VERIQ_ASSET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           cargo clippy --locked --workspace --all-targets --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle -- -D warnings
           cargo build --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle
+      - name: Verify a fresh schema and all control roles before the longer suites
+        run: |
+          mysql --defaults-extra-file="$VERIQ_CI_MYSQL_DEFAULTS" \
+            -e 'CREATE DATABASE veriq_boot_test COLLATE utf8mb4_0900_as_cs'
+          export VERIQ_DATABASE_URL="${VERIQ_DATABASE_URL%/*}/veriq_boot_test"
+          export VERIQ_STORE="$RUNNER_TEMP/veriq-boot"
+          bash tests/integration/distributed/startup.sh
+          TEST_PORT_OUTAGE=13422 node tests/integration/distributed/recovery-handoff.mjs
+      - name: Run Rust workspace tests
+        run: |
           cargo test --locked --workspace --features veriq-server/s3,veriq-server/mongodb,veriq-server/oracle
       - name: Build the shared React console for the Rust API
         run: NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @veriq/web build

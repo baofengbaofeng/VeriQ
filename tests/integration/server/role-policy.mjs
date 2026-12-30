@@ -68,6 +68,10 @@ assert.ok(+values.veriq_mysql_api_pool_size >= 1);
 assert.ok(+values.veriq_mysql_pool_size >= 1 && +values.veriq_mysql_pool_size <= 24);
 assert.ok(+values.veriq_mysql_pool_idle >= 0);
 for (const metric of [
+    "outbox_pending",
+    "outbox_age_seconds",
+    "delivery_retry",
+    "recovery_uncertain",
     "source_pools",
     "source_reads",
     "mysql_row_lock_waits_total",

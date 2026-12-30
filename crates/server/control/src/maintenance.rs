@@ -341,14 +341,53 @@ async fn expire_model_calls(pool: &MySqlPool) -> Result<()> {
     Ok(())
 }
 
-/// Run one maintenance batch against one accepted settings generation.
-/// Missing configuration defers new work while durable task state remains available for recovery.
-pub async fn worker(app: &App) -> anyhow::Result<bool> {
-    let Ok(ctx) = app.settings_context().await else {
-        return Ok(false);
-    };
-    ctx.run(worker_batch(app)).await
+/// Run exactly two bounded consumers per Worker. Joining both loops keeps them under the same
+/// graceful shutdown deadline. A stalled remote handoff cannot block committed local notifications.
+pub async fn worker(app: &App) {
+    tokio::join!(consume(app, Lane::Maintenance), consume(app, Lane::Inbox));
 }
+
+#[derive(Clone, Copy)]
+enum Lane {
+    Maintenance,
+    Inbox,
+}
+
+/// Take a fresh policy snapshot for each batch. Errors back off locally without dropping the other
+/// consumer's pending transaction or SMTP handoff. Shutdown prevents admission to another batch.
+async fn consume(app: &App, lane: Lane) {
+    // Failure counters belong to this process and lane. Database backlog gauges, in contrast,
+    // aggregate all replicas and remain visible through the administrator API after worker restarts.
+    let mut failures = 0_u64;
+    let inbox = matches!(lane, Lane::Inbox);
+    while !app.stopping() {
+        let started = std::time::Instant::now();
+        let result = match app.settings_context().await {
+            Ok(ctx) => match lane {
+                Lane::Maintenance => ctx.run(worker_batch(app)).await,
+                Lane::Inbox => ctx.run(inbox_batch(app)).await,
+            },
+            Err(_) => Ok(false),
+        };
+        let elapsed_us = started.elapsed().as_micros() as u64;
+        match result {
+            Ok(true) => {
+                tracing::debug!(target:"veriq",event="worker.batch_finished",inbox,elapsed_us,failures);
+                continue;
+            }
+            Err(_) => {
+                failures = failures.saturating_add(1);
+                tracing::warn!(target:"veriq",event="worker.batch_failed",inbox,elapsed_us,failures);
+            }
+            Ok(false) => {}
+        }
+        tokio::select! {
+            _ = app.stopped() => break,
+            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+        }
+    }
+}
+
 async fn worker_batch(app: &App) -> anyhow::Result<bool> {
     // Check admission between independently leased jobs. Once started each
     // future owns its transaction or lease until completion or the deadline.
@@ -393,14 +432,17 @@ async fn worker_batch(app: &App) -> anyhow::Result<bool> {
     if app.stopping() {
         return Ok(false);
     }
-    // Finish remote delivery under its own lease before opening the internal inbox transaction.
-    // A slow or ambiguous receiver must not hold a lock on an unrelated local notification.
     let delivered = veriq_delivery::deliver(&app.pool)
         .await
         .unwrap_or_else(|_| {
             tracing::error!(target:"veriq",event="delivery.unavailable");
             false
         });
+    Ok(delivered || recovery)
+}
+
+/// Keep recipient insertion, per-account ordering and sent status on a single short transaction.
+async fn inbox_batch(app: &App) -> anyhow::Result<bool> {
     if app.stopping() {
         return Ok(false);
     }
@@ -412,7 +454,7 @@ async fn worker_batch(app: &App) -> anyhow::Result<bool> {
     .fetch_optional(&mut *tx)
     .await?
     else {
-        return Ok(delivered || recovery);
+        return Ok(false);
     };
     query(
         "INSERT INTO veriq_inbox(public_id,workspace_id,event_id,account_id) SELECT UUID(),m.workspace_id,?,\
@@ -524,6 +566,18 @@ pub(super) async fn metrics(
             "lease_seconds",
             "SELECT IFNULL(MIN(TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(6),expires_at)),0) FROM veriq_attempts \
                 WHERE capacity='HELD'",
+        ),
+        (
+            "outbox_pending",
+            "SELECT COUNT(*) FROM veriq_outbox WHERE state='PENDING'",
+        ),
+        (
+            "delivery_retry",
+            "SELECT COUNT(*) FROM veriq_deliveries WHERE state='RETRY' AND deleted=0",
+        ),
+        (
+            "recovery_uncertain",
+            "SELECT COUNT(*) FROM veriq_account_security WHERE mail_state='UNKNOWN' AND deleted=0",
         ),
         (
             "outbox_age_seconds",
@@ -753,5 +807,101 @@ async fn stream_follows_commit_order_across_inverted_inbox_ids() -> anyhow::Resu
     .fetch_all(&pool)
     .await?;
     assert_eq!(events, [(1, second), (2, first)]);
+    Ok(())
+}
+
+/// Exercise the real inbox loop during a blocked recovery handoff and drain both consumers on stop.
+#[tokio::test]
+#[ignore = "requires a migrated isolated database and no other workers"]
+async fn stalled_smtp_does_not_block_ordered_inbox_delivery() -> anyhow::Result<()> {
+    let f = crate::run_query::fixture::Fixture::open().await?;
+    let mut app = App::connect().await?;
+    app.pool = f.pool.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let mut snap = veriq_settings::Snapshot {
+        generation: query_scalar("SELECT generation FROM veriq_config_clock WHERE singleton=1")
+            .fetch_one(&f.pool)
+            .await?,
+        ..Default::default()
+    };
+    snap.values.insert(
+        "SMTP".into(),
+        json!({
+            "host":"127.0.0.1","port":listener.local_addr()?.port(),"from":"support@example.test"
+        })
+        .to_string()
+        .into(),
+    );
+    let ctx = veriq_settings::Context {
+        pool: f.pool.clone(),
+        snapshot: Arc::new(snap),
+    };
+    query(
+        "INSERT INTO veriq_account_security(account_id,mail_requested_at,created_by,updated_by)
+            VALUES(?,UTC_TIMESTAMP(6),?,?)",
+    )
+    .bind(f.uid)
+    .bind(f.uid)
+    .bind(f.uid)
+    .execute(&f.pool)
+    .await?;
+    let slow = ctx.run(employees::deliver_reset(&app));
+    tokio::pin!(slow);
+    let socket = tokio::select! {
+        result=&mut slow => panic!("unexpected early handoff: {result:?}"),
+        socket=tokio::time::timeout(Duration::from_secs(6),listener.accept())=>socket??.0,
+    };
+    let mut tx = f.pool.begin().await?;
+    for _ in 0..100 {
+        veriq_audit::record(
+            &mut tx,
+            f.w,
+            "test",
+            "complete",
+            "test",
+            veriq_audit::Keys::Database,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    let check = async {
+        loop {
+            let sent: i64 = query_scalar(
+                "SELECT COUNT(*) FROM veriq_outbox WHERE workspace_id=? AND state='SENT'",
+            )
+            .bind(f.w)
+            .fetch_one(&f.pool)
+            .await?;
+            if sent == 100 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        app.shutdown.stop();
+        Ok::<_, sqlx::Error>(())
+    };
+    let delivery = tokio::time::timeout(Duration::from_secs(8), async {
+        let (_, _, result) = tokio::join!(
+            consume(&app, Lane::Inbox),
+            consume(&app, Lane::Inbox),
+            check
+        );
+        result
+    });
+    tokio::select! {
+        result=&mut slow => panic!("SMTP completed before the greeting: {result:?}"),
+        result=delivery => result??,
+    }
+    let seq: Vec<i64> = query_scalar(
+        "SELECT seq FROM veriq_inbox_stream_items
+        WHERE workspace_id=? AND account_id=? ORDER BY seq",
+    )
+    .bind(f.w)
+    .bind(f.uid)
+    .fetch_all(&f.pool)
+    .await?;
+    assert_eq!(seq, (1..=100).collect::<Vec<_>>());
+    drop(socket);
+    assert!(slow.await?);
     Ok(())
 }
