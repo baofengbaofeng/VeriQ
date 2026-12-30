@@ -30,6 +30,10 @@ export type AgentNotificationTarget = Schemas["NotificationAgentSeenRequest"];
  */
 export type InboxPage = Schemas["NotificationInboxDTO"];
 
+/**
+ * Describe how this view learns of changes. A stream invalidates cached snapshots, while polling asks
+ * for the snapshots directly on a timer.
+ */
 export type InboxLiveUpdates = "stream" | "poll";
 
 /**
@@ -42,6 +46,8 @@ export function inboxRefreshInterval(
     rows: readonly { kind: InboxNotification["kind"]; invitationStatus?: string }[] = [],
     errorStatus?: number,
 ): number | false {
+    // An absent or cancelled lifetime cannot authorize another read. Stop automatic retries for
+    // terminal access or retention errors until the owner obtains a new lifetime.
     if (!signal || signal.aborted || (errorStatus !== undefined && [401, 403, 404, 410].includes(errorStatus))) {
         return false;
     }
@@ -50,6 +56,10 @@ export function inboxRefreshInterval(
         : false;
 }
 
+/**
+ * Track the highest fully observed delivery and the notices still awaiting display or dismissal.
+ * Sequence values can exceed JavaScript's exact integer range, so compare them as bigint throughout.
+ */
 export type AlertQueue = { through: bigint; pending: InboxNotification[] };
 
 /**
@@ -61,11 +71,20 @@ export function reconcileAlerts(
     through: bigint,
     deliveries: InboxNotification[],
 ): AlertQueue {
+    // Treat the first authorized snapshot as historical data. Existing unread items belong in the
+    // inbox, while only subsequent deliveries should raise new alerts.
     if (!previous) return { through, pending: [] };
+    // A delayed response may describe an older position. Equal watermarks still require reconciliation
+    // because a read, dismissal elsewhere or grant change can remove pending entries without adding a
+    // delivery.
     if (through < previous.through) return previous;
     const unread = new Map(deliveries.filter((row) => !row.readAt).map((row) => [row.id, row]));
+    // Refresh the payload for each retained ID from the current authorized set. Retaining the old
+    // objects directly could keep displaying stale invitation status or revoked content.
     const pending = previous.pending.flatMap((row) => unread.get(row.id) ?? []);
     for (const row of unread.values()) {
+        // Compare each candidate with the last complete watermark. A dismissed notice can remain unread
+        // on the server and must not return merely because a later poll includes it.
         if (row.deliverySequence && BigInt(row.deliverySequence) > previous.through) pending.push(row);
     }
     return { through, pending };
@@ -76,6 +95,8 @@ export function reconcileAlerts(
  */
 export function alertFloor(queue?: AlertQueue): bigint | undefined {
     if (!queue) return undefined;
+    // The reader requests values strictly above its lower bound. Subtract one from the oldest queued
+    // sequence so that notice is rechecked too. An empty queue needs only later arrivals.
     return queue.pending.reduce((floor, row) => {
         const sequence = BigInt(row.deliverySequence ?? queue.through);
         return sequence <= floor ? sequence - 1n : floor;

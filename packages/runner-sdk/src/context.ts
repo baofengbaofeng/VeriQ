@@ -1,6 +1,7 @@
 /**
- * This file builds the step execution context: binding resolution, budget interruption, locators, and exchange
- * objects: shared by generated code and assertions, with the exported symbol context annotated for searchability.
+ * Bind compiled steps to one browser execution. Keep per-attempt mutable values, live observations and
+ * cancellation together so nested assertions can use the same execution facts without copying browser
+ * resources.
  */
 
 import type { Page, Locator } from "@playwright/test";
@@ -19,16 +20,16 @@ import {
 } from "@veriq/contracts";
 import { ObserverRegistry, type Exchange, type ObserverHandle } from "./observers/network.js";
 /**
- * Public interface AssertionResult describes whether a single assertion passed/failed and a safely projectable
- * digest of the actual value (AssertionResult).
+ * Associate an assertion's wire result with its compiled ID and source location. Nested steps can
+ * report the same assertion shape, so preserve the source path for diagnostics.
  */
 export interface AssertionResult extends AssertionResultPayloadV1 {
     id: string;
     sourcePath: string;
 }
 /**
- * Public interface StepResult aggregates step outcome, assertion results, and observer output: for event reporting
- * and report projection (StepResult) (StepResult).
+ * Collect the final result tree for one step. Child results describe nested execution, while the
+ * separate assertion, observer and event arrays retain the evidence associated with this node.
  */
 export interface StepResult extends StepFinishedPayloadV1 {
     id: string;
@@ -40,8 +41,8 @@ export interface StepResult extends StepFinishedPayloadV1 {
     cancelled?: boolean;
 }
 /**
- * Public type LiveStepEvent enumerates real-time step lifecycle events: for EventBuffer/SDK observers
- * (LiveStepEvent).
+ * Deliver progress before the final tree is available. Each event carries the owning step ID, allowing
+ * streamed assertion and observer results to be correlated with the eventual completion record.
  */
 export type LiveStepEvent =
     | { type: "STEP_STARTED"; stepId: string }
@@ -54,13 +55,20 @@ export type LiveStepEvent =
       }
     | { type: "OBSERVER_RESULT"; stepId: string; result: ObserverResultPayloadV1 };
 /**
- * Public interface StepContextOptions configures the page, execution, budget, and binding environment required by
- * createStepContext.
+ * Supply the browser, frozen inputs and execution limits for one phase. Optional hooks connect the step
+ * runner to business request tracking, event delivery and authorized artifact access.
  */
 export interface StepContextOptions {
     datasetProtected?: boolean;
     datasets?: import("./datasets.js").DatasetResolver;
+    /**
+     * Notify retry tracking before a direct API call can produce a side effect outside page
+     * observation.
+     */
     onBusinessRequest?: (method: string) => void;
+    /**
+     * Allow progress delivery to be awaited so the consumer can apply backpressure to event production.
+     */
     onEvent?: (event: LiveStepEvent) => Promise<void>;
     page: Page;
     environment: EnvironmentV1;
@@ -77,13 +85,21 @@ export interface StepContextOptions {
      * Present only in the isolated cleanup context.
      */
     cleanup?: { blocker?: StepResult };
+    /**
+     * Absolute deadline in milliseconds on the same clock as Date.now. Nested waits must consume the
+     * remaining interval.
+     */
     deadline?: number;
     downloads?: { directory: string; maxBytes: number };
+    /**
+     * Resolve logical paths through the attempt's authorized file source. Generated steps need no
+     * access to the worker's local filesystem.
+     */
     files?: (paths: string[], signal?: AbortSignal) => Promise<{ name: string; mimeType: string; buffer: Buffer }[]>;
 }
 /**
- * Public interface StepContext exposes originalPage, the observer registry, and dispose on top of
- * StepContextOptions for generated step code.
+ * Mutable execution state shared by related steps. Switching the active page leaves the original page
+ * available. Named observations and pending operations remain scoped to this context.
  */
 export interface StepContext extends StepContextOptions {
     originalPage: Page;
@@ -93,20 +109,31 @@ export interface StepContext extends StepContextOptions {
     registry: ObserverRegistry;
     sources: Map<string, Exchange | ObserverHandle>;
     pages: Map<string, Promise<Page>>;
+    /**
+     * Track actual promises that may still be using a preserved page after their callers have observed
+     * cancellation.
+     */
     inFlight?: Set<Promise<unknown>>;
+    /**
+     * Detach cancellation and observer subscriptions when the phase ends. Browser ownership remains
+     * with the caller.
+     */
     dispose(): void;
 }
 /**
- * Public type ResolvedStep represents a compiled step plus runtime-resolved bindings and child step tree; the
- * export ResolvedStep is annotated.
+ * Use the compiler's step union directly so a newly supported action must also be represented in the
+ * runner. Individual data and variable references are resolved against the active context when used.
  */
 export type ResolvedStep = import("@veriq/contracts").CompiledStep;
 /**
- * Public function createStepContext assembles StepContext: injects the cancellation signal and evidence policy:
- * generated code depends only on this stable surface.
+ * Allocate fresh observer and source registries and clone the initial bindings. Call dispose when the
+ * phase ends. Ordinary cancellation closes the browser context, while a cleanup-aware caller may retain
+ * the page and track outstanding work.
  */
 export function createStepContext(options: StepContextOptions): StepContext {
     const registry = new ObserverRegistry();
+    // Stop observers even when cleanup needs the page to remain open. A cancelled business phase should
+    // no longer capture events generated by its cleanup phase.
     const abort = () => {
         registry.dispose();
         if (options.preservePageOnAbort) return;
@@ -133,8 +160,8 @@ export function createStepContext(options: StepContextOptions): StepContext {
     };
 }
 /**
- * Public class ExecutionCancelled represents execution cancellation or budget exhaustion: used to interrupt nested
- * waits without disguising them as assertion failures (ExecutionCancelled/BUSINESS_TIMEOUT).
+ * Identify an explicit cancellation separately from a failed assertion or an elapsed business timeout.
+ * Callers can terminate nested waits without treating an abort as a failed expectation.
  */
 export class ExecutionCancelled extends Error {
     constructor() {
@@ -142,8 +169,8 @@ export class ExecutionCancelled extends Error {
     }
 }
 /**
- * Public function interruptible rejects the Promise when AbortSignal fires: wraps awaitable operations to support
- * cancellation.
+ * Stop waiting when the execution signal aborts. The underlying operation may still settle later. When
+ * a page is retained for cleanup, keep tracking that promise until its actual settlement.
  */
 export function interruptible<T>(
     ctx: Pick<StepContext, "signal" | "inFlight">,
@@ -163,6 +190,8 @@ export function interruptible<T>(
         const abort = () => finish(() => reject(new ExecutionCancelled()));
         ctx.signal?.addEventListener("abort", abort, { once: true });
         try {
+            // Track the original promise. The wrapper may already have rejected on abort while a
+            // browser operation is still running against the retained page.
             const pending = operation();
             ctx.inFlight?.add(pending);
             void pending.then(
@@ -181,8 +210,8 @@ export function interruptible<T>(
     });
 }
 /**
- * Public function budget derives a nested timeout from the remaining total budget: prevents child waits from
- * exceeding the Attempt's remaining time (budget/BUSINESS_TIMEOUT).
+ * Cap a requested wait by the remaining execution deadline. Check cancellation first so an explicitly
+ * aborted attempt remains distinguishable from a step that simply ran out of time.
  */
 export function budget(ctx: StepContext, requested: number): number {
     if (ctx.signal?.aborted) throw new ExecutionCancelled();
@@ -191,15 +220,15 @@ export function budget(ctx: StepContext, requested: number): number {
     return n;
 }
 /**
- * Public function binding resolves DSL binding expressions: distinguishes missing from null: a type mismatch throws
- * a stable error (binding/BINDING_TYPE_MISMATCH).
+ * Resolve a compiled value using the active data and variable namespaces. Browser handles and observer
+ * registries are deliberately absent from the binding environment.
  */
 export function binding(value: JsonValue, ctx: StepContext): JsonValue {
     return resolveBinding(value, { data: ctx.data, vars: ctx.vars });
 }
 /**
- * Public function stringBinding requires the binding result to be a string: for actions and assertions that need
- * text input (stringBinding/BINDING_TYPE_MISMATCH).
+ * Require an actual string for text-only actions. Coercion would turn a missing, numeric or structured
+ * value into a different locator or input while hiding a binding error.
  */
 export function stringBinding(value: JsonValue, ctx: StepContext): string {
     const v = binding(value, ctx);
@@ -207,8 +236,8 @@ export function stringBinding(value: JsonValue, ctx: StepContext): string {
     return v;
 }
 /**
- * Public function assertionScope builds the assertion evaluation scope: injects data/vars: restricts the visible
- * binding surface (assertionScope/CATALOG_SCOPE_CYCLE).
+ * Evaluate parameter frames from outermost to innermost. Each frame may reference previous bindings and
+ * shadow them for this assertion without mutating the parent step's data.
  */
 export function assertionScope(item: CompiledAssertion, ctx: StepContext): StepContext {
     let result = ctx;
@@ -220,10 +249,12 @@ export function assertionScope(item: CompiledAssertion, ctx: StepContext): StepC
     return result;
 }
 /**
- * Public function locator creates a Playwright Locator from the compiled locator description: it does not accept
- * arbitrary selector strings assembled at runtime.
+ * Build a locator from a validated catalog entry on the active page. Resolve parent scopes recursively
+ * and apply the record key as a further constraint, preserving the catalog's target semantics.
  */
 export function locator(key: string, ctx: StepContext, seen = new Set<string>()): Locator {
+    // Follow only the current parent chain. Encountering a key twice indicates a cycle, which would
+    // otherwise recurse indefinitely before Playwright could evaluate the locator.
     if (seen.has(key)) throw new Error("CATALOG_SCOPE_CYCLE");
     seen.add(key);
     const e = ctx.catalog.elements.find((x) => x.key === key);
@@ -262,13 +293,16 @@ export function locator(key: string, ctx: StepContext, seen = new Set<string>())
     // Child locators and descendant constraints are attached to the parent scope as a relative chain, rejecting
     // XPath escapes and avoiding exponential growth from copying ancestor expressions level by level.
     if (e.scope) result = locator(e.scope, ctx, seen).locator(result.and(root.locator("css=*")));
+    // Intersect the scoped locator with the exact bound record identity. A matching label in a
+    // neighboring row is insufficient, even if it is the only visible match.
     if (e.recordKey !== undefined)
         result = result.and(ctx.page.locator(`[data-record-key=${JSON.stringify(stringBinding(e.recordKey, ctx))}]`));
     return result;
 }
 /**
- * Public function exchange waits for and returns an exchange captured by an armed network observer: fails closed on
- * timeout or cancellation (exchange/SOURCE_UNAVAILABLE).
+ * Resolve the named request or observer source used by an assertion. A completed exchange is
+ * immediately available, while a live observer supplies its first matching exchange through its own
+ * wait policy.
  */
 export async function exchange(source: string, ctx: StepContext): Promise<Exchange> {
     const value = ctx.sources.get(source.slice(source.indexOf(":") + 1));

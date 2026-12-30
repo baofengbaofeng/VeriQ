@@ -67,7 +67,9 @@
     margin-inline-start: calc(-1 * var(--vq-button-inline-padding));
 }
 
-/* Leave room between the pinned name or key and the row action to read the scrolling cells. */
+/*
+ * Leave room between the pinned name or key and the row action to read the scrolling cells.
+ */
 .vq-resources[data-console] .vq-table-row-number + td:has(.vq-resource-table-value[aria-haspopup="dialog"]) {
     inline-size: 1px;
 }

@@ -5,12 +5,19 @@ export function controlRoute(path: string, method: string) {
     if (method === "POST" && path === "/auth/login") return "/login";
     if (method === "POST" && path === "/auth/logout") return "/logout";
     if (method === "GET" && (path === "/auth/session" || path === "/account")) return "/me";
+    // Rewrite only the complete runtimes path segment for methods supported by the device adapter.
+    // Preserve nested paths and query parameters verbatim.
     if (["GET", "PUT", "POST"].includes(method)) {
         return path.replace(/^(\/workspaces\/[^/]+)\/runtimes(?=\/|\?|$)/, "$1/devices");
     }
     return path;
 }
 
+/**
+ * Require an existing request identity on workspace create and edit payloads. Only the initiating
+ * workflow knows when a lost response should reuse its original ID. The server still validates the
+ * complete submission.
+ */
 export function controlInput(path: string, method: string, data: unknown) {
     if (
         ((method === "POST" && path === "/workspaces") || (method === "PATCH" && /^\/workspaces\/[^/]+$/.test(path))) &&
@@ -23,6 +30,10 @@ export function controlInput(path: string, method: string, data: unknown) {
     return data;
 }
 
+/**
+ * Represent the service's membership projection before mapping workspace identifiers and archive flags
+ * into the shared view.
+ */
 type Membership = {
     archived?: boolean;
     archivedEnvironment?: boolean;
@@ -34,6 +45,10 @@ type Membership = {
     permissions?: string[];
     createdAt?: string;
 };
+/**
+ * Carry enrollment state separately from connectivity and administrative grants. A reachable device may
+ * still be revoked or waiting for approval.
+ */
 type Device = {
     headless?: boolean | null;
     runtimeId: string;
@@ -52,6 +67,10 @@ type Device = {
     sharedWithWorkspace?: boolean;
     sharedWithUserIds?: string[];
 };
+/**
+ * Share the account fields returned during login and session lookup. Only session views need the
+ * expiration alongside the mapped user.
+ */
 type Identity = {
     displayName?: string;
     systemAdmin?: boolean;
@@ -61,6 +80,10 @@ type Identity = {
     createdAt?: string;
 };
 
+/**
+ * Keep workspace archival distinct from an archived environment. Preserve an absent permission list so
+ * callers can distinguish omitted details from an explicit empty grant.
+ */
 function workspace(item: Membership) {
     return {
         id: item.workspaceId,
@@ -75,6 +98,10 @@ function workspace(item: Membership) {
     };
 }
 
+/**
+ * Supply the workspace from the matched route and normalize the device response. Revocation and pending
+ * enrollment take precedence over the last connectivity sample.
+ */
 function device(item: Device, workspaceId: string) {
     return {
         workspaceId,
@@ -85,6 +112,8 @@ function device(item: Device, workspaceId: string) {
         ownerType: item.ownerType,
         status: item.revoked ? "REVOKED" : item.enrolled === false ? "PENDING" : item.online ? "ONLINE" : "OFFLINE",
         location: "CONNECTED_LOCAL",
+        // Missing sharing or management flags must not enable privileged controls. An unreported trust
+        // class also cannot be displayed as a managed device.
         sharedWithWorkspace: item.sharedWithWorkspace === true,
         sharedWithUserIds: item.sharedWithUserIds ?? [],
         trustStatus: item.trustStatus ?? "USER_REGISTERED",
@@ -99,6 +128,10 @@ function device(item: Device, workspaceId: string) {
     };
 }
 
+/**
+ * Adapt the response using the original feature route. Some endpoints return a bare document, some need
+ * a view projection, and the remaining envelope-based operations expose only their data field.
+ */
 export function controlView(path: string, method: string, body: unknown) {
     const route = path.split("?")[0] ?? "";
     if (
@@ -132,10 +165,15 @@ export function controlView(path: string, method: string, body: unknown) {
         /^\/workspaces\/[^/]+\/devices\/[^/]+\/quota$/.test(route)
     )
         return body;
+    // Runtime detail and grant updates return the same device projection. Extract the workspace from
+    // the original request because the device object alone does not establish its viewing context.
     const detail = /^\/workspaces\/([^/]+)\/runtimes\/[^/]+(?:\/(?:grants|trust|credential-delivery))?$/.exec(route);
     if (detail?.[1]) return device(body as Device, detail[1]);
     if (route === "/account/profile") return body;
     if (route === "/auth/login" || (method === "GET" && ["/account", "/auth/session"].includes(route))) {
+        // Account and session reads share the same underlying route but their consumers expect
+        // different shapes. Preserve expiration on the session projection without extending the account
+        // model.
         const identity = body as Identity;
         const user = {
             id: identity.accountId,
@@ -157,6 +195,8 @@ export function controlView(path: string, method: string, body: unknown) {
             const items = workspaceId
                 ? page.items.map((item) => device(item as Device, workspaceId))
                 : page.items.map((item) => workspace(item as Membership));
+            // Preserve server paging metadata while converting only the current rows. Derive the last
+            // page from the filtered total so a short final page cannot shrink the collection.
             return { ...page, items, totalPages: Math.ceil(page.total / page.size) };
         }
         if (/^\/workspaces\/[^/]+$/.test(route)) return workspace(body as Membership);

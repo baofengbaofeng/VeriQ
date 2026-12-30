@@ -453,7 +453,9 @@ export function BundleWorkspaceView({
     );
 }
 
-/** Keep the submitted page for a retry, but never display a failed query's previous page count. */
+/**
+ * Keep the submitted page for a retry, but never display a failed query's previous page count.
+ */
 function BundleControls({
     label,
     query,

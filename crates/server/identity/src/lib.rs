@@ -2,6 +2,8 @@
 //! All grant mutations run in the caller's audit transaction. Redemption owns its transaction.
 
 mod membership;
+/// Validate externally issued employee grants and bind them to a local account under the current
+/// workspace membership.
 pub mod oauth;
 mod redemption;
 pub use membership::change_membership;
@@ -44,6 +46,9 @@ const UNAVAILABLE: IdentityError = IdentityError {
     status: 503,
 };
 
+// A duplicate identity is a recoverable domain conflict. Other database failures must stay
+// distinguishable from a missing account so callers cannot mistake an outage for a new registration
+// opportunity.
 impl From<sqlx::Error> for IdentityError {
     fn from(err: sqlx::Error) -> Self {
         match err {
@@ -107,11 +112,25 @@ fn default_size() -> i64 {
     25
 }
 
+/// Convert the selected operation's request before applying domain checks. The request structs reject
+/// extra fields so a caller cannot supply its own issuer, workspace or account attributes.
 fn parse<T: DeserializeOwned>(input: Value) -> Result<T> {
     serde_json::from_value(input).map_err(|_| INVALID)
 }
 
 /// Canonical interactive email. Service principals have a reserved namespace.
+/// Validate the ASCII mailbox before normalizing case. Whitespace is rejected at submission, and
+/// subaddress tags remain significant when finding an existing employee. The result is the lookup
+/// identity used by both invitations and registration.
+/// Canonicalization preserves the tag while rejecting surrounding whitespace and the CI namespace.
+/// ```
+/// use veriq_identity::email;
+/// assert_eq!(email("Ops+EU@Example.ORG").unwrap(), "ops+eu@example.org");
+/// assert_ne!(email("ops@example.org"), email("ops+eu@example.org"));
+/// for input in [" ops@example.org", "ops@ci.veriq.invalid", "ops@invalid"] {
+///     assert_eq!(email(input).unwrap_err().code, "INVALID_IDENTITY_INPUT");
+/// }
+/// ```
 pub fn email(input: &str) -> Result<String> {
     let (local, domain) = input.split_once('@').ok_or(INVALID)?;
     if local.is_empty()
@@ -144,6 +163,8 @@ pub fn email(input: &str) -> Result<String> {
     Ok(input.to_ascii_lowercase())
 }
 
+/// Restrict ordinary grants to non-owner roles. Changes that can confer ownership must pass the separate
+/// employee membership checks for both the actor and the target.
 fn role(input: &str) -> Result<&str> {
     if matches!(input, "ADMIN" | "EDITOR" | "EXECUTOR" | "VIEWER") {
         Ok(input)
@@ -152,6 +173,8 @@ fn role(input: &str) -> Result<&str> {
     }
 }
 
+/// Give the recipient a recognizable credential type at issuance. Persist its digest in the lookup table
+/// so subsequent list operations cannot reconstruct the returned secret.
 fn token(prefix: &str) -> String {
     format!(
         "{prefix}{}{}",
@@ -164,6 +187,9 @@ fn digest(value: &str) -> Vec<u8> {
     Sha256::digest(value.as_bytes()).to_vec()
 }
 
+/// Resolve member-management authority from the live permission projection. The returned membership
+/// revision binds an issued link to this specific grant, including when an administrator later loses and
+/// regains the same role.
 async fn require_admin(db: &mut Db, w: i64, actor: i64) -> Result<i64> {
     query_scalar(
         "SELECT m.revision FROM veriq_effective_memberships m JOIN veriq_accounts a ON a.id=m.account_id
@@ -179,6 +205,9 @@ async fn require_admin(db: &mut Db, w: i64, actor: i64) -> Result<i64> {
     .ok_or(DENIED)
 }
 
+/// Lock the employee selected by public ID and displayed revision. Exclude every membership associated
+/// with a CI token, including historical tokens, and prevent self-edits or owner changes through this
+/// path.
 async fn target(
     db: &mut Db,
     w: i64,
@@ -219,6 +248,8 @@ async fn recoverable(db: &mut Db, w: i64, uid: i64, revision: i64) -> Result<()>
     {
         return Err(DENIED);
     }
+    // Inspect every active membership for this account before authorizing recovery. Filtering to the
+    // caller's workspace in SQL would hide the very second membership that makes this reset unsafe.
     let memberships: Vec<(i64, i64, String)> = sqlx::query_as(
         "SELECT workspace_id,revision,role FROM veriq_memberships
         WHERE account_id=? AND deleted=0 FOR UPDATE",
@@ -240,6 +271,8 @@ async fn recoverable(db: &mut Db, w: i64, uid: i64, revision: i64) -> Result<()>
 
 /// Share the live issuer and replay checks with the headless identity endpoint.
 /// The console explicitly advertises a single-use, seven-day invitation.
+/// Issue within the caller's transaction. The returned token is available only to the issuer for
+/// handoff. Keep it out of audit payloads, logs and subsequent directory projections.
 pub async fn invite_from_console(
     db: &mut Db,
     w: i64,
@@ -259,6 +292,9 @@ pub async fn invite_from_console(
     .await
 }
 
+/// Issue a link scoped to one workspace, email and purpose. Invitation lifetimes are selected by the
+/// entry point. Resets last one hour and also capture the target revision that must remain current at
+/// redemption.
 async fn issue(
     db: &mut Db,
     w: i64,
@@ -271,6 +307,8 @@ async fn issue(
         let request: Invite = parse(input)?;
         let email = email(&request.email)?;
         role(&request.role)?;
+        // A suspended membership is still an existing relationship. Only the suspension matching the
+        // current membership revision blocks an invitation to an otherwise removed member.
         let member: Option<i64> = query_scalar(
             "SELECT m.id FROM veriq_memberships m JOIN veriq_accounts a ON a.id=m.account_id
             WHERE m.workspace_id=? AND a.email=? AND (m.deleted=0 OR EXISTS(SELECT 1 FROM \
@@ -293,6 +331,8 @@ async fn issue(
         recoverable(db, w, uid, revision).await?;
         ("RESET", email, role, Some(revision), 1)
     };
+    // Retire the previous unconsumed link in the same transaction as its replacement. Keep the purpose
+    // predicate so issuing an invitation does not cancel a different recovery flow.
     query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE workspace_id=? AND email=? AND purpose=?
         AND consumed_at IS NULL AND deleted=0")
         .bind(actor).bind(w).bind(&email).bind(purpose).execute(&mut *db).await?;
@@ -319,6 +359,8 @@ async fn issue(
     Ok(json!({"id":id,"token":code,"expiresInHours":hours}))
 }
 
+/// Apply a role change or removal after the target checks have locked the current revision. Reject
+/// unchanged grants so a redundant request cannot invalidate an unrelated outstanding link.
 async fn edit(
     db: &mut Db,
     w: i64,
@@ -337,10 +379,14 @@ async fn edit(
     Ok(json!({"accountId":public,"revision":revision+1,"removed":new_role.is_none()}))
 }
 
+/// Define the complete CI action vocabulary shared by issuance and use. Adding a domain endpoint does
+/// not automatically make it callable by service credentials.
 fn scope(action: &str) -> bool {
     matches!(action, "trigger" | "poll" | "cancel")
 }
 
+/// Create the non-interactive account, its workspace membership and its scoped credential together. The
+/// caller must commit before handing out the secret, and must roll back all three records on failure.
 async fn create_service(db: &mut Db, w: i64, actor: i64, request: CreateService) -> Result<Value> {
     if request.name.trim().is_empty()
         || request.name.chars().count() > 100
@@ -369,6 +415,8 @@ async fn create_service(db: &mut Db, w: i64, actor: i64, request: CreateService)
     .execute(&mut *db)
     .await?
     .last_insert_id();
+    // The membership supplies a principal for normal run ownership checks. The token's action list
+    // further restricts that principal on each CI request.
     let membership = query(
         "INSERT INTO veriq_memberships(workspace_id,account_id,role,created_by,updated_by)
         VALUES (?,?,'EDITOR',?,?)",
@@ -389,6 +437,8 @@ async fn create_service(db: &mut Db, w: i64, actor: i64, request: CreateService)
     Ok(json!({"id":id,"accountId":uid,"token":credential,"scopes":request.scopes}))
 }
 
+/// Disable a service credential and its dedicated membership atomically. For access links only
+/// unconsumed grants can be revoked. Revocation cannot undo an already accepted membership or reset.
 async fn revoke(db: &mut Db, w: i64, actor: i64, request: Revoke, service: bool) -> Result<Value> {
     let sql = if service {
         "UPDATE veriq_ci_tokens c JOIN veriq_memberships m ON c.membership_id=m.id AND c.workspace_id=m.workspace_id
@@ -411,6 +461,8 @@ async fn revoke(db: &mut Db, w: i64, actor: i64, request: Revoke, service: bool)
     Ok(json!({"id":request.id,"revoked":true}))
 }
 
+/// Expose separate service and employee projections. The filter is reused for totals and page contents
+/// so that excluding service principals does not leave gaps in employee pagination.
 async fn list(db: &mut Db, w: i64, page: Page, services: bool) -> Result<Value> {
     if !(1..=1_000_000).contains(&page.page)
         || !(1..=100).contains(&page.size)
@@ -448,6 +500,8 @@ async fn list(db: &mut Db, w: i64, page: Page, services: bool) -> Result<Value> 
 }
 
 /// Run admin-only workspace operations on the caller's current authorization and audit connection.
+/// Pass the authenticated account and workspace separately from the client payload. The transaction
+/// owner is responsible for the audit event and for withholding any issued credential until commit.
 pub async fn dispatch(
     db: &mut Db,
     workspace: i64,
@@ -507,6 +561,9 @@ pub async fn dispatch(
 
 /// Authenticate a service grant for one permitted operation under a live workspace membership lock.
 /// The caller checks run ownership using the returned non-interactive principal in this transaction.
+/// Supply the digest of the presented credential and the public workspace identifier. The token scope
+/// and live membership must both allow the request. The returned internal ID represents the service
+/// account, independent of the administrator who issued it.
 pub async fn service(db: &mut Db, token_hash: Vec<u8>, wid: &str, action: &str) -> Result<i64> {
     if token_hash.len() != 32 || !scope(action) {
         return Err(DENIED);
@@ -523,6 +580,8 @@ pub async fn service(db: &mut Db, token_hash: Vec<u8>, wid: &str, action: &str) 
     .fetch_optional(db)
     .await?
     .ok_or(DENIED)?;
+    // Match complete action names. A token that may observe a run does not inherit the ability to
+    // cancel it through the same account.
     let scopes: Vec<String> = parse(row.try_get("scopes")?)?;
     if !scopes.iter().any(|allowed| allowed == action) {
         return Err(DENIED);
@@ -532,6 +591,9 @@ pub async fn service(db: &mut Db, token_hash: Vec<u8>, wid: &str, action: &str) 
 
 /// Invalidate sessions and previously unseen OAuth grants under the caller's
 /// transaction. Credential changes supersede any outstanding recovery link.
+/// Record the account-wide revocation time even if no first-party sessions exist. With clear_reset
+/// enabled, discard the pending delivery and its reset grant in the same transaction as session
+/// revocation.
 pub async fn invalidate(db: &mut Db, uid: i64, actor: i64, clear_reset: bool) -> Result<()> {
     query("INSERT INTO veriq_account_security(account_id,revoked_at,created_by,updated_by)
     VALUES(?,UTC_TIMESTAMP(6),?,?) ON DUPLICATE KEY UPDATE revoked_at=UTC_TIMESTAMP(6),updated_by=?")

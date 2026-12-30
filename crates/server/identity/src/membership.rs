@@ -2,6 +2,8 @@
 //! before checking the acting account. Every edit compares the displayed revision.
 use super::*;
 
+/// Removal carries only an optimistic concurrency check. A role or status in this request would imply an
+/// update the removal path cannot honor.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Remove {
@@ -15,6 +17,9 @@ struct Update {
     status: String,
 }
 
+/// Change another employee's workspace access under the caller's workspace lock. Distinguish a
+/// reversible suspension from removal using a marker tied to the resulting membership revision. Return
+/// the updated row for edits and an empty object for removal.
 pub async fn change_membership(
     db: &mut Db,
     w: i64,
@@ -27,6 +32,8 @@ pub async fn change_membership(
         (parse::<Remove>(input)?.expected_revision, None, false)
     } else {
         let edit: Update = parse(input)?;
+        // Owner is a valid stored role but requires checks against the acting member later in this
+        // transaction. All other roles use the ordinary grant vocabulary.
         if edit.role != "OWNER" {
             role(&edit.role)?;
         }
@@ -41,6 +48,8 @@ pub async fn change_membership(
         return Err(INVALID);
     }
     require_admin(db, w, actor).await?;
+    // Member-management permission alone cannot transfer ownership. Read the actor's role in the same
+    // workspace and retain the shared lock while deciding which target edits are permitted.
     let owner = query_scalar::<_, String>(
         "SELECT role FROM veriq_memberships WHERE workspace_id=? AND \
             account_id=? AND deleted=0 FOR SHARE",
@@ -50,6 +59,8 @@ pub async fn change_membership(
     .fetch_one(&mut *db)
     .await?
         == "OWNER";
+    // A deleted grant can be edited only if a current suspension explains its absence. Exclude service
+    // accounts and take the employee label and account-disabled flag from the same locked view.
     let row=query("SELECT m.id,m.revision,m.role,m.deleted,m.account_id,a.email,
         COALESCE(p.display_name,a.email) AS label,CAST(IFNULL(s.disabled,0) AS SIGNED) AS disabled
         FROM veriq_memberships m JOIN veriq_accounts a ON a.id=m.account_id
@@ -69,6 +80,9 @@ pub async fn change_membership(
     {
         return Err(DENIED);
     }
+    // Membership deletion is the inverse of the requested enabled flag. An unchanged role and
+    // activation state is a conflict, as is activating or newly granting ownership to a disabled
+    // account.
     if revision != row.try_get::<i64, _>("revision")?
         || grant.as_deref() == Some(current) && enabled != row.try_get::<bool, _>("deleted")?
         || grant.as_deref() == Some("OWNER") && disabled && (enabled || current != "OWNER")
@@ -79,6 +93,8 @@ pub async fn change_membership(
     query("UPDATE veriq_memberships SET deleted=?,role=COALESCE(?,role),revision=revision+1,updated_by=? WHERE \
             id=? AND workspace_id=?")
         .bind(!enabled).bind(&grant).bind(actor).bind(pk).bind(w).execute(&mut *db).await?;
+    // Attach the suspension to the incremented revision. Activation and removal retire that marker,
+    // preventing a later lookup from reviving an obsolete administrative decision.
     if !enabled && !remove {
         query("INSERT INTO veriq_membership_suspensions(workspace_id,membership_id,revision,created_by,updated_by)
         VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE revision=?,deleted=0,updated_by=?")
@@ -95,6 +111,8 @@ pub async fn change_membership(
                 membership_id=? AND deleted=0")
             .bind(actor).bind(w).bind(pk).execute(&mut *db).await?;
     }
+    // A removed employee has no editable membership projection. Do not echo the previously locked
+    // profile as if it still represented a current row.
     if remove {
         return Ok(json!({}));
     }

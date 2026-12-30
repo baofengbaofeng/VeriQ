@@ -17,10 +17,17 @@ use std::{
 use tokio::runtime::Runtime;
 use veriq_platform_native as platform;
 
+/// The HTTP authority supplies the Docker API version and Host header. The configured Unix socket
+/// selects the actual engine, with proxies and redirects disabled on the client.
 const API: &str = "http://localhost/v1.44";
 const BIN: &str = "/opt/veriq/engines/node/bin/node";
+/// Wire indices shared with the guest relay. Changing the order would route valid evidence bytes to a
+/// different file even if both endpoints still recognized every filename.
 const ARTIFACTS: [&str; 4] = ["screenshot.png", "trace.zip", "video.webm", "downloads.tar"];
 
+/// Own one attempt's engine connection and any container recovered from a create request. Keep the
+/// engine identity separate from the local transport PID, since the container can survive a failed CLI
+/// process.
 pub struct Sandbox {
     runtime: Runtime,
     client: Client,
@@ -31,12 +38,17 @@ pub struct Sandbox {
     id: Option<String>,
 }
 
+/// Validate the bare hexadecimal identifier returned by the engine. The configured image also carries an
+/// algorithm prefix, which its caller checks separately.
 fn digest(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 impl Sandbox {
+    /// Resolve operator settings without creating a container. Return None only when all
+    /// managed-executor settings are absent. Partial configuration or a competing platform provider must
+    /// abort startup to prevent a silent change in isolation level.
     pub fn configured() -> Result<Option<Self>> {
         let Some(level) = env::var_os("VERIQ_ISOLATION") else {
             ensure!(
@@ -53,6 +65,8 @@ impl Sandbox {
         let level = level
             .into_string()
             .map_err(|_| anyhow::anyhow!("invalid level"))?;
+        // Map an explicit level to a known runtime. Driver availability and quota support are checked
+        // against the selected engine again before launching.
         let driver = match level.as_str() {
             "L3" => "runsc",
             "L4" => "io.containerd.kata.v2",
@@ -68,6 +82,8 @@ impl Sandbox {
             socket.is_absolute() && socket.metadata()?.file_type().is_socket(),
             "invalid engine socket"
         );
+        // Use the same resolved socket path for API operations and the later interactive CLI. The
+        // default Docker context may point at a completely different engine.
         let socket = socket.canonicalize()?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -91,6 +107,9 @@ impl Sandbox {
             id: None,
         }))
     }
+    /// Require the status expected by this operation. Inspection and creation need a bounded JSON body.
+    /// For deletion and absence checks only the exact status matters, so engine diagnostics never enter
+    /// the execution receipt.
     fn call(&self, req: RequestBuilder, status: StatusCode) -> Result<Value> {
         self.runtime.block_on(async {
             let mut res = req.send().await?;
@@ -113,6 +132,8 @@ impl Sandbox {
             Ok(serde_json::from_slice(&data)?)
         })
     }
+    /// Recheck the operator's approval, engine capabilities and locally installed image together. Report
+    /// the selected isolation level only if this host could honor the required launch policy.
     pub fn probe(&self) -> Result<&str> {
         // Only new L3/L4 launches require a current image permit. Recovery must still destroy
         // an already-running container after the permit expires or the keys are rotated.
@@ -129,6 +150,8 @@ impl Sandbox {
             info["MemoryLimit"] == true && info["PidsLimit"] == true && info["CpuCfsQuota"] == true,
             "sandbox quotas unavailable"
         );
+        // Reject an image that declares volumes. Such declarations can result in additional writable
+        // mounts even when the requested root filesystem is read-only.
         let img = self.call(
             self.client.get(format!("{API}/images/{}/json", self.image)),
             StatusCode::OK,
@@ -142,6 +165,9 @@ impl Sandbox {
         );
         Ok(&self.level)
     }
+    /// Construct the guest environment from fixed paths and explicit capture switches. The workspace and
+    /// temporary directory are bounded in-memory filesystems. Script bytes and control frames travel
+    /// over the attached stream.
     fn spec(&self) -> Value {
         let mut vars = vec![
             "HOME=/work",
@@ -180,8 +206,13 @@ impl Sandbox {
              "LogConfig":{"Type":"none"},"RestartPolicy":{"Name":"no"}}
         })
     }
+    /// Persist a unique recovery handle before contacting the engine. A confirmed container ID is
+    /// written separately after inspecting the effective policy, allowing recovery to distinguish intent
+    /// from a verified creation.
     fn create(&mut self, dir: &Path) -> Result<()> {
         let name = format!("veriq-{}", uuid::Uuid::new_v4());
+        // An existing request belongs to a previous creation attempt in this directory. Refuse to
+        // overwrite its recovery handle even if the previous supervisor never reported READY.
         let mut pending = File::create_new(dir.join("sandbox-request.json"))?;
         serde_json::to_writer(
             &mut pending,
@@ -211,6 +242,9 @@ impl Sandbox {
         let id = match result {
             Ok(id) => id,
             Err(error) => {
+                // A timed-out create may become visible later. Only adopt an ID for cleanup when the
+                // ownership label, pinned image and runtime all match. The original error still
+                // prevents execution.
                 for _ in 0..8 {
                     if let Ok(item) = self.call(
                         self.client.get(format!("{API}/containers/{name}/json")),
@@ -232,11 +266,16 @@ impl Sandbox {
                 return Err(error);
             }
         };
+        // Retain the engine identifier before any fallible inspection or disk write. The destructor can
+        // then attempt cleanup even if verification fails.
         self.id = Some(id.clone());
         let inspected = self.call(
             self.client.get(format!("{API}/containers/{id}/json")),
             StatusCode::OK,
         )?;
+        // Inspect the engine's effective configuration before starting any code. Check both requested
+        // mount options and realized mount types because defaults may add resources that were absent
+        // from the request.
         let h = &inspected["HostConfig"];
         ensure!(
             inspected["Id"] == id
@@ -267,6 +306,8 @@ impl Sandbox {
                     .is_some_and(|m| m.iter().all(|v| v["Type"] == "tmpfs")),
             "container policy mismatch"
         );
+        // Do not attach the transport until the verified identity and its directory entry are durable.
+        // Recovery needs the exact container even if the first guest frame never arrives.
         let mut record = File::create_new(dir.join("sandbox.json"))?;
         serde_json::to_writer(
             &mut record,
@@ -276,13 +317,20 @@ impl Sandbox {
         platform::sync_dir(dir)?;
         Ok(())
     }
+    /// Use this entry point for a new attempt. A prior isolation probe can predate a policy change, so
+    /// it cannot substitute for the launch-time check.
     pub fn start(&mut self, dir: &Path) -> Result<(Child, platform::Channel, platform::Guard)> {
         self.probe()?;
         self.launch(dir)
     }
+    /// Attach the verified container to the same duplex channel used by a local Worker. The returned
+    /// process and guard track the host transport. The attempt owner must separately confirm container
+    /// destruction.
     fn launch(&mut self, dir: &Path) -> Result<(Child, platform::Channel, platform::Guard)> {
         self.create(dir)?;
         let mut cmd = Command::new("docker");
+        // Limit what the host CLI inherits and pass the chosen socket explicitly. The guest receives
+        // the environment from its creation specification.
         cmd.env_clear()
             .env("HOME", dir)
             .env("PATH", env::var_os("PATH").context("PATH unavailable")?)
@@ -301,6 +349,8 @@ impl Sandbox {
             } else {
                 Stdio::null()
             });
+        // Managed plans arrive in the protected start frame and have no workspace script. Encode an
+        // empty script prefix for that case. Other read failures must stop the launch.
         let (script, dir) = (
             match fs::read(dir.join("workspace/test.mjs")) {
                 Ok(data) => data,
@@ -311,6 +361,8 @@ impl Sandbox {
         );
         ensure!(script.len() <= protocol::MAX, "oversized script");
         let (channel, bridge) = UnixStream::pair()?;
+        // A four-byte network-order length lets the guest consume exactly the script before parsing
+        // control frames. This prefix is sent only once, even when the agent sends multiple commands.
         let mut prefix = Vec::with_capacity(4 + script.len());
         prefix.extend_from_slice(&(script.len() as u32).to_be_bytes());
         prefix.extend_from_slice(&script);
@@ -319,6 +371,8 @@ impl Sandbox {
         let mut input = child.stdin.take().unwrap();
         let output = child.stdout.take().unwrap();
         thread::spawn(move || {
+            // Flush the script before waiting for commands. A peer can be waiting for startup progress
+            // while the next write is still queued behind the first handshake.
             let mut transfer = || -> io::Result<()> {
                 input.write_all(&prefix)?;
                 input.flush()?;
@@ -336,13 +390,19 @@ impl Sandbox {
         });
         thread::spawn(move || {
             let _ = relay(output, &bridge, &dir);
+            // Wake the input relay when the output stream ends or fails validation. Otherwise its
+            // cloned socket could remain blocked during process drain.
             let _ = bridge.shutdown(std::net::Shutdown::Both);
         });
         Ok((child, channel, guard))
     }
+    /// Bind the host's isolation level and engine identifier to the attempt. The caller may mark
+    /// destruction only after confirming absence with the engine.
     pub fn record(&self, destroyed: bool) -> Value {
         json!({"id":self.id,"level":self.level,"destroyed":destroyed})
     }
+    /// Force removal and then confirm that the same ID can no longer be inspected. Preserve the
+    /// identifier on failure so a missing acknowledgement cannot be recorded as a successful cleanup.
     pub fn destroy(&mut self) -> Result<Value> {
         let id = self.id.as_deref().context("missing sandbox identity")?;
         self.call(
@@ -360,6 +420,8 @@ impl Sandbox {
     }
 }
 impl Drop for Sandbox {
+    /// Best-effort cleanup for early returns. Only the explicit destruction path can return a receipt to
+    /// the supervisor for its durable stop proof.
     fn drop(&mut self) {
         if self.id.is_some() {
             let _ = self.destroy();
@@ -367,6 +429,8 @@ impl Drop for Sandbox {
     }
 }
 
+/// Read one complete network-order length field. A partial field at EOF cannot be interpreted as a
+/// shorter message or as the zero marker for a file.
 fn number(input: &mut impl Read) -> Result<u32> {
     let mut bytes = [0; 4];
     input.read_exact(&mut bytes)?;
@@ -388,14 +452,21 @@ fn relay(mut input: impl Read, mut output: impl Write, dir: &Path) -> Result<()>
                 (1..=128 * 1024 * 1024).contains(&length),
                 "invalid artifact size"
             );
+            // Reserve a fixed evidence slot exclusively. A second packet for the same slot cannot
+            // overwrite the first artifact, even if its length and filename would otherwise be valid.
             let mut file = File::create_new(dir.join("evidence").join(name))?;
             ensure!(
+                // A bounded reader protects the next frame from being consumed as part of this object.
+                // A short copy at EOF still needs an explicit failure because the copy itself can
+                // return success.
                 io::copy(&mut input.by_ref().take(length), &mut file)? == length,
                 "truncated artifact"
             );
             file.sync_all()?;
             continue;
         }
+        // Nonzero lengths carry opaque Worker frames. Preserve framing for the typed reader and keep
+        // its memory bound independent of the larger allowance for streamed artifacts.
         ensure!(size <= protocol::MAX as u32, "invalid control length");
         let mut bytes = vec![0; size as usize];
         input.read_exact(&mut bytes)?;
@@ -428,9 +499,14 @@ mod tests {
     fn only_fixed_evidence_slots_are_writable_once() {
         let dir = Scratch::new();
         let mut result = Vec::new();
+        // Send a one-byte screenshot followed by a one-byte control payload. The relay eventually
+        // encounters EOF while looking for the next header. Only the control frame should have reached
+        // the receiver.
         let packet = [0, 0, 0, 0, 0, 0, 0, 0, 1, 42, 0, 0, 0, 1, 17];
         assert!(relay(&packet[..], &mut result, &dir.0).is_err());
         assert_eq!(result, [0, 0, 0, 1, 17]);
+        // The first write must survive a conflicting replay. An error alone would be insufficient
+        // evidence because the fixture also ends with an incomplete next header.
         let mut replaced = packet;
         replaced[9] = 29;
         assert!(relay(&replaced[..], &mut result, &dir.0).is_err());

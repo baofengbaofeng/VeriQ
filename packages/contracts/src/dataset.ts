@@ -32,6 +32,8 @@ export function datasetFieldTypes(field: ValueType | DataFieldV2): ValueType[] {
  * the dataset document by default.
  */
 export function validateDataset(document: DatasetDocument, path = "", issueLimit = Infinity) {
+    // A zero diagnostic budget could return an empty issue list for invalid input. Require space for at
+    // least one failure before the caller may interpret an empty list as success.
     if (!(issueLimit >= 1)) throw new RangeError("Expected a positive diagnostic limit");
     const issues: { code: string; path: string; message: string }[] = [];
     const fail = (code: string, suffix: string, message = code) => {
@@ -74,6 +76,9 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
      * be evaluated when keys are ambiguous.
      */
     if (document.source.kind === "HTTP") {
+        // For an HTTP source validate the frozen connection and mapping, without requesting a sample. A
+        // structurally complete mapping must cover every declared field and match the selected tree
+        // shape.
         const { mapping, auth, environmentVersionId, connectionRef } = document.source;
         if (
             !connectionRef ||
@@ -91,6 +96,8 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
         return issues;
     }
     const rows = document.source.rows;
+    // Store physical positions independently of logical row keys. Parent references use keys, whereas
+    // correction pointers must point to the original array positions even for unsorted input.
     const indexes = new Map<string, number>();
     const required = Object.keys(document.fields).filter((key) => requirePresent(document.fields[key]).required);
     for (const [index, row] of rows.entries()) {
@@ -126,6 +133,8 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
         }
     }
 
+    // Duplicate keys make parent selection ambiguous. Report those key errors first and defer ancestry
+    // diagnostics until every reference can identify at most one row.
     if (document.shape === "TREE" && indexes.size === rows.length)
         validateTreeLinks(document.source.rows, indexes, fail);
     return issues;

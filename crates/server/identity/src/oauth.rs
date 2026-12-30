@@ -35,6 +35,8 @@ fn text(s: &str, max: usize) -> bool {
     !s.is_empty() && s.trim() == s && s.len() <= max && !s.chars().any(char::is_control)
 }
 
+/// Accept fixed issuer endpoints with no embedded credentials, query or fragment. Local development can
+/// opt into plain HTTP only for the explicit IPv4 loopback host.
 fn endpoint(s: &str, local: bool) -> bool {
     reqwest::Url::parse(s).is_ok_and(|u| {
         u.has_host()
@@ -90,12 +92,18 @@ pub struct Employee {
     authorized: i64,
 }
 impl Employee {
+    /// Return the public workspace selected by the verified grant. Bind resource requests to this value
+    /// even when the employee has other local memberships.
     pub fn workspace(&self) -> &str {
         &self.workspace
     }
+    /// Check the exact operation advertised by the issuer. Local workspace authorization still applies
+    /// independently when resolving the requested resource.
     pub fn permits(&self, operation: &str) -> bool {
         self.operations.iter().any(|op| op == operation)
     }
+    /// Identify a grant family across access-token refreshes. Treat this value as session material and
+    /// persist only its digest when attaching a local session.
     pub fn session_key(&self) -> &str {
         &self.key
     }
@@ -103,6 +111,9 @@ impl Employee {
     /// invalidates even a previously unseen grant issued before the reset.
     /// An existing logout tombstone is never cleared by a refreshed token.
     pub async fn bind(&self, db: &mut Db) -> Result<i64> {
+        // Check expiry on the database clock after the outbound call. Compare password recovery and
+        // account revocation with the original authentication time so a refreshed token cannot cross an
+        // earlier logout boundary.
         let uid: i64 = query_scalar(
             "SELECT a.id FROM veriq_accounts a
             JOIN veriq_effective_memberships m ON m.account_id=a.id AND m.deleted=0
@@ -121,6 +132,8 @@ impl Employee {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(REJECT)?;
+        // Refreshes may arrive out of order. Let a live session for this account keep the later expiry
+        // while preserving the state of any deleted or differently owned row.
         query("INSERT INTO veriq_sessions(account_id,token_hash,expires_at) VALUES(?,?,FROM_UNIXTIME(?))
           ON DUPLICATE KEY UPDATE expires_at=IF(deleted=0 AND account_id=?,GREATEST(expires_at,\
                 FROM_UNIXTIME(?)),expires_at)")
@@ -167,6 +180,8 @@ fn signed(header: &Header, jwk: &Value, input: &[u8], sig: &[u8]) -> Result<()> 
     .map_err(|_| REJECT)
 }
 
+/// Fetch issuer metadata or activity under the captured settings generation. Bound the streamed response
+/// before JSON parsing and treat a configuration change during I/O as unavailable.
 async fn request(req: reqwest::RequestBuilder) -> Result<Value> {
     if !veriq_settings::current().await {
         return Err(DOWN);
@@ -188,12 +203,17 @@ async fn request(req: reqwest::RequestBuilder) -> Result<Value> {
     serde_json::from_slice(&data).map_err(|_| DOWN)
 }
 impl Verifier {
+    /// Use the current task's operator-supplied OAuth profile. Absence disables this integration. A
+    /// present but invalid profile must surface a configuration error.
     pub fn configured(local: bool) -> Result<Option<Self>> {
         let Some(cfg) = veriq_settings::profile("OAUTH") else {
             return Ok(None);
         };
         Self::from_settings(&cfg, local)
     }
+    /// Validate a complete issuer configuration and construct an isolated client. The caller controls
+    /// whether local development endpoints are allowed. No endpoint or subject mapping is inferred from
+    /// an incoming token.
     pub fn from_settings(cfg: &str, local: bool) -> Result<Option<Self>> {
         let cfg: Config = serde_json::from_str(cfg).map_err(|_| INVALID)?;
         if ![&cfg.issuer, &cfg.jwks_url, &cfg.introspection_url]
@@ -215,6 +235,8 @@ impl Verifier {
         {
             return Err(INVALID);
         }
+        // Keep the selected destination fixed for requests carrying introspection credentials. An
+        // issuer redirect cannot move these credentials to another origin.
         let client = reqwest::Client::builder()
             .pool_max_idle_per_host(8)
             .pool_idle_timeout(Duration::from_secs(60))
@@ -231,6 +253,8 @@ impl Verifier {
         }))
     }
 
+    /// Expose only the discovery values required by clients. Keep subject mappings, service credentials
+    /// and private lookup endpoints out of the public projection.
     pub fn public(&self) -> Value {
         json!({
             "issuer": self.cfg.issuer,
@@ -239,6 +263,8 @@ impl Verifier {
             "scope": self.cfg.scope
         })
     }
+    /// Serialize public-key refreshes across concurrent verifications. Permit an early refresh for a new
+    /// key ID after one second while retaining known keys for up to five minutes.
     async fn lookup(&self, kid: &str) -> Result<Value> {
         let mut cache = self.keys.lock().await;
         if cache.as_ref().is_none_or(|(at, keys)| {
@@ -252,6 +278,8 @@ impl Verifier {
                 .ok_or(DOWN)?;
             *cache = Some((Instant::now(), keys.clone()));
         }
+        // Require an unambiguous key selection. Choosing the first of several matches would make
+        // acceptance depend on the issuer's array ordering.
         let mut matches = cache
             .as_ref()
             .ok_or(DOWN)?
@@ -267,6 +295,9 @@ impl Verifier {
     /// Validate the signed audience, employee and grant before sending a token
     /// to the fixed introspection endpoint. Never follow redirects with secrets.
     pub async fn verify(&self, token: &str) -> Result<Employee> {
+        // Bound the complete verification operation, including callers waiting for a key refresh.
+        // Return a dependency error on saturation so local overload is not reported as an invalid
+        // employee identity.
         let _permit = self.permits.try_acquire().map_err(|_| DOWN)?;
         if token.len() > 16384 {
             return Err(REJECT);
@@ -284,11 +315,15 @@ impl Verifier {
         let sig = decode(sig)?;
         let c: Claims = serde_json::from_slice(&decode(payload)?).map_err(|_| REJECT)?;
         let cfg = &self.cfg;
+        // The configured subject map is the only link to a local account. This lookup can reject an
+        // unknown subject early, but its result has no authority until all verification steps succeed.
         let account = *cfg.subjects.get(&c.sub).ok_or(REJECT)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| DOWN)?
             .as_secs() as i64;
+        // Treat OAuth scope as a set of whitespace-separated names. The configured scope must be
+        // present in both the signed grant and the current activity response.
         let scoped = |s: &str| s.split_ascii_whitespace().any(|v| v == cfg.scope);
         if c.iss != cfg.issuer
             || c.client_id != cfg.client_id
@@ -320,6 +355,9 @@ impl Verifier {
                 .form(&[("token", token)]),
         )
         .await?;
+        // An active flag alone cannot identify the grant being authorized. Require the issuer's current
+        // view of the principal, operation list, workspace and lifetime to agree with the signed
+        // claims.
         if live["active"] != true
             || live["sub"] != c.sub
             || live["aud"] != c.aud
@@ -334,6 +372,8 @@ impl Verifier {
         {
             return Err(REJECT);
         }
+        // Base logout identity on stable grant attributes. A token refresh can change expiration while
+        // remaining subject to a tombstone for the same grant family.
         let family = json!([c.iss, c.sub, c.client_id, c.grant_id]).to_string();
         Ok(Employee {
             account,

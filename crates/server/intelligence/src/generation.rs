@@ -2,6 +2,8 @@
 //! Private attribution stays in the owner-scoped receipt, never in the draft.
 use super::*;
 
+/// Bind explicit confirmation to a private turn and a particular shared asset revision. The answer
+/// digest and the expected asset revision protect against independent changes on the two sides.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Save {
@@ -14,6 +16,8 @@ struct Save {
     dependencies: Vec<Uuid>,
 }
 
+/// Extract one complete source candidate from a plain answer or one supported code fence. This is a
+/// format check only. Saving a draft does not authorize running or publishing the generated code.
 fn proposal(answer: &str) -> Result<&str> {
     let body = answer.trim();
     let source = if body.starts_with("```") {
@@ -22,6 +26,8 @@ fn proposal(answer: &str) -> Result<&str> {
             matches!(language.trim_end(), "```ts" | "```typescript" | "```"),
             INVALID,
         )?;
+        // Require the closing delimiter at the end of the trimmed answer. Ignoring surrounding
+        // commentary could make the saved source differ from what the user thought they confirmed.
         rest.strip_suffix("\n```").ok_or(INVALID)?.trim()
     } else {
         body
@@ -36,7 +42,12 @@ fn proposal(answer: &str) -> Result<&str> {
     Ok(source)
 }
 
+/// Copy an explicitly selected answer into a case version in the caller's transaction. Resolve the
+/// source from the authenticated conversation rather than accepting replacement code in the confirmation
+/// request.
 pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Result<Value> {
+    // Include the entire request, including the key, requested revision and ordered dependencies, in
+    // the replay identity. Reviewing the same answer does not authorize a different destination.
     let fingerprint = hash(veriq_crypto::canonical_json(input.clone()));
     let s: Save = parse(input)?;
     check(
@@ -50,6 +61,8 @@ pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Re
                 .all(|v| v.is_ascii_hexdigit() && !v.is_ascii_uppercase()),
         INVALID,
     )?;
+    // Require ownership of both the turn and the active conversation. A workspace editor cannot import
+    // another employee's private answer by supplying its public ID.
     let turn = query(
         "SELECT t.id,t.purpose,t.state,t.answer FROM veriq_turns t
         JOIN veriq_conversations c ON c.id=t.conversation_id AND c.workspace_id=t.workspace_id
@@ -69,8 +82,12 @@ pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Re
     )?;
     let id: i64 = turn.get("id");
     let answer = turn.get::<Option<String>, _>("answer").ok_or(INVALID)?;
+    // Confirm the complete original answer before trimming whitespace or extracting source. The
+    // resulting case version has its own content digest with a different scope.
     let digest = hash(&answer);
     check(hex::encode(&digest) == s.expected_sha256, STALE)?;
+    // A previous save for this turn can satisfy an identical retry. Return its immutable version
+    // metadata even if the draft has advanced since the first successful confirmation.
     if let Some(row)=query("SELECT g.request_hash,v.public_id,v.asset_key,v.revision,v.digest
         FROM veriq_generated_cases g JOIN veriq_asset_versions v ON v.id=g.version_id AND v.workspace_id=g.workspace_id
         WHERE g.workspace_id=? AND g.turn_id=? AND g.created_by=? AND g.deleted=0 AND v.deleted=0 FOR SHARE")
@@ -80,6 +97,8 @@ pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Re
             "revision":row.get::<i64,_>("revision"),"sha256":hex::encode(row.get::<Vec<u8>,_>("digest"))}));
     }
     let source = proposal(&answer)?;
+    // Pass only the selected source and explicit asset inputs into the shared version. Prompt history
+    // and the private turn remain confined to the owner's receipt.
     let draft = veriq_assets::dispatch(
         db,
         a.w,
@@ -93,6 +112,8 @@ pub(super) async fn save(db: &mut MySqlConnection, a: Actor, input: Value) -> Re
     .await
     .map_err(|e| error(e.status, e.code))?;
     let target = draft["id"].as_str().ok_or(STORAGE)?;
+    // Resolve the newly returned version inside this workspace before linking it to the turn. Any
+    // failure to bind that row must roll back the shared save as well.
     let saved=query("INSERT INTO veriq_generated_cases(workspace_id,turn_id,version_id,request_key,request_hash,\
             answer_hash,created_by,updated_by)
         SELECT workspace_id,?,id,?,?,?,?,? FROM veriq_asset_versions WHERE workspace_id=? AND public_id=? AND \

@@ -1,6 +1,7 @@
 /**
- * This file implements the evidence policy: protects sensitive paths, takes screenshots and stops Trace according to
- * capability: and forbids writing raw local paths into ordinary reports (evidence) (evidence).
+ * Project execution data into ordinary reports while keeping credential-bearing artifacts in restricted
+ * storage. Register protected values before execution emits events, since filtering a later summary
+ * cannot recall an earlier disclosure.
  */
 
 import { ProtectedStrings } from "./redaction.mjs";
@@ -16,8 +17,9 @@ import { randomUUID } from "node:crypto";
  */
 export const datasetEvidencePolicyVersion = 2;
 /**
- * Public interface RestrictedEvidence describes a controlled evidence handle: includes artifact identity and access
- * policy: ordinary reports retain metadata only (RestrictedEvidence).
+ * A private handle for a captured artifact. Its path is meaningful only to the trusted storage owner.
+ * Reports can describe the kind and sensitivity without exposing a local location or the bytes
+ * themselves.
  */
 export interface RestrictedEvidence {
     kind: "TRACE" | "SCREENSHOT" | "DOWNLOAD";
@@ -25,15 +27,16 @@ export interface RestrictedEvidence {
     path: string;
 }
 /**
- * Public class EvidencePolicy manages sensitive value protection and restricted evidence collection: screenshots/Trace
- * are written to mode-0700 directories (EvidencePolicy).
+ * Scope protected strings to one execution. Use the general redactor for application-controlled JSON
+ * and the protocol projection for engine records that require stable identifiers across events.
  */
 export class EvidencePolicy {
     constructor(private readonly datasetProtected = false) {}
     private readonly values = new ProtectedStrings();
     /**
-     * Public method protect registers sensitive strings: redacted during later projection: prevents secrets from
-     * entering ordinary events (protect), describing protect's dedicated behavior in evidence.
+     * Register nonempty string values recursively before projecting evidence. Arrays and object values
+     * can contain credentials several levels deep. This registration step alone does not sanitize the
+     * input object.
      */
     protect(value: JsonValue): void {
         if (typeof value === "string" && value) {
@@ -47,6 +50,11 @@ export class EvidencePolicy {
                 this.protect(v);
             });
     }
+    /**
+     * Recursively project dynamic application data. Suppress credential-bearing header and lease fields
+     * even if their values were never individually registered, and remove raw location or payload
+     * fields from restricted objects.
+     */
     readonly redact = (value: JsonValue): JsonValue => {
         if (typeof value === "string") {
             return this.values.redact(value);
@@ -92,6 +100,8 @@ export class EvidencePolicy {
             if ("expected" in value) value.expected = null;
             if ("actual" in value) value.actual = { present: false };
         }
+        // Engine-issued identifiers must remain stable across event joins. Keep application-controlled
+        // values out of this list, since a matching field bypasses recursive redaction.
         const identifiers = new Set([
             "type",
             "schemaVersion",
@@ -120,6 +130,8 @@ export class EvidencePolicy {
             "handling",
             "pageKey",
         ]);
+        // Retain only a schema-checked sample descriptor in the protected protocol. A field name alone
+        // is insufficient proof that an object contains the bounded metadata expected by readers.
         if (this.datasetProtected && value.sample && !validateSchema("HttpDatasetSample", value.sample).length)
             identifiers.add("sample");
         if (this.datasetProtected && value.expectedSource === "PROTECTED_CASE") identifiers.add("expectedSource");
@@ -129,6 +141,9 @@ export class EvidencePolicy {
             !validateSchema("BrowserLoginResultV1", value.authentication).length
         )
             identifiers.add("authentication");
+        // A user data object can have keys such as id or status that look like protocol identifiers.
+        // Switch to general redaction before walking those subtrees so the structural allowlist cannot
+        // leak into them.
         const dynamic = new Set(["expected", "value", "data", "vars", "variables", "headers"]);
         const restricted = value.sensitivity === "CREDENTIAL_RESTRICTED" || value.kind === "download";
         return Object.fromEntries(
@@ -141,21 +156,26 @@ export class EvidencePolicy {
         );
     };
     /**
-     * Public method access allows reading restricted evidence when the credentialEvidence capability is present:
-     * otherwise refuses to return raw bytes or paths.
+     * Require the caller's explicit credential-evidence capability before returning the private handle.
+     * This check leaves file loading and transfer to the authorized storage path.
      */
     access(evidence: RestrictedEvidence, capability: { credentialEvidence: boolean }): RestrictedEvidence {
         if (!capability.credentialEvidence) throw new Error("CREDENTIAL_EVIDENCE_FORBIDDEN");
         return evidence;
     }
+    /**
+     * Generate a capture name independent of page titles, URLs and filenames. Reapply the private
+     * directory mode even when recursive creation finds an existing directory.
+     */
     private async path(directory: string, extension: string): Promise<string> {
         await mkdir(directory, { recursive: true, mode: 0o700 });
         await chmod(directory, 0o700);
         return join(directory, `${randomUUID()}.${extension}`);
     }
     /**
-     * Public method screenshot takes a screenshot into the restricted directory while the page is not closed:
-     * returns RestrictedEvidence: no screenshot after cancellation.
+     * Capture the current page in a private directory and restrict the completed file before returning
+     * its handle. The caller owns page lifetime and cancellation. A screenshot may contain credentials
+     * even when the event log has been redacted.
      */
     async screenshot(page: Page, directory: string): Promise<RestrictedEvidence> {
         const path = await this.path(directory, "png");
@@ -164,8 +184,9 @@ export class EvidencePolicy {
         return { kind: "SCREENSHOT", sensitivity: "CREDENTIAL_RESTRICTED", path };
     }
     /**
-     * Public method stopTrace stops the browser context Trace and saves it to the restricted directory: for
-     * authorized operators to view locally: does not upload to public services (stopTrace).
+     * Finish the current trace into a private archive. Browser snapshots and network records can expose
+     * application state, so the archive remains restricted even when ordinary step evidence is safe to
+     * display.
      */
     async stopTrace(context: BrowserContext, directory: string): Promise<RestrictedEvidence> {
         const path = await this.path(directory, "zip");

@@ -15,7 +15,9 @@ const SavePreference = createContext<(change: Change) => void>(() => {});
 export const useSavePreference = () => useContext(SavePreference);
 const Notice = createContext<ReactNode>(null);
 
-/** Keep sync errors inside the active pane so the header and account controls stay in the viewport. */
+/**
+ * Keep sync errors inside the active pane so the header and account controls stay in the viewport.
+ */
 export function PreferenceNotice() {
     return useContext(Notice);
 }

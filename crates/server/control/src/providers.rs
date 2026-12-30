@@ -33,7 +33,12 @@ struct Write {
     #[serde(default, deserialize_with = "required_when_present")]
     api_key: Option<String>,
 }
+// The settings JSON is also read by the provider directory. Handle credentials separately so a settings
+// projection can never expose the submitted key.
 impl Write {
+    /// Validate the provider's editable limits and normalize its public configuration. Older clients may
+    /// omit image support. Preserve the existing capability in that case and default new providers to
+    /// text only.
     fn settings(&self, old: &Value) -> Result<Value> {
         let text = |s: &str| {
             !s.trim().is_empty() && s.chars().count() <= 160 && !s.chars().any(char::is_control)
@@ -65,18 +70,25 @@ impl Write {
     }
 }
 
+/// Convert user-configured dollar limits to the integer unit used by reservations. Nearest-unit rounding
+/// here applies to the limit. Per-call charges use their own upward rounding rule.
 fn micros(v: &Value) -> Result<i64> {
     Ok((v.as_f64().ok_or(BUSY)? * 1_000_000.).round() as i64)
 }
 fn usd(n: i64) -> f64 {
     n as f64 / 1_000_000.
 }
+/// Aggregate one provider's commitments for the SQL server's current UTC month. A request contributes
+/// either its estimated cost or the full outstanding hold, including after an ambiguous transport
+/// failure.
 struct Budget {
     month: String,
     used: i64,
     held: i64,
 }
 impl Budget {
+    /// Return a signed balance so a proposed budget reduction can be rejected when it would strand
+    /// existing commitments. Only the public projection clamps negative balances to zero.
     fn available(&self, cfg: &Value) -> Result<i64> {
         Ok(micros(&cfg["monthlyBudgetUsd"])? - self.used - self.held)
     }
@@ -90,7 +102,12 @@ impl Budget {
         }))
     }
 }
+/// Combine direct generations and conversation turns in one statement so they see the same month
+/// boundary. Callers admitting new work must serialize reservations on the provider row. This aggregate
+/// alone cannot exclude a concurrent spender.
 async fn budget(db: &mut Db, w: i64, p: i64) -> Result<Budget> {
+    // Equal charges on different requests are independent obligations. UNION ALL preserves their
+    // multiplicity, and a known zero cost excludes its original hold from the outstanding sum.
     let row=query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m') month_key,CAST(COALESCE(SUM(cost_micros),0) AS \
             SIGNED) used_amount,CAST(COALESCE(SUM(IF(cost_micros IS NULL,reserved_micros,0)),0) AS SIGNED) \
             held_amount FROM (
@@ -118,6 +135,8 @@ struct Filter {
     adapter: String,
 }
 
+/// Filter the bounded provider set before slicing pages. The SQL limit mirrors the creation cap. Raising
+/// one without the other would make later providers disappear from both totals and direct lookups.
 async fn directory(db: &mut Db, w: i64, raw: &str, pid: Option<&str>) -> Result<Value> {
     let f: Filter = serde_urlencoded::from_str(raw).map_err(|_| INVALID)?;
     let (p, n) = pagination(f.page, f.size, &f.q)?;
@@ -172,6 +191,8 @@ async fn directory(db: &mut Db, w: i64, raw: &str, pid: Option<&str>) -> Result<
     Ok(envelope(items, p, n, total))
 }
 
+/// Resolve the actor again on the supplied connection. A session change must not substitute a different
+/// member with equivalent permissions while an earlier request is being processed.
 async fn verify(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str, manage: bool) -> Result<()> {
     let uid = auth::actor(db, r).await?;
     let now = auth::access(db, uid, wid).await?;
@@ -180,6 +201,8 @@ async fn verify(db: &mut Db, r: &Request<'_>, a: &Access, wid: &str, manage: boo
         FORBIDDEN,
     )
 }
+/// Apply a provider edit under its row lock. Revision changes invalidate work prepared against the old
+/// settings, even when the only visible change is an enable or disable action.
 async fn write(db: &mut Db, r: &Request<'_>, a: &Access, pid: Option<&str>) -> Result<Response> {
     let key = pid.map(str::to_owned).unwrap_or_else(id);
     let (w, u) = (a.w, a.uid);
@@ -203,10 +226,14 @@ async fn write(db: &mut Db, r: &Request<'_>, a: &Access, pid: Option<&str>) -> R
         .transpose()?
         .unwrap_or_default();
     let cfg = req.settings(&old)?;
+    // Enabled is stored outside the settings document. A pure disable must remain possible when an
+    // existing endpoint no longer passes validation or has an outstanding call.
     let changed = req.api_key.is_some() || old != cfg;
     if changed || req.enabled {
         transport::endpoint(&req.base).map_err(|_| Fault(422, "AI_ENDPOINT_INVALID"))?;
     }
+    // Bind new key material to the stable workspace and provider identities. Retaining a previous key
+    // is safe only when the adapter and destination have both stayed the same.
     let sealed = req
         .api_key
         .as_deref()
@@ -220,6 +247,8 @@ async fn write(db: &mut Db, r: &Request<'_>, a: &Access, pid: Option<&str>) -> R
             KEY,
         )?;
         checked(budget(db, w, p).await?.available(&cfg)? >= 0, HELD)?;
+        // A new key or price schedule must wait for live calls from both submission paths. Clear
+        // expired generation states first, leaving their unresolved costs in the budget.
         if changed {
             calls::expire(db, w, p).await?;
             checked(query("SELECT id FROM veriq_assistant_turns WHERE workspace_id=? AND provider_id=? AND \
@@ -282,6 +311,9 @@ async fn write(db: &mut Db, r: &Request<'_>, a: &Access, pid: Option<&str>) -> R
         .into_response())
 }
 
+/// Dispatch network operations before opening the short transaction used by directory and history
+/// routes. The generation path owns its reservation and settlement transactions across the HTTP
+/// boundary.
 pub(super) async fn handle(
     r: &Request<'_>,
     a: &Access,

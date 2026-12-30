@@ -6,13 +6,21 @@ import type { InboxNotification } from "./model";
 import { noticeMessage, noticeTitle } from "./NoticeContent";
 import "./notifications.css";
 
+// Limit concurrent notices without truncating the provider queue. Waiting entries remain eligible for
+// reconciliation and receive their full display interval when promoted.
 const visibleLimit = 3;
 const displayTime = 8000;
 
+/**
+ * Own one dismissal timer for a stable delivery ID. A locale change or refreshed payload can update the
+ * text without extending the display interval or dismissing an adjacent notice.
+ */
 function InboxAlert({ row, onDismiss }: { row: InboxNotification; onDismiss: (id: string) => void }) {
     const { language } = useAppLocale();
     const { id } = row;
     useEffect(() => {
+        // Cancel the timer when access changes or a manual dismissal unmounts the notice. A late
+        // timeout must not outlive the entry whose ID it captured.
         const timeout = window.setTimeout(() => onDismiss(id), displayTime);
         return () => window.clearTimeout(timeout);
     }, [id, onDismiss]);

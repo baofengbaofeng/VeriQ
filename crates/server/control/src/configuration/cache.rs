@@ -1,3 +1,6 @@
+//! Refresh published settings as a unit and report each process's progress independently. Requests keep
+//! a reference to their accepted snapshot while a reload validates the replacement. A consumer heartbeat
+//! describes observed state and never authorizes a request.
 use super::*;
 use tokio::sync::{Mutex, RwLock};
 
@@ -18,6 +21,9 @@ async fn generation(pool: &MySqlPool) -> Result<i64> {
 }
 
 impl Cache {
+    /// Reuse verifier state only inside the generation that supplied its issuer and keys. An older
+    /// in-flight request can rebuild its own verifier after invalidation, so the generation check is
+    /// necessary on every cache hit.
     pub(crate) fn verifier(&self, local: bool) -> Result<Arc<veriq_identity::oauth::Verifier>> {
         let generation = veriq_settings::generation().ok_or(UNAUTH)?;
         let mut cached = self.oauth.lock().map_err(|_| BUSY)?;
@@ -28,6 +34,9 @@ impl Cache {
         *cached = Some((generation, v.clone()));
         Ok(v)
     }
+    /// Return the cached generation or rebuild from a single database read. The requested number is a
+    /// cache hint. A concurrent publication may have advanced the clock before the joined query starts,
+    /// in which case the returned snapshot carries the newer generation.
     async fn reload(&self, pool: &MySqlPool, n: i64) -> Result<Arc<Snapshot>> {
         if let Some(s) = self
             .snapshot
@@ -38,6 +47,9 @@ impl Cache {
         {
             return Ok(s.clone());
         }
+        // Wait for another loader without holding the snapshot read lock. It needs a write lock to
+        // publish, and its result may already satisfy this request by the time the mutex becomes
+        // available.
         let _guard = self.refresh.lock().await;
         if let Some(s) = self
             .snapshot
@@ -64,6 +76,8 @@ impl Cache {
             let key: String = row.try_get("group_key")?;
             checked(GROUPS.contains(&key.as_str()), BUSY)?;
             let setting: String = row.try_get("setting")?;
+            // Only the initial unconfigured state can lack a revision. Disabling an existing group is
+            // itself a publication and still requires a matching schema, selected value and digest.
             if row.try_get::<i64, _>("revision")? == 0 {
                 checked(setting == "unconfigured", BUSY)?;
                 continue;
@@ -74,6 +88,9 @@ impl Cache {
                     && row.try_get::<Vec<u8>, _>("digest")? == digest(&setting),
                 BUSY,
             )?;
+            // Bind decryption to the group and selected profile together. Validate the cleartext before
+            // updating the shared cache so a malformed group cannot leave a partially refreshed
+            // configuration.
             if setting != "disabled" {
                 let bytes: Vec<u8> = row.try_get("sealed")?;
                 let plain = veriq_assets::open_config(&format!("{key}:{setting}"), &bytes)?;
@@ -81,6 +98,8 @@ impl Cache {
                 snapshot.values.insert(key, plain);
             }
         }
+        // Invalidate derived key material only after the replacement passes every check. Existing users
+        // retain their verifier through an Arc until their own operation ends.
         *self.oauth.lock().map_err(|_| BUSY)? = None;
         let s = Arc::new(snapshot);
         *self.snapshot.write().await = Some(s.clone());
@@ -99,6 +118,8 @@ impl App {
             pool: self.pool.clone(),
         }
     }
+    /// Read the shared clock even when this process has a cache hit. A missed watcher interval must not
+    /// allow new work to use an already superseded endpoint.
     pub(crate) async fn settings_context(&self) -> Result<Context> {
         let n = generation(&self.pool).await?;
         let snapshot = self.settings.reload(&self.pool, n).await?;
@@ -107,6 +128,11 @@ impl App {
             pool: self.pool.clone(),
         })
     }
+    /// Start background reporting for this process incarnation. Returning successfully means that the
+    /// watcher was scheduled. Readiness still depends on obtaining an acceptable snapshot.
+    /// A boot ID separates restarts that reuse the same instance name. Preserve the last successful
+    /// generation across failures so operators can distinguish a stale consumer from one that has never
+    /// loaded a publication.
     pub async fn watch_settings(&self, role: &'static str) -> anyhow::Result<()> {
         let app = self.clone();
         let instance = std::env::var("VERIQ_INSTANCE_NAME")
@@ -135,6 +161,8 @@ impl App {
                 } else {
                     false
                 };
+                // Report transitions immediately. Advance the heartbeat timer only after a successful
+                // upsert so an unavailable database cannot silently suppress the next attempt.
                 let status = (checked, applied, ok);
                 if (last!=Some(status)||heartbeat.elapsed()>=Duration::from_secs(30)) &&
                 query("INSERT INTO veriq_config_consumers(public_id,instance_name,role_name,checked_generation,\
@@ -152,6 +180,8 @@ impl App {
                     .execute(&app.pool).await.is_ok(){
                 heartbeat=std::time::Instant::now();last=Some(status);
             }
+                // Spread clock reads across replicas that started together. Shutdown interrupts the
+                // delay even if the previous refresh failed.
                 let delay = 4000 + (Uuid::new_v4().as_u128() % 2001) as u64;
                 tokio::select! {_=app.stopped()=>break,_=tokio::time::sleep(Duration::from_millis(delay))=>{}}
             }

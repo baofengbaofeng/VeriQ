@@ -47,6 +47,8 @@ type InboxContext = {
     opensDetail: (row: InboxNotification) => boolean;
     openItem: (row: InboxNotification) => Promise<void>;
 };
+// An already aborted parent blocks the dependent request lifetime until a fresh overview establishes
+// permission. Child hooks can still run unconditionally across access changes.
 const inactive = AbortSignal.abort();
 const Inbox = createContext<InboxContext | null>(null);
 
@@ -103,14 +105,22 @@ export function InboxProvider({
     const { showPending, showFailure } = useOperationFeedback();
     const agentWindow = useAgentWindow();
     const [busySignal, setBusySignal] = useState<AbortSignal>();
+    // Track ownership by signal identity. A replacement lifetime can start fresh work while a late
+    // finally block from an earlier operation is still pending.
     const mutation = useRef<AbortSignal>();
     const refreshQueued = useRef<AbortSignal>();
     const [streaming, setStreaming] = useState(false);
+    // Requesting a stream does not mean this tab owns one. Continue polling until the browser actually
+    // grants the origin-wide lock.
     const refreshMode = streaming && liveUpdates === "stream" ? "stream" : "poll";
     const [queue, setQueue] = useState<AlertQueue>();
+    // Dismissal affects only this display queue. Leave the server unread state and observed watermark
+    // intact so a future refresh neither marks the item read nor announces it again.
     const dismissAlert = useCallback((id: string) => {
         setQueue((current) => current && { ...current, pending: current.pending.filter((row) => row.id !== id) });
     }, []);
+    // A form can mount alongside the main inbox with an independent lifetime. Keep its query separate
+    // while retaining the common account prefix for invalidation.
     const overviewKey = [...inboxKey(owner), "overview", parentSignal ? "form" : "console"] as const;
     const overview = useQuery({
         queryKey: overviewKey,
@@ -132,16 +142,22 @@ export function InboxProvider({
     const access = useRequestLifetime(denied || !lifetime ? inactive : lifetime);
     const signal = access?.signal;
     const busy = !!signal && busySignal === signal;
+    // A cache hit can predate this mount. Wait for a completed read that includes a bulk-action
+    // watermark before using the overview to enable live updates.
     const ready = overview.isFetchedAfterMount && typeof overview.data?.head.readThrough === "string";
     const windowData = signal && !signal.aborted && ready && !overview.isError ? overview.data : undefined;
     const snapshot = windowData?.head;
     // Reconcile before paint so a new authorization snapshot cannot briefly show a removed notice.
     useLayoutEffect(() => {
+        // Only the main console owns transient alerts. A nested Agent form can read the same inbox
+        // without opening another alert queue for the same deliveries.
         if (!signal || signal.aborted || parentSignal) {
             setQueue(undefined);
             return;
         }
         if (windowData?.head.deliveryThrough === undefined) return;
+        // Decode the delivery position exactly. A rounded comparison could suppress adjacent deliveries
+        // once the stream grows beyond the safe integer range.
         const through = BigInt(windowData.head.deliveryThrough);
         setQueue((current) => reconcileAlerts(current, through, windowData.deliveries));
     }, [signal, parentSignal, windowData]);
@@ -157,6 +173,8 @@ export function InboxProvider({
         if (liveUpdates !== "stream" || !owner || !signal || !ready || !navigator.locks) return;
         const controller = new AbortController();
         const active = AbortSignal.any([signal, controller.signal]);
+        // Keep the stream lock origin-wide and the invalidation channel account-specific. Other tabs
+        // receive a refresh hint without receiving message contents or permission decisions.
         const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(`veriq:inbox:${owner}`) : null;
         if (channel)
             channel.onmessage = () => {
@@ -166,11 +184,16 @@ export function InboxProvider({
         void navigator.locks
             .request("veriq:inbox-stream", { signal: active }, async () => {
                 if (active.aborted) return;
+                // Hold the browser lock for the entire subscription promise, including reconnect waits.
+                // Awaiting observation here prevents a second tab from acquiring the lock while this
+                // connection is still active.
                 setStreaming(true);
                 try {
                     await observeInbox(() => {
                         if (active.aborted) return;
                         invalidate();
+                        // Broadcast only that something changed. Every listening tab obtains its own
+                        // current authorization and snapshot through the regular request path.
                         channel?.postMessage("invalidate");
                     }, active);
                 } finally {
@@ -200,6 +223,8 @@ export function InboxProvider({
         if (!owner || !signal || signal.aborted || mutation.current === signal) return;
         mutation.current = signal;
         setBusySignal(signal);
+        // Keep the pending message tied to the initiating control. Closing it must not revoke the
+        // server operation or prevent the eventual read-back.
         const feedback = showPending(tx(waiting), { trigger, onClose: () => undefined });
         try {
             await submit(signal);
@@ -209,6 +234,8 @@ export function InboxProvider({
             signal.throwIfAborted();
             await cache.invalidateQueries({ queryKey: inboxKey(owner) }, { throwOnError: true });
             signal.throwIfAborted();
+            // Some operations can acknowledge a request without changing any rows. Run the optional
+            // postcondition against the refetched cache before displaying success.
             if (confirmed && !confirmed()) {
                 feedback.complete("failure", tx("Some notifications are still unread. Try again."));
                 return;
@@ -223,6 +250,9 @@ export function InboxProvider({
             if (mutation.current === signal) {
                 mutation.current = undefined;
                 setBusySignal(undefined);
+                // A burst of invalidations during a write needs one additional refresh. A stale
+                // callback must never release or refresh an operation owned by another access
+                // generation.
                 if (refreshQueued.current === signal && !signal.aborted) invalidate();
                 refreshQueued.current = undefined;
             }
@@ -233,6 +263,8 @@ export function InboxProvider({
     // The personal inbox can show notifications from several workspaces at once; only a single-item operation in
     // the form's own space may inherit the session round as its receipt source.
     function itemSignal(row: InboxNotification, active: AbortSignal) {
+        // A fresh signal follows cancellation but carries no form attribution. This keeps a write for a
+        // different workspace out of the current Agent turn's receipts.
         return parentSignal && row.workspaceId !== selected ? AbortSignal.any([active]) : active;
     }
 
@@ -241,6 +273,8 @@ export function InboxProvider({
     async function markAll(trigger: HTMLElement, current: InboxPage) {
         const through = current.readThrough;
         if (!through || !current.unreadCount) return;
+        // Inspect active list pages as well as the shared overview. A filtered or paginated view can
+        // display unread rows outside the first overview page.
         const currentPages = () =>
             cache
                 .getQueriesData<InboxPage>({
@@ -248,6 +282,8 @@ export function InboxProvider({
                     type: "active",
                 })
                 .flatMap(([, page]) => (page ? [page] : []));
+        // Capture unread identities before sending the bulk action. New unread arrivals are legitimate,
+        // so comparing aggregate counts alone cannot confirm the requested change.
         const original = new Set(
             [current, ...currentPages()].flatMap((page) =>
                 page.items.filter((row) => !row.readAt).map((row) => row.id),
@@ -285,6 +321,10 @@ export function InboxProvider({
         });
     }
 
+    /**
+     * Keep invitations behind an explicit detail action. A form without access to the target workspace
+     * or Agent window must also stay on the notification detail route.
+     */
     function opensDetail(row: InboxNotification) {
         return (
             row.kind === "WORKSPACE_INVITED" ||
@@ -293,6 +333,10 @@ export function InboxProvider({
         );
     }
 
+    /**
+     * Build only internal routes from the typed notification fields. The message body and preview can
+     * contain arbitrary text and cannot choose the destination.
+     */
     function itemHref(row: InboxNotification) {
         if ((row.kind === "RUN_STARTED" || row.kind === "RUN_FINISHED") && !opensDetail(row)) {
             return `/reports?${new URLSearchParams({ workspaceId: row.workspaceId, runId: row.runId })}`;
@@ -314,6 +358,8 @@ export function InboxProvider({
                 return;
             }
             const { workspaceId, sessionId, turnId } = current;
+            // The notification may refer to another workspace. Confirm that exact membership before
+            // changing the selected workspace or opening the requested session and turn.
             const workspace = await workspaceApi.workspace(workspaceId, signal);
             signal.throwIfAborted();
             if (workspace.id !== workspaceId) throw new Error("Notification workspace changed");

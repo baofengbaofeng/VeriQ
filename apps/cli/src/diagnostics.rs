@@ -2,6 +2,9 @@
 //! command arguments, logs, endpoint URLs, attempt titles or credential store.
 use super::*;
 
+/// Create a bounded support document from a correlated local status reply. Each field must match its
+/// expected scalar type. Unexpected structured values become null rather than being serialized into the
+/// export.
 pub(super) fn snapshot(agent: &Value) -> Value {
     let mut output = json!({
         "schema":1,"cliVersion":env!("CARGO_PKG_VERSION"),"platform":env::consts::OS,"arch":env::consts::ARCH,
@@ -10,6 +13,8 @@ pub(super) fn snapshot(agent: &Value) -> Value {
         "online":agent["online"].as_bool(),"paused":agent["paused"].as_bool(),
         "capacity":{},"inventory":{},"slots":[]
     });
+    // Copy resource quantities individually so a future Agent field describing a running case or a
+    // credential cannot enter an older diagnostics format by default.
     for key in [
         "running",
         "quarantined",
@@ -32,6 +37,8 @@ pub(super) fn snapshot(agent: &Value) -> Value {
         output["inventory"][key] = json!(agent["inventory"][key].as_bool());
     }
     output["inventory"]["browserRevision"] = json!(agent["inventory"]["browserRevision"].as_u64());
+    // Limit the report to the device's maximum slot count. Map each phase through a closed vocabulary
+    // so a free-text status cannot smuggle an attempt title or local path into the file.
     for slot in agent["slots"].as_array().into_iter().flatten().take(8) {
         let state = slot["state"]
             .as_str()

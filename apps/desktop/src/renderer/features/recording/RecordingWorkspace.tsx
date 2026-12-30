@@ -196,6 +196,8 @@ function RecordingEditor({
     const currentTab = useRef<HTMLButtonElement>(null);
     const annotationTrigger = useRef<HTMLButtonElement>(null);
     const [draftSaved, setDraftSaved] = useState(false);
+    // A draft write resolves to an empty string on success or a stable error code on failure. Keep the
+    // latest promise available to exit actions before React publishes the saved indicator.
     const latestWrite = useRef<Promise<string>>();
     const [exportNotice, setExportNotice] = useState("");
     const queries = useQueryClient();
@@ -238,6 +240,8 @@ function RecordingEditor({
     const [session, setSession] = useState("");
     const sessionRef = useRef("");
     const [exportFailed, setExportFailed] = useState(false);
+    // Recovery is independent of the live recorder. Query by owner only when no active session needs
+    // the close path, and leave publication to an explicit user action.
     const pendingExport = useQuery({
         queryKey: ["workspace", workspaceId, "pending-recording-export", owner],
         enabled: !session,
@@ -353,6 +357,8 @@ function RecordingEditor({
             setDraftSaved(false);
             draftRef.current = next;
             setDraft(next);
+            // Associate completion with this immutable draft instance. A slow write for an earlier edit
+            // must not mark a later unsaved change as durable or replace its error message.
             latestWrite.current = bridge.recordingDraft({ workspaceId, owner, action: "put", draft: next }).then(
                 () => {
                     if (draftRef.current === next) {
@@ -624,9 +630,14 @@ function RecordingEditor({
         }
     }
 
+    // An exit spans two durability boundaries. Preserve the latest editable draft first, then request
+    // publication of the frozen browser script. A failed publication must leave the session available
+    // for retry or a deliberate draft-only exit.
     async function closeBrowser(copy = false) {
         const signal = requirePresent(lifetime.current).signal;
         const id = sessionRef.current;
+        // Prepare can emit the final browser events and enqueue a draft update. Read the current write
+        // promise only after that drain has completed.
         if (id) await bridge.recordingPrepare(id);
         signal.throwIfAborted();
         let write: Promise<string> | undefined;
@@ -659,6 +670,8 @@ function RecordingEditor({
         } else if (failure) throw new Error(failure);
         if (!id) return;
         try {
+            // A lost reply can mean the file already exists. Retry through the same session ID so the
+            // host can check its receipt instead of publishing another file.
             await bridge.recordingClose(id);
         } catch {
             if (!signal.aborted) setExportFailed(true);
@@ -669,6 +682,8 @@ function RecordingEditor({
         setExportNotice(language === "zh" ? "录制脚本已导出" : "Recording script exported");
     }
 
+    // Clear browser selection and annotation state together after a confirmed export or an explicit
+    // leave. A transient error during close must retain these values for recovery.
     function releaseBrowser() {
         sessionRef.current = "";
         setSession("");
@@ -680,6 +695,9 @@ function RecordingEditor({
         setRevealStepId("");
     }
 
+    // The surrounding shell can navigate only when the controlled finish actually reached its
+    // completion point. The shared action wrapper may handle an error without rethrowing it to the
+    // shell.
     useImperativeHandle(exit, () => ({
         async finish() {
             let done = false;
@@ -2148,6 +2166,9 @@ function RecordingEditor({
                                 tone="secondary"
                                 disabled={busy}
                                 onClick={() => void action(async (signal) => {
+                                    // The host rechecks current edit permission and verifies the
+                                    // persisted digest. Only refresh the pending list after a confirmed
+                                    // publication in this still-active view.
                                     await bridge.recordingResume(owner, requirePresent(pendingExport.data?.id));
                                     signal.throwIfAborted();
                                     setExportNotice(language === "zh" ? "录制脚本已导出" : "Recording script exported");
@@ -2219,6 +2240,10 @@ function RecordingEditor({
                                             onClick={() => void action(async (signal) => {
                                                 const failure = await latestWrite.current;
                                                 if (failure) throw new Error(failure);
+                                                // This action intentionally keeps the saved editor
+                                                // draft without asserting that script publication
+                                                // succeeded. A pending native intent can still be
+                                                // recovered independently.
                                                 await bridge.recordingLeave(session);
                                                 signal.throwIfAborted();
                                                 releaseBrowser();

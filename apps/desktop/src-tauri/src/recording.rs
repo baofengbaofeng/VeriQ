@@ -362,6 +362,9 @@ pub async fn recording(
     dispatch(&mut host, request).await
 }
 
+/// Resolve the current editor before routing any recording request. Live operations additionally require
+/// the matching native child. Recovery uses the durable owner and session receipt and can proceed
+/// without that child.
 async fn dispatch(host: &mut Host, request: Request) -> Result<Value> {
     let actor = authorize(host).await?.editor()?;
     let (id, message) = match request {
@@ -406,6 +409,8 @@ async fn dispatch(host: &mut Host, request: Request) -> Result<Value> {
         ),
         Request::Prepare { id } => (id, json!({"op":"prepare"})),
         Request::Poll { id } => (id, json!({"op":"poll"})),
+        // The renderer echoes an owner for stale-view detection. Compare it with the host's current
+        // origin, account and workspace before disclosing even the presence of a pending script.
         Request::Pending { owner } if owner == owner_key(&host.origin, &actor, &host.selected) => {
             return Ok(json!({"id": export::pending(&host.profile,&owner).await?}));
         }
@@ -415,6 +420,8 @@ async fn dispatch(host: &mut Host, request: Request) -> Result<Value> {
             export::publish(&host.profile, &owner, id).await?;
             return Ok(json!({}));
         }
+        // Leaving is a deliberate draft-only exit. Release only the matching child, without confirming
+        // or deleting a staged export that may still need recovery.
         Request::Leave { id } => {
             if let Some(recorder) = &host.recorder {
                 if recorder.id != id.to_string()
@@ -427,6 +434,8 @@ async fn dispatch(host: &mut Host, request: Request) -> Result<Value> {
             }
             return Ok(json!({}));
         }
+        // The live path snapshots once and stages before teardown. A retry may find no child after a
+        // successful stage, so both paths converge on owner-scoped publication.
         Request::Close { id } => {
             let owner = owner_key(&host.origin, &actor, &host.selected);
             if let Some(recorder) = host.recorder.as_ref() {
@@ -441,6 +450,8 @@ async fn dispatch(host: &mut Host, request: Request) -> Result<Value> {
                 if authorize(host).await?.editor()? != actor {
                     return Err(DENIED);
                 }
+                // Authorization could change while waiting for the child snapshot. The recheck above
+                // must succeed before its source can enter persistent storage under the captured owner.
                 export::stage(
                     &host.profile,
                     &owner,
@@ -448,6 +459,9 @@ async fn dispatch(host: &mut Host, request: Request) -> Result<Value> {
                     data["source"].as_str().ok_or(FAILED)?,
                 )
                 .await?;
+                // Once the private store owns the bytes, child shutdown no longer determines export
+                // success. A missing close acknowledgement must not discard the durable work that can
+                // now be published.
                 if let Some(recorder) = host.recorder.take() {
                     let _ = recorder.call(json!({"op":"close"})).await;
                 }

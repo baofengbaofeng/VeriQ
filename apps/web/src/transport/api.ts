@@ -11,6 +11,10 @@ import { controlInput, controlRoute, controlView } from "./control";
 import { tracedFetch } from "./traced-fetch";
 export { inheritAgentFormSignal, scopeAgentFormSignal } from "./agent-form-origin";
 let csrfToken = "";
+/**
+ * Read the current cookie at dispatch time because another tab can rotate it between requests. Use the
+ * last in-memory token only when the document has no readable cookie value.
+ */
 function currentCsrf() {
     return (
         (typeof document === "undefined" ? "" : /(?:^|;\s*)veriq_csrf=([^;]+)/.exec(document.cookie)?.[1]) || csrfToken
@@ -20,6 +24,11 @@ let sessionOwner = 0;
 // A hard navigation does not unmount React. Release only receipts held by this document and session.
 // A page in the back-forward cache is still live and will reuse its registered queries.
 const tableQueries = new Map<string, number>();
+/**
+ * Try to close outstanding query handles on document exit. A page restored from the back-forward cache
+ * will still own its views, and a replacement identity must never inherit the old session's cleanup
+ * work.
+ */
 function releaseTableQueries(event: PageTransitionEvent) {
     if (event.persisted) return;
     for (const [path, owner] of tableQueries) {
@@ -88,9 +97,15 @@ export interface HostTransport {
     binary(path: string, signal?: AbortSignal): Promise<Response>;
 }
 let hostTransport: HostTransport | undefined;
+/**
+ * Let shared features select capabilities after host installation. This flag describes routing only.
+ * The host still decides which individual operation the current identity may perform.
+ */
 export function usesHostTransport() {
     return !!hostTransport;
 }
+// Retain the original subscription owner for errors that arrive inside an otherwise successful stream.
+// Weak keys allow a discarded response and its cancellation signal to be collected together.
 const streamOwners = new WeakMap<Response, { owner: number; signal: AbortSignal }>();
 /**
  * Host transport for shared views may be initialized only once; the desktop build entry installs the
@@ -147,6 +162,11 @@ export class ApiError extends Error {
 class SerializedJsonBody {
     constructor(readonly text: string) {}
 }
+/**
+ * Send a complete JSON document produced by the caller's serializer. Browser transport forwards the
+ * encoded text once. Host transport parses it back to a value so IPC receives the same shape as an
+ * ordinary object request.
+ */
 export function requestSerialized<T>(path: string, method: string, text: string, signal?: AbortSignal): Promise<T> {
     return request<T>(path, method, new SerializedJsonBody(text), signal);
 }
@@ -162,6 +182,8 @@ export async function request<T>(
     signal?: AbortSignal,
     headers?: Record<string, string>,
 ): Promise<T> {
+    // Recover the form origin from the caller's signal before combining cancellation sources. A newly
+    // composed signal would otherwise lose its association with the initiating Agent turn.
     const requestHeaders = { ...headers, ...agentFormRequestHeader(path, method, signal) };
     if (hostTransport)
         return (await hostTransport.json(
@@ -184,6 +206,8 @@ export async function request<T>(
         authRequest = authentication;
         if (path === "/auth/login") sessionOwner += 1;
     }
+    // A login can be superseded by a newer authentication operation or cancelled by its screen. Listen
+    // to both sources while leaving unrelated requests on their original signal.
     const active = authentication
         ? signal
             ? AbortSignal.any([signal, authentication.signal])
@@ -194,7 +218,12 @@ export async function request<T>(
     const sample = data && typeof data === "object" && "samplePage" in data ? data.samplePage : undefined;
     const createTable = method === "POST" && /^\/workspaces\/[^/]+\/table-queries$/.test(path);
     const closeTable = method === "DELETE" && /^\/workspaces\/[^/]+\/table-queries\/[^/]+$/.test(path);
+    // Remove the local registration when closing begins. A subsequent pagehide must not start another
+    // close for the same handle while this request is in flight.
     if (closeTable) tableQueries.delete(path);
+    // A preview without a sample ID may allocate a new server-side query. Allow the response to arrive
+    // after view cancellation so the original account can close it. Requests using an existing sample
+    // already know which handle to release.
     const retainCreate =
         createTable ||
         (method === "POST" &&
@@ -204,6 +233,8 @@ export async function request<T>(
             !("id" in sample));
     if (retainCreate) active?.throwIfAborted();
     const owner = sessionOwner;
+    // Carry any observed expiry forward when one session-ending operation supersedes another. Losing
+    // that observation could leave the UI authenticated after the replacement operation fails.
     const sessionEnd = endsOwnSessions
         ? { owner, observedExpiry: pendingSessionEnd?.owner === owner && pendingSessionEnd.observedExpiry }
         : undefined;
@@ -227,6 +258,8 @@ export async function request<T>(
                 ? {}
                 : { body: input instanceof SerializedJsonBody ? input.text : JSON.stringify(input) }),
         });
+        // Only query closure admits a successful response with no JSON body here. Other calls rely on
+        // decoding the envelope before publishing data or applying identity changes.
         const empty = response.status === 204 && closeTable;
         const body = empty
             ? {}
@@ -239,11 +272,16 @@ export async function request<T>(
                       requestId: response.headers.get("X-Request-Id") ?? "",
                   };
               });
+        // A successful creation receipt can outlive its owning view, but it must never move across a
+        // login boundary. Failed creations have no handle to recover and follow normal cancellation.
         if (!retainCreate || !response.ok) active?.throwIfAborted();
         if (retainCreate && response.ok && owner !== sessionOwner)
             throw new DOMException("Session changed", "AbortError");
         if (response.status === 401) expireSession(owner, body.code, active);
         if (!response.ok) throw new ApiError(body.code, body.message, response.status, body.requestId);
+        // Only a live request from the current generation may refresh shared credentials. Otherwise a
+        // delayed response could replace a newer login's token even if its own component ignores the
+        // result.
         if (ownsSession(owner, active) && typeof body.data?.csrfToken === "string") csrfToken = body.data.csrfToken;
         if (changesCookie && path !== "/auth/login" && ownsSession(owner, active)) sessionOwner += 1;
         if (
@@ -252,6 +290,9 @@ export async function request<T>(
             typeof body?.id === "string" &&
             /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.id)
         ) {
+            // Track only validated server-issued IDs. Store the relative close path together with the
+            // original owner so later cleanup can issue a scoped request without retaining the table
+            // contents.
             if (!tableQueries.size) window.addEventListener("pagehide", releaseTableQueries);
             tableQueries.set(path + "/" + body.id, owner);
         }
@@ -289,6 +330,9 @@ export async function streamRequest(path: string, data: unknown, signal: AbortSi
     });
     if (!response.ok) {
         const body = await response.json().catch((error: unknown) => {
+            // A gateway can return an HTML error before the stream opens. Only the designated
+            // availability statuses receive a synthetic transport code. Other malformed responses must
+            // retain their parsing failure.
             if (![502, 503, 504].includes(response.status)) throw error;
             return { code: "STREAM_TRANSPORT_UNAVAILABLE", message: "Stream temporarily unavailable", requestId: "" };
         });
@@ -297,6 +341,8 @@ export async function streamRequest(path: string, data: unknown, signal: AbortSi
         throw new ApiError(body.code, body.message, response.status, body.requestId);
     }
     signal.throwIfAborted();
+    // Associate ownership with the exact Response consumed by the event parser. A later stream on the
+    // same path may belong to a different session.
     streamOwners.set(response, { owner, signal });
     return response;
 }

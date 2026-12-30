@@ -5,7 +5,9 @@ import { workspaceResponse } from "./control-session";
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 
-/** Constrain the scroll area without changing the console's supported viewport. */
+/**
+ * Constrain the scroll area without changing the console's supported viewport.
+ */
 export async function expectDirectoryColumns(table: Locator, name: number, email: number) {
     await expect(table.locator("tbody tr td:not([colspan])").first()).toBeVisible();
     const samples = await table.evaluate(

@@ -3,6 +3,9 @@
 use super::*;
 use veriq_worker_contract::CaseResult;
 
+/// A source node borrowed from the frozen plan. Keep the JSON path, traversal ordinal and report ID
+/// separate. The path identifies a declaration while the report ID numbers observations that actually
+/// reached the timeline.
 struct Node<'a> {
     step: &'a Value,
     path: String,
@@ -10,6 +13,9 @@ struct Node<'a> {
     assertions: Vec<(&'static str, usize, &'a Value)>,
 }
 
+// Traverse each parent before descending into its children. Ordinals count the entire source plan,
+// including branches skipped by this execution. The worker can omit unexecuted nodes without
+// renumbering the rest.
 fn index<'a>(
     out: &mut Vec<Node<'a>>,
     list: &'a Value,
@@ -21,6 +27,9 @@ fn index<'a>(
     }
     for (i, step) in list.as_array()?.iter().enumerate() {
         let mut assertions = vec![];
+        // The reference array flattens three assertion stages into a single one-based space per node.
+        // Retain the original stage and zero-based array offset so the report can point back to the
+        // exact declaration.
         for key in ["before", "responseAssertions", "after"] {
             for (n, check) in step[key].as_array()?.iter().enumerate() {
                 assertions.push((key, n, &check["assertion"]));
@@ -44,6 +53,8 @@ fn index<'a>(
     Some(())
 }
 
+// Fail the complete mapping on the first unresolved observation. Returning an apparently valid prefix
+// could attach the wrong action or severity to a failure and hide a missing setup step.
 fn resolve(plan: &Value, result: &CaseResult) -> Option<Vec<Value>> {
     if !result.bounded() {
         return None;
@@ -51,6 +62,8 @@ fn resolve(plan: &Value, result: &CaseResult) -> Option<Vec<Value>> {
     let mut nodes = vec![];
     index(&mut nodes, &plan["prepare"], "/prepare", None)?;
     index(&mut nodes, &plan["steps"], "/steps", None)?;
+    // All cleanup branches contribute to the ordinal space even though only selected ones execute.
+    // Their stable source paths use the outcome names instead of positions in the cleanup array.
     for branch in plan["cleanup"].as_array().into_iter().flatten() {
         let on = branch["on"].as_str()?;
         if !matches!(on, "SUCCESS" | "FAILURE" | "CANCELLED") {
@@ -65,6 +78,9 @@ fn resolve(plan: &Value, result: &CaseResult) -> Option<Vec<Value>> {
     }
     let mut steps = vec![];
     let mut seen = BTreeMap::new();
+    // Validate the ordinal against the plan, then resolve each assertion independently. The structural
+    // limits on the wire establish uniqueness and counts, but cannot establish that a node or assertion
+    // exists in this particular version.
     let mut add = |node: u16, refs: &[u16], id: String, root: Option<u16>| -> Option<()> {
         let item = nodes.get(usize::from(node.checked_sub(1)?))?;
         if item.parent.is_some() != root.is_some() {
@@ -75,6 +91,9 @@ fn resolve(plan: &Value, result: &CaseResult) -> Option<Vec<Value>> {
             let (stage, number, assertion) = item
                 .assertions
                 .get(usize::from(reference.checked_sub(1)?))?;
+            // Only transfer the type, severity and source path. Expected values can contain data
+            // bindings or credentials and must stay out of the public metadata even when the assertion
+            // passes.
             let key = format!("assertion_{}", i + 1);
             checks.push(json!({"id":key,"sourceId":key,"sourcePath":format!("{}/{stage}/{number}",item.path),
                 "type": assertion["type"].as_str()?,
@@ -89,6 +108,9 @@ fn resolve(plan: &Value, result: &CaseResult) -> Option<Vec<Value>> {
             "action": item.step["step"]["action"].as_str()?,
             "order":steps.len()+1,"assertions":checks,"observers":[]});
         if let Some(parent) = item.parent {
+            // Require an earlier observation for the declared parent. The ancestor check rejects a
+            // child borrowed from another root even if its source ordinal and immediate parent are
+            // otherwise valid.
             let (ancestor, parent_id) = seen.get(&parent)?;
             if Some(*ancestor) != root {
                 return None;
@@ -99,6 +121,8 @@ fn resolve(plan: &Value, result: &CaseResult) -> Option<Vec<Value>> {
         steps.push(step);
         Some(())
     };
+    // The location-free fallback is unambiguous only for one main action without assertions, setup or
+    // cleanup. A single returned observation alone could represent a failed preparation step.
     if let Some(locations) = &result.locations {
         for (i, position) in locations.steps.iter().enumerate() {
             let id = format!("step_{}", i + 1);
@@ -124,6 +148,10 @@ fn resolve(plan: &Value, result: &CaseResult) -> Option<Vec<Value>> {
     Some(steps)
 }
 
+/// Resolve public metadata against the exact case version bound to the job. A debug trial can supply the
+/// script only when there is no publication or version binding to override.
+/// Return an absent projection for missing provenance or a malformed artifact. Propagate database
+/// failures separately so callers can distinguish unavailable storage from a bad mapping.
 pub(crate) async fn project(
     db: &mut Db,
     w: i64,
@@ -149,6 +177,8 @@ pub(crate) async fn project(
     let execution = &context["execution"];
     let version: &str = row.try_get("version_id")?;
     let wid: &str = row.try_get("wid")?;
+    // Check the script and execution context independently. A valid script from this workspace can
+    // still be unrelated to the selected job or pinned version.
     if digest(script) != row.try_get::<Vec<u8>, _>("digest")?
         || veriq_assets::editor_hash(&context) != row.try_get::<Vec<u8>, _>("context_hash")?
         || execution["caseVersionId"] != version
@@ -164,6 +194,8 @@ pub(crate) async fn project(
     };
     let plan = &artifact["plan"];
     let source = &artifact["source"];
+    // Require a real source hash on the artifact. Two absent JSON members would compare equal and
+    // falsely connect an execution to a document with no provenance.
     if plan["caseVersionId"] != version
         || source["workspaceId"] != wid
         || source["validationTarget"]["versionId"] != version

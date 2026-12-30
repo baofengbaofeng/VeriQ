@@ -1,4 +1,7 @@
 //! Trusted SMTP relay. Require verified TLS for all authenticated and non-loopback sessions.
+//! Delivery has two decision points. Before transmitting the message a broken session can be discarded.
+//! Once transmission starts the remote side may commit independently, so an absent final reply leaves
+//! the outcome uncertain. The caller owns any durable state changes and retry schedule.
 use sha2::{Digest, Sha256};
 use std::{
     sync::{Arc, Mutex},
@@ -71,6 +74,8 @@ pub(super) struct Transport {
 }
 
 impl Transport {
+    // Use implicit TLS by default for every host except the exact loopback fixture address. Transport
+    // selection is made before connecting and cannot be weakened by a relay response.
     fn security(&self, host: &str) -> Security {
         self.security.unwrap_or(if host == "127.0.0.1" {
             Security::None
@@ -79,6 +84,8 @@ impl Transport {
         })
     }
 
+    /// Reject incompatible authentication and trust settings before opening a socket. A cleartext
+    /// loopback session may carry neither authentication material nor a misleading trust bundle.
     pub(super) fn valid(&self, host: &str) -> bool {
         if self.security(host) == Security::None {
             return host == "127.0.0.1" && self.auth.is_none() && self.ca_pem.is_none();
@@ -142,6 +149,10 @@ pub(super) async fn send(
     };
     send_mail(host, port, from, to, &mail, transport).await
 }
+/// Perform one bounded handoff for an already validated envelope. The semaphore covers connection setup,
+/// authentication and message acceptance, so slow relays cannot create an unbounded number of sessions.
+/// The timeout spans the whole exchange. Consult the submission marker when the future is cancelled
+/// because a write can reach the peer even when the local task never observes its completion.
 pub(super) async fn send_mail(
     host: &str,
     port: u16,
@@ -157,6 +168,8 @@ pub(super) async fn send_mail(
     let Ok(_permit) = OUTBOUND.try_acquire() else {
         return Outcome::Retry;
     };
+    // Keep this marker outside the timed future. A timeout drops the future and its session before the
+    // caller can inspect which phase was interrupted.
     let mut submitted = false;
     let run = async {
         let key = fingerprint(host, port, from, event, transport);
@@ -169,6 +182,8 @@ pub(super) async fn send_mail(
                 }
                 // A pre-upgrade EHLO is never trusted inside the TLS session.
                 let features = hello(&mut reader).await?;
+                // Use only mechanisms advertised on the protected connection. A configured credential
+                // must never cause a silent fallback to unauthenticated delivery.
                 if let Some(auth) = &transport.auth {
                     if !features.plain {
                         return Err(Outcome::Dead);
@@ -210,6 +225,8 @@ struct Session {
 }
 
 impl Session {
+    // A session with unread bytes could apply a response to the wrong envelope. Bound both idle time
+    // and absolute lifetime so even a busy relay eventually performs a new handshake.
     fn reusable(&self) -> bool {
         self.reader.buffer().is_empty()
             && self.idle.elapsed() < Duration::from_secs(30)
@@ -219,6 +236,10 @@ impl Session {
 
 static IDLE: Mutex<Vec<Session>> = Mutex::new(Vec::new());
 
+// Pool connections by the authenticated relay configuration and message context. A changed trust bundle
+// or credential must force a new connection even if the destination host is unchanged.
+// Length-prefix variable fields to keep adjacent values unambiguous. This key is local to the idle pool
+// and is distinct from the durable per-recipient delivery identity.
 fn fingerprint(host: &str, port: u16, from: &str, event: &Mail<'_>, transport: &Transport) -> Key {
     let mut h = Sha256::new();
     h.update(port.to_be_bytes());
@@ -244,6 +265,8 @@ fn fingerprint(host: &str, port: u16, from: &str, event: &Mail<'_>, transport: &
     h.finalize().into()
 }
 
+// Recycling is opportunistic after acceptance. A full pool or failed mutex acquisition must only
+// discard the connection. It cannot change an acknowledged delivery into an error.
 fn recycle(mut session: Session) {
     session.idle = Instant::now();
     if !session.reusable() {
@@ -272,6 +295,8 @@ fn recycle(mut session: Session) {
 }
 
 async fn checkout(key: Key) -> Option<Session> {
+    // Remove the session under the mutex and release it before probing the network. A stalled relay
+    // must not hold up checkout or return of unrelated connections.
     let mut session = {
         let mut idle = IDLE.lock().ok()?;
         let i = idle.iter().rposition(|s| s.key == key && s.reusable())?;
@@ -288,6 +313,8 @@ async fn checkout(key: Key) -> Option<Session> {
     session.reader.buffer().is_empty().then_some(session)
 }
 
+// Start TLS according to the configured transport. For an explicit upgrade the initial greeting and
+// negotiation happen here, whereas an implicit TLS greeting belongs to the caller after the handshake.
 async fn connect(host: &str, port: u16, transport: &Transport) -> Result<Socket> {
     let socket = TcpStream::connect((host, port))
         .await
@@ -342,6 +369,10 @@ struct Features {
     plain: bool,
 }
 
+// Read a bounded SMTP reply including continuation lines. The caller supplies the outcome for a missing
+// or malformed reply because only the caller knows whether message submission has begun.
+// An explicit temporary or permanent negative reply is a decision by the relay. Treat it separately
+// from a broken connection even when it arrives after the message body.
 async fn reply<S: AsyncRead + Unpin>(
     reader: &mut BufReader<S>,
     want: u16,
@@ -375,6 +406,8 @@ async fn reply<S: AsyncRead + Unpin>(
             return Err(lost);
         }
         if n > 5 {
+            // Parse extension names as complete fields. Text containing the name of a capability inside
+            // an unrelated diagnostic does not advertise that capability.
             let mut fields = line[4..n - 2]
                 .split(u8::is_ascii_whitespace)
                 .filter(|s| !s.is_empty());
@@ -423,6 +456,8 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(())
 }
 
+// Begin each delivery with a new envelope, even on an authenticated pooled connection. No message
+// content is transmitted until the relay explicitly invites the DATA body.
 async fn exchange(
     reader: &mut BufReader<Socket>,
     from: &str,
@@ -448,6 +483,8 @@ async fn exchange(
         n.subject,
         n.body
     );
+    // Set the marker before awaiting the write. A timeout while flushing the final delimiter can occur
+    // after the peer has consumed it. Only a definitive response can resolve that uncertainty.
     *submitted = true;
     command(reader, message.as_bytes())
         .await

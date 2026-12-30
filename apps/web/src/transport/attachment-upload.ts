@@ -4,6 +4,8 @@ import { ApiError, request } from "./api";
 
 // Base64 expands each raw chunk by a third. Even with metadata each PUT fits below a 1 MiB gateway limit.
 const chunkBytes = 512 * 1024;
+// The same byte staging protocol serves different business operations. Preserve the selected purpose on
+// every chunk so the server can enforce the corresponding reference policy.
 type Purpose = "ASSISTANT" | "DEFECT" | "REQUIREMENT" | "STEP_FILE";
 type ChunkReceipt = { uploadId: string; receivedBytes: number; complete: boolean };
 
@@ -30,10 +32,14 @@ export async function uploadAttachment(workspaceId: string, purpose: Purpose, fi
     signal?.throwIfAborted();
     if (!file.size || file.size > attachmentFileBytes)
         throw new Error(tx("Each file must be nonempty and no larger than 10 MiB."));
+    // Read and digest the same byte array used for chunking. Re-encoding text or hashing the Base64
+    // representation would make the final reference disagree with the stored bytes.
     const bytes = new Uint8Array(await file.arrayBuffer());
     signal?.throwIfAborted();
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    // Allocate one identity per file outside the chunk loop. Offset replays must address the same
+    // upload even when a response is lost after the server accepted the chunk.
     const uploadId = crypto.randomUUID();
     const path = `/workspaces/${encodeURIComponent(workspaceId)}/attachment-uploads/${uploadId}`;
     for (let offset = 0; offset < bytes.length; offset += chunkBytes) {
@@ -50,6 +56,8 @@ export async function uploadAttachment(workspaceId: string, purpose: Purpose, fi
             throw error;
         });
         signal?.throwIfAborted();
+        // The receipt acknowledges a contiguous byte count. Require an exact offset and final flag on
+        // every response so a stale acknowledgement or premature completion cannot skip bytes.
         const end = offset + chunk.length;
         if (
             receipt?.uploadId !== uploadId ||

@@ -12,15 +12,22 @@ struct Redeem {
     password: String,
 }
 
+/// Carry the observed password state across the gap between the initial lookup and the locked
+/// transaction. An absent replacement means the employee authenticated an existing account without
+/// requesting a password change.
 struct Proof {
     previous: Option<String>,
     replacement: Option<String>,
 }
 
+/// Run password work on the blocking pool before acquiring transaction locks. Reject excess demand at
+/// admission so cancelled clients cannot leave an unbounded queue of expensive jobs.
 async fn prove(password: String, previous: Option<String>, reset: bool) -> Result<Proof> {
     static HASHERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
     let permit = HASHERS.try_acquire().map_err(|_| UNAVAILABLE)?;
     tokio::task::spawn_blocking(move || {
+        // Keep the permit inside the blocking task. Dropping its async waiter does not stop password
+        // hashing, so releasing capacity in the waiter would undercount active work.
         let _permit = permit;
         let hasher = Argon2::default();
         if !reset && let Some(hash) = &previous {
@@ -34,6 +41,8 @@ async fn prove(password: String, previous: Option<String>, reset: bool) -> Resul
                 replacement: None,
             });
         }
+        // Apply the creation rule only when a new hash will be stored. An existing employee can
+        // authenticate with an older password without having it silently replaced by an invitation.
         if password.trim().chars().count() < 12 {
             return Err(INVALID);
         }
@@ -68,6 +77,8 @@ pub async fn redeem(pool: &MySqlPool, action: &str, input: Value) -> Result<Valu
         return Err(INVALID);
     }
     let hash = digest(&token);
+    // An invitation can name an address with no account yet. Distinguish that case from a missing or
+    // expired link before spending password-hashing capacity.
     let (previous,): (Option<String>,) = sqlx::query_as(
         "SELECT a.password_hash FROM veriq_access_links l
         LEFT JOIN veriq_accounts a ON a.email=l.email WHERE l.token_hash=? AND l.purpose=? AND l.deleted=0
@@ -114,8 +125,12 @@ pub async fn register_invited(
     {
         return Err(DENIED);
     }
+    // The preliminary absence check saves work on invalid registrations. The proof records that absence
+    // so an account created during hashing cannot be overwritten inside consume.
     let proof = prove(password, None, false).await?;
     let mut tx = pool.begin().await?;
+    // Create the employee profile in the same transaction as link consumption. A profile insert failure
+    // must leave the invitation usable on retry.
     let result = consume(&mut tx, &hash, "INVITE", proof).await?;
     let uid: i64 = query_scalar("SELECT id FROM veriq_accounts WHERE public_id=?")
         .bind(result["accountId"].as_str().ok_or(UNAVAILABLE)?)
@@ -140,6 +155,8 @@ pub async fn accept_for_account(db: &mut Db, uid: i64, link: i64) -> Result<()> 
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
+    // This authenticated path obtains the digest only after joining the invitation to the current
+    // account by email. It cannot use a request-supplied identity as proof of ownership.
     let hash: Vec<u8> = row.try_get("token_hash")?;
     let proof = Proof {
         previous: Some(row.try_get("password_hash")?),
@@ -149,6 +166,9 @@ pub async fn accept_for_account(db: &mut Db, uid: i64, link: i64) -> Result<()> 
     Ok(())
 }
 
+/// Serialize link use and apply its effect in the caller's transaction. Reconstruct the target and grant
+/// from the locked link. Every error after an account or membership write requires rollback, including a
+/// final expiry or audit failure.
 async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Result<Value> {
     let link = query(
         "SELECT id,workspace_id,email,role,created_by,issuer_revision,target_revision
@@ -162,6 +182,8 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
     .ok_or(DENIED)?;
     let w: i64 = link.try_get("workspace_id")?;
     let issuer: i64 = link.try_get("created_by")?;
+    // A link cannot outlive the grant that issued it. Recheck both current authority and revision so
+    // restoring the same permissions does not reactivate an older invitation.
     if require_admin(db, w, issuer).await? != link.try_get::<i64, _>("issuer_revision")? {
         return Err(DENIED);
     }
@@ -185,6 +207,8 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
         {
             return Err(DENIED);
         }
+        // The account may have appeared or changed credentials during password work. Compare against
+        // the exact preflight state before accepting that earlier proof.
         if proof.previous.as_deref() != Some(row.try_get::<&str, _>("password_hash")?) {
             return Err(DENIED);
         }
@@ -193,6 +217,8 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
             row.try_get::<String, _>("public_id")?,
         )
     } else {
+        // A reset can never create a replacement identity. Even an invitation must have observed an
+        // absent account at preflight before it can enter the creation branch.
         if purpose != "INVITE" || proof.previous.is_some() {
             return Err(DENIED);
         }
@@ -203,6 +229,9 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
             .execute(&mut *db).await?.last_insert_id() as i64;
         (uid, public)
     };
+    // Reset authorization depends on current workspace exclusivity and the captured target revision.
+    // Invalidate earlier sessions and pending recovery delivery before the new password becomes
+    // visible.
     let operation = if purpose == "RESET" {
         recoverable(
             db,
@@ -229,6 +258,8 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
         .bind(uid)
         .fetch_optional(&mut *db)
         .await?;
+        // Reusing a removed membership advances its revision so stale edits cannot apply to the new
+        // grant. An active membership cannot be silently reassigned the invitation's role.
         match current {
             Some((id, 1)) => {
                 query("UPDATE veriq_memberships SET deleted=0,revision=revision+1,role=?,updated_by=? WHERE id=?")
@@ -243,6 +274,8 @@ async fn consume(db: &mut Db, hash: &[u8], purpose: &str, proof: Proof) -> Resul
         }
         "invitation.accept"
     };
+    // Password or membership changes may have waited on locks. Use a new SQL statement to check expiry
+    // at consumption time and require exactly one winner before recording success.
     let changed = query(
         "UPDATE veriq_access_links SET consumed_at=UTC_TIMESTAMP(6),updated_by=?
         WHERE id=? AND consumed_at IS NULL AND deleted=0 AND expires_at>UTC_TIMESTAMP(6)",

@@ -19,10 +19,16 @@ export const ariaRoles = Object.freeze(
  * strings are retained as selector literals and are not executed.
  */
 export function isStaticLocatorSelector(value: string): boolean {
+    // Reject template markers throughout a static selector, including quoted text. Quoting may protect
+    // a selector combinator but must not enable runtime interpolation.
     if (!value.trim() || value.length > 4096 || value.includes("{{")) return false;
+    // Track only the lexical context needed to detect an unquoted engine separator. The browser's
+    // selector engine remains responsible for accepting the complete CSS or XPath expression.
     let quote = "";
     for (let i = 0; i < value.length; i++) {
         const character = requirePresent(value[i]);
+        // Skip the escaped character before processing quote transitions. An escaped quote belongs to
+        // its literal and must not expose later literal characters as selector syntax.
         if (character === "\\") {
             i++;
             continue;

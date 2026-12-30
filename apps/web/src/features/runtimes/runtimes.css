@@ -285,7 +285,9 @@ table :is(td, th).vq-runtime-row-actions {
         var(--vq-directory-email) var(--vq-directory-action, 0px);
 }
 
-/* The sharing table puts its page checkbox before the line number and member name. */
+/*
+ * The sharing table puts its page checkbox before the line number and member name.
+ */
 .table-scroll > table.vq-directory-sharing > :is(thead, tbody) > tr > .vq-table-selection-column {
     position: sticky;
     inset-inline-start: 0;

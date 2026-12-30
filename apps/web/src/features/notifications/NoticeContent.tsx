@@ -38,6 +38,11 @@ export function NoticeTime({ stamp }: { stamp: string }) {
     );
 }
 
+/**
+ * Derive the primary text, description and optional status from the notification kind. Keep them
+ * separate so table summaries and single-line alerts can arrange the same authorized fields
+ * differently.
+ */
 function summaryParts(row: InboxNotification): [heading: string, description: string, status?: string] {
     if (row.kind === "WORKSPACE_INVITED") {
         return [
@@ -50,12 +55,20 @@ function summaryParts(row: InboxNotification): [heading: string, description: st
     return [row.planName, row.workspaceName, row.outcome ? tx(`Run outcome: ${row.outcome}`) : undefined];
 }
 
+/**
+ * Build localized plain text for a transient alert. Include the workspace even when the notice
+ * originates outside the currently selected workspace, and avoid repeating it as the body of an
+ * invitation.
+ */
 export function noticeMessage(row: InboxNotification, language: AppLanguage) {
     const [heading, description, status] = summaryParts(row);
     const chinese = language === "zh";
     let message = heading;
     if (row.kind === "WORKSPACE_INVITED") message = description;
     if (row.kind === "AGENT_REPLY" && description) {
+        // Strip markup after Markdown parsing so links and generated elements cannot become interactive
+        // alert content. Read only text from the resulting fragment and fall back to the session
+        // heading.
         const text = DOMPurify.sanitize(marked.parse(description, { async: false }), {
             ALLOWED_TAGS: [],
             ALLOWED_ATTR: [],
@@ -68,6 +81,10 @@ export function noticeMessage(row: InboxNotification, language: AppLanguage) {
     return `${workspace}${chinese ? "" : " "}${message}${suffix}`;
 }
 
+/**
+ * Render the table summary from text fields using the current locale. The separate action area owns
+ * navigation and invitation acceptance, keeping the summary itself free of nested controls.
+ */
 export function NoticeSummary({ row }: { row: InboxNotification }) {
     useAppLocale();
     const [heading, description, status] = summaryParts(row);
@@ -125,6 +142,8 @@ export function NoticeActions({ row, details = false }: { row: InboxNotification
  */
 export function MarkInboxRead({ list, receivedAt = 0 }: { list?: InboxPage; receivedAt?: number }) {
     const { snapshot, snapshotTime, busy, markAll } = useInbox();
+    // Prefer the larger exact delivery watermark when the page and overview disagree. With equal or
+    // unavailable watermarks, the later snapshot can reflect read-state changes without a new delivery.
     const current =
         list && snapshot?.deliveryThrough && list.deliveryThrough && list.deliveryThrough !== snapshot.deliveryThrough
             ? BigInt(list.deliveryThrough) > BigInt(snapshot.deliveryThrough)

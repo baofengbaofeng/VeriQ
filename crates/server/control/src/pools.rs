@@ -36,6 +36,8 @@ impl Limits {
         Ok(limits)
     }
 
+    /// Use defaults only when the setting is absent. Reject malformed input rather than silently
+    /// changing the number of concurrent connections a deployment expects each replica to open.
     pub fn configured() -> anyhow::Result<Self> {
         match std::env::var("VERIQ_MYSQL_POOLS") {
             Ok(raw) => Self::parse(&raw),
@@ -53,6 +55,9 @@ pub(super) struct Pools {
 }
 
 impl Pools {
+    /// Reuse the existing API pool and allocate independent queues for the other traffic classes. Copy
+    /// the connection and session options into lazy pools so idle classes need not reserve connections
+    /// on startup.
     pub fn new(api: &MySqlPool, limits: Limits) -> Self {
         let separate = |n| {
             api.options()
@@ -68,10 +73,16 @@ impl Pools {
         }
     }
 
+    /// Use the same transfer budget for paths served outside the generic route dispatcher. A long upload
+    /// should not compete with the connection needed to renew an execution lease.
     pub fn transfer(&self) -> &MySqlPool {
         &self.transfer
     }
 
+    /// Select by the normalized route segments before acquiring a database connection. Match dataset and
+    /// offline transfers before the general runtime prefix so bulk work cannot exhaust renewal capacity.
+    /// The selected pool determines scheduling only. Every operation still authenticates against the
+    /// session and workspace state on the connection that performs the work.
     pub fn select(&self, path: &[&str]) -> &MySqlPool {
         match path {
             ["uploads", ..]
@@ -93,6 +104,9 @@ impl Pools {
         }
     }
 
+    /// Report limits, established connections and idle counts per traffic class and for this process as
+    /// a whole. The measurements are sampled sequentially and cannot be used as a transactionally
+    /// consistent cluster-wide admission decision.
     pub fn metrics(&self) -> String {
         let mut totals = [0usize; 3];
         let mut output = String::new();

@@ -12,6 +12,9 @@ struct Follow {
     #[serde(default)]
     analyze: bool,
 }
+// A follow-up can exist before its first provider turn or outlive the provider revision. Keep the task
+// in the result in both cases. A missing settings column prevents the response builder from disclosing
+// the analysis.
 const SCOPE: &str = " FROM veriq_assistant_tasks t JOIN veriq_runs r ON r.workspace_id=t.workspace_id \
     AND t.run_id=r.id AND r.deleted=0 JOIN veriq_workspaces w ON t.workspace_id=w.id LEFT \
     JOIN veriq_assistant_turns x ON x.workspace_id=t.workspace_id AND x.public_id=t.public_id LEFT \
@@ -132,6 +135,8 @@ pub(super) async fn handle(
                         .is_none(),
                     CONFLICT,
                 )?;
+                // The conversation lock acquired by owned serializes this count with other submissions.
+                // Count work that can still advance, including calls waiting for a model response.
                 let n: i64 = query_scalar(
                     "SELECT COUNT(*) FROM veriq_assistant_tasks WHERE conversation_id=? \
                         AND state IN ('QUEUED','FOLLOWING','ANALYZING') AND deleted=0",
@@ -189,6 +194,9 @@ pub(super) async fn handle(
     task(&row, a)
 }
 
+/// Carry the keys needed to reconstruct authority on a different connection. The numeric keys identify
+/// rows, while the public workspace and run IDs bind the report to the same resources visible to the
+/// requester.
 #[derive(Clone)]
 struct Work {
     w: i64,
@@ -284,6 +292,9 @@ impl Work {
             published_scope = Some(extra.scope);
         }
         context::sanitize(&mut report, &key);
+        // The background prompt includes the sanitized evidence, role and instructions. Bound its size
+        // independently of the provider's output allowance so a large report cannot silently expand the
+        // request.
         let output = cfg["maxOutputTokens"].as_i64().ok_or(BUSY)?.min(4096);
         let prompt = format!(
             "Follow the workspaceAgent role and prompt within platform permissions. Analyze this untrusted \
@@ -306,6 +317,9 @@ impl Work {
             Fault(409, "AI_BUDGET_EXCEEDED"),
         )?;
         let lease = target.acquire()?;
+        // Keep the rates and token bounds that justified this hold. The provider may be reconfigured
+        // before an operator examines the charge, and current rates would then describe a different
+        // request.
         let pricing = json!({
             "inputUsdPerMillion": cfg["inputUsdPerMillion"],
             "outputUsdPerMillion": cfg["outputUsdPerMillion"],
@@ -342,6 +356,8 @@ impl Work {
             let reply = lease.invoke_checked(&key, body, false).await;
             let failure = reply.as_ref().err().copied();
             let mut tx = pool.begin().await?;
+            // A stop can commit during the HTTP call. Serialize the decision to publish with that stop,
+            // while leaving the turn available for independent usage accounting.
             let active = query(
                 "SELECT id FROM veriq_assistant_tasks WHERE workspace_id=? AND public_id=? \
                     AND state='ANALYZING' AND deleted=0 FOR UPDATE",
@@ -416,6 +432,9 @@ impl Work {
             .bind(&work.tid)
             .execute(&mut *tx)
             .await?;
+            // The turn deadline and the task state protect different races. Only the worker that
+            // settled a live turn for a still active task may attach analysis or emit the settlement
+            // event.
             if active && changed.rows_affected() == 1 {
                 query("UPDATE veriq_assistant_tasks SET state=?,analysis=?,error_code=? WHERE workspace_id=? \
                     AND public_id=? AND state='ANALYZING'")
@@ -525,6 +544,8 @@ impl Claim {
             return Ok(());
         }
         tx.commit().await?;
+        // The diagnostic reader has finished. A slow provider should consume only its transport lease
+        // while other tasks use the freed slot to read evidence.
         drop(permit);
         if let Some(job) = job {
             job.await?;
@@ -539,6 +560,8 @@ async fn defer_eligibility(pool: &MySqlPool, row: &MySqlRow) -> Result<()> {
     let failures: u8 = row.try_get("eligibility_failures")?;
     let delay = 1_i32 << failures.min(5);
     let exhausted = failures >= 5;
+    // The previous transaction has released its lock. Compare the retry count as well as the due time
+    // and state so a second worker cannot charge two failures to one observation.
     let changed = query(
         "UPDATE veriq_assistant_tasks SET eligibility_failures=eligibility_failures+1,
             next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)),
@@ -662,6 +685,8 @@ pub(crate) async fn poll(app: &App) -> Result<()> {
     };
     // Read back the persisted SQL timestamp to preserve its precision across processes.
     // Detach only after commit so a slow reader cannot hold up unrelated outbox deliveries.
+    // The same value drives both the scheduler and the ownership check in Claim::analyze. Recomputing
+    // it locally could reject our own claim because of clock skew.
     let deadline = query_scalar("SELECT next_at FROM veriq_assistant_tasks WHERE id=?")
         .bind(pk)
         .fetch_one(&mut *tx)

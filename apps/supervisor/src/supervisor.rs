@@ -1,3 +1,6 @@
+//! Coordinate an Agent command stream with a single Worker. The local boot clock bounds readiness and
+//! execution, while the persisted process identity lets recovery distinguish this attempt from a
+//! recycled PID. Worker events report business progress. Only the supervisor can attest to local drain.
 use crate::protocol::{self, Command, Event, Frame, Outcome};
 use anyhow::{Context, Result, bail, ensure};
 use platform::boot_ms;
@@ -15,13 +18,19 @@ use std::{
 };
 use veriq_platform_native as platform;
 
+/// Maximum relative execution grant in milliseconds. The same bound limits how long a ready Worker can
+/// remain idle awaiting its first activation.
 const MAX_GRANT: u64 = 60_000;
 
+/// Reserve stdout for single-record Agent messages. The durable stop record must already exist before
+/// publishing a terminal message over this fallible pipe.
 fn publish(message: &Value) -> Result<()> {
     writeln!(io::stdout().lock(), "{message}")?;
     Ok(())
 }
 
+/// Write each transition through an exclusively created sibling. Sync the contents before renaming and
+/// the containing directory afterwards so recovery has a complete record at the final path.
 fn persist(dir: &Path, name: &str, value: &Value) -> Result<()> {
     let temp = dir.join(format!(".{name}.tmp"));
     let mut file = File::create_new(&temp)?;
@@ -41,6 +50,8 @@ fn prepare_identity(mut identity: Value, guest: Option<Value>) -> Value {
     identity
 }
 
+/// Keep a bounded prefix of each diagnostic stream. Continue draining the pipe after the file limit so a
+/// verbose Worker cannot block on logging and miss a control deadline.
 fn capture(input: impl Read + Send + 'static, mut output: File) {
     thread::spawn(move || {
         let mut input = input;
@@ -49,6 +60,8 @@ fn capture(input: impl Read + Send + 'static, mut output: File) {
     });
 }
 
+/// Launch a local Worker with an attempt-specific home and temporary directory. Prefer the installed
+/// engine bundle as a unit so the Node executable, Worker and browser cache stay compatible.
 fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Guard)> {
     let bundle = platform::installation::engines();
     let worker = bundle
@@ -80,6 +93,8 @@ fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Gua
         .env("TMP", dir.join("tmp"))
         .env("LOCALAPPDATA", dir)
         .env("APPDATA", dir);
+    // Rebuild the environment from a short list after clearing inheritance. Agent credentials and
+    // service configuration have no role in a local browser process.
     for key in [
         "SystemRoot",
         "PATH",
@@ -93,6 +108,8 @@ fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Gua
             command.env(key, value);
         }
     }
+    // Only the explicitly headed mode needs access to display session variables. Keep those values out
+    // of the default headless environment.
     if env::var("VERIQ_HEADLESS").as_deref() == Ok("0") {
         for key in [
             "DISPLAY",
@@ -136,6 +153,8 @@ fn spawn(dir: &Path) -> Result<(process::Child, platform::Channel, platform::Gua
     Ok((child, channel, guard))
 }
 
+/// Limit binding fields to short, nonempty ASCII tokens. These identifiers travel in receipts and must
+/// be kept separate from the independently checked filesystem path.
 fn identifier(value: &str) -> bool {
     (1..=128).contains(&value.len())
         && value
@@ -144,10 +163,16 @@ fn identifier(value: &str) -> bool {
 }
 
 /// Own one attempt from exclusive preparation through drain and durable stop.
+/// The first message must identify the device, attempt and lease. Keep the Worker behind the activation
+/// gate until the prepared identity has been recorded and a bounded start grant arrives. A return value
+/// of success confirms that the terminal response was sent, even when the test failed or the proof is
+/// null.
 pub fn run() -> Result<()> {
     #[cfg(target_os = "linux")]
     let mut sandbox = crate::sandbox::Sandbox::configured()?;
     #[cfg(target_os = "linux")]
+    // A capability probe has no attempt owner. Report only after checking the configured runtime and
+    // exit without opening a command reader or reserving a workspace.
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--probe-isolation")) {
         let provider = sandbox.as_ref().context("missing sandbox")?;
         publish(&json!({"isolation":provider.probe()?}))?;
@@ -207,6 +232,8 @@ pub fn run() -> Result<()> {
     let guest = sandbox.as_ref().map(|s| s.record(false));
     #[cfg(not(target_os = "linux"))]
     let guest = None;
+    // Generate a new channel binding for this process pair. The lease fence identifies the assignment
+    // across services, while the binding rejects frames from a different Worker session.
     let mut state = Attempt {
         guard,
         dir: &dir,
@@ -240,6 +267,8 @@ pub fn run() -> Result<()> {
         let _ = channel.shutdown(std::net::Shutdown::Both);
     }
     drop(channel);
+    // Attempt containment cleanup independently of the protocol result. A Worker can report success and
+    // leave descendants running, or die before sending its first event.
     let drained = state
         .guard
         .drain(&mut worker, state.started, Duration::from_secs(3))
@@ -251,12 +280,18 @@ pub fn run() -> Result<()> {
             (Outcome::Error, "WORKER_OR_PROTOCOL_FAILURE")
         }
     };
+    // Preserve a failed assertion across a later cancellation or channel failure. The terminal reason
+    // still describes how the control loop ended.
     if state.observed == Some(Outcome::Failed) {
         outcome = Outcome::Failed;
     }
     #[cfg(target_os = "linux")]
+    // Draining the local transport does not establish that a managed container is gone. Require the
+    // separate destruction receipt before constructing a sandbox stop proof.
     let destruction = sandbox.as_mut().map(|s| s.destroy()).transpose()?;
     let mut proof = Value::Null;
+    // A terminal outcome without verified containment still needs to reach the Agent. Leave proof null
+    // in that case so recovery cannot treat the attempt as safe to release.
     if drained && !state.identity.is_null() {
         proof = state.identity.take();
         #[cfg(target_os = "linux")]
@@ -270,12 +305,16 @@ pub fn run() -> Result<()> {
     }
     let terminal = json!({"type":"STOPPED","proof":proof,"outcome":outcome,"reason":reason,
         "artifacts":state.manifest(),"started":state.started});
+    // Make the terminal record recoverable before sending it to the Agent. Rebuilding it after a broken
+    // pipe could observe different files or a different proof sequence.
     persist(&dir, "stopped.json", &terminal)?;
     publish(&terminal)?;
     tracing::info!(target:"veriq.runtime",source="supervisor",event="task.stopped",drained,reason);
     Ok(())
 }
 
+/// State retained across protocol handling and final drain. The accepted Worker sequence, observed step
+/// outcome and announced artifacts must remain available when execution returns an error.
 struct Attempt<'a> {
     guard: platform::Guard,
     dir: &'a Path,
@@ -291,6 +330,9 @@ struct Attempt<'a> {
 }
 
 impl Attempt<'_> {
+    /// Run one handshake and at most one activation. Check deadlines independently of event traffic and
+    /// service Agent commands between bounded waits for Worker frames. Return a business outcome and a
+    /// separate termination reason to the drain path.
     fn execute(
         &mut self,
         channel: &mut platform::Channel,
@@ -306,12 +348,16 @@ impl Attempt<'_> {
         let mut ready = false;
         let mut step = false;
         let mut reported = false;
+        // Reserve sequence one for HELLO and two for START. Subsequent replies and cancellation share
+        // the outbound sequence, independent of the inbound event counter.
         let mut next_command = 3u64;
         let mut pending = None;
         let mut reads = 0;
         let mut parts = 0;
         loop {
             let now = boot_ms()?;
+            // Check the previous deadline before considering an extension. Once this loop observes
+            // expiry, a queued renewal cannot revive the attempt.
             if now >= deadline {
                 return Ok((Outcome::Error, "DEADLINE_EXCEEDED"));
             }
@@ -325,6 +371,9 @@ impl Attempt<'_> {
                     budget_ms,
                     deadline_boot_ms,
                 }) if ready && !self.started && (1..=MAX_GRANT).contains(&budget_ms) => {
+                    // Cap the relative grant by the absolute boot deadline supplied by the Agent. Sync
+                    // the activation before opening the gate, then check the deadline again because
+                    // storage can stall.
                     deadline = (now + budget_ms).min(deadline_boot_ms.unwrap_or(u64::MAX));
                     persist(
                         self.dir,
@@ -332,7 +381,12 @@ impl Attempt<'_> {
                         &json!({"deadline_boot_ms":deadline,"identity":self.identity}),
                     )?;
                     ensure!(boot_ms()? < deadline, "expired activation");
+                    // Treat the attempt as potentially active before sending START. A broken pipe can
+                    // leave the sender uncertain whether the Worker has already seen the command.
                     self.started = true;
+                    // Require a matched pair of protected artifact and secret. A plain script must
+                    // never receive editor credentials, and a managed plan cannot fall back to the
+                    // plain execution mode.
                     let command = match (&managed, editor_secret) {
                         (Some(artifact), Some(secret)) => {
                             ensure!(data["execution"].is_object(), "missing protected context");
@@ -359,6 +413,8 @@ impl Attempt<'_> {
                 Ok(Command::DatasetResult { id, result })
                     if self.started && managed.is_some() && pending == Some(id) =>
                 {
+                    // Consume the expected correlation once. A second reply with the same ID is invalid
+                    // even if it arrives before the next Worker event.
                     pending = None;
                     protocol::send(
                         channel,
@@ -369,6 +425,9 @@ impl Attempt<'_> {
                     )?;
                     next_command += 1;
                 }
+                // Give an active Worker a short opportunity to report a racing failure. Cancellation
+                // still proceeds through the same containment and proof path if no acknowledgement is
+                // available.
                 Ok(Command::Cancel {}) => {
                     if self.started {
                         let _ = protocol::send(
@@ -397,6 +456,9 @@ impl Attempt<'_> {
                 }
                 Err(TryRecvError::Empty) => {}
             }
+            // A short receive timeout returns control to the deadline and cancellation checks.
+            // Disconnection is terminal because no subsequent Worker observation can be trusted to
+            // arrive.
             let frame = match frames.recv_timeout(Duration::from_millis(10)) {
                 Ok(frame) => frame,
                 Err(RecvTimeoutError::Timeout) => continue,
@@ -404,6 +466,8 @@ impl Attempt<'_> {
             };
             let event = self.record(frame)?;
             match event {
+                // A local PID must match the spawned child. For a sandbox the host child is the
+                // transport, so preserve its identity and report the guest PID separately.
                 Event::Ready { pid, engine }
                     if !ready
                         && pid > 0
@@ -448,6 +512,9 @@ impl Attempt<'_> {
                     }
                     step = true;
                 }
+                // Allow one outstanding lookup only while a managed step is collecting its inputs.
+                // Meter file chunks separately from dataset reads so a large transfer does not consume
+                // the row-query allowance.
                 Event::DatasetRequest {
                     id,
                     version,
@@ -482,6 +549,8 @@ impl Attempt<'_> {
                         )?;
                     }
                 }
+                // Accept a single bounded report for the active step. Once the result is recorded the
+                // Worker may finish the step but cannot initiate more data lookups.
                 Event::CaseResult { result }
                     if managed.is_some()
                         && step
@@ -491,6 +560,8 @@ impl Attempt<'_> {
                 {
                     reported = true;
                 }
+                // A managed step normally needs its case report first. An execution error can occur
+                // before a report is available and must still be representable.
                 Event::StepFinished { outcome }
                     if step
                         && self.observed.is_none()
@@ -515,6 +586,9 @@ impl Attempt<'_> {
                 {
                     self.artifacts.push(name)
                 }
+                // Only matching pass or failure observations can confirm a completed test. A terminal
+                // frame alone cannot replace a missing step result or change a previous assertion
+                // outcome.
                 Event::Completed { outcome }
                     if self.observed == Some(outcome)
                         && matches!(outcome, Outcome::Passed | Outcome::Failed) =>
@@ -537,6 +611,9 @@ impl Attempt<'_> {
         }
     }
 
+    /// Check identity and exact sequence before accepting a frame into the journal. The state machine
+    /// still checks whether that event is legal at this point. A journal entry alone does not authorize
+    /// a transition.
     fn record(&mut self, frame: Frame) -> Result<Event> {
         ensure!(
             frame.v == 1
@@ -557,10 +634,14 @@ impl Attempt<'_> {
             fit_result(&mut value, 256 * 1024 - 4096)?;
         }
         writeln!(self.events, "{value}")?;
+        // Make each projection durable before responding to it. A recovered Agent must see the same
+        // ordered event data even if the supervisor exits during the next command.
         self.events.sync_data()?;
         Ok(frame.event)
     }
 
+    /// Reopen only announced evidence slots after execution. Skip missing, non-regular, empty or
+    /// oversized entries and compute both size and digest from the bytes actually read.
     fn manifest(&self) -> Vec<Value> {
         self.artifacts
             .iter()
@@ -582,6 +663,8 @@ impl Attempt<'_> {
 // Leave room for the Agent's sequence and lease envelope before the first
 // durable write. Replays must send exactly the same projection.
 fn fit_result(event: &mut Value, budget: usize) -> Result<()> {
+    // Omit only the optional source mapping. A result whose required fields still exceed the envelope
+    // must fail rather than losing assertion or cleanup information.
     if serde_json::to_vec(event)?.len() > budget {
         event["result"]
             .as_object_mut()

@@ -215,6 +215,9 @@ impl Fault {
     }
 }
 #[derive(Clone)]
+/// Process resources shared by request handlers and supervised jobs. Clones retain the same shutdown
+/// state, configuration cache, hashing budget and primary database pool. Authorization stays local to
+/// each request and transaction.
 pub struct App {
     shutdown: shutdown::Shutdown,
     inbox_signals: notifications::Signals,
@@ -228,6 +231,9 @@ pub struct App {
     hashers: Arc<tokio::sync::Semaphore>,
 }
 impl App {
+    /// Validate the runtime inventory and construct the common storage and database handles. This step
+    /// does not verify schema compatibility. Call the installation doctor before admitting work that
+    /// depends on the current schema.
     pub async fn connect() -> anyhow::Result<Self> {
         #[cfg(unix)]
         tokio::task::spawn_blocking(evidence::attempts::reap).await?;
@@ -243,6 +249,8 @@ impl App {
             origin.starts_with("https://") || origin.starts_with("http://127.0.0.1:"),
             "invalid origin"
         );
+        // Require an exact serialized origin. Path, user information and other URL components could
+        // otherwise change links derived from this value or make origin comparisons inconsistent.
         let parsed = reqwest::Url::parse(&origin).map_err(|_| anyhow::anyhow!("invalid origin"))?;
         anyhow::ensure!(
             parsed.origin().ascii_serialization() == origin && origin.len() <= 768,
@@ -261,6 +269,11 @@ impl App {
             hashers: Arc::new(tokio::sync::Semaphore::new(4)),
         })
     }
+    /// Prepare the API role and bind the HTTP service. Liveness reports that the process is reachable.
+    /// Readiness additionally requires a compatible installation, current settings and an open admission
+    /// gate.
+    /// Bounded subpools share the database configuration with the primary pool. They isolate runtime
+    /// renewal traffic from bulk transfers and model work within this replica.
     pub async fn serve(mut self, addr: &str) -> anyhow::Result<()> {
         doctor(&self).await?;
         self.watch_settings("api").await?;

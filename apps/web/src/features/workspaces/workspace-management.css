@@ -37,7 +37,9 @@
     margin: 0;
 }
 
-/* Keep the overall directory track minimum while fitting short values in their own cells. */
+/*
+ * Keep the overall directory track minimum while fitting short values in their own cells.
+ */
 .vq-directory-accounts :is(th, td) {
     --vq-table-column-min-width: 0px;
 }

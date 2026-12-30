@@ -204,7 +204,9 @@
     container-type: inline-size;
 }
 
-/* Leave the source and result columns readable between the pinned name and unlink action. */
+/*
+ * Leave the source and result columns readable between the pinned name and unlink action.
+ */
 .vq-requirement-links .vq-resource-table-value {
     display: inline-block;
     max-inline-size: 35cqi;

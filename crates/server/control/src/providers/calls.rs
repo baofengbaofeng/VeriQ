@@ -1,3 +1,6 @@
+//! Reserve provider capacity and workspace funds before dispatching a generation. A stored receipt is
+//! the recovery path when the caller loses the response. The reservation, HTTP exchange and settlement
+//! have deliberately separate lifetimes.
 #[cfg(test)]
 mod tests;
 use super::*;
@@ -13,6 +16,9 @@ struct Test {
     request_id: Uuid,
 }
 
+/// Bring overdue generations for one provider to a terminal state inside the caller's transaction.
+/// Configuration changes use this before checking for live work. Expiry preserves the original
+/// reservation when delivery is uncertain.
 pub(super) async fn expire(db: &mut Db, w: i64, p: i64) -> Result<()> {
     let ids: Vec<i64> = query_scalar(
         "SELECT id FROM veriq_workspace_generations
@@ -58,6 +64,9 @@ pub(super) async fn expire_locked(db: &mut Db, key: i64) -> Result<bool> {
     Ok(row.rows_affected() == 1)
 }
 
+/// Resolve one generation under the creator's identity and return whether this call won the state
+/// transition. A false result still permits an accounting update on cancellation, so callers must commit
+/// before returning the authoritative receipt.
 async fn settle(
     db: &mut Db,
     w: i64,
@@ -108,6 +117,9 @@ async fn settle(
     Ok(updated.rows_affected() == 1)
 }
 
+/// Project the charge without the potentially sensitive context or model output. An explicit zero is a
+/// known estimate. Omitting the cost and token fields preserves uncertainty when the upstream service
+/// gave no usable accounting data.
 pub(super) fn billing(row: &MySqlRow, pid: &str) -> Result<Value> {
     let cost: Option<i64> = row.try_get("cost_micros")?;
     let mut dto = json!({
@@ -134,6 +146,8 @@ pub(super) fn billing(row: &MySqlRow, pid: &str) -> Result<Value> {
     Ok(dto)
 }
 
+/// Reconstruct the response from the stored snapshot. Copy only the fields named here so that adding
+/// internal provenance or review metadata does not automatically extend the client contract.
 pub(super) fn receipt(row: &MySqlRow, pid: &str) -> Result<Value> {
     let mut dto = billing(row, pid)?;
     dto["pricing"] = row.try_get("pricing")?;
@@ -160,6 +174,8 @@ pub(super) fn receipt(row: &MySqlRow, pid: &str) -> Result<Value> {
     Ok(dto)
 }
 
+/// Estimate a charge in microdollars. One dollar per million tokens equals one microdollar per token.
+/// Round the combined estimate upward once so a fractional total still consumes budget.
 pub(super) fn priced(cfg: &Value, input: i64, output: i64) -> Result<i64> {
     let rate = |k: &str| cfg[k].as_f64().ok_or(BUSY);
     Ok(
@@ -168,6 +184,8 @@ pub(super) fn priced(cfg: &Value, input: i64, output: i64) -> Result<i64> {
     )
 }
 
+/// Accept exactly the two fields consumed by the advice view. Character limits apply after JSON
+/// decoding, so escaping a string cannot change the limit or force truncation inside a Unicode scalar.
 pub(super) fn valid_advice(value: &Value) -> bool {
     value.as_object().is_some_and(|obj| obj.len() == 2)
         && value["basis"]
@@ -197,6 +215,9 @@ fn classify_reply(
     }
 }
 
+/// Validate untrusted text against the requested operation before storing it. Connection tests exercise
+/// the advice parser but discard the content. Case drafts must reference the supplied selection and pass
+/// the normal asset validator.
 async fn parse_output(text: &str, purpose: &str, record: &Value, key: &str) -> Result<Value> {
     checked(text.len() <= 131072, INVALID)?;
     let mut value: Value = parse(text.as_bytes())?;
@@ -215,6 +236,9 @@ async fn parse_output(text: &str, purpose: &str, record: &Value, key: &str) -> R
     })
 }
 
+/// Handle a context preview, a generation or an administrator's connection test. A preview returns the
+/// inputs and estimated hold without occupying HTTP capacity. A submitted generation must still match
+/// the preview when it reserves funds.
 pub(super) async fn execute(
     r: &Request<'_>,
     a: &Access,
@@ -239,6 +263,9 @@ pub(super) async fn execute(
         )
     };
     let pid = pid.as_str();
+    // A connection test takes its provider from the route. Include that identifier in the replay
+    // identity so reusing the same request ID on a different route cannot return the first provider's
+    // receipt.
     let hash = if manage {
         digest(format!("CONNECTION_TEST/{pid}/{request}"))
     } else {
@@ -266,6 +293,8 @@ pub(super) async fn execute(
     let p: i64 = row.get("id");
     let revision: i64 = row.get("revision");
     let cfg: Value = row.try_get("settings")?;
+    // Resolve retries before rebuilding mutable context. A matching request recovers the stored
+    // outcome, subject to the current disclosure checks, even if the source document has since changed.
     if !preview {
         expire(&mut tx, w, p).await?;
         if let Some(old) = query(
@@ -289,6 +318,8 @@ pub(super) async fn execute(
                         && transport::approved(wid, &cfg).is_ok()),
                 Fault(409, "AI_PROVIDER_CHANGED"),
             )?;
+            // The earlier provider-wide expiry pass may have run before a lock wait. Check again on the
+            // locked row and reload its new terminal state if the deadline passed meanwhile.
             let key = old.get::<i64, _>("id");
             let dto = if expire_locked(&mut tx, key).await? {
                 let expired =
@@ -341,12 +372,17 @@ pub(super) async fn execute(
         )
     };
     let body = json!({"model":cfg["model"],"max_tokens":output,"messages":[{"role":"user","content":prompt}]});
+    // Size the serialized request, including the adapter envelope, and allow for framing overhead. This
+    // input bound is used for admission and for checking reported usage, never as a measured token
+    // count.
     let input = body.to_string().len() as i64 + 1024;
     let reserve = priced(&cfg, input, output)?;
     checked(
         reserve <= micros(&cfg["maxRequestUsd"])?,
         Fault(422, "AI_REQUEST_LIMIT"),
     )?;
+    // A quote can be returned even if the monthly balance is insufficient. Funds are tested and held
+    // only when the caller submits the selected context for generation.
     if preview {
         tx.commit().await?;
         return Ok(response(json!({
@@ -372,6 +408,8 @@ pub(super) async fn execute(
     )?;
     let lease = target.acquire()?;
     let gid = id();
+    // Pin the exact rates, model configuration revision and usage bounds with the request. A retry
+    // reads this snapshot even when the provider's live settings have changed.
     let pricing = json!({
         "inputUsdPerMillion": cfg["inputUsdPerMillion"],
         "outputUsdPerMillion": cfg["outputUsdPerMillion"],
@@ -417,6 +455,8 @@ pub(super) async fn execute(
         Some(reply) => parse_output(&reply.text, purpose, &record, &key).await.ok(),
         None => None,
     };
+    // The session and workspace grants may have changed during the network wait. Preserve any
+    // authorization failure until the accounting transaction has had a chance to finish.
     let auth = r.recheck().await;
     let mut tx = r.app.pool.begin().await?;
     let access = if auth.is_ok() {
@@ -435,6 +475,9 @@ pub(super) async fn execute(
         .fetch_optional(&mut *tx)
         .await?
         .is_some();
+    // A resource edit can invalidate the answer without invalidating the provider. Rebuild the
+    // authorized context only when access and configuration checks have passed. A failed rebuild also
+    // withholds output.
     let matches = if let Some(spec) = &spec
         && current
         && access.is_ok()
@@ -447,6 +490,8 @@ pub(super) async fn execute(
     };
     let mut state = "FAILED";
     let mut result = json!({"errorCode":failure});
+    // Zero releases this hold. An unknown cost keeps it in the monthly ledger. Valid usage survives
+    // malformed output or a revoked grant because the provider may already have completed the work.
     let mut usage = unsent.then_some((0, 0, 0));
     if let Some(reply) = reply {
         usage = Some((
@@ -463,6 +508,8 @@ pub(super) async fn execute(
             result = valid;
         }
     }
+    // Only the winner writes a settlement event. Read the row again even on success so cancellation,
+    // expiry and ordinary completion all return the persisted state.
     if settle(&mut tx, w, &gid, u, state, result, usage).await? {
         audit(
             &mut tx,

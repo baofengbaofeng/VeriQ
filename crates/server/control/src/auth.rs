@@ -1,3 +1,9 @@
+//! Translate an authenticated session into a database actor and a current workspace decision.
+//! A browser session carries a CSRF binding. A native bearer session does not. Neither the presence of a
+//! cookie nor an employee identity alone is sufficient to authorize a workspace operation.
+//! The application validates the request origin at the HTTP boundary. The actor check below binds a
+//! state-changing browser request to the CSRF secret stored with its own live session. Domain handlers
+//! still have to check the selected workspace and required grants on the mutation transaction.
 use super::*;
 use argon2::{Argon2, PasswordHash, PasswordVerifier};
 use axum::http::header::SET_COOKIE;
@@ -7,6 +13,9 @@ struct Login {
     email: String,
     password: String,
 }
+/// Issue a session only for credentials that remain valid at insertion time. Password verification
+/// happens outside the transaction so a slow hash cannot hold a connection or block a concurrent account
+/// update.
 pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
     let Login { email, password } = parse(r.body)?;
     checked(
@@ -19,6 +28,8 @@ pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
         .await?
         .ok_or(UNAUTH)?;
     let hash: String = row.get("password_hash");
+    // Reserve scarce hashing capacity before entering the blocking pool. Moving the permit into the
+    // closure keeps that capacity charged even if the client disconnects while verification runs.
     let permit = r
         .app
         .hashers
@@ -41,6 +52,8 @@ pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
     let token = secret();
     let csrf = secret();
     let web = r.headers.contains_key("origin");
+    // A password rotation or suspension could commit between the initial lookup and this insert. Tie
+    // the insert to the exact hash that passed verification and check that one account still qualifies.
     let inserted=query("INSERT INTO veriq_sessions(account_id,token_hash,csrf_hash,expires_at) SELECT id,?,?,\
             UTC_TIMESTAMP(6)+INTERVAL 12 HOUR FROM veriq_accounts WHERE deleted=0 AND id=? AND password_hash=? \
             AND NOT EXISTS (SELECT 1 FROM veriq_account_security sec WHERE sec.account_id=veriq_accounts.id AND \
@@ -61,6 +74,8 @@ pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
             .bind(inserted.last_insert_id()).bind(family).bind(version).bind(platform).bind(uid).bind(uid)
             .execute(&mut *tx).await?;
     }
+    // Read the account view on the same connection so it can see the uncommitted session. Do not return
+    // either representation of the token until the transaction succeeds.
     let mut data = me(&mut tx, uid, &token, None).await?;
     tx.commit().await?;
     if !web {
@@ -73,6 +88,9 @@ pub(super) async fn login(r: &Request<'_>) -> Result<Response> {
         } else {
             ""
         };
+        // The browser needs to copy the CSRF value into a request header. Keep only the session bearer
+        // inaccessible to script. Both cookies share the lifetime of the corresponding database
+        // session.
         for cookie in [
             format!("veriq_session={token}; HttpOnly"),
             format!("veriq_csrf={csrf}"),
@@ -95,15 +113,23 @@ fn cookie<'a>(r: &'a Request<'_>) -> Result<&'a str> {
         })
         .ok_or(UNAUTH)
 }
+/// Resolve the current actor on the connection used by the operation. An explicit Authorization header
+/// selects bearer authentication even when a cookie is also present. An invalid header must not silently
+/// switch the caller to a different account.
 pub(super) async fn actor(db: &mut Db, r: &Request<'_>) -> Result<i64> {
     let bearer = r.headers.contains_key("authorization");
     let token = if bearer { r.bearer()? } else { cookie(r)? };
+    // An employee identity was verified against a particular settings snapshot before entering this
+    // transaction. Pin that generation while binding the employee and comparing the resulting account
+    // with the session owner.
     let bound = if let Some(employee) = &r.employee {
         checked(veriq_settings::lock_current(db).await, UNAUTH)?;
         Some(employee.bind(db).await?)
     } else {
         None
     };
+    // A PATCH may update the same rows used to authenticate it. Taking the write lock here avoids
+    // competing readers both trying to upgrade a shared lock later.
     let lock = if r.method == "PATCH" {
         "FOR UPDATE"
     } else {
@@ -118,6 +144,8 @@ pub(super) async fn actor(db: &mut Db, r: &Request<'_>) -> Result<i64> {
         UNAUTH,
     )?;
     let csrf: Option<Vec<u8>> = session.get("csrf_hash");
+    // Enforce the delivery channel chosen at login. Accepting a browser session as a bearer would skip
+    // its CSRF requirement. Accepting a native token as a cookie would introduce ambient authority.
     checked(bearer == csrf.is_none(), FORBIDDEN)?;
     if !bearer && r.method != "GET" {
         checked(
@@ -137,6 +165,8 @@ struct Directory {
     role: String,
     exclude_id: Option<Uuid>,
 }
+// Apply the caller scope before filtering or paging. Search may match a name or directory key, but no
+// filter can widen an employee token beyond its bound workspace.
 async fn workspaces(
     db: &mut Db,
     uid: i64,
@@ -191,6 +221,8 @@ async fn workspaces(
     let items: Vec<_> = rows.iter().map(workspace).collect();
     Ok(json!({"items":items,"page":page,"size":size,"total":total}))
 }
+// Share one representation between directory results and explicit workspace selection. An archived
+// environment grant has a separate meaning from general authority to edit the workspace.
 fn workspace(row: &MySqlRow) -> Value {
     json!({
         "workspaceId": row.get::<String,_>("public_id"),
@@ -204,6 +236,8 @@ fn workspace(row: &MySqlRow) -> Value {
         "revision": row.get::<i64,_>("revision")
     })
 }
+/// Resolve an exact workspace through current membership. A user with more than a hundred memberships
+/// can legitimately select a workspace absent from the session bootstrap page.
 pub(super) async fn workspace_detail(db: &mut Db, uid: i64, wid: &str) -> Result<Value> {
     let row = query("SELECT w.public_id,w.name,m.role,m.permissions,m.archived,IF(m.archived=1 AND \
             IFNULL((SELECT JSON_CONTAINS(JSON_EXTRACT(p.roles,CONCAT('$.',m.role)),\
@@ -221,6 +255,8 @@ pub(super) async fn workspace_detail(db: &mut Db, uid: i64, wid: &str) -> Result
         .ok_or(FORBIDDEN)?;
     Ok(workspace(&row))
 }
+// The initial workspace list is bounded to keep session creation independent of the full directory
+// size. Its contents are for navigation. Later operations resolve permissions again by workspace ID.
 async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<Value> {
     let a=query("SELECT a.public_id,a.email,a.created_at,s.expires_at,p.display_name,CAST(IFNULL(p.system_admin,\
             0) AS SIGNED) AS system_admin FROM veriq_accounts a LEFT JOIN veriq_account_profiles p ON \
@@ -236,6 +272,10 @@ async fn me(db: &mut Db, uid: i64, token: &str, scope: Option<&str>) -> Result<V
         "workspaces": workspaces(db,uid,scope,Directory{size:Some(100),..Default::default()}).await?["items"]
     }))
 }
+/// Capabilities for a single account and workspace at the current read. Persist resource identities or
+/// revisions across requests, and obtain a new access value when acting on them.
+/// Permission flags are independent. Viewing database evidence, querying its source and downloading an
+/// artifact each require a separate decision. A role label alone cannot replace the effective policy.
 #[derive(Default)]
 pub(super) struct Access {
     pub uid: i64,
@@ -256,6 +296,8 @@ pub(super) struct Access {
 
     pub edit: bool,
 }
+/// Require current membership for an interactive request. Background processors that need to persist a
+/// reason for stopping must distinguish absence from query failure through `membership`.
 pub(super) async fn access(db: &mut Db, uid: i64, wid: &str) -> Result<Access> {
     membership(db, uid, wid).await?.ok_or(FORBIDDEN)
 }
@@ -269,6 +311,9 @@ pub(super) async fn membership(db: &mut Db, uid: i64, wid: &str) -> Result<Optio
             veriq_effective_memberships m ON w.id=m.workspace_id WHERE w.public_id=? AND m.account_id=? AND \
             m.deleted=0 AND w.deleted=0 FOR SHARE")
         .bind(wid).bind(uid).fetch_optional(db).await? else { return Ok(None) };
+    // Grant only explicitly listed capabilities. A malformed or missing permission array must not
+    // activate role defaults at this layer. The archived environment exception is computed separately
+    // by the query.
     let rights: Value = m.try_get("permissions")?;
     let has = |name: &str| {
         rights
@@ -278,6 +323,8 @@ pub(super) async fn membership(db: &mut Db, uid: i64, wid: &str) -> Result<Optio
     Ok(Some(Access {
         uid,
         w: m.get("id"),
+        // Ownership-sensitive operations need both the owner role and permission to maintain role
+        // policy. Delegating the permission alone must not confer ownership.
         owner: m.get::<&str, _>("role") == "OWNER" && has("manage_role_policy"),
         members: has("manage_members"),
         environment: has("manage_environment"),
@@ -294,6 +341,8 @@ pub(super) async fn membership(db: &mut Db, uid: i64, wid: &str) -> Result<Optio
         download: has("download"),
     }))
 }
+/// Constrain an attempt-addressed report to the workspace of a scoped credential. A successful scope
+/// comparison still leaves ordinary report and artifact authorization to the caller.
 pub(super) async fn report_scope(db: &mut Db, r: &Request<'_>, attempt: &str) -> Result<()> {
     if let Some(wid) = r.scope() {
         let allowed = query(
@@ -311,6 +360,8 @@ pub(super) async fn report_scope(db: &mut Db, r: &Request<'_>, attempt: &str) ->
 mod authorized;
 pub(super) use authorized::authorized;
 
+/// Redeem a browser-approved desktop grant for a separate bearer session. Verify the challenge against
+/// the supplied verifier and require the authorizing session to remain live while locking the grant.
 pub(super) async fn exchange(r: &Request<'_>) -> Result<Response> {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     #[derive(Deserialize)]
@@ -338,6 +389,8 @@ pub(super) async fn exchange(r: &Request<'_>) -> Result<Response> {
                 .verifier)))
         .fetch_optional(&mut *tx).await?
         .ok_or(FORBIDDEN)?;
+    // Consume and issue in one transaction. Two concurrent exchanges must never both issue a session. A
+    // response lost after commit requires a new grant because the server stores only the token digest.
     query("UPDATE veriq_desktop_grants SET deleted=1 WHERE id=?")
         .bind(v.get::<i64, _>("id"))
         .execute(&mut *tx)

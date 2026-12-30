@@ -1,6 +1,7 @@
 /**
- * This file is the contracts package entry: it provides strict Ajv validation, portable JSON serialization,
- * JCS canonical bytes, and the asset source projection hash input, so callers can understand the `as` path.
+ * Validate JSON values at the shared contract boundary before serialization or source comparison.
+ * Structural validation and canonical byte encoding have separate responsibilities. Callers still own
+ * resource resolution, authorization and business invariants.
  */
 
 import canonicalizeModule from "canonicalize";
@@ -22,8 +23,8 @@ export {
 } from "./attachment-limits.js";
 
 /**
- * Public interface ValidationIssue describes a contract validation issue: code is only SCHEMA_VIOLATION or
- * INVALID_JSON. Each layer maps it stably.
+ * Locate a rejected value using a JSON Pointer relative to the submitted document. Distinguish a
+ * nonportable JavaScript value from a structurally valid JSON value that violates the selected schema.
  */
 export interface ValidationIssue {
     path: string;
@@ -43,29 +44,44 @@ export function writableDatasetField(name: string): boolean {
     return name.length <= datasetFieldNameLimit && validateSchema("Key", name).length === 0;
 }
 
+/**
+ * Reject values that cannot travel through the shared JSON representation without losing essential
+ * information. The ancestor set tracks the current path so two siblings may reference the same acyclic
+ * object.
+ */
 function portableJson(value: unknown, ancestors = new Set<object>()): boolean {
     if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+    // JSON cannot represent infinities or NaN. Integers outside the safe range can also collapse
+    // distinct IDs or revisions into the same JavaScript number.
     if (typeof value === "number")
         return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
     if (typeof value !== "object" || ancestors.has(value)) return false;
+    // Allow plain records and dictionaries with no prototype. Class instances can carry state or
+    // serialization behavior that differs from their enumerable fields.
     const prototype = Object.getPrototypeOf(value);
     if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return false;
     ancestors.add(value);
     try {
         if (Object.getOwnPropertySymbols(value).length) return false;
+        // Materialize holes as undefined so sparse arrays fail validation. Calling every directly would
+        // skip those slots even though serialization would turn them into null values.
         if (Array.isArray(value)) return Array.from(value).every((item) => portableJson(item, ancestors));
         return Object.values(value).every((item) => portableJson(item, ancestors));
     } finally {
+        // Remove the node on every return path. Tracking all previously seen objects globally would
+        // reject a shared subtree even when it creates no cycle.
         ancestors.delete(value);
     }
 }
 
 /**
- * Performs no coercion, default filling, field removal, or semantic reference resolution, and only reports
- * schema violations. Public function validateSchema strictly validates a value by schema name. When the caller
- * explicitly requests property paths, missing and extra property names are escaped and appended to the error pointer.
+ * Validate a known contract without coercion, default insertion or field removal. An unknown schema
+ * name is a programming error. For field-level feedback, request property paths to append missing or
+ * extra names to their enclosing object's pointer.
  */
 export function validateSchema(schemaName: string, value: unknown, propertyPaths = false): ValidationIssue[] {
+    // Resolve names only in the bundled definition table before constructing a schema reference.
+    // Inherited object properties are never valid contract names.
     if (!Object.hasOwn(schema.$defs, schemaName)) throw new Error(`Unknown contract schema: ${schemaName}`);
     if (!portableJson(value))
         return [{ path: "", code: "INVALID_JSON", message: "Expected finite, portable JSON values" }];
@@ -75,6 +91,8 @@ export function validateSchema(schemaName: string, value: unknown, propertyPaths
         return [];
     const validate = schemaValidator(schemaName);
     if (validate(value)) return [];
+    // Read diagnostics immediately from this validator invocation. Ajv reuses compiled functions and
+    // replaces their errors when the next value is checked.
     return (validate.errors ?? []).map((error) => ({
         path:
             error.instancePath +
@@ -87,16 +105,17 @@ export function validateSchema(schemaName: string, value: unknown, propertyPaths
 }
 
 /**
- * Public function validateCaseSchema specializes validation for CaseDslV1: equivalent to
- * validateSchema("CaseDslV1", value).
+ * Check the structure of a case document before resolving its referenced versions. An empty issue list
+ * does not establish that the referenced assets exist or can be published together.
  */
 export function validateCaseSchema(value: unknown): ValidationIssue[] {
     return validateSchema("CaseDslV1", value);
 }
 
 /**
- * Public function serializeContract first validates and then JSON-serializes the contract object: when there
- * are issues, it throws the JSON text of issues.
+ * Validate before stringification so a missing field, unsafe number or unsupported value cannot
+ * silently change during encoding. Validation failures carry the serialized issue list for callers that
+ * need field locations.
  */
 export function serializeContract(schemaName: string, value: unknown): string {
     const issues = validateSchema(schemaName, value);
@@ -105,8 +124,9 @@ export function serializeContract(schemaName: string, value: unknown): string {
 }
 
 /**
- * Public function parseContract parses text and validates it by schema name: returns the unknown value; on
- * failure throws the issues JSON.
+ * Parse a JSON document and check it against a named schema. Syntax errors originate in JSON.parse.
+ * Schema failures contain the serialized issues, and the return type stays unknown until the caller
+ * narrows it.
  */
 export function parseContract(schemaName: string, text: string): unknown {
     const value: unknown = JSON.parse(text);
@@ -141,6 +161,11 @@ export function canonicalBytes(value: unknown): Uint8Array {
 /**
  * Canonical source projection shared with the Rust publication service. Callers hash these bytes with SHA-256.
  * Validation targets, receipts, jobs and the claimed source hash are excluded.
+ */
+/**
+ * Preserve absence of the optional adapter list for older publications. When present, sort a copy by
+ * immutable version ID so discovery order cannot change the source identity or mutate the caller's
+ * snapshot.
  */
 export function assetSourceBytes(snapshot: Record<string, unknown>): Uint8Array {
     return canonicalBytes(

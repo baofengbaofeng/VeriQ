@@ -5,9 +5,15 @@ import type { RecordingEvent } from "../../shared/recording";
 
 import { recordingSession } from "./recording-session";
 
+// Track the native handle separately from renderer listeners. A component can unsubscribe while the
+// host is still finishing an export for that recording.
 let active: ReturnType<typeof recordingSession> | undefined;
 const observers = new Set<(event: RecordingEvent) => void>();
 
+/**
+ * Send a recording operation through the native command boundary. Only the host can translate session
+ * and resource IDs into browser handles or local output paths.
+ */
 function send<T>(request: object) {
     return invoke<T>("recording", { request });
 }
@@ -16,6 +22,10 @@ function send<T>(request: object) {
  * drained or closed by this editor. A late response from an old view must leave it intact.
  */
 export const recordingBridge: Partial<DesktopBridge> = {
+    /**
+     * Start polling only after the host has accepted the requested workspace, resource version and
+     * initial path and supplied a session ID.
+     */
     recordingOpen: async (input) => {
         const result = await send<{ sessionId: string }>({
             op: "open",
@@ -34,21 +44,45 @@ export const recordingBridge: Partial<DesktopBridge> = {
     recordingPreview: (id, capture, query) => send({ op: "preview", id, capture, query }),
     recordingMode: (id, mode) => send({ op: "mode", id, mode }),
     recordingNavigate: (id, path) => send({ op: "navigate", id, path }),
+    /**
+     * Freeze and drain only the active producer. A stale editor cannot use its old ID to consume
+     * another session's remaining events.
+     */
     recordingPrepare: async (id) => {
         if (active?.id !== id) throw new Error("VIEW_CLOSED");
         await active.prepare();
     },
+    /**
+     * Retain the session object across completion and retry. Its close promise distinguishes an already
+     * confirmed publication from an outstanding or rejected attempt.
+     */
     recordingClose: async (id) => {
         if (active?.id !== id) throw new Error("VIEW_CLOSED");
         await active.close();
     },
+    /**
+     * Ask for the next unresolved export owned by the current editor without exposing stored source
+     * text to the renderer.
+     */
     recordingPending: (owner) => send({ op: "pending", owner }),
+    /**
+     * Resume by owner and session ID even after a restart has discarded the original in-memory
+     * recorder.
+     */
     recordingResume: (owner, id) => send({ op: "resume", owner, id }),
+    /**
+     * Release the browser without claiming a successful export. Recheck the ID after the host reply so
+     * a newly opened session survives an older leave request.
+     */
     recordingLeave: async (id) => {
         if (active?.id !== id) throw new Error("VIEW_CLOSED");
         await send({ op: "leave", id });
         if (active?.id === id) active = undefined;
     },
+    /**
+     * Return a listener-specific unsubscribe function. Closing one view must leave other observers and
+     * the shared polling loop intact.
+     */
     recordingEvents: (listener) => {
         observers.add(listener);
         return () => observers.delete(listener);

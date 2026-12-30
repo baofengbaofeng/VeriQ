@@ -5,11 +5,15 @@ use sha2::{Digest, Sha256};
 use sqlx::Connection;
 
 /// The session UUID comes from the native recorder. Never replace a different intent on a retry.
+/// Persist the frozen source before releasing the child process. An empty or oversized snapshot cannot
+/// become a recovery record, so the caller must preserve the live recorder if staging fails.
 pub(super) async fn stage(root: &Path, owner: &str, id: Uuid, source: &str) -> Result<()> {
     if source.is_empty() || source.len() > 4 * 1024 * 1024 {
         return Err(FAILED);
     }
     let mut db = store::exports(root).await?;
+    // Hash the exact UTF-8 script that will be written. Normalizing line endings or trimming a final
+    // newline would make a legitimate retry disagree with the file published by another process.
     let digest = Sha256::digest(source.as_bytes()).to_vec();
     let result = sqlx::query(
         "INSERT INTO veriq_recording_exports(session_id,owner_key,digest,script_text)
@@ -22,6 +26,8 @@ pub(super) async fn stage(root: &Path, owner: &str, id: Uuid, source: &str) -> R
     .execute(&mut *db)
     .await
     .map_err(|_| FAILED)?;
+    // The session ID is globally unique in this store. A conflict is a replay only when the persisted
+    // owner and bytes agree. Never replace source for another account or revise a frozen intent.
     if result.rows_affected() == 0 {
         sqlx::query(
             "SELECT 1 FROM veriq_recording_exports WHERE session_id=? AND owner_key=? AND digest=?",
@@ -37,6 +43,8 @@ pub(super) async fn stage(root: &Path, owner: &str, id: Uuid, source: &str) -> R
 }
 
 /// List only the next recoverable handle. Source, file names and other owners never cross IPC.
+/// Choose the oldest unresolved export for this owner. The session ID breaks ties between intents
+/// created in the same second so repeated recovery queries identify a stable next item.
 pub(super) async fn pending(root: &Path, owner: &str) -> Result<Option<String>> {
     let mut db = store::exports(root).await?;
     sqlx::query_scalar(
@@ -53,7 +61,11 @@ pub(super) async fn pending(root: &Path, owner: &str) -> Result<Option<String>> 
 /// commit did not, verifying its bytes makes replay safe without writing the script a second time.
 pub(super) async fn publish(root: &Path, owner: &str, id: Uuid) -> Result<()> {
     let mut db = store::exports(root).await?;
+    // Acquire SQLite's writer reservation before inspecting the intent. Another process must wait for
+    // this publication to finish before deciding whether script text is still available for a retry.
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await.map_err(|_| FAILED)?;
+    // A confirmed row has no retained script text. Its digest still allows the final file to be
+    // verified, but the receipt cannot recreate a file that was later removed.
     let (source, digest): (Option<String>, Vec<u8>) = sqlx::query_as(
         "SELECT script_text,digest FROM veriq_recording_exports WHERE session_id=? AND owner_key=?",
     )
@@ -63,9 +75,13 @@ pub(super) async fn publish(root: &Path, owner: &str, id: Uuid) -> Result<()> {
     .await
     .map_err(|_| DENIED)?;
     let dir = drafts(root)?;
+    // Keep the write reservation across the filesystem step while moving blocking file operations off
+    // the async executor. A crash here leaves either the original intent or a verifiable final file.
     tokio::task::spawn_blocking(move || commit(&dir, id, source.as_deref(), &digest))
         .await
         .map_err(|_| FAILED)??;
+    // Discard the recovery copy only after the complete file passes its digest check. A replay of an
+    // already confirmed receipt must also preserve the original confirmation time.
     sqlx::query(
         "UPDATE veriq_recording_exports SET script_text=NULL,confirmed_at=unixepoch()
                  WHERE session_id=? AND owner_key=? AND confirmed_at IS NULL",
@@ -78,9 +94,13 @@ pub(super) async fn publish(root: &Path, owner: &str, id: Uuid) -> Result<()> {
     tx.commit().await.map_err(|_| FAILED)
 }
 
+/// Publish missing content without clobbering a competing writer. An existing file must pass the same
+/// privacy, size and digest checks as a newly created file before SQLite can record success.
 fn commit(dir: &Path, id: Uuid, source: Option<&str>, digest: &[u8]) -> Result<()> {
     let path = dir.join(format!("{id}.mjs"));
     if let Err(e) = path.symlink_metadata() {
+        // Permission or metadata errors cannot establish that the destination is free. Only a definite
+        // absence allows creation from the stored source.
         if e.kind() != std::io::ErrorKind::NotFound {
             return Err(FAILED);
         }
@@ -90,12 +110,16 @@ fn commit(dir: &Path, id: Uuid, source: Option<&str>, digest: &[u8]) -> Result<(
         }
         write_new(dir, &path, |file| file.write_all(data))?;
     }
+    // Verify the final directory entry on both creation and replay. Matching an intent in SQLite alone
+    // cannot tell us whether a file with this name contains the expected script.
     store::check_file(&path)?;
     let mut file = fs::File::open(&path).map_err(|_| FAILED)?;
     if file.metadata().map_err(|_| FAILED)?.len() > 4 * 1024 * 1024 {
         return Err(FAILED);
     }
     let mut hash = Sha256::new();
+    // Read back from the destination in bounded chunks. This verifies what was actually published,
+    // including a file already present after a crash before the receipt commit.
     let mut chunk = [0_u8; 16384];
     loop {
         let n = file.read(&mut chunk).map_err(|_| FAILED)?;
@@ -108,6 +132,8 @@ fn commit(dir: &Path, id: Uuid, source: Option<&str>, digest: &[u8]) -> Result<(
         return Err(FAILED);
     }
     #[cfg(unix)]
+    // On Unix persist the directory entry as well as the file's contents. A successful data sync alone
+    // does not guarantee that the final name survives a system interruption.
     fs::File::open(dir)
         .and_then(|d| d.sync_all())
         .map_err(|_| FAILED)?;
@@ -121,12 +147,16 @@ fn write_new(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> Result<()> {
+    // Create the private staging file beside the destination so publication does not cross filesystems.
+    // A distinct random name isolates simultaneous writers and incomplete attempts.
     let tmp = dir.join(format!(".{}.part", Uuid::new_v4()));
     let mut file = private_file(&tmp).map_err(|_| FAILED)?;
     let result = write(&mut file).and_then(|_| file.sync_all());
     drop(file);
     let staged = tempfile::TempPath::try_from_path(tmp).map_err(|_| FAILED)?;
     result.map_err(|_| FAILED)?;
+    // A competitor can create the destination after the initial absence check. Leave its bytes
+    // untouched and let a later attempt verify whether that publication matches this session.
     staged.persist_noclobber(path).map_err(|_| FAILED)?;
     Ok(())
 }

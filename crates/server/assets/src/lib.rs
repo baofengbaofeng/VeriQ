@@ -14,6 +14,18 @@ pub use import::{File as Attachment, matches_location, selected_text};
 pub use quality::{Attachments, open_defect, select_retest};
 pub use requirements::{attachment, requirement_source};
 
+/// Check a symbolic key before using it to identify a resource. The first byte must be an uppercase
+/// ASCII letter or underscore. Later positions also admit digits, periods and hyphens. Enforce the
+/// storage limit without trimming or changing case.
+/// Keep identifier validation separate from display-name validation.
+/// ```
+/// use veriq_assets::valid_resource_key;
+/// assert!(valid_resource_key("_PAYMENTS.V2-RETRY"));
+/// assert!(!valid_resource_key("2PAYMENTS"));
+/// assert!(!valid_resource_key("PAYMENTS "));
+/// assert!(valid_resource_key(&"A".repeat(160)));
+/// assert!(!valid_resource_key(&"A".repeat(161)));
+/// ```
 pub fn valid_resource_key(key: &str) -> bool {
     (1..=160).contains(&key.len())
         && key.bytes().enumerate().all(|(i, c)| {
@@ -73,6 +85,9 @@ const FORBIDDEN: AssetError = AssetError {
 };
 
 impl From<sqlx::Error> for AssetError {
+    /// Map lookup and uniqueness failures to stable domain errors. Keep connector messages and
+    /// constraint details inside the storage boundary even when the failure has no more specific
+    /// mapping.
     fn from(err: sqlx::Error) -> Self {
         match err {
             sqlx::Error::RowNotFound => MISSING,
@@ -89,6 +104,8 @@ fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
     serde_json::from_value(value).map_err(|_| INVALID)
 }
 
+/// Limit free text by Unicode scalar count, preserving intentional surrounding whitespace. Reject a
+/// whitespace-only value or an embedded NUL before passing text to storage.
 fn readable(value: &str, max: usize) -> Result<()> {
     if value.trim().is_empty() || value.contains('\0') || value.chars().count() > max {
         return Err(INVALID);
@@ -104,6 +121,8 @@ struct Id {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+/// Pair the public resource identifier with the revision observed by its editor. The write path must
+/// compare that revision with current state in the mutation transaction.
 struct Change {
     id: Uuid,
     expected_revision: i64,
@@ -126,6 +145,8 @@ fn default_size() -> i64 {
     25
 }
 impl Page {
+    /// Bound both pagination factors before multiplication. The query budget counts UTF-8 bytes, unlike
+    /// the character-based limits used for user-visible text.
     fn offset(&self) -> Result<i64> {
         if !(1..=1_000_000).contains(&self.page)
             || !(1..=100).contains(&self.size)
@@ -137,6 +158,8 @@ impl Page {
     }
 }
 
+/// Carry the authenticated workspace and actor alongside the borrowed connection. Domain operations
+/// share the caller’s transaction, including any receipt and audit writes.
 struct Context<'a> {
     tx: &'a mut MySqlConnection,
     workspace: i64,
@@ -144,6 +167,8 @@ struct Context<'a> {
 }
 
 impl Context<'_> {
+    /// Resolve a public ID only inside this workspace and omit deleted publications. A missing mapping
+    /// is reported through the same error path as an unknown ID.
     async fn publication(&mut self, id: Uuid) -> Result<i64> {
         Ok(sqlx::query_scalar(
             "SELECT id FROM veriq_publications WHERE workspace_id=? AND public_id=? AND deleted=0",
@@ -161,10 +186,14 @@ pub async fn prepare(workspace: i64, action: &str, input: Value) -> Result<Value
     static PARSERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     match action {
         "import-requirement" => {
+            // Reject excess imports immediately. Waiting for parser capacity would keep an unbounded
+            // queue of uploaded documents alive in request tasks.
             let permit = PARSERS.try_acquire().map_err(|_| AssetError {
                 code: "IMPORT_BUSY",
                 status: 429,
             })?;
+            // The timeout bounds the caller’s wait. A blocking parser can continue after its task
+            // handle is dropped, so the parser must retain its permit until it actually exits.
             let task = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 import::prepare_import(input)
@@ -241,6 +270,8 @@ pub async fn dispatch(
         "get-version" => ctx.detail(parse(input)?).await,
         "list-versions" => ctx.versions(parse(input)?).await,
         "rotate-credential" => ctx.rotate(parse(input)?).await,
+        // Consume the observation prepared outside the transaction. Issuing a second external read here
+        // could both lengthen lock ownership and report a different set of rows.
         "check-dataset" | "preview-dataset" => Ok(datasets::observed(parse(input)?)),
         "import-dataset" => ctx.save_import(parse(input)?).await,
         "get-precheck" => datasets::precheck(parse(input)?),

@@ -19,10 +19,14 @@ let quick: Ajv2020 | undefined;
  * introducing a second validation rule set or trimming field checks.
  */
 export function schemaValidator(name: string, stopAtFirstError = false) {
+    // Keep the fast success path in a separate validator instance. Changing the shared validator's
+    // error mode would make subsequent form submissions lose field-level diagnostics.
     if (stopAtFirstError && !quick) {
         quick = new Ajv2020({ allErrors: false, strict: true, validateFormats: true });
         addFormats.default(quick);
         quick.addSchema(schema);
     }
+    // Resolve the definition against the registered schema ID so nested references use the same
+    // document root in either mode. An absent validator is a contract installation error.
     return requirePresent((stopAtFirstError ? requirePresent(quick) : ajv).getSchema(`${schema.$id}#/$defs/${name}`));
 }

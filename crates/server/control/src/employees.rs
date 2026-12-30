@@ -149,6 +149,8 @@ const EXPORT_SIZE: usize = 100;
 
 /// Hash exactly the ordered, public DTOs in each batch. No credentials, internal
 /// identifiers or SQL column aliases enter the workbook or its page digests.
+// Hash the ordered export representation, including revision data that may be invisible in the table. A
+// visually identical row can still describe a different membership than the initial scan observed.
 fn page_digest(items: &[Value]) -> Result<String> {
     Ok(hex::encode(digest(
         serde_json::to_vec(items).map_err(|_| BUSY)?,
@@ -159,6 +161,8 @@ fn page_digest(items: &[Value]) -> Result<String> {
 /// selection once in a single statement, retaining one page and one digest per
 /// page. Subsequent requests can use the usual paginated SQL without a lease.
 async fn first_export_page(db: &mut Db, f: &Filter, order: &str) -> Result<Value> {
+    // Bound expensive scans independently of ordinary page requests. The streaming query retains a
+    // connection for the full traversal even though only one page and the digest list survive it.
     static SCANS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let _slot = SCANS.try_acquire().map_err(|_| BUSY)?;
     let mut sql = f.sql(false)?;
@@ -179,6 +183,8 @@ async fn first_export_page(db: &mut Db, f: &Filter, order: &str) -> Result<Value
             batch.clear();
         }
     }
+    // The trailing partial page needs its own digest. When the entire selection fits there, it also
+    // supplies the first page without another read that could observe a newer selection.
     if !batch.is_empty() {
         hashes.push(page_digest(&batch)?);
         if hashes.len() == 1 {
@@ -226,6 +232,8 @@ async fn list(db: &mut Db, uid: i64, args: &str) -> Result<Response> {
     Ok(response(result))
 }
 
+// Ordinary browsing reads a live count and page in separate statements. Do not use that pair as a
+// cross-request consistency guarantee. The export path establishes independent page digests.
 async fn directory_page(
     db: &mut Db,
     f: &Filter,
@@ -274,6 +282,8 @@ struct Change {
     #[serde(default, deserialize_with = "flag")]
     system_admin: Option<bool>,
 }
+/// Perform password policy checks before spending a blocking thread on the hash. The caller must release
+/// any account locks before awaiting this work and verify authority again when applying the result.
 pub(super) async fn password_hash(app: &App, password: String) -> Result<String> {
     checked(
         password.trim().chars().count() >= 12 && password.len() <= 512,
@@ -302,6 +312,8 @@ pub(super) fn validate_name(name: &str) -> Result<()> {
         INVALID,
     )
 }
+/// Require installation-level administration on the active transaction. A workspace owner can administer
+/// that workspace without having the right to change installation accounts.
 pub(super) async fn admin(db: &mut Db, uid: i64) -> Result<()> {
     checked(query("SELECT id FROM veriq_account_profiles WHERE account_id=? AND system_admin=1 AND deleted=0 FOR SHARE")
     .bind(uid).fetch_optional(db).await?.is_some(),FORBIDDEN)
@@ -337,6 +349,9 @@ async fn create(db: &mut Db, uid: i64, new: Create, hash: String) -> Result<Resp
     audit_change(db, uid, pk, "user.created").await?;
     Ok((StatusCode::CREATED, Json(employee(db, pk).await?)).into_response())
 }
+// Before suspension, lock the active workspaces owned by the target in a stable order. Each needs
+// another live, enabled owner. A second membership belonging to a disabled account cannot keep the
+// workspace operable.
 async fn ensure_replacement(db: &mut Db, target: i64) -> Result<()> {
     let held:Vec<i64>=query_scalar("SELECT m.workspace_id FROM veriq_memberships m JOIN veriq_workspaces w ON \
             w.id=m.workspace_id
@@ -361,6 +376,8 @@ async fn ensure_replacement(db: &mut Db, target: i64) -> Result<()> {
     }
     Ok(())
 }
+// Apply a policy change and revoke obsolete access in the same transaction. If suspension would leave
+// even one active workspace without an owner, reject the entire account change.
 async fn change(db: &mut Db, uid: i64, target: i64, patch: Change) -> Result<Response> {
     checked(
         patch.disabled.is_some() || patch.system_admin.is_some(),
@@ -368,6 +385,8 @@ async fn change(db: &mut Db, uid: i64, target: i64, patch: Change) -> Result<Res
     )?;
     if patch.disabled == Some(true) {
         ensure_replacement(db, target).await?;
+        // Previously delegated grants can bind to the membership revision. Advance it on suspension so
+        // re-enabling the account cannot resurrect a grant issued against the old membership.
         query("UPDATE veriq_memberships SET revision=revision+1,updated_by=? WHERE account_id=? AND deleted=0")
         .bind(uid).bind(target).execute(&mut *db).await?;
     }
@@ -383,6 +402,8 @@ async fn change(db: &mut Db, uid: i64, target: i64, patch: Change) -> Result<Res
     }
     // Self-modification is refused and this transaction holds the acting admin's
     // live account and system_admin grant, so at least that administrator remains.
+    // A demoted issuer may have issued password resets for other employees. Revoke those outstanding
+    // grants as well as invalidating the target account’s own sessions and recovery state.
     if patch.disabled == Some(true) || patch.system_admin == Some(false) {
         query(
             "UPDATE veriq_account_security SET reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL,\
@@ -400,6 +421,8 @@ async fn change(db: &mut Db, uid: i64, target: i64, patch: Change) -> Result<Res
     audit_change(db, uid, target, "user.updated").await?;
     Ok(response(employee(db, target).await?))
 }
+// An administrator-issued link takes precedence over queued self-service mail. Clear the request and
+// handoff deadline while recording the issuer so a late mail receipt cannot change the new grant.
 async fn issue(db: &mut Db, uid: i64, target: i64, origin: &str) -> Result<Response> {
     let token = secret();
     query("INSERT INTO veriq_account_security(account_id,created_by,updated_by) VALUES(?,?,?) ON DUPLICATE KEY \
@@ -427,6 +450,9 @@ async fn issue(db: &mut Db, uid: i64, target: i64, origin: &str) -> Result<Respo
     ))
 }
 
+/// Manage installation employees through a live administrator session. Reads can complete on the initial
+/// transaction. Mutations have a second authorization point after validation and any expensive password
+/// work.
 pub(super) async fn handle(r: &Request<'_>, rest: &[&str]) -> Result<Response> {
     checked(r.employee.is_none(), FORBIDDEN)?;
     let mut tx = r.app.pool.begin().await?;
@@ -467,6 +493,8 @@ pub(super) async fn handle(r: &Request<'_>, rest: &[&str]) -> Result<Response> {
         .bind(key.to_string())
         .fetch_one(&mut *tx)
         .await?;
+        // The acting administrator must remain independent of the target. This check is made on the
+        // resolved account key after locking it, regardless of which management operation follows.
         checked(uid != target, Fault(409, "SELF_USER_OPERATION_FORBIDDEN"))?;
         match (r.method, &rest[1..]) {
             ("PATCH", []) => change(&mut tx, uid, target, parse(r.body)?).await?,
@@ -494,6 +522,8 @@ struct Reset {
     new_password: String,
 }
 
+/// Consume a recovery grant exactly once. The prefixed identity links and the account-specific reset
+/// digest have different ledgers and must be redeemed by their respective owners.
 pub(super) async fn confirm(r: &Request<'_>) -> Result<Response> {
     checked(r.query.is_empty(), INVALID)?;
     let input: Reset = parse(r.body)?;
@@ -516,6 +546,8 @@ pub(super) async fn confirm(r: &Request<'_>) -> Result<Response> {
         INVALID,
     )?;
     let token = digest(&input.token);
+    // A lookup before hashing limits expensive work to plausible requests. The resulting account ID is
+    // a candidate only. Consumption still depends on the same unexpired grant under the account lock.
     let target: i64 = query_scalar(
         "SELECT account_id FROM veriq_account_security WHERE reset_hash=? AND \
             disabled=0 AND reset_expiry>UTC_TIMESTAMP(6)",
@@ -534,10 +566,14 @@ pub(super) async fn confirm(r: &Request<'_>) -> Result<Response> {
     query("UPDATE veriq_access_links SET deleted=1,updated_by=? WHERE purpose='RESET' AND consumed_at IS NULL \
             AND deleted=0
     AND email=(SELECT email FROM veriq_accounts WHERE id=?)").bind(target).bind(target).execute(&mut *tx).await?;
+    // Re-read the digest and expiry after waiting for the account lock. Another API may already have
+    // consumed or replaced the link while this request was hashing its proposed password.
     let row=query("SELECT s.reset_issuer FROM veriq_account_security s JOIN veriq_accounts a ON s.account_id=a.id
     WHERE s.account_id=? AND a.deleted=0 AND s.reset_hash=? AND s.disabled=0 AND \
             s.reset_expiry>UTC_TIMESTAMP(6) FOR UPDATE")
     .bind(target).bind(&token).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
+    // A link issued by an administrator remains conditional on that account retaining the grant.
+    // Self-service links have no administrative issuer to revalidate.
     if let Some(issuer) = row.get::<Option<i64>, _>("reset_issuer") {
         admin(&mut tx, issuer).await?;
     }
@@ -566,6 +602,8 @@ pub(super) async fn request_reset(r: &Request<'_>) -> Result<Response> {
     let email = veriq_identity::email(&input.email)?;
     // Do not let the response reveal existence, suspension or relay status.
     // Limit concurrent lookups and coalesce duplicate requests on all nodes.
+    // The semaphore bounds lookups in this process. The durable account timestamp enforces cooldown
+    // across API replicas. A full local queue must not disclose whether the address is registered.
     static LOOKUPS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
     if let Ok(permit) = LOOKUPS.try_acquire() {
         let pool = r.app.pool.clone();
@@ -596,6 +634,9 @@ async fn queue_reset(pool: &MySqlPool, email: &str) -> anyhow::Result<bool> {
     .bind(uid)
     .execute(&mut *tx)
     .await?;
+    // Replacing an uncertain self-service grant invalidates the earlier digest immediately. The
+    // cooldown still applies to uncertain outcomes, and a confirmed live link stays usable until
+    // consumed or expired.
     let result = query(
         "UPDATE veriq_account_security SET mail_requested_at=UTC_TIMESTAMP(6),mail_state='IDLE',
             mail_deadline=NULL,reset_hash=NULL,reset_expiry=NULL,reset_issuer=NULL
@@ -622,11 +663,16 @@ async fn finish_reset(
     handoff: anyhow::Result<veriq_delivery::Handoff>,
 ) -> anyhow::Result<bool> {
     use veriq_delivery::Handoff;
+    // A definite failure clears the undelivered grant but records this request as processed. An
+    // ambiguous handoff retains the digest because the recipient may already have received a usable
+    // link.
     let state = match handoff {
         Ok(Handoff::Sent) => "SENT",
         Ok(Handoff::Unknown) => "UNKNOWN",
         Err(_) => "IDLE",
     };
+    // A zero-row update means the handoff no longer owns this grant. Never retry the update with only
+    // an account ID. A reset, replacement or revocation can have won the race.
     let result=query("UPDATE veriq_account_security SET mail_state=?,mail_deadline=NULL,
         reset_hash=IF(?,NULL,reset_hash),reset_expiry=IF(?,NULL,reset_expiry),mail_processed_at=UTC_TIMESTAMP(6)
         WHERE account_id=? AND mail_generation=? AND mail_state='SENDING' AND reset_issuer IS NULL
@@ -639,6 +685,8 @@ async fn finish_reset(
 /// Issue one grant and let the SMTP transaction outlive the SQL transaction. Expired claims have
 /// unknown outcomes and may be superseded only through a new, throttled request from the user.
 pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
+    // Reconcile expired claims even when the operator has disabled the relay. Restrict the update to a
+    // small ordered batch so a restart does not lock the entire recovery backlog.
     query("UPDATE veriq_account_security SET mail_state='UNKNOWN',mail_deadline=NULL
            WHERE mail_state='SENDING' AND mail_deadline<=UTC_TIMESTAMP(6) ORDER BY mail_deadline LIMIT 32")
         .execute(&app.pool).await?;
@@ -663,6 +711,8 @@ pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
         return Ok(false);
     };
     let target: i64 = row.get("account_id");
+    // Derive the next generation under the claim lock. A crash after commit leaves SENDING with an
+    // expiry, and a crash before commit leaves the original request available for another worker.
     let generation = row
         .try_get::<u64, _>("mail_generation")?
         .checked_add(1)
@@ -687,6 +737,8 @@ pub(super) async fn deliver_reset(app: &App) -> anyhow::Result<bool> {
     // SMTP never holds a database transaction. An uncertain handoff cannot
     // invalidate a newer link, or be retried with the same credential.
     let url = format!("{}/reset/confirm#token={token}", app.origin);
+    // Only the in-memory handoff has the plaintext link. After a crash the worker can classify its
+    // durable claim but cannot reconstruct the message from the digest.
     let handoff = relay.send(row.get("email"), &url).await;
     finish_reset(&app.pool, target, generation, &hash, handoff).await?;
     Ok(true)

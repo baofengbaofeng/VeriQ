@@ -114,6 +114,9 @@ pub(super) async fn install(r: &Request<'_>) -> Result<Response> {
     Ok((StatusCode::CREATED, Json(person)).into_response())
 }
 
+/// Initialize the first installation administrator from operator-supplied credentials. Return the two
+/// public IDs only after the account, workspace, owner membership and audit event have committed
+/// together.
 pub async fn bootstrap(app: &App, email: &str) -> anyhow::Result<Value> {
     let password = std::env::var("VERIQ_ADMIN_PASSWORD")?;
     let (person, wid) = initialize(app, email, "", password)
@@ -122,6 +125,8 @@ pub async fn bootstrap(app: &App, email: &str) -> anyhow::Result<Value> {
     Ok(json!({"accountId":person["id"],"workspaceId":wid}))
 }
 
+// Share this path between HTTP setup and the administrator command. An early installation status check
+// is advisory because two different API replicas can observe an empty installation concurrently.
 async fn initialize(
     app: &App,
     email: &str,
@@ -132,12 +137,16 @@ async fn initialize(
     doctor(app).await.map_err(|_| BUSY)?;
     let hash = employees::password_hash(app, password).await?;
     let mut tx = app.pool.begin().await?;
+    // Use an existing ledger row as a serialization point even when the accounts table is empty. Read
+    // the account count after acquiring the lock so a waiting installer sees the winning commit.
     query("SELECT id FROM veriq_schema_versions WHERE version=1 FOR UPDATE")
         .fetch_one(&mut *tx)
         .await?;
     let n: i64 = query_scalar("SELECT COUNT(*) FROM veriq_accounts")
         .fetch_one(&mut *tx)
         .await?;
+    // Count historical accounts as well as active ones. Deleting or suspending an administrator must
+    // never reopen the first-installation path.
     checked(n == 0, INSTALLED)?;
     let uid = id();
     let wid = id();

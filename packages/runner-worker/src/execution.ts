@@ -41,6 +41,8 @@ export async function execute(
         emit({ type: "ERROR", code: "ENGINE_UNAVAILABLE" });
         return;
     }
+    // The local inventory describes the expected installation. Verify the executable that actually
+    // started before announcing a step or exposing managed inputs.
     if (browser.version() !== inventory.browserVersion) {
         await browser.close();
         emit({ type: "ERROR", code: "ENGINE_MISMATCH" });
@@ -69,6 +71,8 @@ export async function execute(
         payload && typeof payload === "object" && "_veriqSensitive" in payload ? payload._veriqSensitive : undefined;
     if (payload && typeof payload === "object" && "_veriqSensitive" in payload)
         Reflect.deleteProperty(payload, "_veriqSensitive");
+    // An absent sensitivity flag preserves standalone capture behavior but keeps managed capture
+    // disabled. Unrecognized values must not grant permission to collect artifacts in either mode.
     const collect = flag === false || (flag === undefined && !managed);
     const record = collect && !managed && process.env.VERIQ_RECORD_VIDEO === "1";
     const context = await browser.newContext(
@@ -82,9 +86,13 @@ export async function execute(
             : {},
     );
     const capture = collect ? new Capture(context) : undefined;
+    // Standalone cases can start tracing immediately. A managed case lets the SDK choose the start
+    // point and register protected strings for trace sanitization.
     if (!managed) await capture?.start();
     let result: unknown;
     const page = await context.newPage();
+    // Register download observation on the case page before running user code. Managed jobs and
+    // sensitivity-restricted runs cannot enable the raw download archive through a page event.
     const downloads = collect && !managed && process.env.VERIQ_RECORD_DOWNLOADS === "1" ? new Downloads() : null;
     if (downloads) page.on("download", downloads.observe);
     const video = record ? page.video() : null;
@@ -105,6 +113,8 @@ export async function execute(
             emit({ type: "CASE_RESULT", result: completed.summary });
             outcome = completed.outcome;
         } else {
+            // Module evaluation can execute user code before the default export is called. Keep this
+            // import inside the standalone branch and after the browser observation gate.
             const test = await import(pathToFileURL(entry).href);
             await test.default({ page, data, expect });
         }
@@ -113,11 +123,15 @@ export async function execute(
         outcome = error instanceof Error && "matcherResult" in error ? "FAILED" : "ERROR";
     }
     if (crashed) return;
+    // Report the business observation before announcing any artifacts. Both the success and
+    // missing-evidence paths depend on the supervisor already accepting a step outcome.
     emit({ type: "STEP_FINISHED", outcome });
     if (capture) {
         await capture.stop();
         emit({ type: (await capture.publish(result)) ? "ARTIFACT" : "ARTIFACT_MISSING", name: "trace.zip" });
     }
+    // Managed jobs may have published a sanitized trace above. Finish here to keep the standalone
+    // screenshot, download and video paths unreachable for managed or restricted data.
     if (managed || !collect) {
         // A deliberate shutdown also emits disconnected. Disarm the crash handler before closing.
         browser.removeListener("disconnected", crash);
@@ -128,6 +142,8 @@ export async function execute(
         return;
     }
     if (downloads) {
+        // Freeze the observed download set before awaiting any stream. A later page event must not
+        // alter the archive while its size budget is being spent.
         page.off("download", downloads.observe);
         const type = await downloads.archive();
         if (type) emit({ type, name: "downloads.tar" });
@@ -137,6 +153,8 @@ export async function execute(
         await page
             .screenshot({
                 path: resolve("evidence/screenshot.png"),
+                // Password masking is a narrow precaution for permitted screenshots. The earlier
+                // capture policy decides whether taking a screenshot is appropriate at all.
                 mask: [page.locator('input[type="password"]')],
                 timeout: 3000,
             })

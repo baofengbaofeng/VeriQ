@@ -5,12 +5,17 @@ use reqwest::{Client, Url};
 use std::{collections::VecDeque, net::IpAddr, sync::Mutex};
 use tokio::sync::Semaphore;
 #[derive(Clone, PartialEq)]
+/// A workspace-scoped routing decision that contains no credentials. Acquiring a lease selects the
+/// adapter path and client. The credential is supplied only when constructing the individual request.
 pub(super) struct Target {
     workspace_id: String,
     adapter: String,
     base: String,
 }
 
+/// Check both the original spelling and the parsed URL. Parsing alone can normalize dot segments and
+/// separators before validation sees them. The base must leave the adapter free to append a fixed path
+/// without inheriting query parameters.
 pub(super) fn endpoint(base: &str) -> Result<Url> {
     let url = Url::parse(base).map_err(|_| INVALID)?;
     checked(
@@ -26,6 +31,8 @@ pub(super) fn endpoint(base: &str) -> Result<Url> {
     )?;
     Ok(url)
 }
+/// Validate literal addresses immediately. Hostnames remain unresolved until the client opens a
+/// connection, where the resolver filters the actual addresses offered to the connector.
 pub(super) fn approved(wid: &str, cfg: &Value) -> Result<Target> {
     let base = cfg["baseURL"].as_str().ok_or(INVALID)?;
     let url = endpoint(base)?;
@@ -44,6 +51,9 @@ pub(super) fn approved(wid: &str, cfg: &Value) -> Result<Target> {
     })
 }
 
+/// Apply one address policy to literals and DNS results, including IPv4 addresses embedded in IPv6.
+/// Workspace providers may run on private networks. Link-local and multicast destinations are outside
+/// this contract.
 fn usable_address(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v) => !v.is_link_local() && !matches!(v.octets(), [0, ..] | [224..=255, ..]),
@@ -61,6 +71,8 @@ impl std::fmt::Display for DnsFailure {
 }
 impl std::error::Error for DnsFailure {}
 
+/// Pass only usable addresses to the connector. A mixed answer can still succeed, while an empty answer
+/// and an entirely restricted answer produce distinct diagnostics for the administrator.
 fn provider_answers(
     answers: impl IntoIterator<Item = std::net::SocketAddr>,
 ) -> std::result::Result<reqwest::dns::Addrs, Box<dyn std::error::Error + Send + Sync>> {
@@ -178,6 +190,8 @@ async fn provider_failure(res: &mut reqwest::Response) -> Option<&'static str> {
     }
 }
 
+/// Separate connection reuse from admission control. Clients belong to one workspace, adapter and base
+/// URL, while the concurrency limit covers every client reaching the same origin in this process.
 struct Pool {
     key: Vec<u8>,
     origin: String,
@@ -185,6 +199,8 @@ struct Pool {
 }
 static POOLS: Mutex<VecDeque<Arc<Pool>>> = Mutex::new(VecDeque::new());
 static CAP: Semaphore = Semaphore::const_new(8);
+/// Own one global permit and one reference counted against the origin. Dropping a failed or cancelled
+/// exchange releases both without requiring an explicit completion callback.
 pub(super) struct Lease {
     pool: Arc<Pool>,
     _permit: tokio::sync::SemaphorePermit<'static>,
@@ -192,12 +208,17 @@ pub(super) struct Lease {
     anthropic: bool,
 }
 impl Target {
+    /// Try to reserve HTTP capacity without suspending the SQL transaction that is preparing a request.
+    /// Contention returns a busy error before the caller commits a model reservation.
     pub(super) fn acquire(self) -> Result<Lease> {
         let permit = CAP.try_acquire().map_err(|_| BUSY)?;
         let parsed = endpoint(&self.base)?;
         let origin = parsed.origin().ascii_serialization();
         let key = digest(json!([self.workspace_id, self.adapter, self.base]).to_string());
         let mut pools = POOLS.lock().map_err(|_| BUSY)?;
+        // Each cached pool contributes one reference owned by the deque. Count only additional
+        // references as active leases. This relies on keeping pool handles private to the cache and its
+        // borrowers.
         let active: usize = pools
             .iter()
             .filter(|p| p.origin == origin)
@@ -207,6 +228,8 @@ impl Target {
         let pool = if let Some(i) = pools.iter().position(|p| p.key == key) {
             pools.remove(i).ok_or(BUSY)?
         } else {
+            // The selected endpoint is the credential destination. Keep proxy discovery and redirects
+            // disabled, and leave retry decisions to the operation that owns the billing record.
             let builder = Client::builder()
                 .dns_resolver(Arc::new(ProviderDns))
                 .https_only(parsed.scheme() == "https")
@@ -218,6 +241,8 @@ impl Target {
                 .pool_idle_timeout(Duration::from_secs(60))
                 .pool_max_idle_per_host(4);
             let client = builder.build().map_err(|_| BUSY)?;
+            // Evict the oldest idle client. Removing an active one would hide its outstanding leases
+            // from future origin counts and allow the limit to be exceeded.
             if pools.len() >= 16 {
                 let index = pools
                     .iter()
@@ -250,12 +275,16 @@ impl Target {
         })
     }
 }
+/// Normalize both adapters to a text payload and signed usage counts. The caller still checks the counts
+/// against its own reserved bounds and validates the text for the requested purpose.
 pub(super) struct Reply {
     pub text: String,
     pub input: i64,
     pub output: i64,
 }
 impl Lease {
+    /// Keep capacity until the complete response has been read. Releasing the permit at header arrival
+    /// would allow arbitrarily many slow response bodies to accumulate.
     pub(super) async fn invoke_checked(
         self,
         key: &str,
@@ -266,6 +295,8 @@ impl Lease {
         self.read_reply(&mut res).await
     }
 
+    /// Apply the credential for this adapter and check the captured settings immediately before
+    /// dispatch. Streaming callers retain the lease while consuming the returned response.
     pub(super) async fn send(
         &self,
         key: &str,
@@ -288,6 +319,8 @@ impl Lease {
         }
         let mut res = request.send().await.map_err(|e| request_failure(&e))?;
         if !res.status().is_success() {
+            // Only connection diagnostics need details beyond the HTTP status. Bound that extra read
+            // separately so a stalled error body cannot delay an otherwise complete failure decision.
             if diagnostics
                 && matches!(res.status().as_u16(), 400 | 404 | 429)
                 && let Ok(Some(code)) =
@@ -300,6 +333,8 @@ impl Lease {
         Ok(res)
     }
 
+    /// Limit cumulative bytes even on chunked responses with no declared length. A missing text field
+    /// can still carry usable billing counts. Leave content rejection to the operation-specific parser.
     async fn read_reply(
         &self,
         res: &mut reqwest::Response,
@@ -312,6 +347,8 @@ impl Lease {
             raw.extend_from_slice(&chunk);
         }
         let v: Value = serde_json::from_slice(&raw).map_err(|_| "AI_INVALID_JSON")?;
+        // The two adapters name usage differently. Require the matching fields instead of inferring
+        // token counts from generated text, which omits the prompt and may omit other billed work.
         let (text, input, output) = if self.anthropic {
             (&v["content"][0]["text"], "input_tokens", "output_tokens")
         } else {

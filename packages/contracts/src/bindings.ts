@@ -1,17 +1,19 @@
 /**
- * This file implements DSL binding and JSON Pointer resolution: it deliberately distinguishes missing from null:
- * and validates initial variable declaration types (bindings).
+ * Resolve declarative references into JSON values shared by the compiler and runner. Treat an absent
+ * key, an explicit null and a string interpolation as distinct cases so the same input has the same
+ * meaning before and during execution.
  */
 
 import { requireDefined, requirePresent } from "./required.js";
 import type { JsonValue, JsonObject, ParameterTypes, ValueType } from "./types.generated.js";
 /**
- * Public constant function pointerKey escapes ~ and / in keys per RFC6901 for assembling JSON Pointer path segments.
+ * Encode a single JSON Pointer segment before joining it to a path. Escape the original tildes first so
+ * the escape sequence introduced for a slash remains intact.
  */
 export const pointerKey = (key: string): string => key.replaceAll("~", "~0").replaceAll("/", "~1");
 /**
- * Public function valueType maps a runtime value to the contract ValueType: integers and ordinary numbers are
- * identified separately (valueType/INVALID_POINTER).
+ * Classify a value that has already passed the JSON boundary. Handle null and arrays before
+ * JavaScript's object category and retain the narrower integer type for numeric compatibility checks.
  */
 export function valueType(value: unknown): ValueType {
     if (value === null) return "null";
@@ -20,15 +22,15 @@ export function valueType(value: unknown): ValueType {
     return typeof value as ValueType;
 }
 /**
- * Public function accepts determines whether an expected type accepts an actual type: a number expectation
- * accepts an integer actual value (accepts/INVALID_POINTER).
+ * Allow an integer anywhere a number is declared. The reverse conversion can discard a fractional part,
+ * so an integer declaration requires an integer value. No string coercion occurs.
  */
 export function accepts(expected: ValueType, actual: ValueType): boolean {
     return expected === actual || (expected === "number" && actual === "integer");
 }
 /**
- * Public type Presence represents a pointer lookup result: present:false must be distinguished from present:true
- * with a null value.
+ * Keep existence separate from the resolved value. A present property can contain null, false, zero or
+ * an empty string, all of which must survive the lookup unchanged.
  */
 export type Presence =
     | {
@@ -39,14 +41,20 @@ export type Presence =
           value: JsonValue;
       };
 /**
- * RFC6901 own-property lookup; missing and null must be distinguished, and the two must never be treated as the
- * same semantics. Public function resolvePointer performs a read-only own-property lookup per RFC6901: an invalid
- * pointer throws; missing returns present:false.
+ * Follow an RFC 6901 pointer through own properties. Malformed escapes are input errors, while a valid
+ * path that cannot be followed returns an absent result. The empty pointer selects the complete input,
+ * including an explicit null.
  */
 export function resolvePointer(value: JsonValue, pointer: string): Presence {
+    // Validate the entire pointer before looking up its first key. A missing ancestor must not hide a
+    // malformed escape later in the path.
     if (pointer !== "" && (!pointer.startsWith("/") || /~(?![01])/u.test(pointer))) throw new Error("INVALID_POINTER");
+    // Array members are addressed only by canonical decimal indexes. The own-property check by itself
+    // would also expose array metadata such as length.
     let current: JsonValue = value;
     for (const token of pointer === "" ? [] : pointer.slice(1).split("/")) {
+        // Decode slash escapes before tilde escapes. A segment such as ~01 denotes the literal text ~1,
+        // and performing these substitutions in the other order would select a different property.
         const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
         if (
             current === null ||
@@ -60,8 +68,9 @@ export function resolvePointer(value: JsonValue, pointer: string): Presence {
     return { present: true, value: current };
 }
 /**
- * Public function resolveBinding expands {{data|vars.x}} bindings: rejects unsafe expressions: object results must
- * not be embedded in string interpolation.
+ * Expand references to data and variables recursively through JSON values while keeping object keys
+ * literal. A complete reference preserves the original JSON type. Text interpolation accepts strings,
+ * numbers and booleans only.
  */
 export function resolveBinding(
     value: JsonValue,
@@ -72,9 +81,13 @@ export function resolveBinding(
 ): JsonValue {
     if (typeof value === "string") {
         const pattern = /\{\{(data|vars)\.([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}\}/gu;
+        // Remove only complete, recognized expressions when testing for unmatched delimiters. A valid
+        // reference elsewhere in the same string cannot legitimize an unsupported expression.
         const matches = [...value.matchAll(pattern)];
         if (value.replace(pattern, "").includes("{{") || value.replace(pattern, "").includes("}}"))
             throw new Error("UNSAFE_EXPRESSION");
+        // Resolve every segment through the same own-property rules used by pointer assertions. A
+        // missing binding is an execution error even where a null value would otherwise be permitted.
         const read = (m: RegExpMatchArray): JsonValue => {
             const found = resolvePointer(
                 context[m[1] as "data" | "vars"],
@@ -83,6 +96,8 @@ export function resolveBinding(
             if (!found.present) throw new Error("MISSING_BINDING");
             return found.value;
         };
+        // Preserve arrays, objects and null only for a whole-value substitution. Converting them to
+        // strings inside surrounding text would lose structure and could conceal a mistyped input.
         if (matches.length === 1 && requirePresent(matches[0])[0] === value) return read(requirePresent(matches[0]));
         return value.replace(pattern, (...args: unknown[]) => {
             const v = read(args as RegExpMatchArray);
@@ -97,9 +112,8 @@ export function resolveBinding(
 }
 
 /**
- * Validates required variable declarations and exposes only the binding scope before prepare to subsequent steps.
- * Public function resolveInitialVariables validates declared types and then exposes only the pre-prepare binding
- * scope: a missing key or type mismatch fails (resolveInitialVariables/INITIAL_VARIABLES_INVALID).
+ * Construct the initial variable scope from the declared names alone. Require every declaration to have
+ * its own compatible value and discard undeclared inputs before fixture preparation can observe them.
  */
 export function resolveInitialVariables(declarations: ParameterTypes | undefined, values: JsonObject): JsonObject {
     const entries = Object.entries(declarations ?? {});
@@ -109,7 +123,15 @@ export function resolveInitialVariables(declarations: ParameterTypes | undefined
     return Object.fromEntries(entries.map(([key]) => [key, requireDefined(values[key])]));
 }
 
+/**
+ * Reserved binding for the attempt's complete isolation namespace, shared by fixture preparation and
+ * business step execution.
+ */
 export const NAMESPACE_VARIABLE = "veriqNamespace";
+/**
+ * Reserved shorthand derived from the namespace for display and data naming. This value is not an
+ * authentication credential.
+ */
 export const TOKEN_VARIABLE = "veriqToken";
 
 /**
@@ -124,6 +146,10 @@ export function namespaceToken(namespace: string): string {
     );
 }
 
+/**
+ * Recognize the values injected by the runner before user variables are exposed. Use the same names
+ * when validating both declarations and supplied inputs.
+ */
 export function isAttemptVariable(name: string): boolean {
     return name === NAMESPACE_VARIABLE || name === TOKEN_VARIABLE;
 }
@@ -136,6 +162,8 @@ export function resolveAttemptVariables(
     values: JsonObject,
     namespace: string,
 ): JsonObject {
+    // Check both sources before projecting the declared inputs. Otherwise an undeclared collision could
+    // disappear from view during projection and make a malformed submission seem valid.
     if (Object.keys(declarations ?? {}).some(isAttemptVariable) || Object.keys(values).some(isAttemptVariable))
         throw new Error("DUPLICATE_VARIABLE");
     return {

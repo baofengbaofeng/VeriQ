@@ -54,6 +54,9 @@ struct Route {
 }
 
 impl Target {
+    // Build a delivery identity before starting any claim. The logical SMTP recipient is the
+    // destination mailbox. For a webhook it is the parsed endpoint. Changing transport credentials
+    // should not give an already delivered event another identity.
     fn route(&self) -> Result<Route> {
         let invalid = "Invalid notification target";
         let (workspace, since, channel, recipient) = match self {
@@ -101,10 +104,15 @@ impl Target {
             workspace,
             since,
             channel,
+            // The ledger compares a fixed-size recipient key scoped by event and channel. Keep
+            // destination details in operator configuration instead of persisting them in delivery
+            // receipts.
             fingerprint: Sha256::digest(recipient).to_vec(),
         })
     }
 
+    // Measure the transport call separately from SQL claim and completion time. A transport outcome is
+    // provisional until the completion transaction verifies the lease and settings generation.
     async fn send(&self, event: &Notice) -> Outcome {
         let started = std::time::Instant::now();
         let (kind, result) = match self {
@@ -160,6 +168,9 @@ impl Outcome {
     }
 }
 
+// Carry only the state needed across the unlocked network operation. The numeric delivery ID and
+// attempt counter fence settlement. The public event ID stays stable across attempts so a receiver can
+// recognize a replay.
 struct Notice {
     id: i64,
     workspace: i64,
@@ -168,12 +179,16 @@ struct Notice {
     body: String,
 }
 
+// Send the serialized body exactly as signed. Re-encoding the object between signing and transport
+// could change the byte representation even with identical application fields.
 async fn webhook(url: &str, secret: &str, event: &Notice) -> Outcome {
     static HTTP: tokio::sync::OnceCell<Client> = tokio::sync::OnceCell::const_new();
     static REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
     let Ok(_permit) = REQUESTS.try_acquire() else {
         return Outcome::Retry;
     };
+    // The worker owns retry accounting. Disable redirects and library retries so one database attempt
+    // cannot silently turn into multiple requests or send a signed body to a second destination.
     let Ok(client) = HTTP
         .get_or_try_init(|| async {
             Client::builder()
@@ -217,6 +232,9 @@ async fn webhook(url: &str, secret: &str, event: &Notice) -> Outcome {
                 }
             })
             .await;
+            // A server error or explicit rate limit can be retried under the same event key. A redirect
+            // is not permission to follow the location, and other non-success statuses end this
+            // delivery.
             if status.is_success() {
                 Outcome::Sent
             } else if status.is_server_error() || status.as_u16() == 429 {
@@ -225,6 +243,8 @@ async fn webhook(url: &str, secret: &str, event: &Notice) -> Outcome {
                 Outcome::Dead
             }
         }
+        // A connection failure precedes a usable exchange. A later transport failure can hide a
+        // successful remote write, so the absence of an HTTP response is not enough to resubmit.
         Err(e) if e.is_connect() => Outcome::Retry,
         Err(_) => Outcome::Unknown,
     }
@@ -250,6 +270,9 @@ async fn audit(
     Ok(())
 }
 
+// A lost worker can leave a committed claim with no final receipt. Retire one expired claim as
+// uncertain and write its audit entry atomically. The normal claim query intentionally excludes that
+// state.
 async fn expire(pool: &MySqlPool) -> Result<bool> {
     let mut tx = pool.begin().await?;
     let Some(row) = query(
@@ -278,6 +301,9 @@ async fn expire(pool: &MySqlPool) -> Result<bool> {
     Ok(true)
 }
 
+// Claim one eligible event for one destination. The internal outbox must already be marked sent. That
+// marker records local processing and says nothing about whether this specific recipient has received a
+// notification.
 async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
     // The read-only candidate query does not lock historical events. Recheck eligibility after locking.
     let Some(candidate)=query("SELECT o.id FROM veriq_outbox o JOIN veriq_workspaces w ON w.id=o.workspace_id
@@ -289,6 +315,9 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
         .bind(route.channel).bind(&route.fingerprint).bind(route.workspace.to_string())
         .bind(veriq_clock::plain(route.since)).fetch_optional(pool).await? else {return Ok(None)};
     let mut tx = pool.begin().await?;
+    // Another replica may have taken the candidate between discovery and this lock. Skip a contended
+    // row to avoid serializing unrelated targets behind it. Revalidate workspace and publication
+    // eligibility on the locked path.
     let Some(event)=query("SELECT e.id,e.workspace_id,e.operation,e.public_id FROM veriq_outbox o
         JOIN veriq_workspaces w ON w.id=o.workspace_id JOIN veriq_audit_events e ON e.workspace_id=w.id AND \
             e.id=o.event_id
@@ -309,6 +338,8 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
     .await?;
     let (id, attempt) = if let Some(row) = prior {
         let id: i64 = row.get("id");
+        // The same timestamp holds a retry deadline while idle and a handoff deadline while sending.
+        // Test the earlier state and deadline in the update that grants the new attempt.
         let count=query("UPDATE veriq_deliveries SET attempts=attempts+1,state='SENDING',\
                 next_at=UTC_TIMESTAMP(6)+INTERVAL 45 SECOND
             WHERE id=? AND deleted=0 AND state='RETRY' AND attempts<5 AND next_at<=UTC_TIMESTAMP(6)")
@@ -331,6 +362,8 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
         (id as i64, 1)
     };
     let event_id = Uuid::parse_str(event.get::<&str, _>("public_id"))?.to_string();
+    // Build a minimal outbound projection. The actor, target and request key from the audit record can
+    // carry internal identifiers and are not part of this receiver contract.
     let operation: String = event.get("operation");
     let body =
         json!({"workspaceId":route.workspace,"eventId":event_id,"operation":operation}).to_string();
@@ -345,6 +378,8 @@ async fn claim(pool: &MySqlPool, route: &Route) -> Result<Option<Notice>> {
     }))
 }
 
+// Settle only the claimed attempt. A remote reply that arrives after expiry or after a subsequent claim
+// cannot change the durable result and must not create a misleading success audit.
 async fn finish(pool: &MySqlPool, n: &Notice, outcome: Outcome) -> Result<()> {
     let mut tx = pool.begin().await?;
     let state = if !veriq_settings::lock_current(&mut tx).await {
@@ -356,6 +391,8 @@ async fn finish(pool: &MySqlPool, n: &Notice, outcome: Outcome) -> Result<()> {
         outcome
     }
     .name();
+    // The first four retryable failures wait five, ten, twenty and forty seconds. The fifth ends the
+    // delivery. The database clock makes the due time comparable across different workers.
     let seconds = 5_i64 << (n.attempt - 1);
     let updated = query(
         "UPDATE veriq_deliveries SET state=?,next_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6))
@@ -384,6 +421,8 @@ pub async fn deliver(pool: &MySqlPool) -> Result<bool> {
     process(pool, &targets).await
 }
 
+// Check for abandoned handoffs even if all destinations were removed. Configuration errors are returned
+// before any network operation, and each successful call consumes at most one claim or expiry.
 async fn process(pool: &MySqlPool, targets: &[Target]) -> Result<bool> {
     ensure!(targets.len() <= 64, "Too many delivery targets");
     let routes = targets
@@ -520,6 +559,9 @@ impl IdentityRelay {
                 errno=outcome.name(),
                 errmsg="Identity delivery was not acknowledged"
             );
+            // Preserve the distinction between an explicit refusal and lost acceptance for account
+            // recovery. The caller can invalidate an unsent link, but invalidating a possibly delivered
+            // one would strand the recipient.
             if outcome == Outcome::Unknown {
                 return Ok(Handoff::Unknown);
             }

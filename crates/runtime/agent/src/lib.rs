@@ -99,10 +99,18 @@ struct Coordinator {
     pruning: Option<JoinHandle<()>>,
 }
 impl Coordinator {
+    // Stop taking work before the server can reassign a stale presence slot. The local twelve-second
+    // threshold leaves a margin inside the fifteen-second server window. Revocation overrides even a
+    // recent successful heartbeat.
     fn online(&self) -> bool {
         !self.rt.api.revoked() && self.last_seen.elapsed() < Duration::from_secs(12)
     }
+    // Report the effective ceiling separately from immediately available slots. A temporary intake gate
+    // can suppress new work while existing attempts still occupy slots and need renewals.
     fn capacity(&self, records: &[Record], pending: bool) -> (u32, u32, Option<&'static str>) {
+        // A pending request consumes a local slot because the server may have granted it before the
+        // response was lost. Count unreleased journal records even when the corresponding task handle
+        // disappeared during restart.
         let occupied = records.iter().filter(|r| !r.released).count() as u32 + u32::from(pending);
         let uploads = records.iter().filter(|r| r.phase == "SETTLING").count() as u32;
         let (effective, resource) =
@@ -130,6 +138,8 @@ impl Coordinator {
         } else {
             None
         };
+        // A quota reduction does not revoke an attempt already in progress. Saturate at zero until
+        // enough attempts have released their reservations.
         let available = if stop.is_some() {
             0
         } else {
@@ -140,6 +150,8 @@ impl Coordinator {
         (effective, available, reason)
     }
 
+    // Presence updates are serialized per profile. Consume the previous response before scheduling
+    // another probe so an older response cannot overwrite newer browser or credential settings.
     async fn refresh(&mut self) -> Result<()> {
         let now = Instant::now();
         if self.presence.as_ref().is_some_and(|p| p.is_finished()) {
@@ -159,6 +171,9 @@ impl Coordinator {
                         && p.session_epoch == self.rt.epoch,
                     "runtime session changed"
                 );
+                // Only a successful presence reply describes the active generation after a proposal.
+                // Local persistence of a replacement token alone cannot confirm that the server
+                // activated it.
                 self.rotation = p.rotation()?;
                 self.awaiting_confirmation = false;
                 self.last_seen = now;
@@ -189,6 +204,8 @@ impl Coordinator {
         Ok(())
     }
 
+    // Process one completed network call without blocking the intake loop on a slow server. The durable
+    // reservation remains authoritative until a definite response is registered in the journal.
     async fn poll_claim(&mut self) -> Result<()> {
         if !self
             .in_flight
@@ -201,6 +218,9 @@ impl Coordinator {
         let jitter = Duration::from_millis(Uuid::new_v4().as_u128() as u64 % 500);
         match handle.await? {
             Err(error) => {
+                // Honor a server-specified delay without shortening an existing disk or admission
+                // backoff. Preserve the pending request so the next call can recover its original
+                // receipt.
                 let delay = error
                     .downcast_ref::<Rejection>()
                     .and_then(|r| r.1)
@@ -208,6 +228,8 @@ impl Coordinator {
                 self.next_claim = self.next_claim.max(Instant::now() + delay + jitter);
             }
             Ok(None) => {
+                // An explicit empty decision consumes this idempotency key. Remove the pending
+                // reservation before generating a different request to discover future work.
                 self.rt.db.register(&request, None).await?;
                 // One coordinator backs off for the device. Pending claims retain
                 // their UUID, retry policy and deadline on ambiguous responses.
@@ -223,6 +245,9 @@ impl Coordinator {
                     !a.lease_token.is_empty() && a.fencing_token.parse::<u64>()? > 0,
                     "incomplete claim"
                 );
+                // Persist the lease secret before registering an executable assignment. A crash earlier
+                // leaves the durable request available for exact replay. A registered assignment must
+                // have its key available for recovery.
                 let path = profile::key(&self.rt.root, id);
                 let token = a.lease_token.clone();
                 tokio::task::spawn_blocking(move || profile::persist(&path, &token)).await??;
@@ -235,6 +260,9 @@ impl Coordinator {
                         tokio::spawn(
                             executor::execute(
                                 Runtime {
+                                    // Recover the display mode from the exact request accepted for this
+                                    // attempt. A presence update may have changed the device preference
+                                    // while the claim was in flight.
                                     headless: serde_json::from_str::<serde_json::Value>(&request)?
                                         ["capabilities"]["headless"]
                                         .as_bool()
@@ -253,6 +281,8 @@ impl Coordinator {
         Ok(())
     }
 
+    // Join completed tasks before consulting the journal. A failed join and an unsuccessful remote
+    // commit are different observations. Let durable state determine what still needs recovery.
     async fn supervise(&mut self) -> Result<()> {
         let done: Vec<_> = self
             .executing
@@ -286,6 +316,8 @@ impl Coordinator {
         for record in active {
             let a = record.assignment()?;
             let id = a.attempt_id;
+            // The task maps guard against two local owners of an attempt. A completed task can leave
+            // durable work behind, but recovery must wait until its handle has been removed.
             if self.executing.contains_key(&id)
                 || self.settling.contains_key(&id)
                 || self.retry.get(&id).is_some_and(|&t| t > Instant::now())
@@ -293,6 +325,9 @@ impl Coordinator {
                 continue;
             }
             self.retry.remove(&id);
+            // An unresolved execution must establish a safe stop before it can be treated as a
+            // transfer. Failure to recover it holds the slot in quarantine instead of scheduling
+            // another execution.
             if record.phase != "SETTLING" {
                 if executor::recover(&self.rt, &record, &a).await.is_err() {
                     self.rt.db.quarantine(id).await?;
@@ -300,6 +335,8 @@ impl Coordinator {
                         .insert(id, Instant::now() + Duration::from_secs(2));
                 }
             } else if record.package.is_some() {
+                // Offline reports are published locally before later synchronization. A conflicting
+                // report is preserved for inspection and must never be silently replaced by a retry.
                 match offline::export(&self.rt, &a, &record).await {
                     Err(error) if journal::is_full(&error) => {
                         let deadline = self.back_off_disk();
@@ -316,6 +353,9 @@ impl Coordinator {
                     result => ensure!(result?, "missing offline assignment"),
                 }
             } else if self.settling.len() < self.settings.transfers as usize && self.online() {
+                // Limit concurrent evidence transfers separately from browser execution. A released
+                // slot can coexist with pending uploads, and a slow upload must not hold the
+                // coordinator inside this tick.
                 self.settling.insert(
                     id,
                     tokio::spawn(executor::settle(self.rt.for_attempt(), record, a)),
@@ -333,6 +373,8 @@ impl Coordinator {
         let deadline = Instant::now() + Duration::from_secs(30);
         self.disk_retry = Some(deadline);
         self.next_claim = self.next_claim.max(deadline);
+        // Invalidate the fast path even if the failing write appeared to target an empty journal. After
+        // disk space recovers the next tick must inspect SQLite before admitting another claim.
         self.journal_empty = false;
         deadline
     }
@@ -403,6 +445,9 @@ impl Coordinator {
                     .api
                     .rotate(self.rt.device, &self.rt.epoch, state)
                     .await;
+                // Suppress a second proposal until presence has resolved the first one. This applies
+                // even on an error because a transport failure cannot establish whether the server
+                // committed the new revision.
                 self.awaiting_confirmation = true;
                 self.next_presence = Instant::now();
                 if result.is_err() {
@@ -418,6 +463,8 @@ impl Coordinator {
         if self.in_flight.is_some() || self.next_claim > Instant::now() || !self.online() {
             return Ok(());
         }
+        // Apply capacity limits when creating work. An existing reservation needs its original decision
+        // even if a pause, quota reduction or credential rotation now prohibits fresh intake.
         let request = if let Some((_, request)) = pending {
             // Never rewrite a pending claim under a fresh request UUID or session.
             let body: serde_json::Value = serde_json::from_str(&request)?;
@@ -444,6 +491,9 @@ impl Coordinator {
                 "headless":self.rt.headless,"isolation":self.inventory["isolation"],"editorProtocol":2
             }})
             .to_string();
+            // Commit the slot and serialized request before sending. A restart after this point has
+            // enough information to ask the server about the same decision instead of competing for a
+            // second slot.
             self.rt.db.reserve(slot, &request).await?;
             request
         };
@@ -461,6 +511,8 @@ impl Coordinator {
         mut stop: std::pin::Pin<&mut impl std::future::Future<Output = ()>>,
     ) -> Result<Option<ipc::Stop>> {
         let mut timer = tokio::time::interval(Duration::from_millis(200));
+        // Skip overdue ticks after a slow storage operation. Replaying a backlog of timer events would
+        // produce a burst of admission checks without any new information.
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tracing::info!(target:"veriq.runtime",source="agent",event="agent.started");
         loop {
@@ -476,6 +528,9 @@ impl Coordinator {
         }
         Ok(None)
     }
+    // Close intake first, notify each running attempt through its own cancellation channel, then allow
+    // bounded time for stop evidence and settlement. The local timeout never proves that an external
+    // process exited. Unresolved records remain available to the next owner.
     async fn shutdown(&mut self) {
         // A late reply cannot start another execution. Keep the durable pending
         // claim for reconciliation with the same request id on the next boot.
@@ -510,6 +565,14 @@ impl Coordinator {
     }
 }
 
+/// Own a single profile from startup through final receipt delivery. The profile lock spans offline
+/// execution as well as the online coordinator, including journal recovery and background cleanup.
+/// A signed package follows the offline path before service credentials are loaded. Managed execution
+/// requires the online Linux supervisor probe. Neither path may silently fall back to the other when a
+/// required provider is missing.
+/// The online path can expose read-only IPC while it waits for registration. Accepting commands and
+/// admitting work have different prerequisites. A paused desktop start must recover earlier attempts
+/// before the host allows fresh claims.
 pub async fn run() -> Result<()> {
     let root = PathBuf::from(env::var("VERIQ_PROFILE")?);
     let _guard = profile::lock(&root)?;
@@ -564,6 +627,9 @@ pub async fn run() -> Result<()> {
         .unwrap_or(env::current_exe()?.with_file_name(SUPERVISOR))
         .canonicalize()
         .context("missing supervisor")?;
+    // Scope persisted policy by the full server, workspace, runtime and user binding. Reusing only a
+    // directory name across accounts could otherwise carry over a pause decision or local capacity
+    // limit.
     let binding = json!([api.server, presence.workspace_id, presence.runtime_id, user]).to_string();
     let limit = env::var("VERIQ_LIMIT")
         .unwrap_or_else(|_| "1".into())
@@ -657,6 +723,8 @@ pub async fn run() -> Result<()> {
     };
     let cleanup = retention
         .map(|days| journal::cleanup::start(agent.rt.db.clone(), agent.rt.root.clone(), days));
+    // Keep the service result until cleanup completes. Even an error leaving the command loop must
+    // trigger per-attempt shutdown and join maintenance work before the profile lock is dropped.
     let result = agent.serve(commands, stop).await;
     let cleanup = cleanup.map(|(stop, task)| {
         let _ = stop.send(());

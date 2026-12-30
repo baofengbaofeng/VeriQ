@@ -125,12 +125,16 @@ table td.vq-table-empty {
     --vq-spinner-height: 0px;
 }
 
-/* Center the actual message and retry controls in the visible part of a wide table. */
+/*
+ * Center the actual message and retry controls in the visible part of a wide table.
+ */
 .table-scroll > table[data-vq-table] > tbody > tr > td.vq-table-empty {
     padding-inline: 0;
 }
 
-/* Keep a one-line error and its retry button within a normal row. Longer messages can still wrap. */
+/*
+ * Keep a one-line error and its retry button within a normal row. Longer messages can still wrap.
+ */
 table[data-vq-table] td.vq-table-empty:has(.vq-query-error) {
     padding-block: 2px;
 }
@@ -183,7 +187,9 @@ table[data-vq-table] td.vq-table-empty:has(.vq-query-error) {
     border-block-end: 1px solid var(--vq-border);
 }
 
-/* Let page size and search share the first line, with tools aligned to the end below them. */
+/*
+ * Let page size and search share the first line, with tools aligned to the end below them.
+ */
 .vq-data-table:not([data-compact-controls])
     > .vq-data-table-toolbar:has(> .vq-data-table-size + div > .vq-user-search) {
     container: table-tools / inline-size;
@@ -625,7 +631,9 @@ table[data-vq-table]:has(> thead) > tbody > tr > th {
  * Employee.email and Employee.display_name share the space left by content-sized columns.
  */
 .vq-directory-table {
-    /* The two tracks cannot shrink below their cells, even when the fixed columns fill the viewport. */
+    /*
+     * The two tracks cannot shrink below their cells, even when the fixed columns fill the viewport.
+     */
     --vq-directory-email: minmax(calc(var(--vq-table-column-min-width) * 254 / 160), 254fr);
     --vq-directory-name: minmax(var(--vq-table-column-min-width), 160fr);
     display: grid;

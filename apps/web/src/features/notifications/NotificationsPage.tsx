@@ -58,6 +58,8 @@ function DetailError({ error, retry }: { error: unknown; retry?: () => void }) {
  */
 function ReplyContent({ row }: { row: Extract<InboxNotification, { kind: "AGENT_REPLY" }> }) {
     const { owner, signal, accessGeneration } = useInbox();
+    // Tie the preview to this access generation. Discard unused reply data immediately after the
+    // popover closes so reopening it requires another authorized read.
     const detail = useQuery({
         queryKey: [...inboxKey(owner), "reply", row.id, accessGeneration],
         enabled: !!signal && !signal.aborted,
@@ -72,6 +74,8 @@ function ReplyContent({ row }: { row: Extract<InboxNotification, { kind: "AGENT_
         return <DetailError error={detail.error} retry={() => void detail.refetch({ cancelRefetch: false })} />;
     if (detail.isError || !detail.isFetchedAfterMount || !detail.data)
         return <Spinner size="compact" label={tx("Loading VeriQ…")} />;
+    // A reused list position can now point to a different conversation turn. Verify both the workspace
+    // and turn before rendering Markdown returned by the detail request.
     const reply = detail.data;
     if (reply.kind !== "AGENT_REPLY" || reply.turnId !== row.turnId || reply.workspaceId !== row.workspaceId)
         return <DetailError error={null} />;
@@ -94,6 +98,8 @@ const identifier = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 function NotificationDetail({ id }: { id: string }) {
     const { owner, signal, opensDetail, liveUpdates, error, accessGeneration } = useInbox();
     const back = useRef<HTMLAnchorElement>(null);
+    // Reject malformed deep-link IDs before dispatch. Including the current access generation prevents
+    // an earlier successful read from satisfying a later permission check.
     const details = useQuery({
         queryKey: [...inboxKey(owner), "detail", id, accessGeneration],
         queryFn: ({ signal: request }) =>
@@ -109,6 +115,8 @@ function NotificationDetail({ id }: { id: string }) {
             ),
     });
     const unavailable = !identifier.test(id) || (details.isError && !details.isFetching) || (!signal && error);
+    // Hide stale detail data while a fresh mount establishes access. A populated cache alone cannot
+    // authorize displaying the notification after the user changes accounts.
     const authorized = !!signal && !signal.aborted && details.isSuccess && details.isFetchedAfterMount;
     return (
         <section className="vq-notification-detail" aria-label={tx("Notification details")}>
@@ -159,6 +167,8 @@ export function NotificationsPage() {
         table: "notifications",
         fields: { time: tx("Time"), read: tx("Status"), kind: tx("Notification type") },
     });
+    // Send all display filters and sort terms with the paging request. The server must apply them
+    // before computing totals, while the shared unread indicator remains unfiltered.
     const readNotifications = (page: number, size: number, request: AbortSignal) =>
         notificationApi.list(
             size,
@@ -169,6 +179,8 @@ export function NotificationsPage() {
             kinds,
             sort.value,
         );
+    // A page belongs to one account, access generation and ordered filter selection. Include every
+    // input to prevent a late response from populating a table after its sort or filters change.
     const list = useQuery({
         queryKey: [
             ...inboxKey(owner),
@@ -195,6 +207,8 @@ export function NotificationsPage() {
     if (!owner) return <Navigate replace to="/login" />;
     const id = params.get("notificationId");
     const unavailable = list.isError || (!signal && error);
+    // Do not display the last successful rows after a denied refresh or aborted lifetime. Restrict both
+    // table contents and bulk actions to a snapshot obtained since this mount.
     const current = signal && !signal.aborted && !unavailable && list.isFetchedAfterMount ? list.data : undefined;
     const loading = !current && !unavailable;
     const rows = current?.items ?? [];

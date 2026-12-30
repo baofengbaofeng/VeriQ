@@ -24,6 +24,8 @@ async fn compile(source: &str, editor: bool) -> anyhow::Result<Value> {
     if editor {
         script.set_file_name("editor.mjs");
     }
+    // Editor responses may carry a larger validation payload. Keep a separate ceiling for the smaller
+    // publication format so a faulty compiler cannot fill the parent process with output.
     let max = if editor { 16 * 1024 * 1024 } else { 1048576 };
     let mut child = Command::new(std::env::var_os("VERIQ_NODE").unwrap_or_else(|| "node".into()))
         .arg("--max-old-space-size=384")
@@ -35,6 +37,8 @@ async fn compile(source: &str, editor: bool) -> anyhow::Result<Value> {
         .kill_on_drop(true)
         .spawn()?;
     let mut stdin = child.stdin.take().unwrap();
+    // Read one byte beyond the ceiling to distinguish an exact fit from a truncated response. Reject
+    // oversize output before waiting for a child that could still be blocked on its stdout pipe.
     let mut stdout = child.stdout.take().unwrap().take(max + 1);
     tokio::time::timeout(Duration::from_secs(90), async move {
         let mut out = Vec::new();
@@ -56,6 +60,8 @@ async fn compile(source: &str, editor: bool) -> anyhow::Result<Value> {
 pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     let mut tx = app.pool.begin().await?;
     // Lock a short-lived admission mutex. No SQL connection is held during Node execution.
+    // All compiler replicas take this stable row before counting active leases. Locking only a
+    // candidate would let two replicas observe the same last free slot and claim different rows.
     query("SELECT id FROM veriq_schema_versions WHERE version=1 FOR UPDATE")
         .fetch_one(&mut *tx)
         .await?;
@@ -67,6 +73,8 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     if active >= 2 {
         return Ok(false);
     }
+    // An expired compilation may be reclaimed, but only when its workspace has no live compiler. An
+    // editor validation and a publication share the same workspace quota.
     let Some(row)=query("SELECT c.*,EXISTS(SELECT 1 FROM veriq_draft_validations v \
         WHERE v.workspace_id=c.workspace_id AND v.compilation_id=c.id) AS editor \
         FROM veriq_compilations c WHERE (c.state='QUEUED' OR (c.state='COMPILING' \
@@ -74,6 +82,8 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         WHERE x.workspace_id=c.workspace_id AND x.state='COMPILING' AND x.deadline>UTC_TIMESTAMP(6)) \
         ORDER BY c.id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await? else{return Ok(false)};
     let pk: i64 = row.get("id");
+    // Every takeover changes the fence, including retries of identical source. Comparing the source
+    // digest alone would let the timed-out process win after a fresh claim.
     let next = row.get::<i64, _>("fence") + 1;
     let w: i64 = row.get("workspace_id");
     let uid: i64 = row.get("created_by");
@@ -92,6 +102,8 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         return resources::compiler::finish(app, &row, next, output).await;
     }
     let mut tx = app.pool.begin().await?;
+    // The requester's grant may have changed while Node was running. Hold the refreshed membership and
+    // account locks through publication so that the decision stays valid until commit.
     let allowed = query(
         "SELECT m.id FROM veriq_effective_memberships m JOIN veriq_accounts a ON \
         m.account_id=a.id JOIN veriq_workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=? \
@@ -117,6 +129,8 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     };
     // Review and authorization can change while Node is running. Publish only against the
     // locked source, current approval and unexpired fence observed during settlement.
+    // Recover the approved digest from the locked compilation. Fields returned by the compiler cannot
+    // authorize a publication, even if it produced a valid script without diagnostics.
     let approval = reviews::verified_digest(&mut tx, &current).await?;
     let mut diagnostics = output["diagnostics"].to_string();
     let mut state = "FAILED";
@@ -129,11 +143,16 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
         && let Some(script) = output["script"].as_str()
     {
         let publication = id();
+        // Bind the executable to the server's reviewed source and selected engine. Replace any
+        // compiler-provided claims for these fields before storing the publication inventory.
         let mut inventory = output["inventory"].clone();
         inventory["reviewSha256"] = json!(approved);
         inventory["engineId"] = json!(engine);
         inventory["inputSha256"] = json!(hex::encode(digest(&source)));
         let deps: Vec<String> = serde_json::from_value(current.get("dependencies"))?;
+        // Dependency freezing needs a publication ID. A savepoint lets us discard the provisional
+        // publication and its dependency writes together while retaining a failed compilation and
+        // diagnostic for the user.
         sqlx::raw_sql("SAVEPOINT seal").execute(&mut *tx).await?;
         let inserted = query(
             "INSERT INTO veriq_publications(workspace_id,public_id,compilation_id,revision,title,\
@@ -170,6 +189,8 @@ pub async fn compiler(app: &App) -> anyhow::Result<bool> {
     } else if approval.is_none() {
         diagnostics = "REVIEW_INVALID".into()
     }
+    // Sealing may wait for dependency locks. Recheck the grant on the final write so an expiry during
+    // that wait rolls back both the publication and the compilation state change.
     let changed = query(
         "UPDATE veriq_compilations SET state=?,diagnostics=? WHERE id=? AND fence=? \
             AND deadline>UTC_TIMESTAMP(6)",
@@ -207,6 +228,8 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     if app.stopping() {
         return Ok(planned);
     }
+    // Reconcile revoked authority in its own transaction. A failure while expiring unrelated attempts
+    // must not undo the stop requests that have already been issued.
     let mut revocations = app.pool.begin().await?;
     let stopped = plan_tokens::reconcile(&mut revocations)
         .await
@@ -217,6 +240,8 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
     }
     let mut tx = app.pool.begin().await?;
     // The locked rows are the shard lease. A process failure rolls back the whole batch.
+    // Partition due attempts across schedulers without waiting on rows currently being settled. Busy
+    // rows stay discoverable by the next sweep because the deadline predicate has no advancing cursor.
     let expired = query(
         "SELECT id,workspace_id,public_id,phase,job_id FROM veriq_attempts \
             WHERE (capacity='HELD' OR phase='SETTLING') AND expires_at<=UTC_TIMESTAMP(6) \
@@ -228,6 +253,9 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
         let pk: i64 = row.get("id");
         // A settling attempt may finish with incomplete evidence. Expiry while still holding
         // a slot requires quarantine until the controlled stop path establishes capacity release.
+        // Settlement expiry closes the job with incomplete evidence. A running attempt may still
+        // control a device after losing contact. Quarantine its capacity until a separate stop or
+        // recovery path resolves ownership.
         if row.get::<String, _>("phase") == "SETTLING" {
             query("UPDATE veriq_attempts SET phase='CLOSED',closed_at=COALESCE(closed_at,UTC_TIMESTAMP(6)),\
                 outcome='INCOMPLETE',evidence='INCOMPLETE' WHERE id=?")
@@ -265,6 +293,8 @@ pub async fn sweep(app: &App) -> anyhow::Result<bool> {
         .map_err(|_| anyhow::anyhow!("audit failed"))?;
     }
     tx.commit().await?;
+    // Release attempt locks before entering the pool-locking path. Reconciliation must observe the
+    // newly committed reservations and avoid coupling a batch of expirations to a busy pool.
     for pool_id in drift_candidates(&app.pool).await? {
         if app.stopping() {
             break;
@@ -388,6 +418,9 @@ async fn consume(app: &App, lane: Lane) {
     }
 }
 
+/// Give each maintenance operation one opportunity before the next mail handoff. Errors are recorded per
+/// operation so one unavailable dependency cannot indefinitely suppress unrelated cleanup. The return
+/// value indicates delivery progress.
 async fn worker_batch(app: &App) -> anyhow::Result<bool> {
     // Check admission between independently leased jobs. Once started each
     // future owns its transaction or lease until completion or the deadline.
@@ -414,6 +447,8 @@ async fn worker_batch(app: &App) -> anyhow::Result<bool> {
         "repository.reconciliation_failed"
     );
     step!(reports::document::poll(&app.pool), "report.poll_failed");
+    // Resolve overdue calls before asking for more follow-up work. A previous worker may have stopped
+    // after dispatch and left a reservation with no response.
     step!(expire_model_calls(&app.pool), "agent.expiry_failed");
     step!(providers::assistant::tasks::poll(app), "agent.poll_failed");
     step!(tables::cleanup(&app.pool), "editor.cleanup_failed");
@@ -425,6 +460,8 @@ async fn worker_batch(app: &App) -> anyhow::Result<bool> {
     if app.stopping() {
         return Ok(false);
     }
+    // Recovery and ordinary delivery share this consumer. Check for shutdown between external calls so
+    // a slow first handoff does not admit another after a stop request.
     let recovery = employees::deliver_reset(app).await.unwrap_or_else(|_| {
         tracing::error!(target:"veriq",event="recovery.unavailable");
         false
@@ -447,6 +484,8 @@ async fn inbox_batch(app: &App) -> anyhow::Result<bool> {
         return Ok(false);
     }
     let mut tx = app.pool.begin().await?;
+    // A locked outbox row belongs to another consumer. Skipping it can invert insertion order, so
+    // notification cursors must come from the per-account sequence allocated below.
     let Some(row) = query(
         "SELECT id,event_id,workspace_id FROM veriq_outbox WHERE state='PENDING' \
             AND next_at<=UTC_TIMESTAMP(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
@@ -469,6 +508,9 @@ async fn inbox_batch(app: &App) -> anyhow::Result<bool> {
             .await?;
     // Insert recipient rows, assign their sequence and mark the outbox event sent atomically.
     // On rollback another worker must still see a pending event with no partial delivery.
+    // An event with no matching recipients still completes. For recipients that do exist, publish their
+    // stream positions atomically with the sent marker so the outbox cannot forget an invisible
+    // delivery.
     sequence_inbox(&mut tx, row.get("event_id")).await?;
     query("UPDATE veriq_outbox SET state='SENT' WHERE id=?")
         .bind(row.get::<i64, _>("id"))
@@ -732,6 +774,9 @@ mod tests {
 
 // Keep head locks until the enclosing delivery transaction commits. Each event has at
 // most one inbox entry per recipient. A retried delivery must not consume a sequence.
+/// Acquire stream heads in a deterministic workspace and account order for overlapping recipient sets.
+/// Allocating while holding each head through commit lets a reader advance its watermark without missing
+/// a slower transaction with a smaller inbox ID.
 async fn sequence_inbox(db: &mut Db, event: i64) -> anyhow::Result<()> {
     query(
         "INSERT INTO veriq_inbox_stream_heads(workspace_id,account_id,last_seq)

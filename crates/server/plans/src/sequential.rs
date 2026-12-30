@@ -1,6 +1,8 @@
 //! Dependency advancement and retries serialize on the run before touching jobs.
 use super::*;
 
+// Use a distinct conflict when history is already immutable. Refreshing the current fence cannot make a
+// retry valid once an archive or a downstream decision depends on the result.
 const NEW_RUN: PlanError = PlanError {
     status: 409,
     code: "RETRY_REQUIRES_NEW_RUN",
@@ -14,11 +16,16 @@ const STALE: PlanError = PlanError {
 /// Lock the run before its jobs, matching dependency advancement and archive admission.
 /// Reject retries that could change a result already used by a downstream step.
 pub async fn retry(db: &mut Db, w: i64, aid: &str, fence: &str) -> Result<()> {
+    // Discover both keys through the workspace-scoped attempt but take only the run lock first. This
+    // orders retries against archive admission and dependency advancement before any job lock is
+    // requested.
     let (run,job):(i64,i64)=sqlx::query_as("SELECT r.id,j.id FROM veriq_attempts a
         JOIN veriq_jobs j ON j.id=a.job_id AND j.workspace_id=a.workspace_id
         JOIN veriq_runs r ON r.id=j.run_id AND r.workspace_id=j.workspace_id
         WHERE a.workspace_id=? AND a.public_id=? AND a.deleted=0 AND j.deleted=0 AND r.deleted=0 FOR UPDATE OF r")
         .bind(w).bind(aid).fetch_one(&mut *db).await?;
+    // The archive is a snapshot of the completed run. Changing even the last job would make the live
+    // record disagree with the evidence already retained.
     if query("SELECT id FROM veriq_run_archives WHERE workspace_id=? AND run_id=? FOR SHARE")
         .bind(w)
         .bind(run)
@@ -38,6 +45,8 @@ pub async fn retry(db: &mut Db, w: i64, aid: &str, fence: &str) -> Result<()> {
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;
+    // Compare the caller's fence as its exact wire string and check the cancellation marker inside the
+    // transaction. A stale UI action cannot reopen work after the operator cancelled the trigger.
     let current: i64 = row.get("fence");
     if current.to_string() != fence
         || query(
@@ -76,6 +85,8 @@ pub async fn retry(db: &mut Db, w: i64, aid: &str, fence: &str) -> Result<()> {
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;
+    // Return the existing job to the queue without rewriting the closed attempt. The next claim will
+    // own a new attempt and fence, preserving the original result for audit.
     query("UPDATE veriq_jobs SET state='QUEUED' WHERE id=?")
         .bind(job)
         .execute(db)
@@ -86,6 +97,8 @@ pub async fn retry(db: &mut Db, w: i64, aid: &str, fence: &str) -> Result<()> {
 /// Advance one sequential dependency under its run lock and record the transition atomically.
 /// A missing predecessor, an unsettled capacity reservation or an obsolete fence cannot release a job.
 pub(super) async fn advance(db: &mut Db) -> Result<bool> {
+    // Look for a released predecessor at the immediately preceding matrix index. Skip a run currently
+    // being retried or archived so work in other runs can advance independently.
     let candidate: Option<(i64, i32)> = sqlx::query_as(
         "SELECT r.id,j.matrix_index FROM veriq_jobs j
         JOIN veriq_plan_runs pr ON pr.run_id=j.run_id AND pr.sequential=1
@@ -110,12 +123,16 @@ pub(super) async fn advance(db: &mut Db) -> Result<bool> {
             .bind(index)
             .fetch_all(&mut *db)
             .await?;
+    // Require both adjacent rows after taking their locks. A missing predecessor cannot be treated as a
+    // successful start condition, even if the candidate query observed one.
     let [prev, next] = jobs.as_slice() else {
         return Ok(false);
     };
     if prev.get::<&str, _>("state") != "CLOSED" || next.get::<&str, _>("state") != "WAITING" {
         return Ok(false);
     }
+    // A retry can leave older successful attempts attached to this job. Constrain the result to the
+    // current fence so historical success cannot unlock the next input.
     let row = query(
         "SELECT outcome FROM veriq_attempts WHERE job_id=? AND fence=? AND phase='CLOSED'
         AND capacity='RELEASED' AND deleted=0 FOR SHARE",
@@ -130,6 +147,8 @@ pub(super) async fn advance(db: &mut Db) -> Result<bool> {
     // remaining dependency together so a later step cannot run past the revoked grant.
     let passed = row.get::<Option<&str>, _>("outcome") == Some("PASSED")
         && authorized(db, w, next.get("created_by")).await?;
+    // Admit exactly one successor on success. A terminal failure closes the waiting suffix in one write
+    // because skipped jobs will never create attempts that a future sweep could follow.
     if passed {
         query("UPDATE veriq_jobs SET state='QUEUED' WHERE id=? AND state='WAITING'")
             .bind(next.get::<i64, _>("id"))

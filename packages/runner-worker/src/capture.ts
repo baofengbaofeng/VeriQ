@@ -5,11 +5,15 @@ import { resolve } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 const restricted =
+    // Trace records use both direct properties and name/value pairs for headers and cookies. Apply the same
+    // case-insensitive credential vocabulary to both representations.
     new RegExp(
         "^(?:proxy-authorization|authorization|cookie|cookies|set-cookie|password|secret|client_secret|token" +
             "|access_token|refresh_token|api[-_]?key|x-api-key|cleanupToken|x-veriq-.*-token)$",
         "iu",
     );
+// These structural keys can coincide with a registered protected string. Exempt them only from
+// top-level key matching. Their values and all nested payloads still require sanitization.
 const traceKeys = new Set([
     "type",
     "version",
@@ -38,10 +42,19 @@ export class Capture {
     private stopped = false;
     private readonly path = resolve("tmp/recording.zip");
 
+    /**
+     * Keep the recording and protected-value registry scoped to the browser context of one attempt.
+     * Reusing a collector across attempts would mix their tracing state and secret inventories.
+     */
     constructor(context: BrowserContext) {
         this.context = context;
     }
 
+    /**
+     * Register strings that must be removed wherever they reappear in evidence. For browser storage
+     * state, extract cookie and local storage values without marking every origin and metadata field as
+     * a secret.
+     */
     protect(value: unknown): void {
         if (typeof value === "string" && value) {
             this.values.add(value);
@@ -59,6 +72,10 @@ export class Capture {
         }
     }
 
+    /**
+     * Begin at most one active recording and never restart a stopped collector. Source files remain
+     * outside the trace even when snapshots and screenshots are enabled.
+     */
     async start() {
         if (this.started || this.stopped) return;
         try {
@@ -69,6 +86,10 @@ export class Capture {
         }
     }
 
+    /**
+     * Finalize once and capture the current cookie values before writing the temporary trace. If cookie
+     * inspection or finalization fails, publication must report missing evidence.
+     */
     async stop() {
         if (this.stopped) return;
         if (!this.started) await this.start();
@@ -81,8 +102,16 @@ export class Capture {
         }
     }
 
+    /**
+     * Walk parsed records before serialization. A secret in a property name cannot be removed by
+     * masking the corresponding value. Suppress that nested object or reject the entire trace when its
+     * structural record would be invalid.
+     */
     private clean(value: unknown, fixed?: ReadonlySet<string>): unknown {
         if (typeof value === "string") {
+            // Mask known query parameters even if their values were never registered. Then apply the
+            // protected-string registry to the rest of the text, including values copied to other
+            // fields.
             const text = value.replace(
                 /([?&](?:token|access_token|api_key|key|password|secret)=)[^&\s]*/giu,
                 "$1" + mask,
@@ -104,6 +133,11 @@ export class Capture {
         );
     }
 
+    /**
+     * Build the supervisor-visible archive only after recording has finished. Return false on an unsafe
+     * record, malformed archive or filesystem failure. Attempt to remove the raw trace even when
+     * publication fails.
+     */
     async publish(result?: unknown) {
         try {
             if (!this.started || !this.stopped) return false;
@@ -123,6 +157,9 @@ export class Capture {
                         value = JSON.parse(text);
                     } catch (error) {
                         if (!(error instanceof SyntaxError)) throw error;
+                        // An unstructured resource may contain binary data. If its decoded text needs
+                        // redaction, discard the resource rather than writing a modified byte sequence
+                        // under the original name.
                         if (this.clean(text) !== text) delete files[name];
                         continue;
                     }
@@ -131,7 +168,11 @@ export class Capture {
                     files[name] = strToU8(JSON.stringify(this.clean(value)));
                 }
             }
+            // The detailed case result can include values absent from the summary sent over IPC. Run it
+            // through the same protection rules before adding it to the trace archive.
             if (result) files["resources/veriq-case-result.json"] = strToU8(JSON.stringify(this.clean(result)));
+            // Create the final slot exclusively. A collector retry cannot replace evidence that an
+            // earlier publication may already have announced.
             await writeFile(resolve("evidence/trace.zip"), zipSync(files, { level: 1 }), {
                 mode: 0o600,
                 flag: "wx",

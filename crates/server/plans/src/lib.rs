@@ -48,6 +48,8 @@ const DENIED: PlanError = PlanError {
     status: 403,
     code: "PLAN_FORBIDDEN",
 };
+// Keep the asset failure category intact. A rejected pinned dependency needs an operator decision,
+// whereas an unavailable asset store should leave the occurrence eligible for another scheduler.
 impl From<veriq_assets::AssetError> for PlanError {
     fn from(e: veriq_assets::AssetError) -> Self {
         Self {
@@ -87,6 +89,9 @@ fn hash(value: Value) -> Vec<u8> {
     Sha256::digest(veriq_crypto::canonical_json(value)).to_vec()
 }
 
+/// Describe a daily wall-clock rule and an ordered set of inputs for a single publication. The server
+/// derives the workspace and author from the authenticated operation and computes the first UTC
+/// occurrence.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Create {
@@ -137,6 +142,16 @@ fn named_zone(name: &str) -> Option<TimeZone> {
 
 /// Require the exact IANA name understood by every scheduler replica.
 /// Unknown zones and case variants cannot silently resolve to a different local calendar.
+/// Use the same check for user preferences and execution plans when a stable named zone is required. A
+/// fixed offset cannot describe the future clock changes that affect a daily schedule.
+/// Check the exact persisted name before presenting the next scheduled instant to the operator.
+/// ```
+/// use veriq_plans::valid_time_zone;
+/// assert!(valid_time_zone("America/New_York"));
+/// assert!(!valid_time_zone("america/new_york"));
+/// assert!(!valid_time_zone("-05:00"));
+/// assert!(!valid_time_zone("Unknown/Zone"));
+/// ```
 pub fn valid_time_zone(name: &str) -> bool {
     named_zone(name).is_some()
 }
@@ -147,6 +162,8 @@ fn next(now: PlainDateTime, zone: &str, time: Time, fold: &str) -> Result<PlainD
     let zone = named_zone(zone).ok_or(INPUT)?;
     let instant =
         Timestamp::from_nanosecond(now.assume_utc().unix_timestamp_nanos()).map_err(|_| INPUT)?;
+    // Start on the calendar date containing this instant in the requested zone. Using the UTC date
+    // would miss an upcoming local occurrence near the international date line.
     let mut date = zone.to_datetime(instant).date();
     let wall = WallTime::new(
         time.hour() as i8,
@@ -155,6 +172,8 @@ fn next(now: PlainDateTime, zone: &str, time: Time, fold: &str) -> Result<PlainD
         time.nanosecond() as i32,
     )
     .map_err(|_| INPUT)?;
+    // Search a bounded number of local dates. A gap may invalidate an entire date, so stepping by a
+    // fixed duration or immediately rejecting the first gap would both produce incorrect schedules.
     for _ in 0..4 {
         let local = zone.to_ambiguous_timestamp(date.to_datetime(wall));
         if !matches!(local.offset(), AmbiguousOffset::Gap { .. }) {
@@ -172,11 +191,15 @@ fn next(now: PlainDateTime, zone: &str, time: Time, fold: &str) -> Result<PlainD
                     .map_err(|_| INPUT);
             }
         }
+        // Advance the civil date and reconstruct the same wall time. Adding twenty-four hours to the
+        // previous instant would move the job by an hour across a daylight saving transition.
         date = date.tomorrow().map_err(|_| INPUT)?;
     }
     Err(INPUT)
 }
 
+/// Derive the next occurrence from the stored rule and the supplied database time. The previous due
+/// instant may be days old after downtime and must not drive a cascade of catch-up runs.
 fn following(p: &MySqlRow, now: PlainDateTime) -> Result<PlainDateTime> {
     next(
         now,
@@ -201,6 +224,8 @@ async fn authorized(db: &mut Db, w: i64, uid: i64) -> Result<bool> {
     .await?
     .is_some())
 }
+/// Write the plan transition on the same connection as its business effect. A caller that cannot record
+/// the event must abandon the pending trigger or configuration change.
 async fn audit(db: &mut Db, w: i64, uid: i64, op: &str, target: &str, key: &str) -> Result<()> {
     veriq_audit::record(
         db,
@@ -254,6 +279,8 @@ pub async fn dispatch(
             {
                 return Err(INPUT);
             }
+            // The wire format names a wall minute. Parse it independently of the session time zone and
+            // resolve ambiguity only after loading the workspace publication and SQL clock.
             let time = Time::parse(&p.at, time::macros::format_description!("[hour]:[minute]"))
                 .map_err(|_| INPUT)?;
             let (publication,now):(i64,PlainDateTime)=sqlx::query_as("SELECT id,UTC_TIMESTAMP(6) \
@@ -261,6 +288,9 @@ pub async fn dispatch(
                 .bind(workspace).bind(p.publication_id.to_string()).fetch_one(&mut *db).await?;
             let due = next(now, &p.time_zone, time, &p.fold)?;
             let plan = id();
+            // Check each matrix row against the publication before storing a recurring schedule. The
+            // actual run prepares its own inputs again because dependencies can change between creation
+            // and dispatch.
             veriq_assets::execution::prepare(db, workspace, publication, &plan, &json!(p.matrix))
                 .await?;
             query(
@@ -288,6 +318,8 @@ pub async fn dispatch(
         "setEnabled" => {
             let cmd: Enable = parse(input)?;
             let plan = locked(db, workspace, cmd.plan_id, cmd.revision).await?;
+            // Recompute from the current clock on an enablement edit. An occurrence missed while the
+            // plan was disabled must not become a pending run just because scheduling resumed.
             let due = following(&plan, plan.get("utc_now"))?;
             query("UPDATE veriq_execution_plans SET enabled=?,revision=revision+1,next_at=?,updated_by=? WHERE id=?")
                 .bind(cmd.enabled)
@@ -318,6 +350,8 @@ pub async fn dispatch(
             if !plan.get::<bool, _>("enabled") {
                 return Err(CONFLICT);
             }
+            // A manual request has its own replay namespace and does not consume the next daily
+            // occurrence. Retrying the same request ID can recover the original run.
             enqueue(db, &plan, actor, format!("manual:{}", cmd.request_id), None).await
         }
         "list" => {
@@ -382,6 +416,8 @@ pub async fn enqueue_by(
     files: &std::collections::BTreeMap<Uuid, Uuid>,
 ) -> Result<Value> {
     let w: i64 = p.get("workspace_id");
+    // Read all execution inputs from the same locked revision. A caller-supplied publication or matrix
+    // would break the connection between the plan receipt and the jobs it names.
     let version: i64 = p.get("revision");
     let plan: i64 = p.get("id");
     let publication: i64 = p.get("publication_id");
@@ -401,6 +437,8 @@ pub async fn enqueue_by(
         inputs.as_array_mut().ok_or(CONFLICT)?.push(json!(files));
     }
     let digest = hash(inputs);
+    // Propose a fresh public ID and let the database decide ownership through the request's unique key.
+    // An existing row keeps its original ID and digest even when this submission conflicts.
     let run = id();
     query(
         "INSERT INTO veriq_runs(workspace_id,public_id,request_key,digest,publication_id,created_by) \
@@ -413,6 +451,8 @@ pub async fn enqueue_by(
             .bind(uid)
             .execute(&mut *db)
             .await?;
+    // Read the winning receipt by workspace, submitting principal and request key. The generated
+    // candidate ID cannot identify a previous submission after a client lost its response.
     let (pk, original, old): (i64, String, Vec<u8>) = sqlx::query_as(
         "SELECT id,public_id,digest FROM veriq_runs \
             WHERE workspace_id=? AND created_by=? AND request_key=? FOR UPDATE",
@@ -442,8 +482,12 @@ pub async fn enqueue_by(
             .bind(uid)
             .execute(&mut *db)
             .await?;
+        // Perform file substitution on the prepared rows before persisting any job. A rejected
+        // substitution must roll back the parent run and the plan receipt as one unit.
         let mut rows = veriq_assets::execution::prepare(db, w, publication, &run, &matrix).await?;
         veriq_assets::execution::files::substitute(db, w, &mut rows, files).await?;
+        // Keep matrix position stable across preparation, storage and execution. Sequential plans
+        // expose only the first row to workers until the scheduler verifies its outcome and release.
         for (index, job) in rows.into_iter().enumerate() {
             let job_id = query(
                 "INSERT INTO veriq_jobs(workspace_id,public_id,run_id,publication_id,matrix_index,\
@@ -464,6 +508,8 @@ pub async fn enqueue_by(
             .execute(&mut *db)
             .await?
             .last_insert_id() as i64;
+            // Bind job-specific resources to the actual inserted key. The publication and payload alone
+            // do not identify which matrix row owns those bindings.
             job.persist(db, w, uid, job_id).await?;
         }
         audit(db, w, uid, "plan.trigger", &run, &key).await?;
@@ -476,6 +522,8 @@ pub async fn enqueue_by(
 pub async fn tick(pool: &MySqlPool) -> anyhow::Result<bool> {
     let planned = due(pool).await?;
     let mut tx = pool.begin().await?;
+    // Always attempt dependency advancement after a successful due-plan pass, even when that pass made
+    // progress. Short-circuiting on planned would starve waiting jobs during a schedule backlog.
     let advanced = sequential::advance(&mut tx).await?;
     tx.commit().await?;
     Ok(planned || advanced)
@@ -506,6 +554,9 @@ async fn due(pool: &MySqlPool) -> anyhow::Result<bool> {
             plan.get::<i64, _>("revision"),
             due.assume_utc().unix_timestamp_nanos().div_euclid(1000)
         );
+        // Revalidate the original member and publication before deciding how to handle lateness. A
+        // disabled account must suspend the schedule even when this particular occurrence would have
+        // been skipped.
         let enabled = authorized(&mut tx, w, uid).await?
             && query(
                 "SELECT id FROM veriq_publications WHERE id=? AND workspace_id=? AND deleted=0 FOR SHARE",
@@ -525,6 +576,8 @@ async fn due(pool: &MySqlPool) -> anyhow::Result<bool> {
             audit(&mut tx, w, 0, "plan.suspended", plan.get("public_id"), &key).await?;
         } else {
             // CATCH_UP coalesces any number of missed days to one run.
+            // Allow a normal polling delay of less than one minute for either policy. Beyond that
+            // window, only an explicit catch-up policy permits execution.
             if (now - due).whole_seconds() < 60
                 || plan.get::<&str, _>("missed_policy") == "CATCH_UP"
             {
@@ -542,6 +595,8 @@ async fn due(pool: &MySqlPool) -> anyhow::Result<bool> {
                         tx.commit().await?;
                         return Ok(true);
                     }
+                    // A transient store failure is recoverable. Propagate it so the outer transaction
+                    // leaves the due time and enabled flag untouched for the next poll.
                     Err(e) => return Err(e.into()),
                 }
             } else {

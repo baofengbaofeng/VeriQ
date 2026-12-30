@@ -4,7 +4,13 @@
  */
 import type { PlatformPaths } from "@veriq/contracts";
 
+/**
+ * Use the same initial row count when constructing a table request and rendering its paging controls.
+ */
 export const defaultTablePageSize = 10;
+/**
+ * Shared search limit in Unicode code points for views using the standard collection contract.
+ */
 export const defaultSearchLength = 254;
 
 /**
@@ -16,8 +22,20 @@ export function limitSearchText(value: string, limit: number | undefined) {
     return Array.from(value).slice(0, limit).join("");
 }
 
+/**
+ * Common paging, search and ordering terms. Endpoint-specific filters belong to the generated
+ * collection query for that route.
+ */
 export type PageQuery = { page?: number; size?: number; q?: string; sort?: string };
+/**
+ * Preserve the server's total and page count even when the requested page is empty. The current item
+ * count alone cannot establish whether earlier pages still exist.
+ */
 export type Page<T> = { items: T[]; page: number; size: number; total: number; totalPages: number };
+/**
+ * Derive the query shape from the selected GET operation. Routes with no query contract cannot
+ * accidentally acquire the filters of a different collection.
+ */
 export type CollectionQuery<Path extends keyof PlatformPaths> =
     NonNullable<PlatformPaths[Path]["get"]> extends { parameters: { query?: infer Query } }
         ? NonNullable<Query>
@@ -39,9 +57,24 @@ export function pageQueryString(options: Record<string, string | number | boolea
     return "?" + query.toString();
 }
 
+/**
+ * Describe one ordered collection for the entire lifetime of a workbook export. Bind the reader to the
+ * selected filters and sort before iteration so both verification passes address the same data.
+ */
 export type TableExportSource<Row> = {
+    /**
+     * Identify this selection to the export owner when a view or query changes.
+     */
     key: string;
+    /**
+     * Require the initial page to commit to every page digest and all pages to carry the same
+     * authorized scope.
+     */
     requireManifest?: boolean;
+    /**
+     * Fetch the exact requested page and size with cancellation. Return any revision or compiled
+     * descriptor consistently across both forward and reverse reads.
+     */
     read: (
         page: number,
         size: number,
@@ -54,6 +87,10 @@ export type TableExportSource<Row> = {
             descriptorSha256?: unknown;
         }
     >;
+    /**
+     * Recheck the separate export grant before reading and before allowing the completed workbook to
+     * leave the pending state.
+     */
     authorize?: ((signal: AbortSignal) => Promise<boolean>) | undefined;
 };
 
@@ -76,6 +113,8 @@ const isDigest = (value: unknown): value is string => typeof value === "string" 
  */
 export async function* exportBatches<Row>(source: TableExportSource<Row>, total: number, signal: AbortSignal) {
     if (!Number.isSafeInteger(total) || total < 1) throw new Error("Invalid export total");
+    // Keep page boundaries fixed for both passes. Manifest entries are positional, so changing the page
+    // size partway through would invalidate their meaning even for identical records.
     const size = 100;
     const pages = Math.ceil(total / size);
     let manifest: string[] | undefined;
@@ -89,6 +128,9 @@ export async function* exportBatches<Row>(source: TableExportSource<Row>, total:
         if (source.authorize && !(await source.authorize(signal))) throw new Error("Export permission revoked");
         signal.throwIfAborted();
     }
+    // Validate the response against the requested coordinates and original total. A silently capped
+    // server page or an unexpectedly short middle page would otherwise omit rows without changing the
+    // reported total.
     async function read(page: number) {
         signal.throwIfAborted();
         const batch = await source.read(page, size, signal);
@@ -118,6 +160,9 @@ export async function* exportBatches<Row>(source: TableExportSource<Row>, total:
             if (page === 1) {
                 if (!Array.isArray(hashes) || hashes.length !== pages || !hashes.every(isDigest))
                     throw new Error("Invalid export manifest");
+                // The reverse pass reaches page one again. Compare the entire manifest before replacing
+                // it, including hashes of pages already rechecked, to detect a changed selection at the
+                // end of export.
                 if (manifest && hashes.some((hash, index) => hash !== manifest?.[index]))
                     throw new Error("Export rows changed");
                 manifest = [...hashes];
@@ -141,12 +186,16 @@ export async function* exportBatches<Row>(source: TableExportSource<Row>, total:
                 seen.add(id);
             }
         }
+        // A single page has no cross-page drift interval but can still have a server commitment. Verify
+        // that commitment before yielding any rows to the workbook writer.
         if (pages > 1 || source.requireManifest) {
             const actual = await pageDigest(items);
             signal.throwIfAborted();
             if (source.requireManifest && actual !== manifest?.[page - 1]) throw new Error("Export rows changed");
             if (pages > 1) digests.push(actual);
         }
+        // Rows yielded here are provisional. Iteration must continue past the last batch to run the
+        // reverse checks and the final authorization check.
         yield items;
     }
     // The earliest page spans the longest read interval. Check it last.
@@ -157,5 +206,7 @@ export async function* exportBatches<Row>(source: TableExportSource<Row>, total:
         signal.throwIfAborted();
         if (!expected || actual !== expected) throw new Error("Export rows changed");
     }
+    // An export grant can be revoked during hashing or workbook construction. Reconfirm it after the
+    // last awaited page read and before the generator completes.
     await verifyAccess();
 }

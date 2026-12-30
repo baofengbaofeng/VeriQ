@@ -1,3 +1,6 @@
+//! Decide whether the device can accept more browsers. Static reservations protect each incoming job,
+//! while sustained pressure can temporarily lower the ceiling. Admission changes how many new jobs may
+//! start without terminating work that is already running.
 #[cfg(target_os = "linux")]
 use anyhow::Context;
 use anyhow::{Result, ensure};
@@ -9,19 +12,32 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Per-device scheduling policy shared by connected and offline execution. Memory and disk values
+/// describe the reserve left for the host after accounting for browsers. Capture overhead is estimated
+/// separately from local configuration.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
+    /// Identify the policy snapshot used for a settings update. Resource validation alone cannot
+    /// establish whether a revision is current.
     pub revision: i64,
+    /// Upper bound on simultaneous browser slots before applying quota and host capacity.
     pub limit: u32,
+    /// Allow sustained CPU or moderate memory pressure to reduce concurrency. Hard resource stops remain
+    /// active in either mode.
     pub dynamic: bool,
+    /// Leave this much memory in MiB outside the browser budget.
     #[serde(rename = "memoryMiB")]
     pub memory: u64,
+    /// Keep this many MiB free on the volume that holds the attempt directories.
     #[serde(rename = "diskMiB")]
     pub disk: u64,
+    /// Set the transfer capacity used to decide when pending uploads should prevent additional launches.
     pub transfers: u32,
 }
 impl Settings {
+    /// Reject out-of-range resource values at the policy boundary. A valid configuration can still yield
+    /// zero usable slots when current measurements fall below its reserves.
     pub fn validate(&self) -> Result<()> {
         ensure!(
             (1..=8).contains(&self.limit)
@@ -43,31 +59,46 @@ struct Capture {
     downloads: bool,
 }
 impl Capture {
+    /// Sample capture options alongside host resources so the next admission decision includes features
+    /// that increase the cost of every browser.
     fn configured() -> Self {
         Self {
             video: std::env::var("VERIQ_RECORD_VIDEO").as_deref() == Ok("1"),
             downloads: std::env::var("VERIQ_RECORD_DOWNLOADS").as_deref() == Ok("1"),
         }
     }
+    /// Estimate resident memory per browser in MiB. Video encoding and download tracking can be enabled
+    /// together, so their allowances accumulate.
     fn ram(self) -> u64 {
         2048 + u64::from(self.video) * 256 + u64::from(self.downloads) * 64
     }
+    /// Reserve transient storage as well as finalized capture files. A browser can be writing one
+    /// artifact while the previous one is waiting for transfer.
     fn disk(self) -> u64 {
         512 + u64::from(self.video) * 128 + u64::from(self.downloads) * 66
     }
 }
+/// A resource sample for one profile volume. Interpreting this as a delta requires a previous sample
+/// from the same device. Memory records used MiB, while disk records available MiB.
 #[derive(Default, Clone, Copy)]
 pub struct Metrics {
+    /// Busy percentage over the sampling interval. A first read has no usable interval and reports zero.
     pub cpu: u64,
+    /// Use the parallelism available to this process when limiting simultaneous browser work.
     pub cores: u32,
+    /// Effective RAM ceiling in MiB, including any finite cgroup restriction on Linux.
     pub total: u64,
+    /// Count memory currently unavailable to a new browser, excluding reclaimable headroom.
     pub memory: u64,
+    /// Available space in MiB as seen by this process on the selected profile volume.
     pub disk: u64,
     capture: Capture,
     ticks: u64,
     busy: u64,
 }
 impl Metrics {
+    /// Use native counters and the prior sample to estimate utilization. Treat an absent or
+    /// non-advancing tick counter as an unknown interval to avoid dividing by zero.
     #[cfg(not(target_os = "linux"))]
     pub fn read(root: &Path, previous: Self) -> Result<Self> {
         let (total, available, disk, ticks, busy) = veriq_platform_native::resources(root)?;
@@ -87,6 +118,8 @@ impl Metrics {
             disk,
         })
     }
+    /// Combine host counters with cgroup memory limits and profile-volume availability. A missing or
+    /// unlimited cgroup limit leaves the host memory figures in effect.
     #[cfg(target_os = "linux")]
     pub fn read(root: &Path, previous: Self) -> Result<Self> {
         let mem = fs::read_to_string("/proc/meminfo")?;
@@ -97,6 +130,8 @@ impl Metrics {
         };
         let mut total = field("MemTotal:").context("missing RAM total")? / 1024;
         let mut available = field("MemAvailable:").context("missing RAM availability")? / 1024;
+        // The kernel exposes bytes for cgroup memory and KiB in meminfo. Convert both to MiB before
+        // comparing them with the device's configured reserve.
         let limit = |name: &str| {
             fs::read_to_string(format!("/sys/fs/cgroup/{name}"))
                 .ok()?
@@ -105,6 +140,8 @@ impl Metrics {
                 .ok()
         };
         if let (Some(max), Some(now)) = (limit("memory.max"), limit("memory.current")) {
+            // Inactive file cache can be reclaimed under pressure. Discount it from current usage, but
+            // never allow the resulting headroom to exceed what the host can provide.
             let reclaimable = fs::read_to_string("/sys/fs/cgroup/memory.stat")?
                 .lines()
                 .find_map(|l| l.strip_prefix("inactive_file ")?.parse::<u64>().ok())
@@ -113,6 +150,8 @@ impl Metrics {
             available = available.min(max.saturating_sub(now.saturating_sub(reclaimable)) >> 20);
         }
         let stat = fs::read_to_string("/proc/stat")?;
+        // Read through the steal counter. Later guest counters overlap time already included in user
+        // and nice, and would inflate the elapsed interval if summed again.
         let counts: Vec<u64> = stat
             .lines()
             .next()
@@ -124,6 +163,8 @@ impl Metrics {
             .collect::<Result<_, _>>()?;
         ensure!(counts.len() == 8 && total > 0, "invalid resource counters");
         let ticks = counts.iter().sum::<u64>();
+        // Exclude idle and I/O wait from busy ticks. The pressure controller consumes a percentage over
+        // an interval, independent of the absolute uptime of this host.
         let busy = ticks - counts[3] - counts[4];
         let cpu = if previous.ticks == 0 {
             0
@@ -131,6 +172,8 @@ impl Metrics {
             (busy.saturating_sub(previous.busy) * 100 / ticks.saturating_sub(previous.ticks).max(1))
                 .min(100)
         };
+        // Use space available to an ordinary process on this mount. Reserved filesystem blocks may
+        // remain free while the Agent can no longer write an artifact.
         let disk = rustix::fs::statvfs(root)?;
         Ok(Self {
             capture: Capture::configured(),
@@ -145,6 +188,9 @@ impl Metrics {
     }
 }
 
+/// Track continuous pressure and recovery intervals using a monotonic clock. A missing cap means no
+/// additional restriction. An explicit zero remembers a hard stop even when the latest sample has
+/// improved.
 #[derive(Default)]
 pub struct Pressure {
     cpu: Option<Instant>,
@@ -153,6 +199,8 @@ pub struct Pressure {
     stable: Option<Instant>,
     cap: Option<u32>,
 }
+/// Start timing at the first qualifying sample. One contrary observation breaks continuity, so separate
+/// bursts cannot add up to a sustained overload or a recovery window.
 fn sustained(since: &mut Option<Instant>, now: Instant, on: bool, seconds: u64) -> bool {
     if !on {
         *since = None;
@@ -171,11 +219,16 @@ impl Pressure {
         (limit == 0).then_some(reason)
     }
 
+    /// Advance the device's throttling state once per resource sample. Severe memory pressure has a
+    /// shorter window than moderate pressure, and falling below the disk reserve stops admission
+    /// immediately.
     pub fn observe(&mut self, m: Metrics, now: Instant, settings: &Settings, occupied: u32) {
         let percent = m.memory * 100 / m.total.max(1);
         let cpu = sustained(&mut self.cpu, now, m.cpu > 90, 60);
         let warm = sustained(&mut self.warm, now, percent > 75, 30);
         let hot = sustained(&mut self.hot, now, percent > 85, 15);
+        // Require enough disk to add one complete browser before starting recovery. Separate high and
+        // low thresholds prevent fluctuating load from repeatedly reopening and closing a slot.
         let stable = sustained(
             &mut self.stable,
             now,
@@ -190,10 +243,15 @@ impl Pressure {
             // remains latched until a full stable observation window.
             self.cap = Some(self.cap.unwrap_or(8).min(occupied.max(1)))
         } else if stable {
+            // Recover one slot per uninterrupted stable window. Restart the timer after each increase
+            // so a single interval cannot restore every slot at once.
             self.stable = None;
             self.cap = self.cap.filter(|&cap| cap < 7).map(|cap| cap + 1);
         }
     }
+    /// Return the total permitted occupancy and the first limiting factor. Compare that total with
+    /// occupied slots before starting another browser. Tied limits use the order below to keep
+    /// diagnostics deterministic.
     pub fn effective(
         &self,
         s: &Settings,
@@ -206,6 +264,8 @@ impl Pressure {
         let memory = (m.total.saturating_sub(s.memory) / m.capture.ram()).min(
             u64::from(occupied) + m.total.saturating_sub(m.memory + s.memory) / m.capture.ram(),
         );
+        // Reserve the host floor before dividing by the estimated cost of an additional browser. A
+        // volume already below its floor has no remaining capacity.
         let disk = m.disk.saturating_sub(s.disk) / m.capture.disk();
         [
             (s.limit, "limit"),
@@ -215,6 +275,8 @@ impl Pressure {
             (disk as u32, "disk"),
             (self.cap.unwrap_or(8), "pressure"),
             (
+                // At two waves of queued transfers, cap occupancy at its current value. Existing jobs
+                // can drain while the uploader catches up.
                 if uploads >= s.transfers * 2 {
                     occupied
                 } else {

@@ -1,8 +1,20 @@
+//! Control-plane admission and settlement for runtime devices.
+//! Presence establishes which process may act for a device. A claim reserves capacity for one attempt,
+//! activation permits execution, and a verified stop returns capacity before evidence settlement. None
+//! of those transitions substitutes for the next one.
+//! The session epoch fences device identity, the job fence separates retries, and the lease token proves
+//! possession of an individual assignment. A new attempt for the same job must never accept the previous
+//! attempt's events, credentials or stop evidence.
+//! When diagnosing a lost response, identify the relevant receipt first. A claim can replace a lease
+//! token under strict conditions. A stop consumes capacity reservations exactly once. A completion
+//! replay compares the submitted manifest and outcome without rerunning settlement.
 mod credentials;
 mod datasets;
 use super::protocol::Claim;
 use super::*;
 use subtle::ConstantTimeEq;
+/// Authenticated device state scoped to the transaction holding the runtime row. Carrying a copy across
+/// a network operation does not keep ownership alive. Re-resolve the device before a later mutation.
 pub(super) struct Device {
     engine: String,
     pub pk: i64,
@@ -11,9 +23,14 @@ pub(super) struct Device {
     epoch: i64,
     quota: i32,
 }
+/// Require an existing, recent owner without refreshing its presence. Requests for data or evidence must
+/// not keep a disconnected agent alive on their own.
 pub(super) async fn device(db: &mut Db, r: &Request<'_>) -> Result<Device> {
     resolve_device(db, r, false).await
 }
+/// Distinguish a process restart from another request by the current agent. Only presence can acquire a
+/// stale owner slot. Ordinary traffic from a displaced instance receives SESSION_LOST even when its
+/// bearer still identifies the same runtime.
 async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<Device> {
     // Keep agent ownership exclusive per runtime. Independent devices may share the
     // workspace lock, while retiring the workspace still waits for both transactions.
@@ -22,6 +39,8 @@ async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<
         .map_err(|_| INVALID)?;
     let owner = digest(instance.as_bytes());
     let current = row.get::<Option<Vec<u8>>, _>("owner_hash");
+    // Use the server time read alongside the device heartbeat. This short ownership window is
+    // independent of the longer attempt lease and cannot settle an outstanding attempt.
     let recent = row
         .get::<Option<PlainDateTime>, _>("last_seen")
         .is_some_and(|t| row.get::<PlainDateTime, _>("clock") - t < time::Duration::seconds(15));
@@ -51,6 +70,8 @@ async fn resolve_device(db: &mut Db, r: &Request<'_>, presence: bool) -> Result<
         quota: row.get("quota"),
     })
 }
+/// Run a runtime command inside its authorization transaction. Return the response only after commit so
+/// a caller never receives a usable secret or receipt for a rolled-back decision.
 pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
     checked(r.method == "POST", MISSING)?;
     let mut tx = r.app.pool.begin().await?;
@@ -70,6 +91,8 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
                     .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
             FORBIDDEN,
         )?;
+        // Bind redemption to the issuing membership revision as well as the one-time token. A
+        // still-valid token must fail after a role change, account suspension or workspace retirement.
         let revision = i64::from_str_radix(&key[..16], 16).map_err(|_| FORBIDDEN)?;
         let grant=query(
             "SELECT d.id,d.public_id,d.workspace_id FROM veriq_runtimes d
@@ -82,6 +105,8 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
                AND NOT EXISTS(SELECT 1 FROM veriq_account_security s WHERE s.account_id=u.id AND s.disabled=1 FOR SHARE)
              FOR UPDATE")
             .bind(digest(key)).bind(revision).fetch_optional(&mut *tx).await?.ok_or(FORBIDDEN)?;
+        // Replace the enrollment digest in the same transaction as the audit event. Once committed, the
+        // enrollment grant cannot be exchanged a second time to recover a lost plaintext response.
         query("UPDATE veriq_runtimes SET token_hash=?,enrolled=1 WHERE id=?")
             .bind(digest(&token))
             .bind(grant.get::<i64, _>("id"))
@@ -105,6 +130,8 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
         ["presence"] => credentials::presence(&mut tx, &d, r.body).await?,
         ["session", "renew"] => credentials::stage(&mut tx, r, &d).await?,
         ["claims"] => claim(&mut tx, r, &d).await?,
+        // Dataset access has its own authorization and read lifecycle. Release the routing transaction
+        // before crossing that boundary so a slow reader cannot monopolize the device lock.
         ["attempts", aid, "datasets"] => {
             tx.commit().await?;
             return datasets::read(r, aid).await;
@@ -140,6 +167,9 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
                 lifecycle(&mut tx, r, &d, aid, "activate").await?
             } else {
                 tx.commit().await?;
+                // Preparing evidence sources can touch external storage. Commit the read-side
+                // transaction first, then place a deadline on that work. No execution authority has
+                // been granted at this point.
                 let dirs = tokio::time::timeout(
                     Duration::from_secs(20),
                     evidence::attempts::prepare(d.w, &mut sources),
@@ -147,6 +177,9 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
                 .await
                 .map_err(|_| BUSY)??;
                 tx = r.app.pool.begin().await?;
+                // The owner, workspace, lease or permissions may have changed during preparation. Match
+                // the device binding here and re-enter normal activation checks before attaching any
+                // prepared sources.
                 let current = device(&mut tx, r).await?;
                 checked(
                     current.pk == d.pk && current.w == d.w && current.epoch == d.epoch,
@@ -174,6 +207,8 @@ pub(super) async fn dispatch(r: &Request<'_>, p: &[&str]) -> Result<Response> {
     tx.commit().await?;
     Ok(result)
 }
+// Separate a limit shared by all candidates from contention on individual resources. Only the latter
+// can be bypassed by looking at later jobs in this scan.
 enum Capacity {
     CommonLimit,
     PageBlocked,
@@ -191,6 +226,8 @@ async fn select_capacity(
     if candidates.is_empty() {
         return Ok(Capacity::PageBlocked);
     }
+    // Numeric prefixes define one lock order for global browser capacity, workspace quota, device quota
+    // and the default workspace pool. Resource-specific pools follow those four locks.
     let common = [
         (String::from("0:browser"), 4),
         (format!("1:{}", d.w), 2),
@@ -220,6 +257,8 @@ async fn select_capacity(
     .bind(&common[3].0)
     .fetch_all(&mut *db)
     .await?;
+    // A missing, frozen or saturated shared pool blocks the whole set. Returning a partial list here
+    // would make reservation accounting understate actual execution.
     if pools.len() != common.len() {
         return Ok(Capacity::CommonLimit);
     }
@@ -264,6 +303,8 @@ async fn select_capacity(
         }
     }
     let mut pools = pools;
+    // The map orders locks, but job order decides the winner. Revisit the original slice to avoid
+    // giving a lexicographically earlier resource priority over a job waiting longer.
     for (i, candidate) in candidates.iter().enumerate() {
         if let Some(key) = candidate {
             let Some(pk) = resources[key] else { continue };
@@ -274,6 +315,9 @@ async fn select_capacity(
     Ok(Capacity::PageBlocked)
 }
 
+/// Convert the selected limits into one durable reservation per pool. Call this in the transaction that
+/// creates the attempt. The stop path uses these rows even if quotas or resource assignments later
+/// change.
 async fn hold_capacity(db: &mut Db, w: i64, attempt: i64, pools: &[i64]) -> Result<()> {
     checked(matches!(pools.len(), 4 | 5), CONFLICT)?;
     let mut update = sqlx::QueryBuilder::<sqlx::MySql>::new(
@@ -285,6 +329,8 @@ async fn hold_capacity(db: &mut Db, w: i64, attempt: i64, pools: &[i64]) -> Resu
         list.push_bind(*id);
     }
     let changed = update.push(")").build().execute(&mut *db).await?;
+    // The update can succeed for a strict subset. Reject duplicate pool IDs and newly unavailable slots
+    // by checking the exact count, then let the caller roll back every increment on conflict.
     checked(changed.rows_affected() == pools.len() as u64, CONFLICT)?;
     let mut insert = sqlx::QueryBuilder::<sqlx::MySql>::new(
         "INSERT INTO veriq_capacity_reservations(workspace_id,attempt_id,pool_id,state) ",
@@ -307,6 +353,8 @@ async fn next_job(
     level: i8,
     editor: bool,
 ) -> Result<Option<(MySqlRow, Vec<i64>)>> {
+    // Keep the isolation and editor capabilities in the cursor key. An agent that switches capabilities
+    // must not inherit a scan position that skipped jobs it can now run.
     let previous: (i64, i64) = sqlx::query_as(
         "SELECT after_job,through_job FROM veriq_claim_progress
          WHERE workspace_id=? AND runtime_id=? AND isolation_level=? AND editor_enabled=?",
@@ -463,6 +511,11 @@ async fn next_job(
     Ok(selected)
 }
 
+/// Bind an idempotency key to one canonical claim body and one decision. A no-work response has a
+/// receipt too. Polling for newly available work requires a fresh request identifier.
+/// For a granted claim the database retains the lease digest. A retry can issue a fresh token only while
+/// the attempt remains eligible for delivery. After activation the agent must recover the existing
+/// execution instead of launching a duplicate.
 async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     let c: Claim = parse(r.body)?;
     let request = c.request_id.to_string();
@@ -490,6 +543,8 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         let Some(pk) = receipt.get::<Option<i64>, _>("attempt_id") else {
             return Ok(StatusCode::NO_CONTENT.into_response());
         };
+        // A replay does not extend expiry. Leave enough time to deliver and activate the assignment,
+        // and never rotate the token under a running or cancelled worker.
         let update=query("UPDATE veriq_attempts SET lease_hash=? WHERE id=? AND phase='CLAIMED' AND capacity='HELD' \
          AND cancel=0 AND epoch=? AND expires_at>UTC_TIMESTAMP(6)+INTERVAL 5 SECOND")
             .bind(digest(&token))
@@ -504,6 +559,8 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         return assignment(db, pk, token).await;
     }
     let cap = c.capabilities;
+    // The declared isolation level must be possible on this operating system. Matching an engine ID
+    // alone cannot prove that the process supports managed isolation or headed execution.
     let level: i8 = match cap.isolation.as_str() {
         "L1" => 1,
         "L2" => 2,
@@ -526,6 +583,8 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     .bind(d.pk)
     .fetch_optional(&mut *db)
     .await?;
+    // Without a browser observation only headless work can be considered. A configured mode mismatch,
+    // unavailable display or failed launch instead yields a durable no-work decision.
     let eligible = setting.map_or(cap.headless, |(mode, headed, state)| {
         state == "READY"
             && mode.is_none_or(|v| (v == 1) == cap.headless)
@@ -536,6 +595,8 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         && let Some((j, pools)) = next_job(db, d, level, cap.editor_protocol == Some(2)).await?
     {
         let job: i64 = j.get("id");
+        // Increment the fence once per new attempt. Receipt replay returns above this branch, so a lost
+        // claim response cannot advance the fence or reserve capacity twice.
         let fence = j.get::<i64, _>("fence") + 1;
         query("UPDATE veriq_jobs SET state='CLAIMED',fence=? WHERE id=?")
             .bind(fence)
@@ -565,6 +626,8 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
             .bind(cap.headless)
             .execute(&mut *db)
             .await?;
+        // Bind the evidence policy at admission. The assignment and subsequent capture checks must
+        // agree on what this attempt was allowed to collect.
         let sensitive = evidence::policy::sensitive(db, d.w).await?;
         query("INSERT INTO veriq_attempt_evidence_policies(workspace_id,attempt_id,is_sensitive) VALUES(?,?,?)")
             .bind(d.w).bind(pk).bind(sensitive).execute(&mut *db).await?;
@@ -579,6 +642,13 @@ async fn claim(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
         None => Ok(StatusCode::NO_CONTENT.into_response()),
     }
 }
+/// Re-evaluate live execution authority before exposing a job or a protected resource. Device ownership
+/// gives an agent a communication channel, not unrestricted access to the workspace.
+/// For delegated work the issuer must still have the required membership revision and grants, while the
+/// service identity must remain enabled. A trial additionally has to match its pinned managed device and
+/// remain uncancelled.
+/// Check credential delivery separately from job visibility. A revoked binding must deny a new read even
+/// if the agent still holds a valid lease for the attempt.
 async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
     let allowed=query("SELECT dp.id FROM veriq_attempts a JOIN veriq_jobs j ON a.job_id=j.id
         LEFT JOIN veriq_execution_delegations gd ON gd.workspace_id=j.workspace_id AND gd.run_id=j.run_id
@@ -621,6 +691,8 @@ async fn permitted(db: &mut Db, pk: i64, credential: bool) -> Result<()> {
         .bind(pk).bind(credential).fetch_optional(db).await?;
     checked(allowed.is_some(), FORBIDDEN)
 }
+/// Project the selected publication or pinned debug trial into the agent response. Replays come through
+/// this permission check too, because access may have changed after the first response was lost.
 async fn assignment(db: &mut Db, pk: i64, token: String) -> Result<Response> {
     permitted(db, pk, false).await?;
     let v=query("SELECT a.*,UTC_TIMESTAMP(6) AS server_time,j.public_id AS job_uuid,j.payload,COALESCE(p.script,\
@@ -703,6 +775,8 @@ struct Destruction {
     destroyed: bool,
 }
 impl Proof {
+    // A managed sandbox must include destruction evidence for the exact isolation level. A process-only
+    // attempt cannot acquire stronger evidence by adding a sandbox record to its proof.
     fn validate_isolation(&self, level: i8) -> Result<()> {
         checked(
             match (&self.sandbox, level) {
@@ -722,6 +796,9 @@ impl Proof {
         )
     }
 
+    // Validate process relationships and the engine-specific supervision scope before using a proof to
+    // release capacity. The caller still has to compare the attempt nonce, fence and expected sequence
+    // against the locked database row.
     fn validate(&self, d: &Device, aid: &str) -> Result<()> {
         // macOS observes the headless browser after READY. Cancellation before
         // STEP_STARTED legitimately has no browser identity.
@@ -800,10 +877,15 @@ pub(super) fn active(a: &MySqlRow) -> bool {
     a.get::<PlainDateTime, _>("expires_at") > a.get::<PlainDateTime, _>("server_time")
         && a.get::<String, _>("capacity") == "HELD"
 }
+/// Release the original reservations in pool order, including quarantined slots. Expiration alone leaves
+/// capacity charged because a remote browser may still be active. Only an accepted stop or verified
+/// shutdown can justify these decrements.
 async fn release(db: &mut Db, pk: i64) -> Result<()> {
     let pools:Vec<i64>=query_scalar("SELECT c.pool_id FROM veriq_capacity_reservations c JOIN \
             veriq_capacity_pools p ON p.id=c.pool_id WHERE c.attempt_id=? AND c.state IN ('HELD','QUARANTINED') \
             ORDER BY p.pool_key").bind(pk).fetch_all(&mut *db).await?;
+    // Every grant consumes the four common limits. Fewer rows indicate incomplete accounting or an
+    // already released attempt. Never compensate by guessing from the current device quota.
     checked(pools.len() >= 4, CONFLICT)?;
     for pool in pools {
         let change =
@@ -848,9 +930,13 @@ async fn lifecycle(
     let phase: String = a.get("phase");
     let pk: i64 = a.get("id");
     let job: i64 = a.get("job_id");
+    // An unexpired claim is still waiting for activation. Conversely a running phase alone cannot
+    // authorize another event after expiry or quarantine.
     let executing = active(&a) && matches!(phase.as_str(), "ACTIVATED" | "RUNNING");
     let cancelled = a.get::<i8, _>("cancel") != 0;
     let mut changed = false;
+    // Recheck live permissions for operations that enable execution. Keep the proof and reconciliation
+    // paths available so withdrawal of a grant cannot prevent an agent from returning capacity.
     if matches!(op, "activate" | "credentials" | "step-files" | "heartbeat") && !cancelled {
         permitted(db, pk, matches!(op, "credentials" | "step-files")).await?;
     }
@@ -895,6 +981,8 @@ async fn lifecycle(
             .await?;
             return Ok(response(secret));
         }
+        // A cancelled worker still needs to observe the cancellation response. Leave the original
+        // deadline intact so repeated heartbeats cannot sustain cancelled work.
         "heartbeat" => {
             checked(body.is_empty(), INVALID)?;
             checked(executing, CONFLICT)?;
@@ -933,6 +1021,9 @@ async fn lifecycle(
                     && r.body.len() <= 1_049_600,
                 INVALID,
             )?;
+            // Apply the closed Worker schema before persisting public observations. When source
+            // locations are present, resolve them against the bound plan now to reject structurally
+            // valid but unrelated references.
             if event["type"] == "CASE_RESULT" {
                 checked(
                     event.as_object().is_some_and(|o| o.len() == 3) && r.body.len() <= 262144,
@@ -976,6 +1067,8 @@ async fn lifecycle(
             }
             let hash = digest(veriq_crypto::canonical_json(event.clone()));
             let cursor: i64 = a.get("sequence_no");
+            // A duplicate sequence number can acknowledge only the previously stored canonical payload.
+            // Do not repeat artifact admission or move the event cursor for a matching retry.
             if seq <= cursor {
                 let old: Vec<u8> = query_scalar(
                     "SELECT digest FROM veriq_execution_events WHERE attempt_id=? AND sequence_no=?",
@@ -986,6 +1079,8 @@ async fn lifecycle(
                 .await?;
                 checked(hash == old, CONFLICT)?;
             } else {
+                // An unfilled gap would make a later stop proof appear to cover events never observed
+                // by the server. Require the next ordinal before inserting anything.
                 checked(seq == cursor + 1, CONFLICT)?;
                 if event["type"] == "ARTIFACT" {
                     uploads::check_capture(db, pk).await?;
@@ -999,6 +1094,9 @@ async fn lifecycle(
                     .bind(event)
                     .bind(hash)
                     .execute(&mut *db).await?;
+                // An event insert can wait on a dependency long enough to outlive the lease. The cursor
+                // write is the final admission check. On conflict the same transaction discards the
+                // inserted event.
                 let changed = query(
                     "UPDATE veriq_attempts SET sequence_no=?
                     WHERE id=? AND expires_at>UTC_TIMESTAMP(6)",
@@ -1028,6 +1126,9 @@ async fn lifecycle(
                     && parsed.fence == a.get::<i64, _>("fence"),
                 CONFLICT,
             )?;
+            // Normal stop follows the last recorded event exactly. Recovery may know about additional
+            // local events that never reached the server. Accept the later proof only for
+            // reconciliation, which cannot publish a successful execution.
             let expected = a.get::<i64, _>("sequence_no") as u64 + 1;
             checked(
                 parsed.sequence == expected || (op == "reconcile" && parsed.sequence >= expected),
@@ -1042,6 +1143,8 @@ async fn lifecycle(
             if op == "stop" {
                 uploads::declare(db, d, pk, files, old.is_some()).await?;
             }
+            // An existing receipt proves the release already ran. A matching recovery request can still
+            // close expired settlement as incomplete without decrementing any pool a second time.
             if let Some(previous) = old {
                 checked(previous == hash, CONFLICT)?;
                 if phase == "SETTLING"
@@ -1088,6 +1191,9 @@ async fn lifecycle(
             }
         }
         "complete" => {
+            // Hash the submitted outcome together with its manifest before consuming either field. The
+            // stored outcome can be downgraded by evidence checks and therefore cannot identify an
+            // exact replay.
             let hash = digest(veriq_crypto::canonical_json(Value::Object(body.clone())));
             let manifest = body.remove("manifest").ok_or(INVALID)?;
             let value = body.remove("outcome").ok_or(INVALID)?;
@@ -1185,6 +1291,9 @@ async fn lifecycle(
                             WHERE attempt_id=? AND payload->>'$.type'='CASE_RESULT' ORDER BY sequence_no LIMIT 2")
                         .bind(pk)
                         .fetch_all(&mut *db).await?;
+                    // The query deliberately reads up to two rows. A missing summary and competing
+                    // summaries both prevent verification. Never select whichever result happens to
+                    // report success.
                     if let [value] = results.as_slice() {
                         let summary: veriq_worker_contract::CaseResult =
                             serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
@@ -1227,6 +1336,9 @@ async fn lifecycle(
                     .execute(&mut *db)
                     .await?;
                 checked(updated.rows_affected() == 1, CONFLICT)?;
+                // A read-only failure makes retry possible, not mandatory. Honor the operator trigger
+                // only on the initial fence and only while cancellation is absent. Commit the requeue
+                // with the old receipt so another scheduler cannot race ahead of settlement.
                 let retry = verified
                     && safe_retry
                     && !cancelled
@@ -1267,6 +1379,9 @@ async fn lifecycle(
         "receipt": row.get::<Option<String>,_>("receipt")
     })))
 }
+/// Accept the recorded result of a previously issued offline package. A report is tied to both the
+/// original runtime and the package. Acknowledging it authorizes evidence transfer, never another local
+/// execution.
 async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1315,6 +1430,8 @@ async fn offline(db: &mut Db, r: &Request<'_>, d: &Device) -> Result<Response> {
     .await?
     {
         checked(
+            // Reusing an attempt key requires the same canonical body and the package link to the very
+            // same report. A digest match alone cannot establish that a different package was consumed.
             linked == Some(old.get::<i64, _>("id")) && old.get::<Vec<u8>, _>("digest") == hash,
             CONFLICT,
         )?;

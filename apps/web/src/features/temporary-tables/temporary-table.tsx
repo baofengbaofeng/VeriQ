@@ -491,7 +491,9 @@ export function TemporaryTableStatus({
     retryTone?: "secondary" | "ghost";
     retryLabel?: string;
     retryFocusId?: string;
-    /** Avoid dismissing the surrounding combobox when pressing Retry. */
+    /**
+     * Avoid dismissing the surrounding combobox when pressing Retry.
+     */
     keepInputFocus?: boolean;
 }) {
     return state.error ? (

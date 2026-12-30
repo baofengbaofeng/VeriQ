@@ -157,6 +157,8 @@ enum Local {
         settings: PathBuf,
     },
 }
+/// Create a new private file and flush its contents before reporting success. Never truncate an existing
+/// export or credential, even if the operator selected the same path on a retry.
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     #[cfg(unix)]
@@ -180,12 +182,18 @@ enum DeviceWorkspace {
     Use { workspace: Uuid },
 }
 
+/// Parse the active workspace once at the command boundary before formatting any resource path. This
+/// identifier selects a scope that the service still has to authorize.
 fn workspace() -> Result<Uuid> {
     Ok(env::var("VERIQ_WORKSPACE")?.parse()?)
 }
+/// Read the command's explicit input as JSON. Shape, referenced identities and permissions are checked
+/// by the receiving operation before it applies any change.
 fn input(path: PathBuf) -> Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
+/// Require a bare server origin before joining a fixed API path. Permit cleartext only for the IPv4
+/// loopback development endpoint and reject credentials or routing state embedded in the URL.
 fn origin() -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(&env::var("VERIQ_SERVER")?)?;
     ensure!(
@@ -201,6 +209,8 @@ fn origin() -> Result<reqwest::Url> {
     );
     Ok(url)
 }
+/// Keep bearer requests on their chosen origin and disable transparent transport retries. A caller
+/// repeating a mutation needs to preserve the operation's own idempotency key.
 fn client() -> Result<reqwest::Client> {
     let client = reqwest::Client::builder()
         .retry(reqwest::retry::never())
@@ -212,6 +222,9 @@ fn client() -> Result<reqwest::Client> {
         .build()?;
     Ok(client)
 }
+/// Separate device enrollment and local IPC from commands authenticated by an employee token. Keep
+/// destination paths for exported packages in this process so only business parameters cross the API
+/// boundary.
 async fn execute(op: Command) -> Result<Value> {
     let mut export = None;
     let (route, data) = match op {
@@ -311,6 +324,8 @@ async fn execute(op: Command) -> Result<Value> {
             let source = std::fs::read_to_string(source)?;
             // A lost response can follow a committed submission. Expose the
             // retry key before sending, leaving stdout exclusively for JSON.
+            // Print a generated publication key before sending the first request. The caller must still
+            // be able to recover that key if the server commits and the response is lost.
             let id = request_id.unwrap_or_else(|| {
                 let generated = Uuid::new_v4();
                 eprintln!(
@@ -346,6 +361,8 @@ async fn execute(op: Command) -> Result<Value> {
             format!("workspaces/{}/runs/{run}?page={page}", workspace()?),
             None,
         ),
+        // Use the fence displayed with this attempt for both cancellation and retry. Looking up a newer
+        // value on behalf of the caller could target a later execution.
         Command::Cancel { attempt, fence } => (
             format!("workspaces/{}/attempts/{attempt}/cancel", workspace()?),
             Some(json!({"fencingToken":fence.to_string()})),
@@ -363,6 +380,8 @@ async fn execute(op: Command) -> Result<Value> {
     } else {
         client.get(target)
     };
+    // Open employee credentials only after resolving the request target. Device-only commands have
+    // already returned and must not silently fall back to this account.
     let path = PathBuf::from(env::var("VERIQ_EMPLOYEE_TOKEN_FILE")?);
     let credential = private_file::read(&path, 8192)?;
     let res = req.bearer_auth(credential.token.trim()).send().await?;
@@ -375,6 +394,8 @@ async fn execute(op: Command) -> Result<Value> {
         json["code"],
         json["requestId"]
     );
+    // Validate the envelope size and basic identifiers before writing a private package. Signature,
+    // runtime binding and remaining lifetime are checked independently when the Agent consumes it.
     if let Some(file) = export {
         let envelope = serde_json::to_vec(&json)?;
         ensure!(
@@ -401,6 +422,8 @@ async fn main() -> Result<()> {
         }
     );
     let result = execute(command).await?;
+    // Publish a valid CI receipt before returning a failing exit status. Automation can then inspect
+    // the reported outcome even when its policy requires a passing gate.
     println!("{result}");
     ensure!(
         !require_pass || result["data"]["gatePassed"] == true,

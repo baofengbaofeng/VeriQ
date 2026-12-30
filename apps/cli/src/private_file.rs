@@ -2,21 +2,31 @@
 use anyhow::{Context, Result, ensure};
 use std::{fs::File, io::Read, path::Path};
 
+/// Keep the original file handle alive alongside the credential while a remote operation is pending.
+/// Logout needs both the original object identity and the bytes to detect a concurrent replacement.
 pub struct Credential {
     file: File,
+    /// Raw file contents, including any trailing line ending. The consuming protocol owns validation and
+    /// any permitted trimming.
     pub token: String,
 }
 
+/// Open an existing private credential with the size limit for its protocol. Return a handle that can
+/// later verify removal against the same file without trusting a second pathname lookup.
 pub fn read(path: &Path, limit: u64) -> Result<Credential> {
     open(path, limit, false)
         .context("Use a private credential file owned by this account. Check permissions and size")
 }
 
+/// Open the path before making ownership or size decisions. Windows deletion needs a handle with
+/// additional rights. The Unix path instead performs the final rename relative to an opened directory.
 fn open(path: &Path, limit: u64, deleting: bool) -> Result<Credential> {
     #[cfg(unix)]
     let file = {
         use rustix::fs::OFlags;
         use std::os::unix::fs::OpenOptionsExt;
+        // Refuse a symbolic link at the final component and avoid blocking on a FIFO before the handle
+        // can be inspected. Only regular files are eligible below.
         let _ = deleting;
         File::options()
             .read(true)
@@ -28,6 +38,8 @@ fn open(path: &Path, limit: u64, deleting: bool) -> Result<Credential> {
     checked(file, limit)
 }
 
+/// Validate metadata and read from the same open object. On Unix the file must belong to this effective
+/// user, grant no group or other permissions and have no other hard link.
 fn checked(file: File, limit: u64) -> Result<Credential> {
     let meta = file.metadata()?;
     ensure!(
@@ -45,6 +57,8 @@ fn checked(file: File, limit: u64) -> Result<Credential> {
         );
     }
     let mut token = String::new();
+    // The file can grow after the metadata check. Read one sentinel byte beyond the limit so a valid
+    // prefix cannot make an oversized credential look complete.
     (&file).take(limit + 1).read_to_string(&mut token)?;
     ensure!(
         token.len() as u64 <= limit && !token.trim().is_empty(),
@@ -54,6 +68,8 @@ fn checked(file: File, limit: u64) -> Result<Credential> {
 }
 
 impl Credential {
+    /// Reopen with deletion rights after remote revocation. Require the same token and let the native
+    /// implementation compare both handles before deleting the selected file.
     #[cfg(windows)]
     pub fn remove(self, path: &Path) -> Result<()> {
         let current = open(path, 64, true)?;
@@ -66,12 +82,17 @@ impl Credential {
     }
 
     #[cfg(unix)]
+    /// Remove the credential used for logout without erasing a replacement created during the network
+    /// wait. On a conflict preserve the newer file and report the cleanup failure separately from server
+    /// revocation.
     pub fn remove(self, path: &Path) -> Result<()> {
         use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, openat, renameat_with, unlinkat};
         use std::os::unix::fs::MetadataExt;
         let original = self.file.metadata()?;
         let parent = path.parent().context("Missing credential directory")?;
         let name = Path::new(path.file_name().context("Missing credential name")?);
+        // Pin the parent for all relative lookups and renames. A subsequent change to the path leading
+        // to this directory must not redirect the cleanup to another location.
         let dir = File::from(rustix::fs::open(
             parent,
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC,
@@ -82,6 +103,8 @@ impl Credential {
             meta.uid() == rustix::process::geteuid().as_raw() && meta.mode() & 0o022 == 0,
             "Use a private credential directory"
         );
+        // Check both file identity and content. An in-place credential rotation can keep the inode,
+        // while a replacement can contain identical bytes under a different inode.
         let unchanged = |candidate: &Path| -> Result<()> {
             let file = File::from(openat(
                 &dir,
@@ -110,10 +133,14 @@ impl Credential {
         if let Err(error) =
             unchanged(staged).and_then(|()| Ok(unlinkat(&dir, staged, AtFlags::empty())?))
         {
+            // Restore a failed removal only when the original name is still free. If another login
+            // claimed it, leave the staged file for inspection instead of replacing the new credential.
             rename(staged, name)
                 .context("Inspect the retained .veriq-logout file in the credential directory")?;
             return Err(error);
         }
+        // Persist the directory change before reporting successful local cleanup. The remote token has
+        // already been revoked, even if this synchronization fails.
         dir.sync_all()?;
         Ok(())
     }

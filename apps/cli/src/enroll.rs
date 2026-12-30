@@ -5,6 +5,8 @@ use std::{
     path::Path,
 };
 
+/// Validate the private directory and insist on an unused absolute path before contacting the service.
+/// Exclusive creation at persistence time must still reject a concurrent enrollment into the same path.
 fn destination() -> Result<PathBuf> {
     let path = PathBuf::from(env::var_os("VERIQ_TOKEN_FILE").context("Set VERIQ_TOKEN_FILE")?);
     ensure!(
@@ -32,6 +34,8 @@ fn destination() -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Persist the device secret privately. On Unix sync the parent after writing the file so the newly
+/// created directory entry is also covered by the durability check.
 fn persist(path: &Path, token: &str) -> Result<()> {
     write_private(path, token.as_bytes())?;
     #[cfg(unix)]
@@ -39,6 +43,8 @@ fn persist(path: &Path, token: &str) -> Result<()> {
     Ok(())
 }
 
+/// Accept only the exact lowercase hexadecimal credential format. Enrollments handle permitted input
+/// line endings separately so arbitrary whitespace never becomes part of a token.
 fn valid(value: &str) -> bool {
     value.len() == 64
         && value
@@ -46,6 +52,8 @@ fn valid(value: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
+/// Consume a one-use deployment token through a pipe and request a device credential with the selected
+/// sharing and server-node settings. The durable credential stays in the private file.
 pub(super) async fn run(name: String, shared: bool, server_node: bool) -> Result<Value> {
     ensure!(
         !name.trim().is_empty()
@@ -60,6 +68,8 @@ pub(super) async fn run(name: String, shared: bool, server_node: bool) -> Result
         "Pipe the one-time enrollment token on standard input"
     );
     let mut input = Vec::new();
+    // Allow a 64-byte token and at most one CRLF terminator. The extra byte lets the format check
+    // detect a longer input without reading an unbounded stream.
     std::io::stdin().lock().take(67).read_to_end(&mut input)?;
     let text = std::str::from_utf8(&input).context("Invalid enrollment token")?;
     let token = text
@@ -91,6 +101,8 @@ pub(super) async fn run(name: String, shared: bool, server_node: bool) -> Result
     finish(&path, read_reply(reply).await?)
 }
 
+/// Bound the complete enrollment response before JSON decoding, including when the service sends it in
+/// several chunks. The result may contain the new device secret.
 async fn read_reply(mut reply: reqwest::Response) -> Result<Value> {
     let mut bytes = Vec::new();
     while let Some(chunk) = reply.chunk().await? {
@@ -102,6 +114,8 @@ async fn read_reply(mut reply: reqwest::Response) -> Result<Value> {
     }
     serde_json::from_slice(&bytes).context("Invalid enrollment response")
 }
+/// Persist the validated device secret before returning the public runtime ID. If local storage fails
+/// after registration, the server-side device remains live and must be revoked separately.
 fn finish(path: &Path, data: Value) -> Result<Value> {
     let id = data["runnerId"]
         .as_str()
@@ -117,6 +131,8 @@ fn finish(path: &Path, data: Value) -> Result<Value> {
     Ok(json!({"runtimeId":id}))
 }
 
+/// Start a human-approved device enrollment. Display the short approval code and retain the device code
+/// locally for polling. Only a completed approval can supply the long-lived device token.
 pub(super) async fn login(name: String) -> Result<Value> {
     use std::io::Write;
     let path = destination()?;
@@ -152,6 +168,8 @@ pub(super) async fn login(name: String) -> Result<Value> {
         .context("Invalid login response")?;
     println!("Approval code: {code}");
     std::io::stdout().flush()?;
+    // Use a monotonic polling window so changes to the system clock do not extend the login session. A
+    // pending response permits another poll, while other non-success responses end the attempt.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
     while tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_secs(5)).await;
@@ -172,6 +190,8 @@ pub(super) async fn login(name: String) -> Result<Value> {
     anyhow::bail!("Device approval expired")
 }
 
+/// Query or revoke the device bound to this credential. Selecting a workspace verifies the existing
+/// binding and cannot move a device between workspaces.
 pub(super) async fn identity(logout: bool, scope: Option<DeviceWorkspace>) -> Result<Value> {
     let path = PathBuf::from(env::var_os("VERIQ_TOKEN_FILE").context("Set VERIQ_TOKEN_FILE")?);
     ensure!(path.is_absolute(), "Use an absolute credential path");
@@ -203,6 +223,9 @@ pub(super) async fn identity(logout: bool, scope: Option<DeviceWorkspace>) -> Re
         .filter(|s| matches!(*s, "MANAGED" | "USER_REGISTERED"))
         .context("Invalid device trust")?;
     if logout {
+        // Keep the file available for reconciliation until the service confirms revocation. After
+        // confirmation, cleanup must compare the original handle with the current path before removing
+        // anything.
         ensure!(status == "REVOKED", "Device revocation unconfirmed");
         credential.remove(&path).context(
             "Device revoked remotely. Local cleanup failed. Check the credential \

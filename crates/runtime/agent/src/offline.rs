@@ -14,6 +14,8 @@ use std::{env, fs, path::PathBuf};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+/// Resolve trust independently of the selected package. Only the absence of a pinned record permits a
+/// standalone operator key. A corrupt, inaccessible or revoked record must stop execution.
 fn verification_key(
     root: &std::path::Path,
     server: &str,
@@ -24,6 +26,8 @@ fn verification_key(
 ) -> Result<Vec<u8>> {
     use veriq_desktop_contract::OfflineTrust;
     let file = root.join(OfflineTrust::FILE);
+    // Use metadata from the path itself and require a raw public key of the expected length. An
+    // operator-supplied path cannot redirect this read through a symbolic link.
     let operator_key = || -> Result<Vec<u8>> {
         let path = operator.as_ref().context("missing offline trust anchor")?;
         let meta = path.symlink_metadata()?;
@@ -48,6 +52,8 @@ fn verification_key(
         }
         _ => anyhow::bail!("invalid offline trust anchor"),
     }
+    // Check the persisted scope before considering key material. Profiles sharing a filesystem may
+    // still represent unrelated servers, workspaces, users or devices.
     let trusted: OfflineTrust = serde_json::from_slice(&fs::read(&file)?)?;
     ensure!(
         trusted.matches(server, workspace, device, user),
@@ -60,6 +66,8 @@ fn verification_key(
             && !trusted.revoked.contains(&trusted.fingerprint),
         "invalid offline issuer"
     );
+    // Supplying a second trust source asserts agreement with the pin. It cannot override an existing
+    // profile decision during rotation or revocation.
     if operator.is_some() {
         ensure!(operator_key()? == key, "offline trust anchors disagree");
     }
@@ -67,6 +75,9 @@ fn verification_key(
 }
 
 /// Reconcile earlier reports before admitting a new, strictly headless package.
+/// Verify the signed scope against local settings and finish recovery before claiming the package.
+/// Pausing admission blocks new runs while still allowing an older attempt to reach a recoverable
+/// report.
 pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     ensure!(
         fs::metadata(&path)?.len() <= 768 * 1024,
@@ -96,6 +107,8 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
         .map(PathBuf::from)
         .unwrap_or(env::current_exe()?.with_file_name(crate::SUPERVISOR))
         .canonicalize()?;
+    // Load the admission policy for the same server and principal verified above. The empty online
+    // epoch and token keep this invocation on the offline execution path.
     let binding = json!([api.server, p.workspace_id, p.runtime_id, p.user]).to_string();
     let (policy, paused) = db.policy(&binding, 1).await?;
     let rt = Runtime {
@@ -115,6 +128,8 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
             executor::recover(&rt, &record, &a).await?;
         }
     }
+    // Recovery can replace a running record with its terminal proof. Read the journal again before
+    // export, and stop if any record needs online reconciliation.
     for record in rt.db.active().await? {
         ensure!(
             export(&rt, &record.assignment()?, &record).await?,
@@ -126,6 +141,8 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
         rt.db.pending().await?.is_none(),
         "admission denied: unresolved claim"
     );
+    // A one-shot CLI launch has no history of load samples. Check the current memory high-water mark
+    // and per-browser budgets before consuming the single-use package.
     let metrics = Metrics::read(&rt.root, Metrics::default())?;
     if let Some(reason) = Pressure::offline_denial(&policy, metrics) {
         tracing::warn!(target:"veriq.runtime",source="agent",event="offline.admission_denied",
@@ -143,6 +160,8 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     let (a, deadline) = enqueue(&rt.db, 1, p, hash).await?;
     let id = a.attempt_id;
     let (_cancel, rx) = tokio::sync::watch::channel(false);
+    // An execution error may leave a live process or an unpublished terminal file. Preserve the slot
+    // and let recovery establish the final state before attempting export.
     if executor::execute(rt.clone(), a, rx, Some(deadline))
         .await
         .is_err()
@@ -158,6 +177,9 @@ pub async fn run(root: PathBuf, db: Journal, path: PathBuf) -> Result<()> {
     Ok(())
 }
 
+/// Atomically bind the single-use package to its new local attempt and slot. If inserting the package
+/// fails, the transaction also discards the tentative journal entry so a replay cannot create orphaned
+/// work.
 async fn enqueue(db: &Journal, slot: u32, p: Package, hash: String) -> Result<(Assignment, u64)> {
     let id = Uuid::new_v4();
     let a = Assignment {
@@ -173,10 +195,14 @@ async fn enqueue(db: &Journal, slot: u32, p: Package, hash: String) -> Result<(A
         data: p.data,
         sha256: p.sha256,
     };
+    // Translate the signed wall-clock expiry to a monotonic deadline once, reserving five seconds for
+    // shutdown. Reject near-expiry packages before writing either journal row.
     let remain = (p.expires_at - OffsetDateTime::now_utc()).whole_milliseconds();
     ensure!(remain > 5000, "insufficient authorization");
     let deadline = boot_ms() + remain as u64 - 5000;
     let mut metadata = serde_json::to_value(&a)?;
+    // Keep the optional publication identity for report provenance. The package ID continues to
+    // identify the particular offline authorization, including on legacy assignments.
     metadata["publicationId"] = json!(p.publication_id);
     let mut tx = db.0.begin().await?;
     sqlx::query("INSERT INTO veriq_attempt_journal(slot,attempt,assignment,phase,started) VALUES(?,?,?,'PREPARING',?)")
@@ -209,6 +235,9 @@ impl std::fmt::Display for ReportConflict {
 impl std::error::Error for ReportConflict {}
 
 /// Verify the complete queue and receipt chain before classifying a local conflict.
+/// Produce a create-only report from the settled journal and record local completion. A false result
+/// identifies work without an offline package. A conflicting regular file is surfaced separately from a
+/// broken receipt chain or an unsafe path.
 pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<bool> {
     let id = a.attempt_id.to_string();
     let Some(package) = record.package.as_ref() else {
@@ -231,6 +260,8 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
     .await?;
     let terminal: Value =
         serde_json::from_str(record.terminal.as_deref().context("missing terminal")?)?;
+    // Reconstruct the report solely from the assignment, package digest and persisted terminal facts.
+    // Adding a fresh timestamp here would cause a retry to disagree with a valid existing file.
     let report = json!({
         "packageId":a.job_id,"attemptId":id,"proof":terminal["proof"],"outcome":terminal["outcome"],
         "manifest":{
@@ -273,6 +304,8 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
         }
         Err(error) => return Err(error.into()),
     };
+    // Classify a conflict only after confirming a regular file. Check its length first so an
+    // unexpectedly large file cannot force an unbounded read during recovery.
     ensure!(meta.is_file(), "invalid offline report path");
     let length = report.len() as u64;
     if meta.len() != length || executor::read(&file, length).await? != report.as_bytes() {
@@ -291,11 +324,16 @@ pub async fn export(rt: &Runtime, a: &Assignment, record: &Record) -> Result<boo
             .execute(&mut *tx)
             .await?.rows_affected()==1, "offline queue changed");
     }
+    // Commit the queue update and slot closure together. LOCAL_EXPORT marks durable local completion
+    // while server acknowledgement remains a separate operation.
     Journal::close_on(&mut tx, a.attempt_id, Some("LOCAL_EXPORT")).await?;
     tx.commit().await?;
     Ok(true)
 }
 
+/// Retry at most one closed report, optionally restricted to a particular package. The server receipt is
+/// persisted before transferring evidence, allowing a restart to verify the same acceptance before
+/// resuming uploads.
 pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
     // Scan the partial pending index, independent of completed history size.
     let pending: Option<(i64, String, String, Option<String>)> = sqlx::query_as(
@@ -317,6 +355,8 @@ pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
                 && value["packageId"] == a.job_id.to_string(),
             "offline report mismatch"
         );
+        // Validate the complete transfer plan before seeking a receipt. Move this record's scheduling
+        // timestamp forward before network I/O so a repeatedly failing package can yield to others.
         let plan = crate::uploads::plan(&value["manifest"])?;
         let dir = profile::dir(&rt.root, a.attempt_id);
         sqlx::query("UPDATE veriq_offline_queue SET updated_at=CURRENT_TIMESTAMP WHERE id=?")
@@ -324,6 +364,8 @@ pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
             .execute(&rt.db.0)
             .await?;
         let receipt = rt.api.offline(report).await?;
+        // The upload authority must survive retries unchanged. A second receipt for the same local
+        // attempt would make the original artifact confirmations ambiguous.
         if let Some(original) = previous {
             ensure!(original == receipt.to_string(), "offline receipt changed");
         } else {
@@ -333,6 +375,8 @@ pub async fn sync(rt: Runtime, package: Option<Uuid>) -> Result<()> {
                 .execute(&rt.db.0)
                 .await?;
         }
+        // Only mark the queue complete after every transfer succeeds. A crash during this loop leaves
+        // the earlier receipt available to the next pass.
         for file in &plan {
             crate::uploads::transfer(&rt, &a, &dir, file, Some(receipt)).await?;
         }

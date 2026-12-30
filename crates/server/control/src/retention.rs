@@ -3,6 +3,8 @@
 use super::*;
 use anyhow::ensure;
 
+/// Snapshot the exact objects covered by one retirement decision. The audit fingerprint survives process
+/// loss. The in-memory plan permits storage access after the attempt lock has been released.
 struct Plan {
     attempt: i64,
     workspace: i64,
@@ -11,6 +13,9 @@ struct Plan {
     state: String,
 }
 
+/// Lock an attempt together with its matching completion receipt. Eligibility starts at the receipt
+/// time, even when the execution itself finished much earlier. Capacity must already have been released
+/// independently of evidence retention.
 async fn inspect(
     db: &mut Db,
     aid: &str,
@@ -47,6 +52,8 @@ async fn inspect(
     .fetch_one(&mut *db)
     .await?;
     ensure!(pinned == 0, "Evidence is referenced or in transit");
+    // After a completed removal only the tombstones describe what was retired. Preserve artifact order
+    // across retries so identical records reproduce the original audit fingerprint.
     let keys: Vec<(String, i64, Vec<u8>)> = sqlx::query_as(
         "SELECT object_key,size_bytes,digest FROM veriq_artifacts
         WHERE workspace_id=? AND attempt_id=? AND deleted=? ORDER BY id FOR UPDATE",
@@ -57,6 +64,8 @@ async fn inspect(
     .fetch_all(&mut *db)
     .await?;
     ensure!(!keys.is_empty(), "No verified evidence");
+    // Verify both the key namespace and exclusive ownership. A well-formed path alone cannot establish
+    // that a second attempt has no live reference to the same physical object.
     for (key, _, sha) in &keys {
         ensure!(
             *key == format!("{workspace}/{aid}/{}", hex::encode(sha)),
@@ -72,9 +81,14 @@ async fn inspect(
         .await?;
         ensure!(other.is_none(), "Object is shared");
     }
+    // Include the backend and retention interval as well as the file manifest. Resuming an interrupted
+    // operation against a replacement bucket or a shorter retention policy requires a separate
+    // decision.
     let fingerprint = hex::encode(digest(
         json!([workspace, aid, receipt, days, store, keys]).to_string(),
     ));
+    // A terminal or in-progress flag alone cannot authorize deletion. The original intent must still
+    // exist for this exact workspace, attempt, receipt and manifest.
     if state != "ACKNOWLEDGED" {
         ensure!(
             query(
@@ -101,6 +115,9 @@ async fn inspect(
 
 /// The privileged maintenance CLI requires the original attempt and receipt.
 /// Preview is the default. On restart, repeat the identical operation.
+/// An eligible preview verifies the bytes without recording intent. Applying the plan persists a
+/// retiring state before touching storage. A retry in that state can continue even if a previous
+/// invocation removed only part of the manifest.
 pub async fn retire_evidence(
     app: &App,
     aid: &str,
@@ -109,6 +126,8 @@ pub async fn retire_evidence(
     apply: bool,
 ) -> anyhow::Result<Value> {
     ensure!((1..=36500).contains(&days), "Invalid retention period");
+    // Canonical public IDs participate in both object paths and the audit request key. Accepting an
+    // alternative UUID spelling here would make retries depend on the operator's input format.
     for value in [aid, receipt] {
         ensure!(
             Uuid::parse_str(value)?.to_string() == value,
@@ -116,6 +135,8 @@ pub async fn retire_evidence(
         );
     }
     doctor(app).await?;
+    // Resolve local aliases before binding this operation to a store. For remote storage the same
+    // bucket name can refer to different data at two endpoints.
     let store = match &app.store {
         storage::Store::Local(root) => format!("file:{}", root.canonicalize()?.display()),
         #[cfg(feature = "s3")]
@@ -132,6 +153,8 @@ pub async fn retire_evidence(
         json!({"attemptId":aid,"receipt":receipt,"state":state,"days":days,
         "files":plan.keys.len(),"bytes":plan.keys.iter().map(|(_,n,_)|n).sum::<i64>()})
     };
+    // A completed retirement can be reported from its tombstones. Reading the deleted objects at
+    // this point would turn a successful previous run into a missing-evidence error.
     if plan.state == "RETIRED" {
         return Ok(summary("RETIRED"));
     }
@@ -155,6 +178,8 @@ pub async fn retire_evidence(
             return Ok(summary("ELIGIBLE"));
         }
         let mut tx = app.pool.begin().await?;
+        // A defect, retest or upload may have appeared while the evidence was being read. Repeat the
+        // eligibility checks under lock and compare the manifest before making the intent durable.
         let fresh = inspect(&mut tx, aid, receipt, days, &store).await?;
         ensure!(fresh.fingerprint == plan.fingerprint, "Evidence changed");
         if fresh.state == "ACKNOWLEDGED" {
@@ -171,6 +196,8 @@ pub async fn retire_evidence(
     } else if !apply {
         return Ok(summary("RETIRING"));
     }
+    // The durable intent is the recovery point for this external step. Leave artifact rows live until
+    // every removal succeeds so an interrupted retry can reconstruct the entire object list.
     for (key, _, _) in &plan.keys {
         app.store
             .remove_object(key)
@@ -178,6 +205,9 @@ pub async fn retire_evidence(
             .map_err(|_| anyhow::anyhow!("Removal interrupted, retry with the same parameters"))?;
     }
     let mut tx = app.pool.begin().await?;
+    // Two operators may finish the same removal concurrently. Only the first transaction still
+    // observing RETIRING writes tombstones and a completion event. The other can return the same
+    // summary.
     let current = inspect(&mut tx, aid, receipt, days, &store).await?;
     ensure!(
         current.fingerprint == plan.fingerprint,
@@ -200,6 +230,8 @@ pub async fn retire_evidence(
     Ok(summary("RETIRED"))
 }
 
+/// Use the same request key for intent and completion so operators can correlate the two commits. Audit
+/// failure is fatal to the enclosing state change, including after the storage phase.
 async fn record(db: &mut Db, plan: &Plan, aid: &str, operation: &str) -> anyhow::Result<()> {
     audit(
         db,

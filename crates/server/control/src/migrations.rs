@@ -1,3 +1,6 @@
+//! Coordinate upgrades and verify restored databases before admitting application traffic. The ordered
+//! SQL receipts attest to the migration inputs. Independent metadata checks catch physical changes that
+//! leave those receipts intact.
 use super::*;
 use anyhow::{Context, ensure};
 mod database_settings;
@@ -12,18 +15,26 @@ pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
     let mut db = pool.acquire().await?;
     let v: String = query_scalar("SELECT VERSION()").fetch_one(&mut *db).await?;
     ensure!(v.starts_with("8."), "Requires MySQL 8");
+    // Scope the named lock to this database so independent installations on the same MySQL server need
+    // not serialize their entire upgrade histories.
     let held: i64 = query_scalar("SELECT GET_LOCK(CONCAT('veriq:',DATABASE()),5)")
         .fetch_one(&mut *db)
         .await?;
     ensure!(held == 1, "Migration locked");
     db.close_on_drop();
     let tables = inventory(&mut db).await?;
+    // Migration 0050 moves the ledger along with the application tables. Its physical name determines
+    // which ledger can be queried after a crash between the rename and the new receipt.
     let renamed = tables.contains("veriq_schema_versions");
+    // An interrupted installation may have created only a subset of its tables. Reject foreign or mixed
+    // names now, then require exact equality after the last migration.
     let expected = expected_names(renamed);
     ensure!(
         tables.is_subset(&expected),
         "Mixed or unrecognized table names, inspect the database before retrying"
     );
+    // Read the ordered history once under the migration lock. Its initial emptiness also tells the
+    // settings upgrade whether this invocation began with an existing installation.
     let mut installed = Vec::new();
     if renamed || tables.contains("schema_versions") {
         installed = sqlx::query_as::<_, (i64, Vec<u8>)>(if renamed {
@@ -43,6 +54,8 @@ pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
         "Ledger does not match table names"
     );
     ensure!(installed.len() <= MIGRATIONS.len(), "Unsupported schema");
+    // Compare by position as well as digest. A missing intermediate receipt cannot be filled by taking
+    // the maximum installed version and continuing from there.
     for (i, (version, sql)) in MIGRATIONS.into_iter().enumerate() {
         if let Some((v, hash)) = installed.get(i) {
             ensure!(
@@ -102,6 +115,8 @@ pub async fn migrate(pool: &MySqlPool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Hash the whole released SQL input even when recovery executed only its unfinished suffix. The prefix
+/// transition has already moved the ledger by the time version 0050 is recorded.
 async fn record(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
     query(if version < 50 {
         "INSERT INTO schema_versions(version,digest) VALUES(?,?)"
@@ -117,6 +132,8 @@ async fn record(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
 
 type Names = std::collections::BTreeSet<String>;
 
+/// Read only the selected database's objects, retaining the case of their names. Reject unexpected
+/// storage engines because rollback and row-locking guarantees depend on InnoDB.
 async fn inventory(db: &mut Db) -> anyhow::Result<Names> {
     let tables: Vec<(String, bool)> = sqlx::query_as(
         "SELECT CONVERT(table_name USING utf8mb4) COLLATE utf8mb4_0900_as_cs,
@@ -132,6 +149,9 @@ async fn inventory(db: &mut Db) -> anyhow::Result<Names> {
     Ok(tables.into_iter().map(|(name, _)| name).collect())
 }
 
+/// Reconstruct either side of the table rename from the bundled migration format. The scanner depends on
+/// the exact table creation prefix and handles the membership view separately. Keep this list in sync
+/// when adding other kinds of schema objects.
 fn expected_names(prefixed: bool) -> Names {
     let mut names = Names::new();
     for (version, sql) in MIGRATIONS {
@@ -272,6 +292,9 @@ const CURRENT: &Layout = &Layout {
     ..V50
 };
 
+/// Compare the live grants view and ordered column definitions with the checkpoint for this stage. A
+/// database name may vary between installations, so remove its qualifier before checking the view
+/// definition.
 async fn verify_layout(db: &mut Db, layout: &Layout) -> anyhow::Result<()> {
     // Verify the grants projection, including its predicate. Column inspection
     // alone would not detect replacing the view with a more permissive one.
@@ -294,6 +317,8 @@ async fn verify_layout(db: &mut Db, layout: &Layout) -> anyhow::Result<()> {
     ))
     .fetch_all(&mut *db)
     .await?;
+    // Match the byte stream produced by the reference command, including the last newline.
+    // Concatenating unseparated rows would also lose the column boundaries.
     let mut hasher = Sha256::new();
     for column in columns {
         hasher.update(column.as_bytes());
@@ -315,6 +340,9 @@ struct Change {
     after: &'static str,
 }
 impl Change {
+    /// Classify this table as exactly before or exactly after its recorded change. An unknown shape must
+    /// halt the upgrade. Treating it as pending could rerun a partially applied or manually altered
+    /// definition.
     async fn complete(&self, db: &mut Db) -> anyhow::Result<bool> {
         let ddl: String = query(&format!("SHOW CREATE TABLE `{}`", self.table))
             .fetch_one(db)
@@ -382,6 +410,8 @@ const MAIL: Change = Change {
     after: "6b6da3e5edee2812b9a59a2453f53787f0f2751b36077a37ce1f1049f77367b2",
 };
 
+/// Resume only migrations with explicit physical checkpoints. The order in each change list must match
+/// the atomic statements in its SQL file. Other migrations use the released input as one unit.
 async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
     let changes: &[Change] = match version {
         35 => &[JOBS, ATTEMPTS],
@@ -396,6 +426,8 @@ async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
             return Ok(());
         }
     };
+    // A crash can leave a prefix of the ordered operations complete. Seeing a later change without its
+    // predecessor cannot result from sequential execution, so stop before applying any more DDL.
     let mut completed = 0;
     for (index, change) in changes.iter().enumerate() {
         if change.complete(db).await? {
@@ -417,6 +449,8 @@ async fn apply(db: &mut Db, version: i64, sql: &str) -> anyhow::Result<()> {
         };
         sqlx::raw_sql(remaining).execute(&mut *db).await?;
     }
+    // Recheck even the tables that appeared complete on entry. Returning successfully allows the caller
+    // to persist the receipt for the entire migration.
     for change in changes {
         ensure!(
             change.complete(db).await?,

@@ -5,6 +5,8 @@ use crate::profile;
 use std::{fs, path::PathBuf};
 use tokio::{sync::oneshot, task::JoinHandle};
 
+/// An absent setting leaves periodic cleanup unconfigured. Reject malformed values so a typo cannot
+/// silently shorten the retention period.
 pub(crate) fn configured() -> Result<Option<u32>> {
     let Some(raw) = std::env::var_os("VERIQ_LOCAL_RETENTION_DAYS") else {
         return Ok(None);
@@ -14,6 +16,8 @@ pub(crate) fn configured() -> Result<Option<u32>> {
     Ok(Some(days))
 }
 
+/// Check metadata obtained without following the final path component. Windows directory junctions
+/// require an explicit check because they can still appear to be directories.
 fn plain_directory(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -26,8 +30,12 @@ fn plain_directory(meta: &fs::Metadata) -> bool {
     meta.is_dir()
 }
 
+/// Remove only disposable subdirectories of the identified attempt. Keep the attempt root as a durable
+/// record of ownership and sync it before marking cleanup complete in SQLite.
 fn remove_cache(root: &Path, id: Uuid) -> Result<()> {
     let dir = profile::dir(root, id);
+    // Validate the parent chain before descending into the attempt directory. Checking only the leaf
+    // would miss redirection through an intermediate link.
     for path in [
         root.join("execution"),
         root.join("execution/attempts"),
@@ -36,6 +44,8 @@ fn remove_cache(root: &Path, id: Uuid) -> Result<()> {
         let meta = path.symlink_metadata()?;
         ensure!(plain_directory(&meta), "invalid attempt directory");
     }
+    // This allowlist deliberately omits the receipt, logs and process proof. An absent payload
+    // directory is expected if a previous cleanup stopped between removals.
     for name in ["tmp", "downloads", "workspace", "evidence"] {
         let path = dir.join(name);
         match path.symlink_metadata() {
@@ -48,9 +58,14 @@ fn remove_cache(root: &Path, id: Uuid) -> Result<()> {
     Ok(())
 }
 
+// Interactive and periodic cleanup share a process-wide gate. Do not queue a second filesystem sweep
+// while an earlier one still owns the retirement step.
 static CLEANER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 impl Journal {
+    /// Bound an operator-triggered batch by examined attempts, including removals deferred for retry. A
+    /// local minimum can extend either requested age independently, even when one outcome has a shorter
+    /// troubleshooting window.
     pub(crate) async fn prune(
         &self,
         root: &Path,
@@ -85,11 +100,16 @@ impl Journal {
         }))
     }
 
+    /// Return whether the periodic loop found a candidate. A failed removal is also progress for
+    /// scheduling purposes because its retry timestamp yields to other eligible attempts.
     async fn retire_one(&self, root: &Path, days: u32) -> Result<bool> {
         let _guard = CLEANER.try_acquire()?;
         Ok(self.sweep_cache(root, days, days).await?.is_some())
     }
 
+    /// Claim at most one closed attempt and report removal success plus a hint that another candidate
+    /// was due. No row means this pass has exhausted its eligible work. Neither result changes the
+    /// original execution or slot-release decision.
     async fn sweep_cache(
         &self,
         root: &Path,
@@ -102,6 +122,9 @@ impl Journal {
         );
         // Commit intent on the shared writer, then release the connection
         // before filesystem work. A crash leaves a resumable REMOVING row.
+        // Materialize two candidates before updating one to obtain a bounded backlog hint. Require a
+        // confirmed receipt, drained process, closed gate and complete manifest-to-upload
+        // correspondence. All offline queue entries remain outside this cleanup path.
         let row: Option<(String, String, bool)> = sqlx::query_as(
             "WITH due AS MATERIALIZED (SELECT a.id FROM veriq_attempt_journal a
              WHERE phase='CLOSED' AND released=1 AND deleted=0 AND receipt IS NOT NULL
@@ -128,6 +151,8 @@ impl Journal {
         let Some((attempt, receipt, pending)) = row else {
             return Ok(None);
         };
+        // Reject noncanonical identifiers before constructing a path. Reformatting an arbitrary journal
+        // string could direct cleanup to a different directory from the one that was recorded.
         let id = Uuid::parse_str(&attempt)?;
         ensure!(
             id.to_string() == attempt && Uuid::parse_str(&receipt)?.to_string() == receipt,
@@ -137,6 +162,8 @@ impl Journal {
         let done = tokio::task::spawn_blocking(move || remove_cache(&root, id))
             .await?
             .is_ok();
+        // Completion must match the same receipt and intent that authorized removal. A filesystem error
+        // records a delayed retry without reopening execution or changing upload acknowledgement.
         let updated = sqlx::query(
             "UPDATE veriq_attempt_journal SET cleanup_state=?,cleanup_at=CURRENT_TIMESTAMP
              WHERE attempt=? AND receipt=? AND cleanup_state='REMOVING'",
@@ -156,6 +183,8 @@ impl Journal {
     }
 }
 
+/// Drain a backlog gradually, one attempt per iteration. Back off after an idle scan or a journal error.
+/// Shutdown interrupts the delay while an in-flight cleanup can still persist its outcome.
 pub(crate) fn start(
     db: Journal,
     root: PathBuf,
